@@ -1,0 +1,19 @@
+import { computed, reactive } from 'vue'
+import { GetSystemMetrics } from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
+type Sample={at:string;operation:string;processPrivate:number;webviewPrivate:number;rendererPrivate:number;processWorking:number;webviewWorking:number;rendererWorking:number;goHeap:number}
+type Operation={at:string;type:string;name:string;path:string}
+const state=reactive({running:false,startedAt:'',endedAt:'',operations:[] as Operation[],samples:[] as Sample[],error:''})
+const duration=600000, interval=5000
+let sampler:ReturnType<typeof setInterval>|undefined, stopper:ReturnType<typeof setTimeout>|undefined, installed=false
+function save(){try{localStorage.setItem('my-livehub-memory-trace-v1',JSON.stringify(state))}catch{}}
+function record(type:string,name:string){if(!state.running||!name)return;state.operations.push({at:new Date().toISOString(),type,name,path:location.hash});if(state.operations.length>2000)state.operations.shift();save()}
+function label(target:EventTarget|null){if(!(target instanceof Element))return '';const el=target.closest('button,[role="button"],[role="combobox"],[role="menuitem"],a,input,textarea,select,[role="switch"],[role="tab"],.el-select,.el-switch');if(!(el instanceof HTMLElement)||el.closest('[data-trace-control]'))return '';return (el.innerText||el.getAttribute('aria-label')||el.getAttribute('title')||(el as HTMLInputElement).value||el.tagName).replace(/\s+/g,' ').trim().slice(0,100)}
+function install(){if(installed)return;installed=true;document.addEventListener('click',e=>record('点击',label(e.target)),true);document.addEventListener('change',e=>record('输入变化',label(e.target)),true);let path=location.hash;window.addEventListener('hashchange',()=>{if(path!==location.hash)record('页面切换',location.hash||'/');path=location.hash})}
+async function sample(){try{const m=await GetSystemMetrics();const op=state.operations.at(-1);state.samples.push({at:new Date().toISOString(),operation:op?.name||'无操作',processPrivate:Number(m.process_private_bytes||0),webviewPrivate:Number(m.webview2_private_bytes||0),rendererPrivate:Number(m.webview2_renderer_private_bytes||0),processWorking:Number(m.process_working_set_bytes||0),webviewWorking:Number(m.webview2_working_set_bytes||0),rendererWorking:Number(m.webview2_renderer_working_set_bytes||0),goHeap:Number(m.go_heap_alloc_bytes||0)});if(state.samples.length>150)state.samples.shift();save()}catch(e){state.error=e instanceof Error?e.message:String(e)}}
+async function finish(){try{await sample()}finally{state.running=false;state.endedAt=new Date().toISOString();if(sampler)clearInterval(sampler);if(stopper)clearTimeout(stopper);sampler=undefined;stopper=undefined;save()}}
+function start(){install();if(state.running)return;state.operations=[];state.samples=[];state.error='';state.startedAt=new Date().toISOString();state.endedAt='';state.running=true;record('开始',`开始检测：${location.hash||'/'}`);void sample();sampler=setInterval(()=>void sample(),interval);stopper=setTimeout(()=>void finish(),duration);save()}
+function stop(){if(state.running)void finish()}
+function exportJSON(){const data=JSON.stringify({format:'My-LiveHub operation-memory-trace v1',startedAt:state.startedAt,endedAt:state.endedAt||new Date().toISOString(),sampleIntervalMs:interval,operations:state.operations,samples:state.samples},null,2);const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='my-livehub-memory-trace.json';a.click();URL.revokeObjectURL(url)}
+export const traceState=state
+export const elapsedSeconds=computed(()=>state.startedAt?Math.max(0,Math.floor(((state.endedAt?Date.parse(state.endedAt):Date.now())-Date.parse(state.startedAt))/1000)):0)
+export const startMemoryTrace=start,stopMemoryTrace=stop,exportMemoryTrace=exportJSON
