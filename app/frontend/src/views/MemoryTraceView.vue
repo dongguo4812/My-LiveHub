@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {computed,ref,onMounted,onUnmounted} from 'vue'
-import {traceState,elapsedSeconds,startMemoryTrace,stopMemoryTrace,exportMemoryTrace} from '../services/memoryOperationTrace'
+import {traceState,startMemoryTrace,stopMemoryTrace,exportMemoryTrace} from '../services/memoryOperationTrace'
 const tick=ref(0);let timer:ReturnType<typeof setInterval>|undefined
-const timeText=computed(()=>{void tick.value;const n=elapsedSeconds.value;return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')})
+const timeText=computed(()=>{void tick.value;const n=traceState.startedAt?Math.max(0,Math.floor(((traceState.endedAt?Date.parse(traceState.endedAt):Date.now())-Date.parse(traceState.startedAt))/1000)):0;return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')})
 const bytes=(n:number)=>{if(!n)return '—';const u=['B','KB','MB','GB'];const i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),3);return (n/1024**i).toFixed(1)+' '+u[i]}
 const first=computed(()=>traceState.samples[0]),last=computed(()=>traceState.samples.at(-1))
 const delta=(k:'processPrivate'|'webviewPrivate'|'rendererPrivate'|'goHeap')=>{const d=(last.value?.[k]||0)-(first.value?.[k]||0);return (d>=0?'+':'-')+bytes(Math.abs(d))}
