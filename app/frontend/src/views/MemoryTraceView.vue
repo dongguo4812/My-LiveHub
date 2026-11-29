@@ -60,7 +60,6 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column label="连续增长时长" width="125"><template #default="{row}">{{row.duration_seconds.toFixed(0)}} 秒</template></el-table-column>
       <el-table-column label="连续正增长次数" width="130"><template #default="{row}">{{row.positive_delta_streak}}</template></el-table-column>
       <el-table-column label="判定" width="120"><template #default="{row}"><el-tag :type="row.sustained?'danger':'info'">{{row.sustained?'持续增长':'未达到阈值'}}</el-tag></template></el-table-column>
-      <el-table-column prop="error" label="埋点诊断" min-width="220" show-overflow-tooltip/>
       <el-table-column prop="url" label="页面 URL" min-width="240" show-overflow-tooltip/>
     </el-table>
     <el-empty v-if="!rendererRows.length" description="等待 Windows Renderer Private Bytes 采样"/>
@@ -76,6 +75,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column prop="dom_nodes" label="DOM 节点" width="110"/>
       <el-table-column prop="dom_event_listeners" label="DOM 事件监听器" width="140"/>
       <el-table-column label="自动埋点" width="110"><template #default="{row}"><el-tag :type="row.instrumentation_ready?'success':'danger'">{{row.instrumentation_ready?'已就绪':'未就绪'}}</el-tag></template></el-table-column>
+      <el-table-column prop="error" label="埋点诊断" min-width="220" show-overflow-tooltip/>
       <el-table-column prop="url" label="页面 URL" min-width="240" show-overflow-tooltip/>
     </el-table>
     <el-empty v-if="!pageMemoryRows.length" description="等待 exact-frame 页面内存采样"/>

@@ -45,7 +45,7 @@ function installEventListenerTracking(){
    try{if(typeof listener==='function')listener.call(this,event);else listener.handleEvent.call(listener,event)}
    finally{if(options&&typeof options==='object'&&options.once)dispose()}
   }
-  byCapture.set(capture,{wrapped,release,dispose,signal})
+  byCapture.set(capture,{wrapped,dispose,signal})
   try{nativeAdd.call(this,type,wrapped,options)}catch(error){dispose();throw error}
   if(signal){abortHandler=()=>{release();cleanup(this,type,listener,capture)};const entry=byCapture.get(capture);if(entry)entry.abortHandler=abortHandler;if(signal.aborted)abortHandler();else nativeAdd.call(signal,'abort',abortHandler,{once:true})}
  }
