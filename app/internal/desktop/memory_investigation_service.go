@@ -20,6 +20,22 @@ import (
 const memoryInvestigationSchemaVersion = 2
 const memoryInvestigationMaxFileBytes = 128 << 20
 
+type MemoryInvestigationEnvironmentWindow struct {
+	WindowName string `json:"window_name"`
+	WindowID uint `json:"window_id"`
+	WebViewInstanceID string `json:"webview_instance_id"`
+	MainFrameID string `json:"main_frame_id,omitempty"`
+	MainFrameIDError string `json:"main_frame_id_error,omitempty"`
+}
+
+type MemoryInvestigationEnvironmentEvidence struct {
+	GroupID string `json:"group_id"`
+	Status string `json:"status"`
+	MappingSource string `json:"mapping_source,omitempty"`
+	Error string `json:"error,omitempty"`
+	Windows []MemoryInvestigationEnvironmentWindow `json:"windows"`
+}
+
 type MemoryInvestigationWindowCandidate struct {
 	WindowName string `json:"window_name"`
 	WindowID uint `json:"window_id,omitempty"`
@@ -33,6 +49,9 @@ type MemoryInvestigationWindowCandidate struct {
 }
 
 type MemoryInvestigationFrameAssociation struct {
+	EnvironmentGroupID string `json:"environment_group_id,omitempty"`
+	MappingSource string `json:"mapping_source,omitempty"`
+	FrameInfoError string `json:"frame_info_error,omitempty"`
 	PageID string `json:"page_id,omitempty"`
 	FrameID string `json:"frame_id,omitempty"`
 	WebViewFrameID string `json:"webview_frame_id,omitempty"`
@@ -73,6 +92,8 @@ type MemoryInvestigationProcess struct {
 	AssociatedPageIDs []string `json:"associated_page_ids,omitempty"`
 	AssociatedPageMappingStatus string `json:"associated_page_mapping_status,omitempty"`
 	AssociatedFrames []MemoryInvestigationFrameAssociation `json:"associated_frames,omitempty"`
+	WebView2EnvironmentGroups []string `json:"webview2_environment_groups,omitempty"`
+	WebView2MappingSources []string `json:"webview2_mapping_sources,omitempty"`
 	SampledAt time.Time `json:"sampled_at"`
 }
 
@@ -90,16 +111,81 @@ type MemoryInvestigationSnapshot struct {
 	ConfirmedMappingCount int `json:"confirmed_mapping_count"`
 	SharedMappingCount int `json:"shared_mapping_count"`
 	UnmappedCount int `json:"unmapped_count"`
+	FrameMappedCount int `json:"frame_mapped_count"`
+	FrameUnmappedCount int `json:"frame_unmapped_count"`
+	AmbiguousFrameMappingCount int `json:"ambiguous_frame_mapping_count"`
+	UserDataFolderOnlyCount int `json:"user_data_folder_only_count"`
+	EnvironmentGroupCount int `json:"environment_group_count"`
 	OutputPath string `json:"output_path,omitempty"`
 	OutputBytes int64 `json:"output_bytes"`
 	LastError string `json:"last_error,omitempty"`
 	Processes []MemoryInvestigationProcess `json:"processes"`
+	EnvironmentGroups []MemoryInvestigationEnvironmentEvidence `json:"environment_groups"`
 	Pages []MemoryInvestigationPageSnapshot `json:"pages"`
 	Operations []MemoryInvestigationOperationSnapshot `json:"operations"`
 	PageCount int `json:"page_count"`
 	OperationCount int `json:"operation_count"`
 	OperationEventsDropped uint64 `json:"operation_events_dropped"`
 }
+
+type memoryInvestigationRecord struct {
+	RecordType string `json:"record_type"`
+	SchemaVersion int `json:"schema_version"`
+	SessionID string `json:"session_id"`
+	RecordedAt time.Time `json:"recorded_at"`
+	IntervalSeconds int `json:"interval_seconds,omitempty"`
+	Processes []MemoryInvestigationProcess `json:"processes,omitempty"`
+	EnvironmentGroups []MemoryInvestigationEnvironmentEvidence `json:"environment_groups,omitempty"`
+	Page *MemoryInvestigationPageSnapshot `json:"page,omitempty"`
+	Operation *MemoryInvestigationOperationSnapshot `json:"operation,omitempty"`
+	Pages []MemoryInvestigationPageSnapshot `json:"pages,omitempty"`
+	Operations []MemoryInvestigationOperationSnapshot `json:"operations,omitempty"`
+	OperationEvents []MemoryInvestigationOperationEvent `json:"operation_events,omitempty"`
+	DroppedOperationEvents uint64 `json:"dropped_operation_events,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+type memoryProcessTrend struct {
+	initial uint64
+	previous uint64
+	positiveCount int
+	positiveSince time.Time
+	points []memoryProcessPoint
+}
+
+type memoryProcessPoint struct { at time.Time; bytes uint64 }
+
+type MemoryInvestigationService struct {
+	mu sync.Mutex
+	controlMu sync.Mutex
+	sampleMu sync.Mutex
+	trends map[string]*memoryProcessTrend
+	app *application.App
+	outputDir string
+	state string
+	sessionID string
+	startedAt time.Time
+	lastSampleAt time.Time
+	sampleCount uint64
+	latest []MemoryInvestigationProcess
+	latestEnvironmentGroups []MemoryInvestigationEnvironmentEvidence
+	hasSnapshot bool
+	pages map[string]*MemoryInvestigationPageSnapshot
+	operations map[string]*MemoryInvestigationOperationSnapshot
+	droppedOperationEvents uint64
+	lastError string
+	outputPath string
+	file *os.File
+	writer *bufio.Writer
+	stop chan struct{}
+	done chan struct{}
+	stopOnce sync.Once
+}
+
+func NewMemoryInvestigationService(logDirectory string) *MemoryInvestigationService {
+	return &MemoryInvestigationService{outputDir: filepath.Join(logDirectory, "memory-investigation"), state: "idle", trends: make(map[string]*memoryProcessTrend), pages: make(map[string]*MemoryInvestigationPageSnapshot), operations: make(map[string]*MemoryInvestigationOperationSnapshot)}
+}
+
 
 func (s *MemoryInvestigationService) RegisterPageForCurrentWindow(ctx context.Context, pageID, url, route, title, runtimeKind string) error {
 	if s == nil {
@@ -198,6 +284,7 @@ func (s *MemoryInvestigationService) Start() error {
 	}
 	s.sessionID, s.startedAt, s.lastSampleAt = sessionID, now, time.Time{}
 	s.sampleCount, s.latest, s.lastError = 0, nil, ""
+	s.latestEnvironmentGroups = nil
 	s.hasSnapshot = false
 	s.trends = make(map[string]*memoryProcessTrend)
 	s.droppedOperationEvents = 0
@@ -348,12 +435,12 @@ func (s *MemoryInvestigationService) sample() error {
 	app := s.app
 	s.mu.Unlock()
 	sampledAt := time.Now()
-	processes, err := collectMemoryInvestigationProcesses(app, sampledAt)
+	processes, environmentGroups, err := collectMemoryInvestigationProcesses(app, sampledAt)
 	if err != nil {
 		s.mu.Lock()
 		s.lastError = err.Error()
 		if s.writer != nil {
-			_ = s.writeRecordLocked(memoryInvestigationRecord{RecordType: "sample_error", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: s.sessionID, RecordedAt: sampledAt, Error: err.Error()})
+			_ = s.writeRecordLocked(memoryInvestigationRecord{RecordType: "sample_error", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: s.sessionID, RecordedAt: sampledAt, EnvironmentGroups: environmentGroups, Error: err.Error()})
 		}
 		s.mu.Unlock()
 		return err
@@ -361,9 +448,10 @@ func (s *MemoryInvestigationService) sample() error {
 	sort.Slice(processes, func(i, j int) bool { return processes[i].PID < processes[j].PID })
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.applyPageWindowAssociationsLocked(processes)
+	s.applyPageWindowAssociationsLocked(processes, environmentGroups)
 	s.applyProcessTrendsLocked(processes, sampledAt)
 	s.latest = processes
+	s.latestEnvironmentGroups = copyMemoryInvestigationEnvironmentGroups(environmentGroups)
 	s.hasSnapshot = true
 	s.lastSampleAt = sampledAt
 	s.sampleCount++
@@ -375,7 +463,7 @@ func (s *MemoryInvestigationService) sample() error {
 			s.stopOnce.Do(func() { close(s.stop) })
 			return errors.New(s.lastError)
 		}
-		if err := s.writeRecordLocked(memoryInvestigationRecord{RecordType: "process_sample", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: s.sessionID, RecordedAt: sampledAt, IntervalSeconds: 2, Processes: processes}); err != nil {
+		if err := s.writeRecordLocked(memoryInvestigationRecord{RecordType: "process_sample", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: s.sessionID, RecordedAt: sampledAt, IntervalSeconds: 2, Processes: processes, EnvironmentGroups: environmentGroups}); err != nil {
 			s.lastError = err.Error()
 			s.state = "error"
 			s.stopOnce.Do(func() { close(s.stop) })
@@ -385,133 +473,229 @@ func (s *MemoryInvestigationService) sample() error {
 	return nil
 }
 
-func (s *MemoryInvestigationService) applyPageWindowAssociationsLocked(processes []MemoryInvestigationProcess) {
-	for index := range processes {
-		process := &processes[index]
-		process.AssociatedPageIDs = process.AssociatedPageIDs[:0]
+func (s *MemoryInvestigationService) applyPageWindowAssociationsLocked(processes []MemoryInvestigationProcess, environmentGroups []MemoryInvestigationEnvironmentEvidence) {
+	type frameOwner struct { processIndex, frameIndex int }
+	type pageFrameMatch struct { page *MemoryInvestigationPageSnapshot; frame *MemoryInvestigationFrameSnapshot }
+	activePages := make([]*MemoryInvestigationPageSnapshot, 0, len(s.pages))
+	pagesByURL := make(map[string][]*MemoryInvestigationPageSnapshot)
+	pagesByWindow := make(map[uint][]*MemoryInvestigationPageSnapshot)
+	for _, page := range s.pages {
+		if page == nil || page.Status != "active" { continue }
+		activePages = append(activePages, page)
+		pagesByURL[page.URL] = append(pagesByURL[page.URL], page)
+		pagesByWindow[page.WindowID] = append(pagesByWindow[page.WindowID], page)
+	}
+	originalFrames := make([][]MemoryInvestigationFrameAssociation, len(processes))
+	frameOwners := make(map[string][]frameOwner)
+	for processIndex := range processes {
+		process := &processes[processIndex]
+		originalFrames[processIndex] = append([]MemoryInvestigationFrameAssociation(nil), process.AssociatedFrames...)
+		process.AssociatedFrames = make([]MemoryInvestigationFrameAssociation, 0, len(originalFrames[processIndex]))
+		process.AssociatedPageIDs = nil
 		process.AssociatedPageMappingStatus = "unmapped"
-		pageMappingHasConfirmed, pageMappingHasCandidate, pageMappingAmbiguous := false, false, false
-		frames := append([]MemoryInvestigationFrameAssociation(nil), process.AssociatedFrames...)
-		process.AssociatedFrames = process.AssociatedFrames[:0]
-		seenPages := make(map[string]struct{})
-		for _, candidate := range process.WindowCandidates {
-			if candidate.WindowID == 0 { continue }
-			activePages := make([]*MemoryInvestigationPageSnapshot, 0, 1)
-			for _, page := range s.pages {
-				if page.WindowID == candidate.WindowID && page.Status == "active" {
-					activePages = append(activePages, page)
-				}
-			}
-			if len(activePages) > 1 { pageMappingAmbiguous = true }
-			if len(activePages) == 1 {
-				if candidate.WebViewInstanceID != "" { pageMappingHasConfirmed = true } else { pageMappingHasCandidate = true }
-			}
-			for _, page := range activePages {
-				if _, exists := seenPages[page.PageID]; !exists {
-					seenPages[page.PageID] = struct{}{}
-					process.AssociatedPageIDs = append(process.AssociatedPageIDs, page.PageID)
-				}
-			}
-			if candidate.WebViewInstanceID == "" {
-				for _, page := range activePages {
-					process.AssociatedFrames = append(process.AssociatedFrames, MemoryInvestigationFrameAssociation{
-						PageID: page.PageID, WindowID: candidate.WindowID,
-						FrameID: "top", Name: "top document", URL: page.URL,
-						MappingStatus: "window_scoped_candidate",
-					})
-					for _, frame := range page.Frames {
-						process.AssociatedFrames = append(process.AssociatedFrames, MemoryInvestigationFrameAssociation{
-							PageID: page.PageID, WindowID: candidate.WindowID,
-							FrameID: frame.FrameID, Name: frame.Name, URL: frame.URL,
-							MappingStatus: "window_scoped_candidate",
-						})
-					}
-				}
-			}
+		for frameIndex, frame := range originalFrames[processIndex] {
+			if frame.EnvironmentGroupID == "" || frame.WebViewFrameID == "" { continue }
+			key := frame.EnvironmentGroupID + "\x00" + frame.WebViewFrameID
+			frameOwners[key] = append(frameOwners[key], frameOwner{processIndex: processIndex, frameIndex: frameIndex})
 		}
-		for _, frame := range frames {
-			activePages := make([]*MemoryInvestigationPageSnapshot, 0, 1)
-			for _, page := range s.pages {
-				if page.WindowID == frame.WindowID && page.Status == "active" {
-					activePages = append(activePages, page)
-				}
-			}
-			if frame.WebViewFrameID == "" {
-				if len(activePages) == 1 {
-					frame.PageID = activePages[0].PageID
-					frame.MappingStatus = "page_confirmed_frame_id_unavailable"
-				} else if len(activePages) > 1 {
-					frame.MappingStatus = "ambiguous_page_match"
-				} else {
-					frame.MappingStatus = "webview_frame_id_unavailable"
-				}
-				process.AssociatedFrames = append(process.AssociatedFrames, frame)
+	}
+	uniqueFrame := func(groupID, frameID string) (frameOwner, bool, bool) {
+		owners := frameOwners[groupID+"\x00"+frameID]
+		if len(owners) == 0 { return frameOwner{}, false, false }
+		if len(owners) != 1 { return frameOwner{}, false, true }
+		return owners[0], true, false
+	}
+	mainPage := make(map[string]*MemoryInvestigationPageSnapshot)
+	mainAmbiguous := make(map[string]bool)
+	mainFrameWindows := make(map[string][]uint)
+	for _, group := range environmentGroups {
+		for _, window := range group.Windows {
+			if window.MainFrameID == "" { continue }
+			key := group.GroupID + "\x00" + window.MainFrameID
+			mainFrameWindows[key] = append(mainFrameWindows[key], window.WindowID)
+		}
+	}
+	for key, windowIDs := range mainFrameWindows {
+		unique := make(map[uint]struct{})
+		for _, windowID := range windowIDs { unique[windowID] = struct{}{} }
+		windowIDs = windowIDs[:0]
+		for windowID := range unique { windowIDs = append(windowIDs, windowID) }
+		mainFrameWindows[key] = windowIDs
+	}
+	for processIndex := range originalFrames {
+		for frameIndex := range originalFrames[processIndex] {
+			frame := &originalFrames[processIndex][frameIndex]
+			if frame.EnvironmentGroupID == "" || frame.WebViewFrameID == "" { continue }
+			key := frame.EnvironmentGroupID + "\x00" + frame.WebViewFrameID
+			if frame.Kind != "main_frame" && len(mainFrameWindows[key]) == 0 { continue }
+			if _, _, duplicate := uniqueFrame(frame.EnvironmentGroupID, frame.WebViewFrameID); duplicate {
+				mainAmbiguous[key] = true
+				frame.MappingStatus = "ambiguous_duplicate_frame_identity"
 				continue
 			}
-			matches := make([]struct {
-				page *MemoryInvestigationPageSnapshot
-				frame *MemoryInvestigationFrameSnapshot
-			}, 0, 1)
-			for _, page := range activePages {
-				if frame.Kind == "main_frame" {
-					if page.URL == frame.URL {
-						matches = append(matches, struct {
-							page *MemoryInvestigationPageSnapshot
-							frame *MemoryInvestigationFrameSnapshot
-						}{page: page})
-					}
-					continue
-				}
-				if frame.Kind != "iframe" { continue }
-				for frameIndex := range page.Frames {
-					pageFrame := &page.Frames[frameIndex]
-					if pageFrame.URL != frame.URL { continue }
-					if frame.Name != "" && pageFrame.Name != frame.Name { continue }
-					matches = append(matches, struct {
-						page *MemoryInvestigationPageSnapshot
-						frame *MemoryInvestigationFrameSnapshot
-					}{page: page, frame: pageFrame})
-				}
+			windowIDs := mainFrameWindows[key]
+			if len(windowIDs) > 1 {
+				mainAmbiguous[key] = true
+				frame.MappingStatus = "ambiguous_main_frame_window_match"
+				continue
 			}
-			if len(matches) == 1 {
-				frame.PageID = matches[0].page.PageID
-				if matches[0].frame != nil { frame.FrameID = matches[0].frame.FrameID }
-				frame.MappingStatus = "confirmed"
-				if _, exists := seenPages[frame.PageID]; !exists {
-					seenPages[frame.PageID] = struct{}{}
-					process.AssociatedPageIDs = append(process.AssociatedPageIDs, frame.PageID)
+			if len(windowIDs) == 1 {
+				matches := pagesByWindow[windowIDs[0]]
+				switch len(matches) {
+				case 1:
+					mainPage[key] = matches[0]
+					frame.PageID, frame.WindowID = matches[0].PageID, matches[0].WindowID
+					frame.MappingStatus = "main_frame_page_confirmed_by_frame_id"
+				case 0:
+					frame.MappingStatus = "main_frame_page_unmatched"
+				default:
+					mainAmbiguous[key] = true
+					frame.MappingStatus = "ambiguous_multiple_active_pages_in_window"
 				}
-			} else if len(matches) > 1 {
-				if len(activePages) == 1 {
-					frame.PageID = activePages[0].PageID
-					frame.MappingStatus = "page_confirmed_dom_frame_ambiguous"
-				} else {
-					frame.MappingStatus = "ambiguous_page_or_frame_match"
-				}
-			} else if len(activePages) == 1 {
-				frame.PageID = activePages[0].PageID
-				frame.MappingStatus = "page_confirmed_frame_unmatched"
-			} else if len(activePages) > 1 {
-				frame.MappingStatus = "ambiguous_page_match"
-			} else {
-				frame.MappingStatus = "webview_frame_confirmed_page_unmatched"
+				continue
 			}
-			process.AssociatedFrames = append(process.AssociatedFrames, frame)
+			if len(environmentGroups) > 0 {
+				frame.MappingStatus = "main_frame_page_unmatched"
+				continue
+			}
+			matches := pagesByURL[frame.URL]
+			switch len(matches) {
+			case 1:
+				mainPage[key] = matches[0]
+				frame.PageID, frame.WindowID = matches[0].PageID, matches[0].WindowID
+				frame.MappingStatus = "main_frame_page_url_fallback"
+			case 0:
+				frame.MappingStatus = "main_frame_page_unmatched"
+			default:
+				mainAmbiguous[key] = true
+				frame.MappingStatus = "ambiguous_main_frame_page_match"
+			}
 		}
+	}
+	for processIndex := range originalFrames {
+		for frameIndex := range originalFrames[processIndex] {
+			frame := originalFrames[processIndex][frameIndex]
+			if frame.Kind == "main_frame" || mainPage[frame.EnvironmentGroupID+"\x00"+frame.WebViewFrameID] != nil || mainAmbiguous[frame.EnvironmentGroupID+"\x00"+frame.WebViewFrameID] || len(mainFrameWindows[frame.EnvironmentGroupID+"\x00"+frame.WebViewFrameID]) > 0 {
+				processes[processIndex].AssociatedFrames = append(processes[processIndex].AssociatedFrames, frame)
+				continue
+			}
+			if frame.EnvironmentGroupID == "" || frame.WebViewFrameID == "" {
+				frame.MappingStatus = "frame_identity_unavailable"
+				processes[processIndex].AssociatedFrames = append(processes[processIndex].AssociatedFrames, frame)
+				continue
+			}
+			var page *MemoryInvestigationPageSnapshot
+			ambiguous := false
+			reachedMainFrame := false
+			parentID := frame.ParentWebViewFrameID
+			visited := make(map[string]struct{})
+			for depth := 0; parentID != "" && depth < 64; depth++ {
+				parentKey := frame.EnvironmentGroupID + "\x00" + parentID
+				if _, exists := visited[parentKey]; exists { ambiguous = true; break }
+				visited[parentKey] = struct{}{}
+				parentOwner, found, duplicate := uniqueFrame(frame.EnvironmentGroupID, parentID)
+				if duplicate { ambiguous = true; break }
+				if !found { break }
+				parent := originalFrames[parentOwner.processIndex][parentOwner.frameIndex]
+				if parent.Kind == "main_frame" || len(mainFrameWindows[parentKey]) > 0 {
+					reachedMainFrame = true
+					page = mainPage[parentKey]
+					ambiguous = ambiguous || mainAmbiguous[parentKey]
+					break
+				}
+				if parent.FrameInfoError != "" { break }
+				parentID = parent.ParentWebViewFrameID
+			}
+			if page == nil && !ambiguous && !reachedMainFrame && len(environmentGroups) == 0 && frame.Kind == "iframe" {
+				matches := make([]pageFrameMatch, 0, 1)
+				for _, candidatePage := range activePages {
+					for domFrameIndex := range candidatePage.Frames {
+						domFrame := &candidatePage.Frames[domFrameIndex]
+						if domFrame.URL != frame.URL { continue }
+						if frame.Name != "" && domFrame.Name != frame.Name { continue }
+						matches = append(matches, pageFrameMatch{page: candidatePage, frame: domFrame})
+					}
+				}
+				if len(matches) == 1 { page = matches[0].page } else if len(matches) > 1 { ambiguous = true }
+			}
+			if ambiguous {
+				frame.MappingStatus = "ambiguous_frame_parent_or_page"
+			} else if page == nil {
+				frame.MappingStatus = "webview_frame_confirmed_page_unmatched"
+			} else {
+				frame.PageID, frame.WindowID = page.PageID, page.WindowID
+				domMatches := make([]*MemoryInvestigationFrameSnapshot, 0, 1)
+				for domIndex := range page.Frames {
+					domFrame := &page.Frames[domIndex]
+					if domFrame.URL != frame.URL { continue }
+					if frame.Name != "" && domFrame.Name != frame.Name { continue }
+					domMatches = append(domMatches, domFrame)
+				}
+				switch len(domMatches) {
+				case 1:
+					frame.FrameID = domMatches[0].FrameID
+					frame.MappingStatus = "confirmed"
+				case 0:
+					frame.MappingStatus = "page_confirmed_frame_unmatched"
+				default:
+					frame.MappingStatus = "page_confirmed_dom_frame_ambiguous"
+				}
+			}
+			processes[processIndex].AssociatedFrames = append(processes[processIndex].AssociatedFrames, frame)
+		}
+	}
+	for processIndex := range processes {
+		process := &processes[processIndex]
+		pageSet := make(map[string]struct{})
+		hasAmbiguous, hasMappedFrame := false, false
+		for _, frame := range process.AssociatedFrames {
+			if strings.Contains(frame.MappingStatus, "ambiguous") { hasAmbiguous = true }
+			if frame.PageID != "" {
+				pageSet[frame.PageID] = struct{}{}
+				hasMappedFrame = true
+			}
+		}
+		for pageID := range pageSet { process.AssociatedPageIDs = append(process.AssociatedPageIDs, pageID) }
 		sort.Strings(process.AssociatedPageIDs)
 		switch {
-		case pageMappingAmbiguous:
-			process.AssociatedPageMappingStatus = "ambiguous"
-		case len(process.AssociatedPageIDs) > 1:
+		case len(pageSet) > 1:
 			process.AssociatedPageMappingStatus = "shared"
-		case pageMappingHasConfirmed:
+		case len(pageSet) == 1 && !hasAmbiguous:
 			process.AssociatedPageMappingStatus = "confirmed"
-		case pageMappingHasCandidate:
+		case hasAmbiguous:
+			process.AssociatedPageMappingStatus = "ambiguous"
+		case len(process.WindowCandidates) == 1:
 			process.AssociatedPageMappingStatus = "candidate"
+		}
+		switch {
+		case len(pageSet) > 1:
+			process.MappingStatus = "shared"
+		case hasMappedFrame && !hasAmbiguous:
+			process.MappingStatus = "confirmed"
+		case hasAmbiguous:
+			process.MappingStatus = "ambiguous"
+		case len(process.AssociatedFrames) > 0:
+			process.MappingStatus = "frame_unmapped"
+		case process.ProcessType != "renderer" && memoryInvestigationContainsString(process.WebView2MappingSources, "ICoreWebView2Environment13.GetProcessExtendedInfos"):
+			process.MappingStatus = "process_only"
+		case memoryInvestigationContainsString(process.WebView2MappingSources, "ICoreWebView2Environment13.GetProcessExtendedInfos"):
+			process.MappingStatus = "frame_unmapped"
+		case len(process.WebView2MappingSources) > 0 && memoryInvestigationContainsString(process.WebView2MappingSources, "ICoreWebView2Environment8.GetProcessInfos"):
+			process.MappingStatus = "user_data_folder_only"
+		case len(process.WindowCandidates) > 1:
+			process.MappingStatus = "ambiguous"
+		case len(process.WindowCandidates) == 1:
+			process.MappingStatus = "candidate"
+		default:
+			process.MappingStatus = "unmapped"
 		}
 	}
 }
 
+func memoryInvestigationContainsString(values []string, target string) bool {
+	for _, value := range values { if value == target { return true } }
+	return false
+}
 
 func (s *MemoryInvestigationService) applyProcessTrendsLocked(processes []MemoryInvestigationProcess, sampledAt time.Time) {
 	for i := range processes {
@@ -583,9 +767,9 @@ func (s *MemoryInvestigationService) GetSnapshot() MemoryInvestigationSnapshot {
 	s.mu.Unlock()
 	if needInitialSample {
 		s.sampleMu.Lock()
-		processes, err := collectMemoryInvestigationProcesses(app, time.Now())
+		processes, environmentGroups, err := collectMemoryInvestigationProcesses(app, time.Now())
 		s.mu.Lock()
-		if err != nil { s.lastError = err.Error(); s.hasSnapshot = false } else { sampledAt := time.Now(); s.applyPageWindowAssociationsLocked(processes); s.applyProcessTrendsLocked(processes, sampledAt); s.latest = processes; s.lastSampleAt = sampledAt; s.hasSnapshot = true }
+		if err != nil { s.lastError = err.Error(); s.hasSnapshot = false } else { sampledAt := time.Now(); s.applyPageWindowAssociationsLocked(processes, environmentGroups); s.applyProcessTrendsLocked(processes, sampledAt); s.latest = processes; s.latestEnvironmentGroups = copyMemoryInvestigationEnvironmentGroups(environmentGroups); s.lastSampleAt = sampledAt; s.hasSnapshot = true }
 		s.mu.Unlock()
 		s.sampleMu.Unlock()
 	}
@@ -594,7 +778,7 @@ func (s *MemoryInvestigationService) GetSnapshot() MemoryInvestigationSnapshot {
 	snapshot := MemoryInvestigationSnapshot{
 		State: s.state, SessionID: s.sessionID, StartedAt: s.startedAt, LastSampleAt: s.lastSampleAt,
 		SampleIntervalSeconds: 2, SampleCount: s.sampleCount, OutputPath: s.outputPath, LastError: s.lastError,
-		Processes: copyMemoryInvestigationProcesses(s.latest),
+		Processes: copyMemoryInvestigationProcesses(s.latest), EnvironmentGroups: copyMemoryInvestigationEnvironmentGroups(s.latestEnvironmentGroups),
 		Pages: s.copyMemoryPagesLocked(), Operations: s.copyMemoryOperationsLocked(), OperationEventsDropped: s.droppedOperationEvents,
 	}
 	if !s.startedAt.IsZero() {
@@ -603,13 +787,22 @@ func (s *MemoryInvestigationService) GetSnapshot() MemoryInvestigationSnapshot {
 		snapshot.DurationSeconds = int64(end.Sub(s.startedAt).Seconds())
 	}
 	snapshot.PageCount, snapshot.OperationCount = len(snapshot.Pages), len(snapshot.Operations)
+	groupIDs := make(map[string]struct{})
+	for _, group := range snapshot.EnvironmentGroups { if strings.HasPrefix(group.GroupID, "udf:") { groupIDs[group.GroupID] = struct{}{} } }
+	snapshot.EnvironmentGroupCount = len(groupIDs)
 	for _, process := range s.latest {
 		snapshot.ProcessCount++
 		if process.ProcessType == "renderer" { snapshot.RendererCount++ }
 		if process.MappingStatus == "candidate" || process.MappingStatus == "ambiguous" { snapshot.MappedCandidateCount++ }
 		if process.MappingStatus == "confirmed" { snapshot.ConfirmedMappingCount++ }
 		if process.MappingStatus == "shared" { snapshot.SharedMappingCount++ }
-		if process.MappingStatus == "unmapped" || process.MappingStatus == "mapping_error" { snapshot.UnmappedCount++ }
+		if process.MappingStatus == "unmapped" || process.MappingStatus == "mapping_error" || process.MappingStatus == "frame_unmapped" { snapshot.UnmappedCount++ }
+		if process.MappingStatus == "user_data_folder_only" { snapshot.UserDataFolderOnlyCount++ }
+		for _, frame := range process.AssociatedFrames {
+			if frame.PageID != "" { snapshot.FrameMappedCount++ } else { snapshot.FrameUnmappedCount++ }
+			if strings.Contains(frame.MappingStatus, "ambiguous") { snapshot.AmbiguousFrameMappingCount++ }
+		}
+		for _, groupID := range process.WebView2EnvironmentGroups { if groupID != "" { snapshot.EnvironmentGroupCount++ } }
 	}
 	if info, err := os.Stat(s.outputPath); err == nil { snapshot.OutputBytes = info.Size() }
 	return snapshot
@@ -619,4 +812,26 @@ func newMemoryInvestigationSessionID() (string, error) {
 	var raw [8]byte
 	if _, err := rand.Read(raw[:]); err != nil { return "", fmt.Errorf("create memory investigation session ID: %w", err) }
 	return hex.EncodeToString(raw[:]), nil
+}
+
+func copyMemoryInvestigationProcesses(values []MemoryInvestigationProcess) []MemoryInvestigationProcess {
+	result := make([]MemoryInvestigationProcess, len(values))
+	for i := range values {
+		result[i] = values[i]
+		result[i].WindowCandidates = append([]MemoryInvestigationWindowCandidate(nil), values[i].WindowCandidates...)
+		result[i].AssociatedPageIDs = append([]string(nil), values[i].AssociatedPageIDs...)
+		result[i].AssociatedFrames = append([]MemoryInvestigationFrameAssociation(nil), values[i].AssociatedFrames...)
+		result[i].WebView2EnvironmentGroups = append([]string(nil), values[i].WebView2EnvironmentGroups...)
+		result[i].WebView2MappingSources = append([]string(nil), values[i].WebView2MappingSources...)
+	}
+	return result
+}
+
+func copyMemoryInvestigationEnvironmentGroups(values []MemoryInvestigationEnvironmentEvidence) []MemoryInvestigationEnvironmentEvidence {
+	result := make([]MemoryInvestigationEnvironmentEvidence, len(values))
+	for i := range values {
+		result[i] = values[i]
+		result[i].Windows = append([]MemoryInvestigationEnvironmentWindow(nil), values[i].Windows...)
+	}
+	return result
 }

@@ -19,10 +19,25 @@ type OperationSnapshot = {
   last_request_url?: string; last_request_method?: string; last_status_code: number
   last_response_bytes: number; last_response_bytes_known: boolean
 }
-type Snapshot = Awaited<ReturnType<typeof MemoryInvestigationService.GetSnapshot>> & {
-  pages: PageSnapshot[]; operations: OperationSnapshot[]; page_count: number; operation_count: number; operation_events_dropped: number
+type EnvironmentGroup = {
+  group_id: string; status: string; mapping_source?: string; error?: string
+  windows: { window_name: string; window_id: number; webview_instance_id: string; main_frame_id?: string; main_frame_id_error?: string }[]
 }
-type Process = Snapshot['processes'][number]
+type BaseSnapshot = Awaited<ReturnType<typeof MemoryInvestigationService.GetSnapshot>>
+type BaseProcess = BaseSnapshot['processes'][number]
+type Process = BaseProcess & {
+  webview2_environment_groups?: string[]
+  webview2_mapping_sources?: string[]
+  associated_frames?: (NonNullable<BaseProcess['associated_frames']>[number] & {
+    environment_group_id?: string; mapping_source?: string; frame_info_error?: string
+  })[]
+}
+type Snapshot = BaseSnapshot & {
+  processes: Process[]; pages: PageSnapshot[]; operations: OperationSnapshot[]; environment_groups: EnvironmentGroup[]
+  page_count: number; operation_count: number; operation_events_dropped: number
+  frame_mapped_count: number; frame_unmapped_count: number; ambiguous_frame_mapping_count: number
+  user_data_folder_only_count: number; environment_group_count: number
+}
 
 const snapshot = ref<Snapshot | null>(null)
 const refreshing = ref(false)
@@ -70,31 +85,57 @@ function processTypeLabel(type: string) {
   return ({ browser: 'Browser', renderer: 'Renderer', gpu: 'GPU', utility: 'Utility', crashpad: 'Crashpad', other: '其他子进程', unknown: '未知' } as Record<string, string>)[type] ?? type
 }
 function mappingLabel(status: string) {
-  return ({ confirmed: 'WebView2 已确认', shared: '跨实例共享', candidate: '单窗口候选', ambiguous: '多个窗口候选', unmapped: '未映射' } as Record<string, string>)[status] ?? status
+  return ({
+    confirmed: 'PID → Frame → 页面已确认',
+    shared: 'Renderer 跨页面共享',
+    candidate: 'HWND 窗口候选',
+    ambiguous: '映射存在歧义',
+    frame_unmapped: 'Frame 已取得，页面未匹配',
+    user_data_folder_only: '仅用户数据目录级 PID',
+    process_only: '非 Renderer 进程，无 Frame 归属要求',
+    mapping_error: '映射接口错误',
+    unmapped: '未映射',
+  } as Record<string, string>)[status] ?? status
+}
+function environmentGroupStatusLabel(status: string) {
+  return ({
+    pending: '等待查询', frame_info_available: 'Frame 信息已取得', partial_frame_info: 'Frame 信息部分取得',
+    user_data_folder_only: '仅取得目录级进程集合', error: '接口查询失败',
+    environment_unavailable: '窗口环境不可用', user_data_folder_unavailable: '用户数据目录不可识别',
+  } as Record<string, string>)[status] ?? status
 }
 function pageMappingLabel(status?: string) {
   return ({ confirmed: '窗口 / 页面唯一对应', candidate: '仅 HWND 窗口候选', shared: '多个页面 / 窗口共享', ambiguous: '页面映射有歧义', unmapped: '未映射', failed: '窗口上下文未取得' } as Record<string, string>)[status ?? ''] ?? status ?? '未映射'
 }
 function mappingTagType(status: string) {
-  return status === 'confirmed' ? 'success' : status === 'shared' || status === 'candidate' ? 'warning' : status === 'ambiguous' ? 'danger' : 'info'
+  return status === 'confirmed' ? 'success'
+    : status === 'shared' || status === 'candidate' || status === 'frame_unmapped' || status === 'user_data_folder_only' ? 'warning'
+      : status === 'ambiguous' || status === 'mapping_error' ? 'danger' : 'info'
 }
 function frameMappingLabel(status: string) {
   return ({
     confirmed: 'PID → WebView Frame → 页面 / iframe 已确认',
-    ambiguous_page_or_frame_match: '页面 / iframe 匹配存在歧义',
+    main_frame_page_confirmed_by_frame_id: '主 FrameID 精确匹配窗口 / 页面',
+    main_frame_page_url_fallback: '主 Frame URL 唯一匹配页面（回退）',
+    ambiguous_main_frame_window_match: '同一主 FrameID 对应多个窗口',
+    ambiguous_multiple_active_pages_in_window: '同一窗口存在多个活动页面',
+    main_frame_page_confirmed: '主 Frame URL 唯一匹配页面',
+    main_frame_page_unmatched: '主 Frame 页面未匹配',
+    ambiguous_main_frame_page_match: '相同 URL 对应多个窗口 / 页面',
+    ambiguous_duplicate_frame_identity: '同一 FrameID 出现在多个 PID',
+    ambiguous_frame_parent_or_page: '父 Frame 链或页面匹配存在歧义',
     webview_frame_confirmed_page_unmatched: 'PID → WebView Frame 已确认，页面未匹配',
-    webview_frame_id_unavailable: 'WebView FrameID 不可用',
-    page_confirmed_frame_id_unavailable: '页面已确认，FrameID 不可用',
+    frame_identity_unavailable: 'FrameID 不可用，不能建立关联',
     page_confirmed_frame_unmatched: '页面已确认，DOM iframe 未匹配',
     page_confirmed_dom_frame_ambiguous: '页面已确认，但 DOM iframe 匹配歧义',
-    ambiguous_page_match: '多个活动页面，无法确定所属页面',
     webview_frame_confirmed: 'WebView Frame 已确认，等待页面匹配',
-    window_scoped_candidate: '仅窗口级候选，非精确 Frame 归属',
   } as Record<string, string>)[status] ?? status
 }
 function mappingFrames(row: Process) {
   return row.associated_frames?.map(frame => [
-    'WindowID=' + (frame.window_id ?? '—'),
+    '用户数据目录组=' + (frame.environment_group_id || '—'),
+    '来源=' + (frame.mapping_source || '—'),
+    'WindowID=' + (frame.window_id ?? '未确认'),
     'WebView FrameID=' + (frame.webview_frame_id || '—'),
     'Parent=' + (frame.parent_webview_frame_id || '—'),
     frame.kind || 'frame kind unknown',
@@ -102,6 +143,7 @@ function mappingFrames(row: Process) {
     frame.url || '(no URL)',
     'Page=' + (frame.page_id || 'unmatched'),
     'Page Frame=' + (frame.frame_id || '—'),
+    frame.frame_info_error ? 'FrameInfoError=' + frame.frame_info_error : '',
     frameMappingLabel(frame.mapping_status),
   ].join(' · ')).join(String.fromCharCode(10)) || 'WebView2 未返回关联 Frame 信息'
 }
@@ -184,11 +226,9 @@ async function sampleNow() {
 }
 function mappingCandidates(row: Process) {
   return row.window_candidates?.map(item => {
-    const source = item.webview_instance_id
-      ? 'WebView2=' + item.webview_instance_id + ' · WindowID=' + item.window_id + ' · HWND=' + item.hwnd + ' · Kind=' + (item.process_kind || 'unknown') + ' · API=' + (item.mapping_source || 'unknown')
-      : '窗口候选=' + item.window_name + ' · HWND=' + item.hwnd + ' · 子窗口类=' + (item.child_class || '未知') + ' (' + (item.child_hwnd || '无') + ')'
+    const source = '窗口候选=' + item.window_name + ' · WindowID=' + item.window_id + ' · HWND=' + item.hwnd + ' · 子窗口类=' + (item.child_class || '未知') + ' (' + (item.child_hwnd || '无') + ')'
     return source + String.fromCharCode(10) + item.evidence
-  }).join(String.fromCharCode(10)) || '没有取得 WebView2 官方进程集合或 HWND 候选证据'
+  }).join(String.fromCharCode(10)) || '没有取得 HWND 子窗口 PID 候选证据；不会用用户数据目录进程集合冒充窗口映射'
 }
 
 onMounted(() => {
@@ -207,7 +247,7 @@ onUnmounted(() => {
       <div>
         <p class="eyebrow">WEBVIEW2 MEMORY INVESTIGATION</p>
         <h2>内存调查</h2>
-        <p class="muted">逐个采集所属 WebView2 子进程的 Private Bytes，保存 PID 生命周期与窗口映射证据。切换页面不会中断后台采集。</p>
+        <p class="muted">逐个采集 WebView2 子进程 Private Bytes；按用户数据目录分组采集 PID / Frame，并只在页面 URL 与父 Frame 链证据唯一时确认页面归属。切换页面不会中断后台采集。</p>
       </div>
       <div class="actions">
         <el-tag :type="stateType" effect="dark">{{ stateLabel }}</el-tag>
@@ -221,7 +261,7 @@ onUnmounted(() => {
 
     <el-alert
       title="当前映射状态说明"
-      description="窗口关联目前仍是 Win32 子 HWND 的候选证据，尚非 WebView2 官方 ProcessInfos 确认。页面 Heap / DOM 与操作追踪已覆盖工作台主窗口各路由及场景渲染页；主窗口会自动登记间隔 ≥250 ms 的 setInterval 回调并记录调用位置。Private Bytes 仍是进程级数据，不能直接分摊给页面或操作。"
+      description="WebView2 进程集合属于用户数据目录级别，不是单窗口列表；同一 Renderer 可以同时承载多个 WebView2 实例中的 Frame。现在每个用户数据目录只查询一次 Environment13，再用主 Frame URL 与 ParentFrameID 链关联页面。相同 URL 对应多个窗口时保持歧义，不会强行分配。Environment8 回退结果只标记为目录级 PID，不作为页面或窗口确认。"
       type="warning"
       :closable="false"
       show-icon
@@ -232,8 +272,29 @@ onUnmounted(() => {
       <el-card shadow="never" class="metric-card"><span>WebView2 子进程</span><strong>{{ snapshot?.process_count ?? 0 }}</strong><small>逐 PID 独立记录</small></el-card>
       <el-card shadow="never" class="metric-card"><span>Renderer</span><strong>{{ snapshot?.renderer_count ?? 0 }}</strong><small>由命令行 --type=renderer 识别</small></el-card>
       <el-card shadow="never" class="metric-card"><span>持续增长候选</span><strong>{{ growthCandidates.length }}</strong><small>至少 10 个样本、窗口净增 ≥ 5 MB 且 80% 采样步为正增长</small></el-card>
-      <el-card shadow="never" class="metric-card"><span>窗口映射已确认</span><strong>{{ snapshot?.confirmed_mapping_count ?? 0 }}</strong><small>候选 {{ snapshot?.mapped_candidate_count ?? 0 }} · 共享 {{ snapshot?.shared_mapping_count ?? 0 }} · 未映射 {{ snapshot?.unmapped_count ?? 0 }}</small></el-card>
+      <el-card shadow="never" class="metric-card"><span>用户数据目录组</span><strong>{{ snapshot?.environment_group_count ?? 0 }}</strong><small>相同目录只查询一次</small></el-card>
+      <el-card shadow="never" class="metric-card"><span>Frame → 页面已确认</span><strong>{{ snapshot?.frame_mapped_count ?? 0 }}</strong><small>Frame 级别的唯一页面关联</small></el-card>
+      <el-card shadow="never" class="metric-card"><span>Frame 未匹配</span><strong>{{ snapshot?.frame_unmapped_count ?? 0 }}</strong><small>歧义 {{ snapshot?.ambiguous_frame_mapping_count ?? 0 }}</small></el-card>
+      <el-card shadow="never" class="metric-card"><span>仅目录级 PID</span><strong>{{ snapshot?.user_data_folder_only_count ?? 0 }}</strong><small>Environment8 回退，不能映射到窗口</small></el-card>
+      <el-card shadow="never" class="metric-card"><span>窗口映射统计</span><strong>{{ snapshot?.confirmed_mapping_count ?? 0 }}</strong><small>候选 {{ snapshot?.mapped_candidate_count ?? 0 }} · 共享 {{ snapshot?.shared_mapping_count ?? 0 }} · 未映射 {{ snapshot?.unmapped_count ?? 0 }}</small></el-card>
     </div>
+
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-heading">
+          <strong>WebView2 用户数据目录 / 环境证据</strong>
+          <span class="muted">{{ snapshot?.environment_groups?.length ?? 0 }} 个环境分组</span>
+        </div>
+      </template>
+      <el-table :data="snapshot?.environment_groups ?? []" size="small" row-key="group_id" empty-text="尚未取得 WebView2 Environment 证据">
+        <el-table-column prop="group_id" label="用户数据目录组 ID（哈希）" min-width="190" />
+        <el-table-column label="查询状态" width="175"><template #default="{ row }"><el-tag :type="row.status === 'frame_info_available' ? 'success' : row.status === 'user_data_folder_only' || row.status === 'partial_frame_info' ? 'warning' : 'danger'" size="small">{{ environmentGroupStatusLabel(row.status) }}</el-tag></template></el-table-column>
+        <el-table-column prop="mapping_source" label="数据来源" min-width="260" />
+        <el-table-column label="所属窗口实例" min-width="230"><template #default="{ row }">{{ row.windows?.map(item => item.window_name + ' / ' + item.webview_instance_id + ' / MainFrameID=' + (item.main_frame_id || item.main_frame_id_error || '未取得')).join('、') || '未知窗口' }}</template></el-table-column>
+        <el-table-column label="错误 / 限制" min-width="300"><template #default="{ row }">{{ row.error || '—' }}</template></el-table-column>
+      </el-table>
+      <p class="hint">目录组 ID 是用户数据目录路径的 SHA-256 截断值，不保存原始路径。每个窗口通过 ICoreWebView2_20.GetFrameId 取得自己的主 FrameID，再与 Environment13 返回的 Renderer FrameID 精确关联；同一 Renderer 可映射到多个页面。Environment8 回退只保留目录级进程成员证据。</p>
+    </el-card>
 
     <el-card shadow="never">
       <template #header>
@@ -308,7 +369,7 @@ onUnmounted(() => {
               <div><b>进程启动时间</b><span>{{ row.start_time ? new Date(row.start_time).toLocaleString() : '读取失败' }}</span></div>
               <div><b>进程实例键</b><span>{{ row.process_key }}</span></div>
               <div><b>命令行</b><span class="break">{{ row.command_line || row.command_line_error || '未取得' }}</span></div>
-              <div><b>WebView2 实例 / 窗口证据</b><span class="break">{{ mappingCandidates(row) }}</span></div><div><b>Renderer → WebView2 Frame → 页面 / iframe</b><span class="break">{{ mappingFrames(row) }}</span></div><div v-if="row.mapping_error"><b>映射接口状态</b><span class="break error-text">{{ row.mapping_error }}</span></div><div><b>关联页面实例</b><span class="break">{{ row.associated_page_ids?.join('、') || '暂无关联页面' }} · {{ pageMappingLabel(row.associated_page_mapping_status) }}</span></div>
+              <div><b>用户数据目录组</b><span class="break">{{ row.webview2_environment_groups?.join('、') || '未取得' }} · API={{ row.webview2_mapping_sources?.join('、') || '未取得' }}</span></div><div><b>HWND 窗口候选证据（非确认）</b><span class="break">{{ mappingCandidates(row) }}</span></div><div><b>Renderer → WebView2 Frame → 页面 / iframe</b><span class="break">{{ mappingFrames(row) }}</span></div><div v-if="row.mapping_error"><b>映射接口状态</b><span class="break error-text">{{ row.mapping_error }}</span></div><div><b>关联页面实例</b><span class="break">{{ row.associated_page_ids?.join('、') || '暂无关联页面' }} · {{ pageMappingLabel(row.associated_page_mapping_status) }}</span></div>
               <div v-if="row.memory_error"><b>Private Bytes 采集错误</b><span class="error-text">{{ row.memory_error }}</span></div>
               <div v-if="row.image_path_error"><b>映像路径读取错误</b><span class="error-text">{{ row.image_path_error }}</span></div>
               <div v-if="row.start_time_error"><b>启动时间读取错误</b><span class="error-text">{{ row.start_time_error }}</span></div>

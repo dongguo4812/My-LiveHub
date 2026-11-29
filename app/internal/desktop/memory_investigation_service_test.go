@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"os"
 	"strconv"
 	"strings"
@@ -223,12 +224,12 @@ func TestMemoryInvestigationMapsWebViewFrameToUniquePageFrame(t *testing.T) {
 			WindowName: "main", WindowID: 7, WebViewInstanceID: "main:7",
 		}},
 		AssociatedFrames: []MemoryInvestigationFrameAssociation{{
-			WindowID: 7, WebViewFrameID: "9001", Name: "chat",
+			EnvironmentGroupID: "udf:test", WebViewFrameID: "9001", Name: "chat",
 			URL: "https://example.test/chat", Kind: "iframe",
 			MappingStatus: "webview_frame_confirmed",
 		}},
 	}}
-	service.applyPageWindowAssociationsLocked(processes)
+	service.applyPageWindowAssociationsLocked(processes, nil)
 	if processes[0].AssociatedPageMappingStatus != "confirmed" {
 		t.Fatalf("expected page mapping confirmed, got %q", processes[0].AssociatedPageMappingStatus)
 	}
@@ -267,8 +268,8 @@ func TestMemoryInvestigationDoesNotGuessWhenPageFrameMatchIsAmbiguous(t *testing
 			MappingStatus: "webview_frame_confirmed",
 		}},
 	}}
-	service.applyPageWindowAssociationsLocked(processes)
-	if got := processes[0].AssociatedFrames[0].MappingStatus; got != "ambiguous_page_or_frame_match" {
+	service.applyPageWindowAssociationsLocked(processes, nil)
+	if got := processes[0].AssociatedFrames[0].MappingStatus; got != "ambiguous_frame_parent_or_page" {
 		t.Fatalf("expected ambiguous frame mapping, got %q", got)
 	}
 	if processes[0].AssociatedFrames[0].PageID != "" || processes[0].AssociatedFrames[0].FrameID != "" {
@@ -291,17 +292,142 @@ func TestMemoryInvestigationKeepsPageAssociationWhenNestedFrameIsNotInTopDocumen
 			WindowName: "main", WindowID: 7, WebViewInstanceID: "main:7",
 		}},
 		AssociatedFrames: []MemoryInvestigationFrameAssociation{{
-			WindowID: 7, WebViewFrameID: "9002", ParentWebViewFrameID: "9001",
+			EnvironmentGroupID: "udf:test", WebViewFrameID: "9001", URL: "https://example.test/", Kind: "main_frame",
+			MappingStatus: "webview_frame_confirmed",
+		}, {
+			EnvironmentGroupID: "udf:test", WebViewFrameID: "9002", ParentWebViewFrameID: "9001",
 			Name: "nested", URL: "https://example.test/nested", Kind: "iframe",
 			MappingStatus: "webview_frame_confirmed",
 		}},
 	}}
-	service.applyPageWindowAssociationsLocked(processes)
-	frame := processes[0].AssociatedFrames[0]
+	service.applyPageWindowAssociationsLocked(processes, nil)
+	frame := processes[0].AssociatedFrames[1]
 	if frame.PageID != "page-1" || frame.FrameID != "" {
 		t.Fatalf("expected page-only association without a guessed DOM frame ID, got %+v", frame)
 	}
 	if frame.MappingStatus != "page_confirmed_frame_unmatched" {
 		t.Fatalf("expected explicit page-only mapping status, got %q", frame.MappingStatus)
+	}
+}
+
+
+func TestMemoryInvestigationUsesPerWindowMainFrameIDForIdenticalURLs(t *testing.T) {
+	service := &MemoryInvestigationService{pages: map[string]*MemoryInvestigationPageSnapshot{
+		"page-a": {PageID: "page-a", WindowID: 7, Status: "active", URL: "https://example.test/"},
+		"page-b": {PageID: "page-b", WindowID: 8, Status: "active", URL: "https://example.test/"},
+	}}
+	environmentGroups := []MemoryInvestigationEnvironmentEvidence{{
+		GroupID: "udf:shared", Status: "frame_info_available",
+		Windows: []MemoryInvestigationEnvironmentWindow{
+			{WindowName: "main", WindowID: 7, MainFrameID: "700"},
+			{WindowName: "scene", WindowID: 8, MainFrameID: "800"},
+		},
+	}}
+	processes := []MemoryInvestigationProcess{{PID: 2301, AssociatedFrames: []MemoryInvestigationFrameAssociation{
+		{EnvironmentGroupID: "udf:shared", WebViewFrameID: "700", Kind: "main_frame", URL: "https://example.test/"},
+		{EnvironmentGroupID: "udf:shared", WebViewFrameID: "800", Kind: "main_frame", URL: "https://example.test/"},
+	}}}
+	service.applyPageWindowAssociationsLocked(processes, environmentGroups)
+	if processes[0].MappingStatus != "shared" {
+		t.Fatalf("same-URL windows served by one Renderer should be marked shared after exact FrameID mapping: %+v", processes[0])
+	}
+	if len(processes[0].AssociatedPageIDs) != 2 || processes[0].AssociatedPageIDs[0] != "page-a" || processes[0].AssociatedPageIDs[1] != "page-b" {
+		t.Fatalf("expected exact per-window main-frame mapping despite duplicate URLs, got %#v", processes[0].AssociatedPageIDs)
+	}
+	for _, frame := range processes[0].AssociatedFrames {
+		if frame.MappingStatus != "main_frame_page_confirmed_by_frame_id" || frame.PageID == "" || frame.WindowID == 0 {
+			t.Fatalf("main frame was not mapped by its exact WebView2 FrameID: %+v", frame)
+		}
+	}
+}
+
+
+func TestMemoryInvestigationDoesNotAssignSharedURLToOneOfMultipleWindows(t *testing.T) {
+	service := &MemoryInvestigationService{pages: map[string]*MemoryInvestigationPageSnapshot{
+		"page-a": {PageID: "page-a", WindowID: 7, Status: "active", URL: "https://example.test/"},
+		"page-b": {PageID: "page-b", WindowID: 8, Status: "active", URL: "https://example.test/"},
+	}}
+	processes := []MemoryInvestigationProcess{{PID: 2001, AssociatedFrames: []MemoryInvestigationFrameAssociation{{
+		EnvironmentGroupID: "udf:shared", WebViewFrameID: "100", Kind: "main_frame", URL: "https://example.test/",
+	}}}}
+	service.applyPageWindowAssociationsLocked(processes, nil)
+	frame := processes[0].AssociatedFrames[0]
+	if frame.PageID != "" || frame.WindowID != 0 || frame.MappingStatus != "ambiguous_main_frame_page_match" {
+		t.Fatalf("same-URL windows without per-window FrameID evidence must remain ambiguous: %+v", frame)
+	}
+}
+
+func TestMemoryInvestigationMarksRendererSharedAcrossDistinctPages(t *testing.T) {
+	service := &MemoryInvestigationService{pages: map[string]*MemoryInvestigationPageSnapshot{
+		"page-a": {PageID: "page-a", WindowID: 7, Status: "active", URL: "https://example.test/a"},
+		"page-b": {PageID: "page-b", WindowID: 8, Status: "active", URL: "https://example.test/b"},
+	}}
+	processes := []MemoryInvestigationProcess{{PID: 2002, AssociatedFrames: []MemoryInvestigationFrameAssociation{
+		{EnvironmentGroupID: "udf:shared", WebViewFrameID: "101", Kind: "main_frame", URL: "https://example.test/a"},
+		{EnvironmentGroupID: "udf:shared", WebViewFrameID: "102", Kind: "main_frame", URL: "https://example.test/b"},
+	}}}
+	service.applyPageWindowAssociationsLocked(processes, nil)
+	if processes[0].MappingStatus != "shared" || processes[0].AssociatedPageMappingStatus != "shared" {
+		t.Fatalf("one renderer serving multiple pages must be marked shared: %+v", processes[0])
+	}
+	if len(processes[0].AssociatedPageIDs) != 2 || processes[0].AssociatedPageIDs[0] != "page-a" || processes[0].AssociatedPageIDs[1] != "page-b" {
+		t.Fatalf("expected both page associations to be retained: %#v", processes[0].AssociatedPageIDs)
+	}
+}
+
+func TestMemoryInvestigationFrameIDsAreScopedToUserDataFolderGroup(t *testing.T) {
+	service := &MemoryInvestigationService{pages: map[string]*MemoryInvestigationPageSnapshot{
+		"page-a": {PageID: "page-a", WindowID: 7, Status: "active", URL: "https://example.test/a"},
+		"page-b": {PageID: "page-b", WindowID: 8, Status: "active", URL: "https://example.test/b"},
+	}}
+	processes := []MemoryInvestigationProcess{
+		{PID: 2101, AssociatedFrames: []MemoryInvestigationFrameAssociation{{EnvironmentGroupID: "udf:a", WebViewFrameID: "1", Kind: "main_frame", URL: "https://example.test/a"}}},
+		{PID: 2102, AssociatedFrames: []MemoryInvestigationFrameAssociation{{EnvironmentGroupID: "udf:b", WebViewFrameID: "1", Kind: "main_frame", URL: "https://example.test/b"}}},
+	}
+	service.applyPageWindowAssociationsLocked(processes, nil)
+	if processes[0].AssociatedFrames[0].PageID != "page-a" || processes[1].AssociatedFrames[0].PageID != "page-b" {
+		t.Fatalf("frame IDs from different user-data-folder groups were mixed: %#v", processes)
+	}
+}
+
+func TestMemoryInvestigationDuplicateFrameIdentityAcrossPIDsIsAmbiguous(t *testing.T) {
+	service := &MemoryInvestigationService{pages: map[string]*MemoryInvestigationPageSnapshot{
+		"page-a": {PageID: "page-a", WindowID: 7, Status: "active", URL: "https://example.test/"},
+	}}
+	processes := []MemoryInvestigationProcess{
+		{PID: 2201, AssociatedFrames: []MemoryInvestigationFrameAssociation{{EnvironmentGroupID: "udf:a", WebViewFrameID: "77", Kind: "main_frame", URL: "https://example.test/"}}},
+		{PID: 2202, AssociatedFrames: []MemoryInvestigationFrameAssociation{{EnvironmentGroupID: "udf:a", WebViewFrameID: "77", Kind: "main_frame", URL: "https://example.test/"}}},
+	}
+	service.applyPageWindowAssociationsLocked(processes, nil)
+	for _, process := range processes {
+		if process.MappingStatus != "ambiguous" || process.AssociatedFrames[0].PageID != "" {
+			t.Fatalf("duplicate frame identity must not be assigned to either PID: %+v", process)
+		}
+	}
+}
+
+func TestMemoryInvestigationJSONPreservesRawMappingEvidence(t *testing.T) {
+	record := memoryInvestigationRecord{
+		RecordType: "process_sample",
+		EnvironmentGroups: []MemoryInvestigationEnvironmentEvidence{{
+			GroupID: "udf:abc", Status: "frame_info_available",
+			MappingSource: "ICoreWebView2Environment13.GetProcessExtendedInfos",
+			Windows: []MemoryInvestigationEnvironmentWindow{{
+				WindowName: "scene", WindowID: 8, WebViewInstanceID: "scene:8", MainFrameID: "9000",
+			}},
+		}},
+		Processes: []MemoryInvestigationProcess{{
+			PID: 1234, WebView2EnvironmentGroups: []string{"udf:abc"},
+			AssociatedFrames: []MemoryInvestigationFrameAssociation{{
+				EnvironmentGroupID: "udf:abc", MappingSource: "ICoreWebView2Environment13.GetProcessExtendedInfos",
+				WebViewFrameID: "9001", ParentWebViewFrameID: "9000", PageID: "page-1", WindowID: 8,
+				FrameID: "dom-1", Name: "chat", URL: "https://example.test/chat", Kind: "iframe", MappingStatus: "confirmed",
+			}},
+		}},
+	}
+	data, err := json.Marshal(record)
+	if err != nil { t.Fatalf("marshal raw mapping record: %v", err) }
+	for _, expected := range []string{'"pid":1234', '"group_id":"udf:abc"', '"main_frame_id":"9000"', '"webview_frame_id":"9001"', '"parent_webview_frame_id":"9000"', '"page_id":"page-1"', '"window_id":8', '"frame_id":"dom-1"'} {
+		if !strings.Contains(string(data), expected) { t.Errorf("JSON omitted raw mapping evidence %s: %s", expected, data) }
 	}
 }

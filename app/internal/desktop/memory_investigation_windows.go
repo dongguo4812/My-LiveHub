@@ -3,8 +3,10 @@
 package desktop
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -50,31 +52,21 @@ var (
 	getClassNameMemoryProc = windows.NewLazySystemDLL("user32.dll").NewProc("GetClassNameW")
 )
 
-func collectMemoryInvestigationProcesses(app *application.App, sampledAt time.Time) ([]MemoryInvestigationProcess, error) {
+func collectMemoryInvestigationProcesses(app *application.App, sampledAt time.Time) ([]MemoryInvestigationProcess, []MemoryInvestigationEnvironmentEvidence, error) {
 	entries, err := snapshotProcesses()
-	if err != nil {
-		return nil, fmt.Errorf("enumerate Windows processes: %w", err)
-	}
+	if err != nil { return nil, nil, fmt.Errorf("enumerate Windows processes: %w", err) }
 	parents := make([]processParent, 0, len(entries))
-	for _, entry := range entries {
-		parents = append(parents, processParent{PID: entry.ProcessID, ParentPID: entry.ParentProcessID})
-	}
+	for _, entry := range entries { parents = append(parents, processParent{PID: entry.ProcessID, ParentPID: entry.ParentProcessID}) }
 	owned := collectDescendantProcessIDs(uint32(windows.GetCurrentProcessId()), parents)
 	childEvidence := collectMemoryChildWindowEvidence(collectMemoryWindowHandles(app))
-	webViewMappings, mappingErrors := collectMemoryInvestigationWebViewMappings(app)
+	webViewMappings, environmentGroups := collectMemoryInvestigationWebViewMappings(app)
 	mappingsByPID := make(map[uint32][]memoryWebView2ProcessMapping)
-	for _, mapping := range webViewMappings {
-		mappingsByPID[mapping.PID] = append(mappingsByPID[mapping.PID], mapping)
-	}
+	for _, mapping := range webViewMappings { mappingsByPID[mapping.PID] = append(mappingsByPID[mapping.PID], mapping) }
 	result := make([]MemoryInvestigationProcess, 0)
 	for _, entry := range entries {
-		if _, ok := owned[entry.ProcessID]; !ok {
-			continue
-		}
+		if _, ok := owned[entry.ProcessID]; !ok { continue }
 		executable := windows.UTF16ToString(entry.ExeFile[:])
-		if !strings.EqualFold(executable, "msedgewebview2.exe") {
-			continue
-		}
+		if !strings.EqualFold(executable, "msedgewebview2.exe") { continue }
 		process, processErr := readMemoryInvestigationProcess(entry, sampledAt)
 		if processErr != nil {
 			process = MemoryInvestigationProcess{
@@ -84,90 +76,65 @@ func collectMemoryInvestigationProcesses(app *application.App, sampledAt time.Ti
 				MemoryError: processErr.Error(), WindowCandidates: []MemoryInvestigationWindowCandidate{},
 			}
 		}
-		// HWND ownership is retained as a weaker fallback only. Official
-		// WebView2 Environment8 process membership is the confirmation source.
 		candidates := make(map[string]MemoryInvestigationWindowCandidate)
 		for _, evidence := range childEvidence {
-			if evidence.pid != entry.ProcessID {
-				continue
-			}
+			if evidence.pid != entry.ProcessID { continue }
 			key := fmt.Sprintf("%s:%d", evidence.windowName, evidence.windowID)
 			candidates[key] = MemoryInvestigationWindowCandidate{
 				WindowName: evidence.windowName, WindowID: evidence.windowID,
 				HWND: fmt.Sprintf("0x%X", evidence.windowHWND),
 				ChildHWND: fmt.Sprintf("0x%X", evidence.childHWND), ChildClass: evidence.childClass,
-				Evidence: "EnumChildWindows + GetWindowThreadProcessId：子窗口所属 PID 与此窗口匹配；仅为候选证据",
+				MappingSource: "Win32.EnumChildWindows",
+				Evidence: "EnumChildWindows + GetWindowThreadProcessId：子窗口所属 PID 与此窗口匹配；仅为候选证据，不作为 WebView2 确认映射",
 			}
 		}
+		seenGroups, seenSources, seenFrames := make(map[string]struct{}), make(map[string]struct{}), make(map[string]struct{})
 		for _, mapping := range mappingsByPID[entry.ProcessID] {
-			key := fmt.Sprintf("%s:%d", mapping.WindowName, mapping.WindowID)
-			candidates[key] = MemoryInvestigationWindowCandidate{
-				WindowName: mapping.WindowName, WindowID: mapping.WindowID,
-				WebViewInstanceID: mapping.WebViewInstanceID, HWND: fmt.Sprintf("0x%X", mapping.WindowHWND),
-				ProcessKind: mapping.ProcessType,
-				MappingSource: mapping.MappingSource,
-				Evidence: mapping.MappingSource + "：该窗口 Environment 的官方进程集合包含此 PID",
+			if mapping.EnvironmentGroupID != "" {
+				if _, exists := seenGroups[mapping.EnvironmentGroupID]; !exists {
+					seenGroups[mapping.EnvironmentGroupID] = struct{}{}
+					process.WebView2EnvironmentGroups = append(process.WebView2EnvironmentGroups, mapping.EnvironmentGroupID)
+				}
+			}
+			if mapping.MappingSource != "" {
+				if _, exists := seenSources[mapping.MappingSource]; !exists {
+					seenSources[mapping.MappingSource] = struct{}{}
+					process.WebView2MappingSources = append(process.WebView2MappingSources, mapping.MappingSource)
+				}
 			}
 			process.ProcessType = mapping.ProcessType
 			for _, frame := range mapping.Frames {
+				frameKey := mapping.EnvironmentGroupID + "\x00" + frame.WebViewFrameID
+				if frame.WebViewFrameID != "" {
+					if _, exists := seenFrames[frameKey]; exists { continue }
+					seenFrames[frameKey] = struct{}{}
+				}
 				process.AssociatedFrames = append(process.AssociatedFrames, MemoryInvestigationFrameAssociation{
-					WindowID: mapping.WindowID, WebViewFrameID: frame.WebViewFrameID,
-					ParentWebViewFrameID: frame.ParentFrameID, Name: frame.Name,
-					URL: frame.URL, Kind: frame.Kind, MappingStatus: "webview_frame_confirmed",
+					EnvironmentGroupID: mapping.EnvironmentGroupID, MappingSource: mapping.MappingSource,
+					FrameInfoError: frame.FrameInfoError, WebViewFrameID: frame.WebViewFrameID,
+					ParentWebViewFrameID: frame.ParentFrameID, Name: frame.Name, URL: frame.URL,
+					Kind: frame.Kind, MappingStatus: "webview_frame_confirmed",
 				})
 			}
 		}
-		for _, candidate := range candidates {
-			process.WindowCandidates = append(process.WindowCandidates, candidate)
-		}
+		for _, candidate := range candidates { process.WindowCandidates = append(process.WindowCandidates, candidate) }
 		sort.Slice(process.WindowCandidates, func(i, j int) bool {
 			if process.WindowCandidates[i].WindowName == process.WindowCandidates[j].WindowName {
 				return process.WindowCandidates[i].WindowID < process.WindowCandidates[j].WindowID
 			}
 			return process.WindowCandidates[i].WindowName < process.WindowCandidates[j].WindowName
 		})
-		officialCount := 0
-		for _, candidate := range process.WindowCandidates {
-			if candidate.WebViewInstanceID != "" {
-				officialCount++
-			}
+		if len(process.WebView2EnvironmentGroups) > 0 {
+			sort.Strings(process.WebView2EnvironmentGroups)
+			sort.Strings(process.WebView2MappingSources)
 		}
-		switch {
-		case officialCount == 1 && len(process.WindowCandidates) == 1:
-			process.MappingStatus = "confirmed"
-		case officialCount > 1:
-			process.MappingStatus = "shared"
-		case len(process.WindowCandidates) == 1:
-			process.MappingStatus = "candidate"
-		case len(process.WindowCandidates) > 1:
-			process.MappingStatus = "ambiguous"
-		default:
+		if len(process.AssociatedFrames) == 0 && len(process.WebView2MappingSources) == 0 && len(process.WindowCandidates) == 0 {
 			process.MappingStatus = "unmapped"
-		}
-		errorKeys := make([]string, 0, len(mappingErrors))
-		for key := range mappingErrors { errorKeys = append(errorKeys, key) }
-		sort.Strings(errorKeys)
-		matchedError := false
-		for _, candidate := range process.WindowCandidates {
-			key := fmt.Sprintf("%s:%d", candidate.WindowName, candidate.WindowID)
-			if message := mappingErrors[key]; message != "" {
-				if process.MappingError != "" { process.MappingError += " | " }
-				process.MappingError += key + ": " + message
-				matchedError = true
-			}
-		}
-		if len(process.WindowCandidates) == 0 && !matchedError {
-			for _, key := range errorKeys {
-				if message := mappingErrors[key]; message != "" {
-					if process.MappingError != "" { process.MappingError += " | " }
-					process.MappingError += key + ": " + message
-				}
-			}
 		}
 		result = append(result, process)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].PID < result[j].PID })
-	return result, nil
+	return result, environmentGroups, nil
 }
 
 func readMemoryInvestigationProcess(entry processEntry32, sampledAt time.Time) (MemoryInvestigationProcess, error) {
@@ -277,6 +244,7 @@ func collectMemoryChildWindowEvidence(windowsList []memoryWindowHandle) []childW
 
 
 type memoryWebView2FrameInfo struct {
+	FrameInfoError string
 	WebViewFrameID string
 	ParentFrameID string
 	Name string
@@ -287,12 +255,15 @@ type memoryWebView2FrameInfo struct {
 type memoryWebView2ProcessMapping struct {
 	PID uint32
 	ProcessType string
-	WindowName string
-	WindowID uint
-	WindowHWND uintptr
-	WebViewInstanceID string
+	EnvironmentGroupID string
 	MappingSource string
 	Frames []memoryWebView2FrameInfo
+}
+
+type memoryWebView2EnvironmentHandle struct {
+	Pointer uintptr
+	GroupID string
+	EvidenceIndex int
 }
 
 type memoryWebView2Environment8GUID struct {
@@ -300,6 +271,11 @@ type memoryWebView2Environment8GUID struct {
 	Data2 uint16
 	Data3 uint16
 	Data4 [8]byte
+}
+
+var memoryWebView2Environment7IID = memoryWebView2Environment8GUID{
+	Data1: 0x43c22296, Data2: 0x3bbd, Data3: 0x43a4,
+	Data4: [8]byte{0x9c, 0x00, 0x5c, 0x0d, 0xf6, 0xdd, 0x29, 0xa2},
 }
 
 var memoryWebView2Environment8IID = memoryWebView2Environment8GUID{
@@ -353,101 +329,222 @@ func memoryWebView2EnvironmentPointer(window application.Window) (uintptr, error
 	return environment, nil
 }
 
-func collectMemoryInvestigationWebViewMappings(app *application.App) ([]memoryWebView2ProcessMapping, map[string]string) {
-	result := make([]memoryWebView2ProcessMapping, 0)
-	failures := make(map[string]string)
-	if app == nil {
-		return result, failures
+func memoryWebView2MainFrameID(window application.Window) (string, error) {
+	if window == nil { return "", errors.New("Wails window is nil") }
+	value := reflect.ValueOf(window)
+	if value.Kind() != reflect.Ptr || value.IsNil() || value.Elem().Kind() != reflect.Struct {
+		return "", errors.New("Wails window is not a concrete WebviewWindow")
 	}
-	for _, window := range app.Window.GetAll() {
-		if window == nil {
-			continue
-		}
-		window := window
-		var environment uintptr
-		var beginErr error
-		var done <-chan memoryProcessExtendedResult
-		application.InvokeSync(func() {
-			environment, beginErr = memoryWebView2EnvironmentPointer(window)
-			if beginErr != nil {
-				return
+	implField := value.Elem().FieldByName("impl")
+	if !implField.IsValid() || implField.Kind() != reflect.Interface || !implField.CanAddr() {
+		return "", errors.New("Wails WebviewWindow.impl layout is unavailable")
+	}
+	implValue := reflect.NewAt(implField.Type(), unsafe.Pointer(implField.UnsafeAddr())).Elem()
+	implementationValue := reflect.ValueOf(implValue.Interface())
+	if implementationValue.Kind() != reflect.Ptr || implementationValue.IsNil() ||
+		implementationValue.Elem().Kind() != reflect.Struct || implementationValue.Elem().Type().Name() != "windowsWebviewWindow" {
+		return "", fmt.Errorf("unexpected Wails Windows window implementation: %T", implementationValue.Interface())
+	}
+	chromiumField := implementationValue.Elem().FieldByName("chromium")
+	if !chromiumField.IsValid() || chromiumField.Kind() != reflect.Ptr || !chromiumField.CanAddr() || chromiumField.IsNil() {
+		return "", errors.New("Wails windowsWebviewWindow.chromium is unavailable")
+	}
+	chromiumValue := reflect.NewAt(chromiumField.Type(), unsafe.Pointer(chromiumField.UnsafeAddr())).Elem()
+	chromiumReflect := reflect.ValueOf(chromiumValue.Interface())
+	if chromiumReflect.Kind() != reflect.Ptr || chromiumReflect.IsNil() ||
+		chromiumReflect.Elem().Kind() != reflect.Struct || chromiumReflect.Elem().Type().Name() != "Chromium" {
+		return "", fmt.Errorf("unexpected Wails Chromium implementation: %T", chromiumValue.Interface())
+	}
+	webviewField := chromiumReflect.Elem().FieldByName("webview")
+	if !webviewField.IsValid() || webviewField.Kind() != reflect.Ptr || !webviewField.CanAddr() || webviewField.IsNil() ||
+		webviewField.Type().Elem().Name() != "ICoreWebView2" {
+		return "", errors.New("Wails Chromium.webview is unavailable or has an unexpected type")
+	}
+	webviewValue := reflect.NewAt(webviewField.Type(), unsafe.Pointer(webviewField.UnsafeAddr())).Elem()
+	webview := reflect.ValueOf(webviewValue.Interface())
+	getFrameInfo20 := webview.MethodByName("GetICoreWebView2_20")
+	if !getFrameInfo20.IsValid() {
+		return "", errors.New("Wails WebView2 bindings do not expose ICoreWebView2_20.GetFrameId")
+	}
+	frame20Values := getFrameInfo20.Call(nil)
+	if len(frame20Values) != 1 || frame20Values[0].IsNil() {
+		return "", errors.New("QueryInterface(ICoreWebView2_20) returned nil")
+	}
+	frame20 := frame20Values[0]
+	defer memoryCOMRelease(frame20.Pointer())
+	getFrameID := frame20.MethodByName("GetFrameId")
+	if !getFrameID.IsValid() {
+		return "", errors.New("ICoreWebView2_20.GetFrameId method is unavailable")
+	}
+	frameIDValues := getFrameID.Call(nil)
+	if len(frameIDValues) != 2 {
+		return "", errors.New("ICoreWebView2_20.GetFrameId returned an unexpected result")
+	}
+	if !frameIDValues[1].IsNil() {
+		return "", fmt.Errorf("ICoreWebView2_20.GetFrameId failed: %v", frameIDValues[1].Interface())
+	}
+	frameID := frameIDValues[0].Uint()
+	if frameID == 0 { return "", errors.New("ICoreWebView2_20.GetFrameId returned zero") }
+	return strconv.FormatUint(frameID, 10), nil
+}
+
+func memoryWebView2EnvironmentGroupID(environment uintptr) (string, error) {
+	if environment == 0 { return "", errors.New("WebView2 environment pointer is nil") }
+	baseSlots := memoryCOMSlots(environment, 3)
+	var environment7 uintptr
+	hr, _, _ := syscall.SyscallN(baseSlots[0], environment,
+		uintptr(unsafe.Pointer(&memoryWebView2Environment7IID)), uintptr(unsafe.Pointer(&environment7)))
+	runtime.KeepAlive(&memoryWebView2Environment7IID)
+	if int32(hr) < 0 || environment7 == 0 {
+		memoryCOMRelease(environment7)
+		return "", fmt.Errorf("QueryInterface(IWebView2Environment7) failed: HRESULT 0x%08X", uint32(hr))
+	}
+	defer memoryCOMRelease(environment7)
+	// Environment7 extends Environment6; GetUserDataFolder is vtable slot 15.
+	environment7Slots := memoryCOMSlots(environment7, 16)
+	var folder *uint16
+	hr, _, _ = syscall.SyscallN(environment7Slots[15], environment7, uintptr(unsafe.Pointer(&folder)))
+	if int32(hr) < 0 || folder == nil {
+		memoryFreeCOM(uintptr(unsafe.Pointer(folder)))
+		return "", fmt.Errorf("GetUserDataFolder failed: HRESULT 0x%08X", uint32(hr))
+	}
+	defer memoryFreeCOM(uintptr(unsafe.Pointer(folder)))
+	normalized := strings.ToLower(filepath.Clean(windows.UTF16PtrToString(folder)))
+	if normalized == "" || normalized == "." { return "", errors.New("WebView2 returned an empty user data folder") }
+	digest := sha256.Sum256([]byte(normalized))
+	return fmt.Sprintf("udf:%x", digest[:8]), nil
+}
+
+func collectMemoryInvestigationWebViewMappings(app *application.App) ([]memoryWebView2ProcessMapping, []MemoryInvestigationEnvironmentEvidence) {
+	result := make([]memoryWebView2ProcessMapping, 0)
+	evidence := make([]MemoryInvestigationEnvironmentEvidence, 0)
+	if app == nil { return result, evidence }
+	environments := make([]memoryWebView2EnvironmentHandle, 0)
+	application.InvokeSync(func() {
+		seenGroups := make(map[string]int)
+		for _, window := range app.Window.GetAll() {
+			if window == nil { continue }
+			windowEvidence := MemoryInvestigationEnvironmentWindow{
+				WindowName: window.Name(), WindowID: window.ID(),
+				WebViewInstanceID: fmt.Sprintf("%s:%d", window.Name(), window.ID()),
 			}
-			done, beginErr = beginMemoryWebView2ProcessExtendedInfos(environment, window)
-		})
-		key := fmt.Sprintf("%s:%d", window.Name(), window.ID())
-		if beginErr != nil {
-			// Environment13 is newer than Environment8. Keep the reliable
-			// environment-to-process mapping as a fallback when frame details
-			// are not supported by the installed WebView2 Runtime.
-			var fallback []memoryWebView2ProcessMapping
-			var fallbackErr error
-			application.InvokeSync(func() {
-				currentEnvironment, envErr := memoryWebView2EnvironmentPointer(window)
-				if envErr != nil {
-					fallbackErr = envErr
-					return
-				}
-				fallback, fallbackErr = readMemoryWebView2ProcessInfos(currentEnvironment, window)
-			})
-			if fallbackErr != nil {
-				failures[key] = fmt.Sprintf("extended frame mapping: %v; process mapping fallback: %v", beginErr, fallbackErr)
+		if mainFrameID, frameIDErr := memoryWebView2MainFrameID(window); frameIDErr != nil {
+			windowEvidence.MainFrameIDError = frameIDErr.Error()
+		} else {
+			windowEvidence.MainFrameID = mainFrameID
+		}
+			windowKey := fmt.Sprintf("window:%s:%d", window.Name(), window.ID())
+			environment, err := memoryWebView2EnvironmentPointer(window)
+			if err != nil {
+				evidence = append(evidence, MemoryInvestigationEnvironmentEvidence{
+					GroupID: windowKey, Status: "environment_unavailable", Error: err.Error(),
+					Windows: []MemoryInvestigationEnvironmentWindow{windowEvidence},
+				})
 				continue
 			}
-			result = append(result, fallback...)
-			failures[key] = fmt.Sprintf("Frame API unavailable; using Environment8 process mapping only: %v", beginErr)
+			groupID, err := memoryWebView2EnvironmentGroupID(environment)
+			if err != nil {
+				evidence = append(evidence, MemoryInvestigationEnvironmentEvidence{
+					GroupID: windowKey, Status: "user_data_folder_unavailable",
+					Error: "mapping skipped because the shared user-data-folder group could not be established: " + err.Error(),
+					Windows: []MemoryInvestigationEnvironmentWindow{windowEvidence},
+				})
+				continue
+			}
+			if evidenceIndex, exists := seenGroups[groupID]; exists {
+				evidence[evidenceIndex].Windows = append(evidence[evidenceIndex].Windows, windowEvidence)
+				continue
+			}
+			evidenceIndex := len(evidence)
+			seenGroups[groupID] = evidenceIndex
+			evidence = append(evidence, MemoryInvestigationEnvironmentEvidence{
+				GroupID: groupID, Status: "pending",
+				Windows: []MemoryInvestigationEnvironmentWindow{windowEvidence},
+			})
+			memoryCOMAddRef(environment)
+			environments = append(environments, memoryWebView2EnvironmentHandle{
+				Pointer: environment, GroupID: groupID, EvidenceIndex: evidenceIndex,
+			})
+		}
+	})
+	for _, item := range environments {
+		var done <-chan memoryProcessExtendedResult
+		var beginErr error
+		application.InvokeSync(func() { done, beginErr = beginMemoryWebView2ProcessExtendedInfos(item.Pointer, item.GroupID) })
+		if beginErr != nil {
+			var fallback []memoryWebView2ProcessMapping
+			var fallbackErr error
+			application.InvokeSync(func() { fallback, fallbackErr = readMemoryWebView2ProcessInfos(item.Pointer, item.GroupID) })
+			if fallbackErr != nil {
+				evidence[item.EvidenceIndex].Status = "error"
+				evidence[item.EvidenceIndex].Error = fmt.Sprintf("Environment13 failed: %v; Environment8 fallback failed: %v", beginErr, fallbackErr)
+			} else {
+				result = append(result, fallback...)
+				evidence[item.EvidenceIndex].Status = "user_data_folder_only"
+				evidence[item.EvidenceIndex].MappingSource = "ICoreWebView2Environment8.GetProcessInfos"
+				evidence[item.EvidenceIndex].Error = fmt.Sprintf("Environment13 unavailable; only shared user-data-folder process membership is available: %v", beginErr)
+			}
+			application.InvokeSync(func() { memoryCOMRelease(item.Pointer) })
 			continue
 		}
 		select {
 		case completed := <-done:
 			if completed.Err != nil {
+				result = append(result, completed.Mappings...)
 				var fallback []memoryWebView2ProcessMapping
 				var fallbackErr error
-				application.InvokeSync(func() {
-					currentEnvironment, envErr := memoryWebView2EnvironmentPointer(window)
-					if envErr != nil {
-						fallbackErr = envErr
-						return
-					}
-					fallback, fallbackErr = readMemoryWebView2ProcessInfos(currentEnvironment, window)
-				})
+				application.InvokeSync(func() { fallback, fallbackErr = readMemoryWebView2ProcessInfos(item.Pointer, item.GroupID) })
 				if fallbackErr != nil {
-					failures[key] = fmt.Sprintf("extended frame mapping: %v; process mapping fallback: %v", completed.Err, fallbackErr)
-					continue
+					if len(completed.Mappings) > 0 {
+						evidence[item.EvidenceIndex].Status = "partial_frame_info"
+						evidence[item.EvidenceIndex].MappingSource = "ICoreWebView2Environment13.GetProcessExtendedInfos"
+					} else {
+						evidence[item.EvidenceIndex].Status = "error"
+					}
+					evidence[item.EvidenceIndex].Error = fmt.Sprintf("Environment13 failed: %v; Environment8 fallback failed: %v", completed.Err, fallbackErr)
+				} else {
+					result = append(result, fallback...)
+					if len(completed.Mappings) > 0 {
+						evidence[item.EvidenceIndex].Status = "partial_frame_info"
+						evidence[item.EvidenceIndex].MappingSource = "Environment13 partial + Environment8 process membership"
+					} else {
+						evidence[item.EvidenceIndex].Status = "user_data_folder_only"
+						evidence[item.EvidenceIndex].MappingSource = "ICoreWebView2Environment8.GetProcessInfos"
+					}
+					evidence[item.EvidenceIndex].Error = fmt.Sprintf("Environment13 frame details were partial; Environment8 fallback supplied process membership: %v", completed.Err)
 				}
-				result = append(result, fallback...)
-				failures[key] = fmt.Sprintf("Frame API failed; using Environment8 process mapping only: %v", completed.Err)
-				continue
+			} else {
+				result = append(result, completed.Mappings...)
+				evidence[item.EvidenceIndex].Status = "frame_info_available"
+				evidence[item.EvidenceIndex].MappingSource = "ICoreWebView2Environment13.GetProcessExtendedInfos"
 			}
-			result = append(result, completed.Mappings...)
 		case <-time.After(5 * time.Second):
 			var fallback []memoryWebView2ProcessMapping
 			var fallbackErr error
-			application.InvokeSync(func() {
-				currentEnvironment, envErr := memoryWebView2EnvironmentPointer(window)
-				if envErr != nil {
-					fallbackErr = envErr
-					return
-				}
-				fallback, fallbackErr = readMemoryWebView2ProcessInfos(currentEnvironment, window)
-			})
+			application.InvokeSync(func() { fallback, fallbackErr = readMemoryWebView2ProcessInfos(item.Pointer, item.GroupID) })
 			if fallbackErr != nil {
-				failures[key] = fmt.Sprintf("GetProcessExtendedInfos timed out; Environment8 fallback failed: %v", fallbackErr)
-				continue
+				evidence[item.EvidenceIndex].Status = "error"
+				evidence[item.EvidenceIndex].Error = fmt.Sprintf("Environment13 callback timed out; Environment8 fallback failed: %v", fallbackErr)
+			} else {
+				result = append(result, fallback...)
+				evidence[item.EvidenceIndex].Status = "user_data_folder_only"
+				evidence[item.EvidenceIndex].MappingSource = "ICoreWebView2Environment8.GetProcessInfos"
+				evidence[item.EvidenceIndex].Error = "Environment13 callback timed out; only shared user-data-folder process membership is available"
 			}
-			result = append(result, fallback...)
-			failures[key] = "GetProcessExtendedInfos callback timed out; Environment8 process mapping used, frame mapping unavailable"
 		}
+		application.InvokeSync(func() { memoryCOMRelease(item.Pointer) })
 	}
-	return result, failures
+	return result, evidence
 }
 
-func readMemoryWebView2ProcessInfos(environment uintptr, window application.Window) ([]memoryWebView2ProcessMapping, error) {
+func readMemoryWebView2ProcessInfos(environment uintptr, environmentGroupID string) ([]memoryWebView2ProcessMapping, error) {
 	baseSlots := memoryCOMSlots(environment, 3)
 	var environment8 uintptr
 	hr, _, _ := syscall.SyscallN(baseSlots[0], environment,
 		uintptr(unsafe.Pointer(&memoryWebView2Environment8IID)), uintptr(unsafe.Pointer(&environment8)))
 	runtime.KeepAlive(&memoryWebView2Environment8IID)
 	if int32(hr) < 0 || environment8 == 0 {
+		memoryCOMRelease(environment8)
 		return nil, fmt.Errorf("QueryInterface(IWebView2Environment8) failed: HRESULT 0x%08X", uint32(hr))
 	}
 	defer memoryCOMRelease(environment8)
@@ -458,6 +555,7 @@ func readMemoryWebView2ProcessInfos(environment uintptr, window application.Wind
 	var collection uintptr
 	hr, _, _ = syscall.SyscallN(environment8Slots[18], environment8, uintptr(unsafe.Pointer(&collection)))
 	if int32(hr) < 0 || collection == 0 {
+		memoryCOMRelease(collection)
 		return nil, fmt.Errorf("GetProcessInfos failed: HRESULT 0x%08X", uint32(hr))
 	}
 	defer memoryCOMRelease(collection)
@@ -471,15 +569,13 @@ func readMemoryWebView2ProcessInfos(environment uintptr, window application.Wind
 	if count > 4096 {
 		return nil, fmt.Errorf("WebView2 returned unreasonable process-info count: %d", count)
 	}
-	windowID, windowName := window.ID(), window.Name()
-	windowHWND := uintptr(window.NativeWindow())
-	instanceID := fmt.Sprintf("%s:%d", windowName, windowID)
 	result := make([]memoryWebView2ProcessMapping, 0, count)
 	for index := uint32(0); index < count; index++ {
 		var processInfo uintptr
 		hr, _, _ = syscall.SyscallN(collectionSlots[4], collection,
 			uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&processInfo)))
 		if int32(hr) < 0 || processInfo == 0 {
+			memoryCOMRelease(processInfo)
 			return result, fmt.Errorf("process-info GetValueAtIndex(%d) failed: HRESULT 0x%08X", index, uint32(hr))
 		}
 		processSlots := memoryCOMSlots(processInfo, 5)
@@ -500,8 +596,7 @@ func readMemoryWebView2ProcessInfos(environment uintptr, window application.Wind
 		}
 		result = append(result, memoryWebView2ProcessMapping{
 			PID: uint32(pid), ProcessType: memoryWebView2ProcessKindName(kind),
-			WindowName: windowName, WindowID: windowID, WindowHWND: windowHWND,
-			WebViewInstanceID: instanceID, MappingSource: "ICoreWebView2Environment8.GetProcessInfos",
+			EnvironmentGroupID: environmentGroupID, MappingSource: "ICoreWebView2Environment8.GetProcessInfos",
 		})
 	}
 	return result, nil
@@ -510,6 +605,12 @@ func readMemoryWebView2ProcessInfos(environment uintptr, window application.Wind
 func memoryCOMSlots(pointer uintptr, count int) []uintptr {
 	vtable := *(*uintptr)(unsafe.Pointer(pointer))
 	return unsafe.Slice((*uintptr)(unsafe.Pointer(vtable)), count)
+}
+
+func memoryCOMAddRef(pointer uintptr) {
+	if pointer == 0 { return }
+	slots := memoryCOMSlots(pointer, 3)
+	_, _, _ = syscall.SyscallN(slots[1], pointer)
 }
 
 func memoryCOMRelease(pointer uintptr) {
@@ -558,10 +659,7 @@ type memoryProcessExtendedResult struct {
 
 type memoryProcessExtendedRequest struct {
 	done chan memoryProcessExtendedResult
-	windowName string
-	windowID uint
-	windowHWND uintptr
-	instanceID string
+	environmentGroupID string
 }
 
 type memoryGUID struct {
@@ -698,15 +796,11 @@ func memoryExtendedHandlerInvoke(this, errorCode, collection uintptr) (returnCod
 	return 0 // S_OK
 }
 
-func beginMemoryWebView2ProcessExtendedInfos(environment uintptr, window application.Window) (<-chan memoryProcessExtendedResult, error) {
+func beginMemoryWebView2ProcessExtendedInfos(environment uintptr, environmentGroupID string) (<-chan memoryProcessExtendedResult, error) {
 	if environment == 0 {
 		return nil, errors.New("WebView2 environment pointer is nil")
 	}
-	request := &memoryProcessExtendedRequest{
-		windowName: window.Name(), windowID: window.ID(),
-		windowHWND: uintptr(window.NativeWindow()),
-		instanceID: fmt.Sprintf("%s:%d", window.Name(), window.ID()),
-	}
+	request := &memoryProcessExtendedRequest{environmentGroupID: environmentGroupID}
 	handler, err := memoryNewExtendedHandler(request)
 	if err != nil {
 		return nil, err
@@ -717,6 +811,7 @@ func beginMemoryWebView2ProcessExtendedInfos(environment uintptr, window applica
 		uintptr(unsafe.Pointer(&memoryEnvironment13IID)), uintptr(unsafe.Pointer(&environment13)))
 	runtime.KeepAlive(&memoryEnvironment13IID)
 	if int32(hr) < 0 || environment13 == 0 {
+		memoryCOMRelease(environment13)
 		memoryExtendedHandlerRelease(handler)
 		return nil, fmt.Errorf("QueryInterface(IWebView2Environment13) failed: HRESULT 0x%08X", uint32(hr))
 	}
@@ -757,12 +852,14 @@ func memoryReadProcessExtendedInfoCollection(collection, errorCode uintptr, requ
 		var extended uintptr
 		hr, _, _ = syscall.SyscallN(collectionSlots[4], collection, uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&extended)))
 		if int32(hr) < 0 || extended == 0 {
+			memoryCOMRelease(extended)
 			return memoryProcessExtendedResult{Mappings: result.Mappings, Err: fmt.Errorf("process-extended GetValueAtIndex(%d) failed: HRESULT 0x%08X", index, uint32(hr))}
 		}
 		extendedSlots := memoryCOMSlots(extended, 5)
 		var processInfo uintptr
 		hr, _, _ = syscall.SyscallN(extendedSlots[3], extended, uintptr(unsafe.Pointer(&processInfo)))
 		if int32(hr) < 0 || processInfo == 0 {
+			memoryCOMRelease(processInfo)
 			memoryCOMRelease(extended)
 			return memoryProcessExtendedResult{Mappings: result.Mappings, Err: fmt.Errorf("GetProcessInfo(%d) failed: HRESULT 0x%08X", index, uint32(hr))}
 		}
@@ -787,22 +884,24 @@ func memoryReadProcessExtendedInfoCollection(collection, errorCode uintptr, requ
 		}
 		mapping := memoryWebView2ProcessMapping{
 			PID: uint32(pid), ProcessType: memoryWebView2ProcessKindName(kind),
-			WindowName: request.windowName, WindowID: request.windowID,
-			WindowHWND: request.windowHWND, WebViewInstanceID: request.instanceID,
+			EnvironmentGroupID: request.environmentGroupID,
 			MappingSource: "ICoreWebView2Environment13.GetProcessExtendedInfos",
 		}
 		var framesCollection uintptr
 		hr, _, _ = syscall.SyscallN(extendedSlots[4], extended, uintptr(unsafe.Pointer(&framesCollection)))
 		memoryCOMRelease(extended)
 		if int32(hr) < 0 {
+			memoryCOMRelease(framesCollection)
+			result.Mappings = append(result.Mappings, mapping)
 			return memoryProcessExtendedResult{Mappings: result.Mappings, Err: fmt.Errorf("GetAssociatedFrameInfos(PID %d) failed: HRESULT 0x%08X", pid, uint32(hr))}
 		}
 		if framesCollection != 0 {
 			frames, frameErr := memoryReadFrameInfoCollection(framesCollection)
+			mapping.Frames = frames
 			if frameErr != nil {
+				result.Mappings = append(result.Mappings, mapping)
 				return memoryProcessExtendedResult{Mappings: result.Mappings, Err: fmt.Errorf("read associated frames for PID %d: %w", pid, frameErr)}
 			}
-			mapping.Frames = frames
 		}
 		result.Mappings = append(result.Mappings, mapping)
 	}
@@ -815,6 +914,7 @@ func memoryReadFrameInfoCollection(collection uintptr) ([]memoryWebView2FrameInf
 	var iterator uintptr
 	hr, _, _ := syscall.SyscallN(collectionSlots[3], collection, uintptr(unsafe.Pointer(&iterator)))
 	if int32(hr) < 0 || iterator == 0 {
+		memoryCOMRelease(iterator)
 		return nil, fmt.Errorf("frame-info GetIterator failed: HRESULT 0x%08X", uint32(hr))
 	}
 	defer memoryCOMRelease(iterator)
@@ -835,6 +935,7 @@ func memoryReadFrameInfoCollection(collection uintptr) ([]memoryWebView2FrameInf
 		var frame uintptr
 		hr, _, _ = syscall.SyscallN(iteratorSlots[4], iterator, uintptr(unsafe.Pointer(&frame)))
 		if int32(hr) < 0 || frame == 0 {
+			memoryCOMRelease(frame)
 			return result, fmt.Errorf("frame iterator GetCurrent failed: HRESULT 0x%08X", uint32(hr))
 		}
 		frameInfo, frameErr := memoryReadFrameInfo(frame)
@@ -858,35 +959,44 @@ func memoryReadFrameInfoCollection(collection uintptr) ([]memoryWebView2FrameInf
 func memoryReadFrameInfo(frame uintptr) (memoryWebView2FrameInfo, error) {
 	baseSlots := memoryCOMSlots(frame, 5)
 	name, err := memoryCOMGetString(frame, baseSlots[3])
-	if err != nil {
-		return memoryWebView2FrameInfo{}, fmt.Errorf("frame GetName: %w", err)
-	}
+	if err != nil { return memoryWebView2FrameInfo{}, fmt.Errorf("frame GetName: %w", err) }
 	source, err := memoryCOMGetString(frame, baseSlots[4])
-	if err != nil {
-		return memoryWebView2FrameInfo{}, fmt.Errorf("frame GetSource: %w", err)
-	}
+	if err != nil { return memoryWebView2FrameInfo{}, fmt.Errorf("frame GetSource: %w", err) }
 	result := memoryWebView2FrameInfo{Name: name, URL: source, Kind: "unknown"}
 	var frameInfo2 uintptr
 	hr, _, _ := syscall.SyscallN(baseSlots[0], frame,
 		uintptr(unsafe.Pointer(&memoryFrameInfo2IID)), uintptr(unsafe.Pointer(&frameInfo2)))
 	runtime.KeepAlive(&memoryFrameInfo2IID)
 	if int32(hr) < 0 || frameInfo2 == 0 {
-		return result, nil // Base FrameInfo still gives a useful name/source pair.
+		result.FrameInfoError = fmt.Sprintf("QueryInterface(ICoreWebView2FrameInfo2) failed: HRESULT 0x%08X", uint32(hr))
+		memoryCOMRelease(frameInfo2)
+		return result, nil
 	}
 	defer memoryCOMRelease(frameInfo2)
 	frame2Slots := memoryCOMSlots(frameInfo2, 8)
 	var parent uintptr
 	hr, _, _ = syscall.SyscallN(frame2Slots[5], frameInfo2, uintptr(unsafe.Pointer(&parent)))
-	if int32(hr) >= 0 && parent != 0 {
+	if int32(hr) < 0 {
+		memoryCOMRelease(parent)
+		result.FrameInfoError = fmt.Sprintf("GetParentFrameInfo failed: HRESULT 0x%08X", uint32(hr))
+	} else if parent != 0 {
 		var parent2 uintptr
 		parentSlots := memoryCOMSlots(parent, 5)
 		parentHR, _, _ := syscall.SyscallN(parentSlots[0], parent,
 			uintptr(unsafe.Pointer(&memoryFrameInfo2IID)), uintptr(unsafe.Pointer(&parent2)))
-		if int32(parentHR) >= 0 && parent2 != 0 {
+		runtime.KeepAlive(&memoryFrameInfo2IID)
+		if int32(parentHR) < 0 || parent2 == 0 {
+			appendMemoryFrameInfoError(&result, fmt.Sprintf("parent QueryInterface(FrameInfo2) failed: HRESULT 0x%08X", uint32(parentHR)))
+			memoryCOMRelease(parent2)
+		} else {
 			parent2Slots := memoryCOMSlots(parent2, 8)
 			var parentID uint32
 			parentHR, _, _ = syscall.SyscallN(parent2Slots[6], parent2, uintptr(unsafe.Pointer(&parentID)))
-			if int32(parentHR) >= 0 {
+			if int32(parentHR) < 0 {
+				appendMemoryFrameInfoError(&result, fmt.Sprintf("parent GetFrameId failed: HRESULT 0x%08X", uint32(parentHR)))
+			} else if parentID == 0 {
+				appendMemoryFrameInfoError(&result, "parent FrameId is zero")
+			} else {
 				result.ParentFrameID = strconv.FormatUint(uint64(parentID), 10)
 			}
 			memoryCOMRelease(parent2)
@@ -895,21 +1005,32 @@ func memoryReadFrameInfo(frame uintptr) (memoryWebView2FrameInfo, error) {
 	}
 	var frameID uint32
 	hr, _, _ = syscall.SyscallN(frame2Slots[6], frameInfo2, uintptr(unsafe.Pointer(&frameID)))
-	if int32(hr) >= 0 {
+	if int32(hr) < 0 {
+		appendMemoryFrameInfoError(&result, fmt.Sprintf("GetFrameId failed: HRESULT 0x%08X", uint32(hr)))
+	} else if frameID == 0 {
+		appendMemoryFrameInfoError(&result, "FrameId is zero")
+	} else {
 		result.WebViewFrameID = strconv.FormatUint(uint64(frameID), 10)
 	}
 	var frameKind uint32
 	hr, _, _ = syscall.SyscallN(frame2Slots[7], frameInfo2, uintptr(unsafe.Pointer(&frameKind)))
-	if int32(hr) >= 0 {
+	if int32(hr) < 0 {
+		appendMemoryFrameInfoError(&result, fmt.Sprintf("GetFrameKind failed: HRESULT 0x%08X", uint32(hr)))
+	} else {
 		result.Kind = memoryWebView2FrameKindName(frameKind)
 	}
 	return result, nil
+}
+
+func appendMemoryFrameInfoError(frame *memoryWebView2FrameInfo, message string) {
+	if frame.FrameInfoError == "" { frame.FrameInfoError = message } else { frame.FrameInfoError += "; " + message }
 }
 
 func memoryCOMGetString(object uintptr, method uintptr) (string, error) {
 	var value *uint16
 	hr, _, _ := syscall.SyscallN(method, object, uintptr(unsafe.Pointer(&value)))
 	if int32(hr) < 0 {
+		memoryFreeCOM(uintptr(unsafe.Pointer(value)))
 		return "", fmt.Errorf("HRESULT 0x%08X", uint32(hr))
 	}
 	if value == nil {
