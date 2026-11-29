@@ -23,7 +23,12 @@ func (s *MonitorService) startWebView2TaskTraceCollector() {
  if s.webView2TaskTraceStarted || s.devToolsPort<=0 { s.mu.Unlock(); return }
  s.webView2TaskTraceStarted=true
  s.mu.Unlock()
- go func(){ time.Sleep(5*time.Second); ticker:=time.NewTicker(60*time.Second); defer ticker.Stop(); for { s.collectWebView2TaskTraces(); <-ticker.C } }()
+ go func(){
+  time.Sleep(5*time.Second)
+  go func(){ ticker:=time.NewTicker(5*time.Second); defer ticker.Stop(); for { s.collectWebView2AutomaticTasks(); <-ticker.C } }()
+  ticker:=time.NewTicker(60*time.Second); defer ticker.Stop()
+  for { s.collectWebView2TaskTraces(); <-ticker.C }
+ }()
 }
 func (s *MonitorService) collectWebView2TaskTraces() {
  s.mu.Lock()
@@ -342,4 +347,86 @@ func walkWebView2AllocationNode(node map[string]any,tr *WebView2TaskTrace,parent
  if cf!=nil{fn,_:=cf["functionName"].(string);u,_:=cf["url"].(string);stack=append(stack,WebView2CallFrame{FunctionName:fn,URL:u,LineNumber:intNumber(cf["lineNumber"]),ColumnNumber:intNumber(cf["columnNumber"])})}
  size:=uint64(intNumber(node["selfSize"]));if size>0&&len(stack)>0{leaf:=stack[len(stack)-1];tr.AllocationTotalBytes+=size;tr.AllocationSites=append(tr.AllocationSites,WebView2AllocationSite{FunctionName:leaf.FunctionName,URL:leaf.URL,LineNumber:leaf.LineNumber,ColumnNumber:leaf.ColumnNumber,AllocatedBytes:size,CallStack:stack})}
  children,_:=node["children"].([]any);for _,v:=range children{if child,ok:=v.(map[string]any);ok{walkWebView2AllocationNode(child,tr,stack)}}
+}
+
+
+// collectWebView2AutomaticTasks samples timer/observer callback counters every
+// five seconds without running CPU or allocation profilers. This gives the
+// operation trace the same time resolution as per-Renderer Private Bytes.
+func (s *MonitorService) collectWebView2AutomaticTasks() {
+	s.mu.Lock()
+	port := s.devToolsPort
+	attrs := append([]WebView2PageAttribution(nil), s.webView2PageAttributions...)
+	existing := append([]WebView2TaskTrace(nil), s.webView2TaskTraces...)
+	s.mu.Unlock()
+	if port <= 0 || !s.acquireWebView2Capture(port, 500*time.Millisecond) {
+		return
+	}
+	defer s.releaseWebView2Capture()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/json/list", port), nil)
+	if err != nil { return }
+	resp, err := (&http.Client{Timeout: 2*time.Second}).Do(req)
+	if err != nil { return }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { return }
+	var targets []devToolsTarget
+	if json.NewDecoder(resp.Body).Decode(&targets) != nil { return }
+
+	byTarget := make(map[string]WebView2PageAttribution, len(attrs))
+	for _, item := range attrs { byTarget[item.TargetID] = item }
+	byExisting := make(map[string]WebView2TaskTrace, len(existing))
+	for _, item := range existing { byExisting[item.TargetID] = item }
+	results := make([]WebView2TaskTrace, 0, len(targets))
+	expression := `({tasks:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.tasks)||[]).map(([,t])=>({kind:t.kind,name:t.name,count:t.count,total_duration_ms:t.total_duration_ms,max_duration_ms:t.max_duration_ms,last_at:t.last_at,schedule_stack:t.schedule_stack,created_count:t.created_count||0,cleared_count:t.cleared_count||0,active_count:t.active_count||0})),components:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.components)||[]).map(([,c])=>c)})`
+	for _, target := range targets {
+		if target.Type != "page" || target.WebSocketDebuggerURL == "" || strings.Contains(target.URL, "#/memory-trace") { continue }
+		attr, ok := byTarget[target.ID]
+		if !ok || attr.WindowName == "" || attr.WindowName == "unknown" { continue }
+		u, parseErr := url.Parse(target.WebSocketDebuggerURL)
+		if parseErr != nil { continue }
+		u.Host = fmt.Sprintf("127.0.0.1:%d", port)
+		headers := http.Header{}
+		headers.Set("Origin", "http://localhost")
+		conn, _, dialErr := (&websocket.Dialer{HandshakeTimeout: time.Second}).DialContext(ctx, u.String(), headers)
+		if dialErr != nil { continue }
+		conn.SetReadLimit(2 << 20)
+		raw, evalErr := sendDevToolsCommand(conn, 1, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
+		_ = conn.Close()
+		if evalErr != nil { continue }
+		var root map[string]any
+		if json.Unmarshal(raw, &root) != nil { continue }
+		remote, _ := root["result"].(map[string]any)
+		if exception, ok := remote["exceptionDetails"]; ok && exception != nil { continue }
+		value, _ := remote["value"].(map[string]any)
+		tr, hasPrevious := byExisting[target.ID]
+		if !hasPrevious {
+			tr = WebView2TaskTrace{TargetID: target.ID, TaskFrames: []WebView2TaskFrame{}, AllocationSites: []WebView2AllocationSite{}}
+		}
+		tr.CapturedAt = time.Now()
+		tr.Title, tr.URL, tr.WindowName = target.Title, target.URL, attr.WindowName
+		tr.RendererPID, tr.ProcessType, tr.MappingStatus = attr.RendererPID, attr.ProcessType, attr.MappingStatus
+		tr.AutomaticTasks = make([]WebView2AutomaticTask, 0)
+		if values, ok := value["tasks"].([]any); ok {
+			for _, item := range values {
+				data, _ := json.Marshal(item)
+				var task WebView2AutomaticTask
+				if json.Unmarshal(data, &task) == nil { tr.AutomaticTasks = append(tr.AutomaticTasks, task) }
+			}
+		}
+		tr.ComponentLifetimes = make([]WebView2ComponentLifetime, 0)
+		if values, ok := value["components"].([]any); ok {
+			for _, item := range values {
+				data, _ := json.Marshal(item)
+				var component WebView2ComponentLifetime
+				if json.Unmarshal(data, &component) == nil { tr.ComponentLifetimes = append(tr.ComponentLifetimes, component) }
+			}
+		}
+		results = append(results, tr)
+	}
+	s.mu.Lock()
+	if s.devToolsPort == port && len(results) > 0 { s.webView2TaskTraces = results }
+	s.mu.Unlock()
 }
