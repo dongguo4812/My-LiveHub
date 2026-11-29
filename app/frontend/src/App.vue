@@ -28,7 +28,7 @@ const coreStatusText = computed(() => {
 const coreStatusClass = computed(() => coreStatus.value?.status ?? 'unknown')
 
 const groups = [
-  { title: '工作台', items: [{ path: '/', title: '总览', icon: HomeFilled }, { path: '/monitor', title: '实时监控', icon: DataLine }, { path: '/memory-diagnostics', title: '内存调查', icon: Monitor }] },
+  { title: '工作台', items: [{ path: '/', title: '总览', icon: HomeFilled }, { path: '/monitor', title: '实时监控', icon: DataLine }] },
   { title: '直播接入', items: [{ path: '/platforms', title: '平台管理', icon: Connection }] },
   { title: '互动中心', items: [{ path: '/events', title: '事件中心', icon: ChatDotRound }, { path: '/users', title: '用户管理', icon: User }, { path: '/rules', title: '互动规则', icon: SetUp }] },
   { title: '功能模块', items: [{ path: '/modules', title: '功能模块', icon: Grid }, { path: '/danmaku', title: '弹幕显示', icon: ChatDotRound }, { path: '/voice', title: '语音播报', icon: Microphone }, { path: '/music', title: '音乐播放', icon: Headset }, { path: '/video', title: '视频点播', icon: VideoPlay }, { path: '/live2d', title: 'Live2D', icon: Monitor }, { path: '/lol-hex', title: 'LOL Hex', icon: Grid } ] },

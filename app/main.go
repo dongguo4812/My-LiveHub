@@ -264,7 +264,6 @@ func main() {
 		lolHexLogDir = filepath.Join(runtimeRoot, "dist", "lol_hex_display", "logs")
 	}
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
-	memoryInvestigationService := desktop.NewMemoryInvestigationService(logDirectory)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
 	lolHexService, err := desktop.NewLOLHexService(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
@@ -296,7 +295,7 @@ func main() {
 		sceneAssets = httputil.NewSingleHostReverseProxy(viteURL)
 	}
 	sceneAssets = desktop.WrapLive2DAssetHandler(live2dService, sceneAssets)
-	sceneService, err := desktop.NewSceneService(configManager, bilibiliEvents, sceneAssets, musicService, videoQueueService, live2dService, memoryInvestigationService)
+	sceneService, err := desktop.NewSceneService(configManager, bilibiliEvents, sceneAssets, musicService, videoQueueService, live2dService)
 	if err != nil { log.Fatalf("initialize scene browser source service: %v", err) }
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
@@ -325,7 +324,6 @@ func main() {
 			application.NewService(lolHexService),
 			application.NewService(updateService),
 			application.NewService(monitorService),
-			application.NewService(memoryInvestigationService),
 			application.NewService(platformService),
 			application.NewService(desktop.NewBilibiliAuthService(bilibiliAuth, platformManager)),
 			application.NewService(bilibiliSettingsService),
@@ -344,7 +342,6 @@ func main() {
 
 	wailsApp = app
 	monitorService.AttachWebView2Monitoring(app)
-	memoryInvestigationService.AttachApplication(app)
 	desktop.AttachHTMLAudioPlayback(musicService, app)
 	platformService.SetApplication(app, appConfig.Appearance.Theme == "light")
 	desktop.AttachDanmakuDisplayApplication(danmakuDisplayService, app)
@@ -352,7 +349,6 @@ func main() {
 	desktop.AttachBilibiliWebViewApplication(bilibiliWebViewService, app)
 	app.OnShutdown(func() {
 		log.Printf("application shutdown started")
-		if err := memoryInvestigationService.Stop(); err != nil { log.Printf("stop memory investigation: %v", err) }
 		danmakuDisplayService.CloseWindowForShutdown()
 		if err := sceneService.Shutdown(); err != nil { log.Printf("stop scene browser source service: %v", err) }
 		musicLyricsWindowService.CloseWindowForShutdown()

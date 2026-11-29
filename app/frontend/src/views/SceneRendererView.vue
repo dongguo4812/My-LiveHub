@@ -2,7 +2,6 @@
 import { computed, onMounted, onUnmounted, onUpdated, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getActiveSyncedLyric, parseSyncedLyrics, type SyncedLyricLine } from '../utils/syncedLyrics'
-import { createSceneMemoryDiagnostics } from '../utils/sceneMemoryDiagnostics'
 
 type Layer = { id: string; type: string; name: string; x: number; y: number; width: number; height: number; z_index: number; visible: boolean; opacity: number; text?: string; url?: string; color?: string; font_size?: number; queue_display_count?: number; gift_display_duration?: number; super_chat_display_duration?: number; live2d_scale?: number; live2d_x?: number; live2d_y?: number; emoticon_size?: number; emoticon_speed?: number; emoticon_drift?: number; emoticon_max_count?: number; content_scale?: number; request_notice_display_duration?: number }
 type Scene = { id: string; name: string; width: number; height: number; background: string; layers: Layer[] }
@@ -21,23 +20,6 @@ type Live2DWindow = Window & { live2dSetModelTransform?: (scale: number, x: numb
 type MusicDisplayConfig = { enabled: boolean; command_enabled: boolean; command_prefix: string; skip_command_enabled: boolean; skip_command: string; require_fan_medal: boolean; fan_medal_level: number }
 type RequestNotice = { id: number; kind: 'music_request_success' | 'music_request_failed' | 'music_skip_success' | 'music_skip_failed' | 'video_request_success' | 'video_request_failed' | 'video_skip_success' | 'video_skip_failed' | 'video_skip_finished'; user_name: string; item_name?: string; reason?: string; timestamp: number }
 const route = useRoute()
-const diagnostics = createSceneMemoryDiagnostics({ runtimeKind: 'scene-renderer', sampleIntervalMs: 5000, getRoute: () => route.fullPath })
-const diagnosticOperations = [
-  { operationId: 'scene.loadScene', name: '场景配置轮询 loadScene', source: 'SceneRendererView.vue::loadScene', intervalMs: 1000, operationType: 'interval' },
-  { operationId: 'scene.loadMusic', name: '音乐状态轮询 loadMusic', source: 'SceneRendererView.vue::loadMusic', intervalMs: 500, operationType: 'interval' },
-  { operationId: 'scene.loadMusicQueue', name: '音乐队列轮询 loadMusicQueue', source: 'SceneRendererView.vue::loadMusicQueue', intervalMs: 1000, operationType: 'interval' },
-  { operationId: 'scene.loadVideoQueue', name: '视频队列轮询 loadVideoQueue', source: 'SceneRendererView.vue::loadVideoQueue', intervalMs: 1000, operationType: 'interval' },
-  { operationId: 'scene.loadLive2DDisplay', name: 'Live2D 配置轮询 loadLive2DDisplay', source: 'SceneRendererView.vue::loadLive2DDisplay', intervalMs: 3000, operationType: 'interval' },
-  { operationId: 'scene.loadMusicDisplayConfig', name: '音乐展示配置轮询 loadMusicDisplayConfig', source: 'SceneRendererView.vue::loadMusicDisplayConfig', intervalMs: 3000, operationType: 'interval' },
-  { operationId: 'scene.pollMouthSync', name: 'Live2D 嘴型同步轮询 pollMouthSync', source: 'SceneRendererView.vue::pollMouthSync', intervalMs: 500, operationType: 'interval' },
-  { operationId: 'scene.lolHexHealthCheck', name: 'LOL Hex 服务健康检查', source: 'SceneRendererView.vue::waitForLolHexService', intervalMs: 1200, operationType: 'loop' },
-  { operationId: 'scene.loadTrackLyrics', name: '歌曲歌词请求 loadTrackLyrics', source: 'SceneRendererView.vue::loadTrackLyrics', intervalMs: 0, operationType: 'on-demand' },
-  { operationId: 'scene.loadRecentEvents', name: '直播历史事件补载 loadRecentEvents', source: 'SceneRendererView.vue::loadRecentEvents', intervalMs: 0, operationType: 'on-demand' },
-  { operationId: 'scene.liveEventsStream', name: '直播事件 EventSource 长连接', source: 'SceneRendererView.vue::EventSource(/api/events)', intervalMs: 0, operationType: 'eventsource' },
-  { operationId: 'scene.requestNoticeStream', name: '点播通知 EventSource 长连接', source: 'SceneRendererView.vue::EventSource(/api/request-notices)', intervalMs: 0, operationType: 'eventsource' },
-  { operationId: 'scene.mouthBroadcastChannel', name: 'Live2D 嘴型 BroadcastChannel', source: 'SceneRendererView.vue::BroadcastChannel', intervalMs: 0, operationType: 'broadcast_channel' },
-  { operationId: 'scene.clockTick', name: '时钟界面更新时间', source: 'SceneRendererView.vue::clockTimer', intervalMs: 500, operationType: 'interval' },
-] as const
 const scene = ref<Scene | null>(null)
 const lolHexFrameURLs = ref<Record<string, string>>({})
 const lolHexReadyChecks = new Map<string, string>()
@@ -46,11 +28,10 @@ async function waitForLolHexService(layerId: string, pageURL: string) {
   if (lolHexReadyChecks.get(layerId) === pageURL) return
   lolHexReadyChecks.set(layerId, pageURL)
   const healthURL = new URL('/api/health', pageURL).toString()
-  diagnostics.schedule('scene.lolHexHealthCheck', true)
   while (!sceneRendererUnmounted && lolHexReadyChecks.get(layerId) === pageURL) {
     let ready = false
     try {
-      const response = await diagnostics.run('scene.lolHexHealthCheck', () => fetch(healthURL, { cache: 'no-store', mode: 'cors' }))
+      const response = await fetch(healthURL, { cache: 'no-store', mode: 'cors' })
       if (response.ok) {
         const status = await response.json() as { ready?: boolean }
         ready = status.ready === true
@@ -69,7 +50,6 @@ async function waitForLolHexService(layerId: string, pageURL: string) {
 
     await new Promise(resolve => setTimeout(resolve, 1200))
   }
-  diagnostics.schedule('scene.lolHexHealthCheck', false)
 }
 function lolHexDisplayURL(layer: Layer) {
   const url = new URL(lolHexFrameURLs.value[layer.id])
@@ -530,7 +510,7 @@ async function loadMusic() {
       lyricsRequestID++
       syncedLyrics.value = []
       if (track) {
-        void diagnostics.run('scene.loadTrackLyrics', () => loadTrackLyrics(track))
+        void loadTrackLyrics(track)
         const nextColors = musicColors.filter(color => color !== musicAccentColor.value)
         musicAccentColor.value = nextColors[Math.floor(Math.random() * nextColors.length)] || musicColors[0]
       } else {
@@ -545,33 +525,28 @@ async function loadMusic() {
 onMounted(() => {
   mouthSyncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('my-livehub-live2d-mouth') : null
   if (mouthSyncChannel) mouthSyncChannel.onmessage = handleMouthSyncMessage
-  diagnostics.start()
-  for (const operation of diagnosticOperations) diagnostics.register(operation)
-  void diagnostics.run('scene.loadScene', loadScene)
-  void diagnostics.run('scene.loadMusic', loadMusic)
-  void diagnostics.run('scene.loadMusicQueue', loadMusicQueue)
-  void diagnostics.run('scene.loadVideoQueue', loadVideoQueue)
-  void diagnostics.run('scene.loadMusicDisplayConfig', loadMusicDisplayConfig)
-  void diagnostics.run('scene.loadLive2DDisplay', loadLive2DDisplay)
-  live2DRefreshTimer = diagnostics.interval('scene.loadLive2DDisplay', loadLive2DDisplay)
-  mouthSyncPollTimer = diagnostics.interval('scene.pollMouthSync', pollMouthSync)
-  void diagnostics.run('scene.pollMouthSync', pollMouthSync)
-  diagnostics.schedule('scene.mouthBroadcastChannel', true)
+  void loadScene()
+  void loadMusic()
+  void loadMusicQueue()
+  void loadVideoQueue()
+  void loadMusicDisplayConfig()
+  void loadLive2DDisplay()
+  live2DRefreshTimer = setInterval(() => { void loadLive2DDisplay() }, 3000)
+  mouthSyncPollTimer = setInterval(() => { void pollMouthSync() }, 500)
+  void pollMouthSync()
   window.addEventListener('message', handleLive2DMessage)
-  sceneRefreshTimer = diagnostics.interval('scene.loadScene', loadScene)
-  musicRefreshTimer = diagnostics.interval('scene.loadMusic', loadMusic)
-  musicQueueRefreshTimer = diagnostics.interval('scene.loadMusicQueue', loadMusicQueue)
-  videoQueueRefreshTimer = diagnostics.interval('scene.loadVideoQueue', loadVideoQueue)
-  musicConfigRefreshTimer = diagnostics.interval('scene.loadMusicDisplayConfig', loadMusicDisplayConfig)
+  sceneRefreshTimer = setInterval(() => { void loadScene() }, 1000)
+  musicRefreshTimer = setInterval(() => { void loadMusic() }, 500)
+  musicQueueRefreshTimer = setInterval(() => { void loadMusicQueue() }, 1000)
+  videoQueueRefreshTimer = setInterval(() => { void loadVideoQueue() }, 1000)
+  musicConfigRefreshTimer = setInterval(() => { void loadMusicDisplayConfig() }, 3000)
   source = new EventSource('/api/events')
-  diagnostics.schedule('scene.liveEventsStream', true)
   source.onmessage = handleEvent
   requestNoticeSource = new EventSource('/api/request-notices')
-  diagnostics.schedule('scene.requestNoticeStream', true)
   requestNoticeSource.onmessage = handleRequestNotice
   source.onerror = () => { error.value = '直播事件连接中断，正在自动重连…' }
-  source.onopen = () => { error.value = ''; void diagnostics.run('scene.loadRecentEvents', loadRecentEvents) }
-  clockTimer = diagnostics.interval('scene.clockTick', () => { now.value = new Date() })
+  source.onopen = () => { error.value = ''; void loadRecentEvents() }
+  clockTimer = setInterval(() => { now.value = new Date() }, 500)
 })
 onUpdated(() => { applyLive2DFrameTransforms() })
 onUnmounted(() => {
@@ -599,7 +574,6 @@ onUnmounted(() => {
   if (videoQueueRefreshTimer) clearInterval(videoQueueRefreshTimer)
   if (musicConfigRefreshTimer) clearInterval(musicConfigRefreshTimer)
   if (live2DRefreshTimer) clearInterval(live2DRefreshTimer)
-  diagnostics.stop()
   window.removeEventListener('message', handleLive2DMessage)
 })
 </script>

@@ -124,11 +124,6 @@ func snapshotProcesses() ([]processEntry32, error) {
 type oneProcessMemory struct {
 	WorkingSetBytes uint64
 	PrivateBytes uint64
-	PeakWorkingSetBytes uint64
-	PageFaultCount uint32
-	PagedPoolBytes uint64
-	NonPagedPoolBytes uint64
-	PagefileUsageBytes uint64
 }
 
 func readOneProcessMemory(process windows.Handle) (oneProcessMemory, error) {
@@ -148,11 +143,6 @@ func readOneProcessMemory(process windows.Handle) (oneProcessMemory, error) {
 	return oneProcessMemory{
 		WorkingSetBytes: uint64(counters.WorkingSetSize),
 		PrivateBytes: uint64(counters.PrivateUsage),
-		PeakWorkingSetBytes: uint64(counters.PeakWorkingSetSize),
-		PageFaultCount: counters.PageFaultCount,
-		PagedPoolBytes: uint64(counters.QuotaPagedPoolUsage),
-		NonPagedPoolBytes: uint64(counters.QuotaNonPagedPoolUsage),
-		PagefileUsageBytes: uint64(counters.PagefileUsage),
 	}, nil
 }
 

@@ -17,17 +17,6 @@ let refreshTimer: ReturnType<typeof setInterval> | undefined
 let styleElement: HTMLStyleElement | undefined
 let refreshing = false
 
-type MemoryTraceWindow = Window & {
-  __myLiveHubMemoryTrace?: {
-    run<T>(operationKey: string, name: string, source: string, callback: () => T): T
-  }
-}
-
-function traceOverlayOperation<T>(operationKey: string, name: string, source: string, callback: () => T): T {
-  const trace = (window as MemoryTraceWindow).__myLiveHubMemoryTrace
-  return trace ? trace.run(operationKey, name, source, callback) : callback()
-}
-
 const platformNames: Record<string, string> = { bilibili: 'B站', douyin: '抖音' }
 const eventNames: Record<string, string> = {
   danmaku: '弹幕', gift: '礼物', super_chat: '醒目留言',
@@ -143,15 +132,12 @@ onMounted(async () => {
   styleElement = document.createElement('style')
   styleElement.dataset.role = 'danmaku-custom-style'
   document.head.appendChild(styleElement)
-  await Promise.all([
-    traceOverlayOperation('danmaku.settings', '弹幕展示设置读取', 'DanmakuOverlayView.vue::loadDanmakuDisplaySettings', loadDanmakuDisplaySettings),
-    traceOverlayOperation('danmaku.windowState', '弹幕窗口状态读取', 'DanmakuOverlayView.vue::loadDanmakuWindowState', loadDanmakuWindowState),
-  ])
-  await traceOverlayOperation('danmaku.events', '弹幕事件列表刷新', 'DanmakuOverlayView.vue::loadDanmakuDisplayEvents', refresh)
+  await Promise.all([loadDanmakuDisplaySettings(), loadDanmakuWindowState()])
+  await refresh()
   refreshTimer = setInterval(() => {
-    void traceOverlayOperation('danmaku.events', '弹幕事件列表刷新', 'DanmakuOverlayView.vue::loadDanmakuDisplayEvents', refresh)
-    void traceOverlayOperation('danmaku.settings', '弹幕展示设置读取', 'DanmakuOverlayView.vue::loadDanmakuDisplaySettings', loadDanmakuDisplaySettings)
-    void traceOverlayOperation('danmaku.windowState', '弹幕窗口状态读取', 'DanmakuOverlayView.vue::loadDanmakuWindowState', loadDanmakuWindowState)
+    void refresh()
+    void loadDanmakuDisplaySettings()
+    void loadDanmakuWindowState()
   }, 1000)
 })
 onUnmounted(() => {
