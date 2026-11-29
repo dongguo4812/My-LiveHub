@@ -52,6 +52,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer)
+  if (eventTimer) clearInterval(eventTimer)
 })
 </script>
 
