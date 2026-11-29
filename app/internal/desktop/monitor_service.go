@@ -121,6 +121,8 @@ type WebView2ComponentLifetime struct {
  LastAt int64 `json:"last_at"`
 }
 type WebView2TaskTrace struct {
+ JSHeapUsedBytes uint64 `json:"js_heap_used_bytes"`
+ HeapSnapshotTriggered bool `json:"heap_snapshot_triggered"`
  CapturedAt time.Time `json:"captured_at"`
  TargetID string `json:"target_id"`
  Title string `json:"title"`

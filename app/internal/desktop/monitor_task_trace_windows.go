@@ -70,11 +70,13 @@ func (s *MonitorService) collectWebView2TaskTraces() {
   if heapUsageErr==nil {
    var usage struct { UsedSize uint64 `json:"usedSize"` }
    if json.Unmarshal(heapUsageRaw,&usage)==nil && usage.UsedSize>0 {
-    if s.observeWebView2HeapGrowth(target.ID,usage.UsedSize) { heapTriggers=append(heapTriggers,webView2HeapSnapshotTrigger{TargetID:target.ID,Title:target.Title,URL:target.URL,UsedBytes:usage.UsedSize,TriggeredAt:time.Now()}) }
+    tr.JSHeapUsedBytes=usage.UsedSize
+    if s.observeWebView2HeapGrowth(target.ID,usage.UsedSize) { tr.HeapSnapshotTriggered=true;heapTriggers=append(heapTriggers,webView2HeapSnapshotTrigger{TargetID:target.ID,Title:target.Title,URL:target.URL,UsedBytes:usage.UsedSize,TriggeredAt:time.Now()}) }
    }
   } else { addError("JS Heap 用量读取失败",heapUsageErr) }
-  _,instrumentErr:=command("Runtime.evaluate",map[string]any{"expression":webView2TaskInstrumentation,"returnByValue":true})
-  addError("自动任务埋点安装失败",instrumentErr)
+  instrumentResult,instrumentErr:=command("Runtime.evaluate",map[string]any{"expression":webView2TaskInstrumentation,"returnByValue":true})
+  addError("启动埋点状态读取失败",instrumentErr)
+  if instrumentErr==nil { var status struct { Result struct { Value bool `json:"value"` } `json:"result"` };if json.Unmarshal(instrumentResult,&status)==nil&&!status.Result.Value{addError("页面启动埋点未就绪",fmt.Errorf("未检测到启动早期安装的任务追踪器"))} }
   cpuStarted,heapStarted:=false,false
   if cpuEnableErr==nil{_,e=command("Profiler.start",map[string]any{});if e==nil{cpuStarted=true}else{addError("CPU Profiler 启动失败",e)}}
   if heapEnableErr==nil{_,e=command("HeapProfiler.startSampling",map[string]any{"samplingInterval":32768});if e==nil{heapStarted=true}else{addError("HeapProfiler 启动失败",e)}}
