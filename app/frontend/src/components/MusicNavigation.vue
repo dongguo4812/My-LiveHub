@@ -10,13 +10,18 @@ const route = useRoute()
 const router = useRouter()
 const displayedQueueCount = computed(() => props.queueCount ?? typeQueueCount.value)
 let refreshTimer: ReturnType<typeof setInterval> | undefined
+let queueCountRefreshing = false
 
 async function refreshQueueCount() {
+  if (queueCountRefreshing) return
+  queueCountRefreshing = true
   try {
     const queue: QueueSnapshot = await MusicService.GetQueue()
     typeQueueCount.value = queue.items?.length ?? 0
   } catch {
     // Preserve the last known count when the desktop service is temporarily unavailable.
+  } finally {
+    queueCountRefreshing = false
   }
 }
 
@@ -41,7 +46,7 @@ function openTab(tab: string) {
 onMounted(() => {
   if (props.queueCount !== undefined) return
   void refreshQueueCount()
-  refreshTimer = setInterval(() => void refreshQueueCount(), 1500)
+  refreshTimer = setInterval(() => refreshQueueCount(), 1500)
 })
 onUnmounted(() => {
   if (refreshTimer) clearInterval(refreshTimer)
