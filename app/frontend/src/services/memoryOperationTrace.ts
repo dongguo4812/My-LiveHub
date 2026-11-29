@@ -4,7 +4,7 @@ import { GetSystemMetrics } from '../../bindings/github.com/dongguo4812/My-LiveH
 type CallFrame = { function_name:string; url:string; line_number:number; column_number:number }
 type TaskTrace = {
   js_heap_used_bytes:number; dom_documents:number; dom_nodes:number; dom_event_listeners:number;
-  heap_snapshot_triggered:boolean; captured_at:string; target_id:string; title:string; url:string;
+  heap_snapshot_triggered:boolean; instrumentation_ready:boolean; captured_at:string; target_id:string; title:string; url:string;
   window_name:string; renderer_pid:number; process_type:string; mapping_status:string;
   cpu_profile_active:boolean; cpu_profile_captured:boolean; cpu_profile_duration_ms:number;
   task_frames:{function_name:string;url:string;line_number:number;column_number:number;self_time_ms:number;samples:number;call_stack:CallFrame[]}[];
@@ -24,11 +24,12 @@ type PageAttribution = {
 type RendererProcess = {pid:number;parent_pid:number;process_type:string;private_bytes:number;working_set_bytes:number}
 type RendererGrowth = {pid:number;parent_pid:number;private_bytes:number;baseline_bytes:number;net_growth_bytes:number;delta_bytes:number;samples:number;positive_delta_streak:number;duration_seconds:number;sustained:boolean;history:{at:string;private_bytes:number;delta_bytes:number}[]}
 type TaskActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;kind:string;name:string;count_delta:number;created_delta:number;cleared_delta:number;active_count:number;created_count:number;cleared_count:number;schedule_stack:string}
-type GrowthTaskCandidate = {renderer_pid:number;net_growth_bytes:number;duration_seconds:number;window_name:string;url:string;mapping_status:string;tasks:TaskActivity[];components:ComponentActivity[];resources:ResourceActivity[];uniqueTaskInWindow:boolean;evidence:string}
+type GrowthTaskCandidate = {renderer_pid:number;net_growth_bytes:number;duration_seconds:number;window_name:string;url:string;mapping_status:string;tasks:TaskActivity[];components:ComponentActivity[];resources:ResourceActivity[];allocations:AllocationActivity[];uniqueTaskInWindow:boolean;evidence:string}
 type ComponentActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;instance_id:string;name:string;file:string;mounted_delta:number;unmounted_delta:number;active:number}
 type ResourceActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;kind:string;name:string;source_stack:string;created_delta:number;released_delta:number;active_count:number}
-type PageMemory = {renderer_pid:number;target_id:string;window_name:string;url:string;captured_at:string;js_heap_used_bytes:number;dom_documents:number;dom_nodes:number;dom_event_listeners:number}
-type Metrics = { pageMemory:PageMemory[]; taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; automaticTaskActivity:TaskActivity[]; growthTaskCandidates:GrowthTaskCandidate[]; componentActivity:ComponentActivity[]; resourceActivity:ResourceActivity[]; at:string }
+type PageMemory = {renderer_pid:number;target_id:string;window_name:string;url:string;captured_at:string;js_heap_used_bytes:number;dom_documents:number;dom_nodes:number;dom_event_listeners:number;instrumentation_ready:boolean;error?:string}
+type AllocationActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;function_name:string;line_number:number;column_number:number;allocated_bytes:number;call_stack:CallFrame[]}
+type Metrics = { allocationActivity:AllocationActivity[]; pageMemory:PageMemory[]; taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; automaticTaskActivity:TaskActivity[]; growthTaskCandidates:GrowthTaskCandidate[]; componentActivity:ComponentActivity[]; resourceActivity:ResourceActivity[]; at:string }
 type OperationEvent = {
   id:number; at:string; type:string; name:string; path:string; selector:string;
   tag:string; role:string; windowName:string
@@ -50,7 +51,7 @@ let sampler:ReturnType<typeof setInterval>|undefined,installed=false,nextID=1
 let lastMetrics:Metrics|undefined,lastTaskTraceSignature='',startedMonotonic=0
 const previousTaskCounts=new Map<string,{count:number;created:number;cleared:number}>()
 const previousComponentCounts=new Map<string,{mounted:number;unmounted:number}>()
-const previousResourceCounts=new Map<string,{created:number;released:number}>()
+const previousResourceCounts=new Map<string,{created:number;released:number;active:number}>()
 const pendingActions:OperationEvent[]=[]
 let pendingActionDropsSinceSample=0
 const lastInputAt=new WeakMap<Element,number>()
@@ -75,8 +76,9 @@ async function readMetrics():Promise<Metrics>{
     })):[]
   const rendererProcesses=Array.isArray(m.webview2_processes)?m.webview2_processes.filter((p:any)=>p.process_type==='renderer').map((p:any)=>({pid:Number(p.pid||0),parent_pid:Number(p.parent_pid||0),process_type:String(p.process_type||''),private_bytes:Number(p.private_bytes||0),working_set_bytes:Number(p.working_set_bytes||0)})):[]
   const rendererGrowth=Array.isArray(m.renderer_memory_growth)?m.renderer_memory_growth.map((p:any)=>({...p,pid:Number(p.pid||0),private_bytes:Number(p.private_bytes||0),net_growth_bytes:Number(p.net_growth_bytes||0),delta_bytes:Number(p.delta_bytes||0),sustained:Boolean(p.sustained)})):[]
-  const pageMemory:PageMemory[]=taskTraces.filter((t:any)=>t.mapping_status==='exact-frame'&&Number(t.renderer_pid)>0).map((t:any)=>({renderer_pid:Number(t.renderer_pid),target_id:String(t.target_id||''),window_name:String(t.window_name||''),url:String(t.url||''),captured_at:String(t.captured_at||''),js_heap_used_bytes:Number(t.js_heap_used_bytes||0),dom_documents:Number(t.dom_documents||0),dom_nodes:Number(t.dom_nodes||0),dom_event_listeners:Number(t.dom_event_listeners||0)}))
-  return {at:new Date().toISOString(),pageMemory,taskTraces,pageAttributions,rendererProcesses,rendererGrowth,automaticTaskActivity:[],growthTaskCandidates:[],componentActivity:[],resourceActivity:[]}
+  const pageMemory:PageMemory[]=taskTraces.filter((t:any)=>t.mapping_status==='exact-frame'&&Number(t.renderer_pid)>0).map((t:any)=>({renderer_pid:Number(t.renderer_pid),target_id:String(t.target_id||''),window_name:String(t.window_name||''),url:String(t.url||''),captured_at:String(t.captured_at||''),js_heap_used_bytes:Number(t.js_heap_used_bytes||0),dom_documents:Number(t.dom_documents||0),dom_nodes:Number(t.dom_nodes||0),dom_event_listeners:Number(t.dom_event_listeners||0),instrumentation_ready:Boolean(t.instrumentation_ready),error:String(t.error||'')}))
+  const allocationActivity:AllocationActivity[]=taskTraces.filter((t:any)=>t.mapping_status==='exact-frame'&&Number(t.renderer_pid)>0).flatMap((t:any)=>(t.allocation_sites||[]).map((a:any)=>({renderer_pid:Number(t.renderer_pid),target_id:String(t.target_id||''),window_name:String(t.window_name||''),url:String(t.url||''),function_name:String(a.function_name||''),line_number:Number(a.line_number||0),column_number:Number(a.column_number||0),allocated_bytes:Number(a.allocated_bytes||0),call_stack:Array.isArray(a.call_stack)?a.call_stack:[]})))
+  return {at:new Date().toISOString(),allocationActivity,pageMemory,taskTraces,pageAttributions,rendererProcesses,rendererGrowth,automaticTaskActivity:[],growthTaskCandidates:[],componentActivity:[],resourceActivity:[]}
 }
 function cleanLabel(value:string){return value.replace(/\s+/g,' ').trim().slice(0,100)}
 function selectorFor(element:Element){
@@ -165,11 +167,12 @@ async function performSample(){
         for(const resource of trace.resource_lifetimes||[]){
           const key=[trace.renderer_pid,trace.target_id,resource.kind,resource.name,resource.source_stack].join('|')
           const previous=previousResourceCounts.get(key)
-          const created=Number(resource.created_count||0),released=Number(resource.released_count||0)
+          const created=Number(resource.created_count||0),released=Number(resource.released_count||0),active=Number(resource.active_count||0)
           const createdDelta=previous?Math.max(0,created-previous.created):0
           const releasedDelta=previous?Math.max(0,released-previous.released):0
-          previousResourceCounts.set(key,{created,released})
-          if(createdDelta>0||releasedDelta>0||Number(resource.active_count||0)>0)resourceActivity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,kind:resource.kind,name:resource.name,source_stack:resource.source_stack,created_delta:createdDelta,released_delta:releasedDelta,active_count:Number(resource.active_count||0)})
+          const activeDelta=previous?active-previous.active:active
+          previousResourceCounts.set(key,{created,released,active})
+          if(createdDelta>0||releasedDelta>0||activeDelta!==0)resourceActivity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,kind:resource.kind,name:resource.name,source_stack:resource.source_stack,created_delta:createdDelta,released_delta:releasedDelta,active_count:Number(resource.active_count||0)})
         }
         for(const component of trace.component_lifetimes||[]){
           const key=[trace.renderer_pid,trace.target_id,component.instance_id].join('|')
@@ -190,11 +193,12 @@ async function performSample(){
       const tasks=current.automaticTaskActivity.filter(t=>t.renderer_pid===g.pid)
       const components=current.componentActivity.filter(t=>t.renderer_pid===g.pid)
       const resources=current.resourceActivity.filter(t=>t.renderer_pid===g.pid)
+      const allocations=current.allocationActivity.filter(t=>t.renderer_pid===g.pid)
       const page=pages[0]
-      const changedSources=tasks.length+resources.length+components.length
+      const changedSources=tasks.length+resources.length+components.length+allocations.length
       const uniqueTaskInWindow=changedSources===1
-      const evidence=uniqueTaskInWindow?'该 Renderer 本采样区间只有一个自动任务/资源/组件生命周期来源发生变化；属于单一强关联线索，仍须结合分配证据验证因果':changedSources>1?'该 Renderer 本采样区间有多个自动任务、资源或组件来源同时变化，不能唯一归因':'本采样区间未观察到该 Renderer 的自动任务或资源生命周期变化'
-      return {renderer_pid:g.pid,net_growth_bytes:g.net_growth_bytes,duration_seconds:g.duration_seconds,window_name:page?.window_name||tasks[0]?.window_name||resources[0]?.window_name||'unmapped',url:page?.url||tasks[0]?.url||resources[0]?.url||'',mapping_status:page?.mapping_status||'unmapped',tasks,components,resources,uniqueTaskInWindow,evidence}
+      const evidence=allocations.length>0?'已取得该 Renderer 的 V8 Allocation Sampling 调用栈；它能指出 JS 分配热点，但不能单独证明对象被长期保留':uniqueTaskInWindow?'该 Renderer 本采样区间只有一个自动任务/资源/组件来源发生变化；属于单一强关联线索，仍须结合分配证据验证因果':changedSources>1?'该 Renderer 本采样区间有多个自动任务、资源或组件来源同时变化，不能唯一归因':'本采样区间未观察到该 Renderer 的自动任务、资源或分配来源变化'
+      return {renderer_pid:g.pid,net_growth_bytes:g.net_growth_bytes,duration_seconds:g.duration_seconds,window_name:page?.window_name||tasks[0]?.window_name||resources[0]?.window_name||'unmapped',url:page?.url||tasks[0]?.url||resources[0]?.url||'',mapping_status:page?.mapping_status||'unmapped',tasks,components,resources,allocations,uniqueTaskInWindow,evidence}
     })
     current.taskTraces=[]
     if(hasBaseline){
@@ -269,7 +273,7 @@ function exportJSON(){
     startedAt:state.startedAt,endedAt:state.endedAt||null,sampleIntervalMs:interval,retention:{maxSamples,maxEvents,droppedOperationCount:state.droppedOperationCount,droppedPendingActionCount:state.droppedPendingActionCount,droppedSampleCount:state.droppedSampleCount},
     operations:state.operations,
     samples:state.samples.map(s=>({
-      at:s.at,pageMemory:s.pageMemory,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,rendererProcesses:s.rendererProcesses,rendererGrowth:s.rendererGrowth,automaticTaskActivity:s.automaticTaskActivity,growthTaskCandidates:s.growthTaskCandidates,componentActivity:s.componentActivity,resourceActivity:s.resourceActivity,
+      at:s.at,pageMemory:s.allocationActivity:s.allocationActivity,pageMemory,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,rendererProcesses:s.rendererProcesses,rendererGrowth:s.rendererGrowth,automaticTaskActivity:s.automaticTaskActivity,growthTaskCandidates:s.growthTaskCandidates,componentActivity:s.componentActivity,resourceActivity:s.resourceActivity,
       kind:s.kind,operationName:s.operationName,operationNames:s.operationNames,
       operationEvents:s.operationEvents,actionCount:s.actionCount,droppedActionCount:s.droppedActionCount
     })),
@@ -282,7 +286,7 @@ function exportJSON(){
       processes:'每 5 秒记录每个 Renderer PID 的 Private Bytes 独立序列；只把 process_type=renderer 纳入持续增长判定。',
       attribution:'通过 Chromium exact-frame 映射建立 Renderer PID → Target/Frame → 窗口/页面关系；映射失败时保留 unmapped，不猜归属。',
       automaticTasks:'每 5 秒按 Renderer PID + Target 比较自动任务执行/创建/清除计数，记录变化任务的名称、类型和调度调用栈；组件挂载/卸载变化单独记录；同时追踪 EventListener、MutationObserver、ResizeObserver、IntersectionObserver、PerformanceObserver、WebSocket、Worker、BroadcastChannel、AudioContext 等资源的创建/释放和源码栈。',
-      limitation:'growthTaskCandidates 展示同一 Renderer 持续增长期间的自动任务关联；单一任务是强时间关联线索，多任务并发则列出全部候选。时间关联不是数学上的因果证明；资源创建/释放计数和源码栈用于缩小范围，必须结合分配证据及复现验证根因。'
+      limitation:'growthTaskCandidates 展示同一 Renderer 持续增长期间的自动任务关联；单一任务是强时间关联线索，多任务并发则列出全部候选。时间关联不是数学上的因果证明；V8 Allocation Sampling 是分配热点而非保留对象证明；若 Private Bytes 增长但 JS Heap 与 V8 分配热点无法解释，根因可能在 Chromium 原生分配器，需要进一步用 Windows ETW / MemoryInfra 原生分配证据定位。'
     }
   },null,2)
   const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))

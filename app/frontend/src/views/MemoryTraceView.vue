@@ -16,6 +16,7 @@ const candidateRows=computed(()=> (latest.value?.growthTaskCandidates||[]).flatM
 const componentRows=computed(()=>(latest.value?.componentActivity||[]).map(c=>({...c,row_key:c.renderer_pid+':'+c.instance_id})))
 const resourceRows=computed(()=>(latest.value?.resourceActivity||[]).map(r=>({...r,row_key:[r.renderer_pid,r.kind,r.name,r.source_stack].join('|')})))
 const pageMemoryRows=computed(()=>(latest.value?.pageMemory||[]).map(p=>({...p,row_key:p.renderer_pid+':'+p.target_id})))
+const allocationRows=computed(()=>(latest.value?.allocationActivity||[]).map((a,i)=>({...a,row_key:[a.renderer_pid,a.function_name,a.url,a.line_number,i].join('|')})))
 const events=computed(()=>[...traceState.operations].reverse().slice(0,50))
 onMounted(()=>timer=setInterval(()=>tick.value++,1000))
 onUnmounted(()=>{if(timer)clearInterval(timer)})
@@ -73,6 +74,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column label="JS Heap Used" width="145"><template #default="{row}">{{bytes(row.js_heap_used_bytes)}}</template></el-table-column>
       <el-table-column prop="dom_nodes" label="DOM 节点" width="110"/>
       <el-table-column prop="dom_event_listeners" label="DOM 事件监听器" width="140"/>
+      <el-table-column label="自动埋点" width="110"><template #default="{row}"><el-tag :type="row.instrumentation_ready?'success':'danger'">{{row.instrumentation_ready?'已就绪':'未就绪'}}</el-tag></template></el-table-column>
       <el-table-column prop="url" label="页面 URL" min-width="240" show-overflow-tooltip/>
     </el-table>
     <el-empty v-if="!pageMemoryRows.length" description="等待 exact-frame 页面内存采样"/>
@@ -96,6 +98,20 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
     <p v-for="(row,index) in latest?.growthTaskCandidates||[]" :key="row.renderer_pid+'-'+index" class="hint">
       PID {{row.renderer_pid}}：{{row.evidence}}；关联 Private Bytes 净增长 {{bytes(row.net_growth_bytes)}}。
     </p>
+  </el-card>
+
+  <el-card shadow="never">
+    <template #header><strong>增长 Renderer 的 V8 分配调用栈</strong></template>
+    <el-table :data="allocationRows" size="small" max-height="360" row-key="row_key">
+      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column prop="function_name" label="分配函数" width="180"/>
+      <el-table-column label="分配量" width="120"><template #default="{row}">{{bytes(row.allocated_bytes)}}</template></el-table-column>
+      <el-table-column prop="url" label="源码 URL" min-width="240" show-overflow-tooltip/>
+      <el-table-column label="行 / 列" width="100"><template #default="{row}">{{row.line_number}} / {{row.column_number}}</template></el-table-column>
+      <el-table-column prop="call_stack" label="调用栈" min-width="360" show-overflow-tooltip/>
+    </el-table>
+    <el-empty v-if="!allocationRows.length" description="Renderer 达到持续增长阈值后才启动短时 V8 分配采样"/>
+    <p class="hint">分配采样每 30 秒进行一次短采样，只在持续增长 Renderer 上启用；它定位 JS 分配热点，不等同于证明对象泄漏或原生内存来源。</p>
   </el-card>
 
   <el-card shadow="never">

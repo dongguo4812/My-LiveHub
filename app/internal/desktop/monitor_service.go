@@ -294,6 +294,7 @@ type MonitorService struct {
 	webView2PageAttributions []WebView2PageAttribution
 	webView2TaskTraceStarted bool
 	webView2TaskTraces []WebView2TaskTrace
+	webView2AllocationSampleAt map[string]time.Time
 	webView2HeapGrowth map[string]WebView2HeapGrowthState
 	rendererMemoryGrowth map[uint32]RendererMemoryGrowthState
  webView2NativeGrowth WebView2NativeGrowthState

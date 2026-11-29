@@ -23,7 +23,7 @@ function trackResource(kind:string,name:string,stack=stackText()){
 function targetName(target:EventTarget){if(target===window)return'window';if(target===document)return'document';if(target instanceof Element){const id=target.id?'#'+target.id:'';return target.tagName.toLowerCase()+id}return target.constructor?.name||'EventTarget'}
 function installEventListenerTracking(){
  const proto=EventTarget.prototype,nativeAdd=proto.addEventListener,nativeRemove=proto.removeEventListener
- type Entry={wrapped:EventListener;release:()=>void}
+ type Entry={wrapped:EventListener;dispose:()=>void;signal?:AbortSignal;abortHandler?:()=>void}
  const records=new WeakMap<EventTarget,Map<string,Map<EventListenerOrEventListenerObject,Map<boolean,Entry>>>>()
  const cleanup=(target:EventTarget,type:string,listener:EventListenerOrEventListenerObject,capture:boolean)=>{
   const byType=records.get(target),byListener=byType?.get(type),byCapture=byListener?.get(listener)
@@ -37,22 +37,24 @@ function installEventListenerTracking(){
   let byCapture=byListener.get(listener);if(!byCapture){byCapture=new Map();byListener.set(listener,byCapture)}
   const existing=byCapture.get(capture)
   if(existing)return nativeAdd.call(this,type,existing.wrapped,options)
-  let release=trackResource('EventListener',type+' on '+targetName(this),stackText())
+  const release=trackResource('EventListener',type+' on '+targetName(this),stackText())
+  const signal=typeof options==='object'?options.signal:undefined
+  let abortHandler:(()=>void)|undefined
+  const dispose=()=>{release();if(signal&&abortHandler)nativeRemove.call(signal,'abort',abortHandler);cleanup(this,type,listener,capture)}
   const wrapped:EventListener=function(this:EventTarget,event:Event){
    try{if(typeof listener==='function')listener.call(this,event);else listener.handleEvent.call(listener,event)}
-   finally{if(options&&typeof options==='object'&&options.once){release();cleanup(this,type,listener,capture)}}
+   finally{if(options&&typeof options==='object'&&options.once)dispose()}
   }
-  byCapture.set(capture,{wrapped,release})
-  nativeAdd.call(this,type,wrapped,options)
-  const signal=typeof options==='object'?options.signal:undefined
-  if(signal){const onAbort=()=>{release();cleanup(this,type,listener,capture)};if(signal.aborted)onAbort();else nativeAdd.call(signal,'abort',onAbort,{once:true})}
+  byCapture.set(capture,{wrapped,release,dispose,signal})
+  try{nativeAdd.call(this,type,wrapped,options)}catch(error){dispose();throw error}
+  if(signal){abortHandler=()=>{release();cleanup(this,type,listener,capture)};const entry=byCapture.get(capture);if(entry)entry.abortHandler=abortHandler;if(signal.aborted)abortHandler();else nativeAdd.call(signal,'abort',abortHandler,{once:true})}
  }
  proto.removeEventListener=function(type:string,callback:EventListenerOrEventListenerObject|null,options?:boolean|EventListenerOptions){
   if(!callback)return nativeRemove.call(this,type,callback,options)
   const capture=typeof options==='boolean'?options:Boolean(options?.capture)
   const entry=records.get(this)?.get(type)?.get(callback)?.get(capture)
   if(!entry)return nativeRemove.call(this,type,callback,options)
-  nativeRemove.call(this,type,entry.wrapped,options);entry.release();cleanup(this,type,callback,capture)
+  nativeRemove.call(this,type,entry.wrapped,options);entry.dispose()
  }
 }
 function wrapLifecycleConstructor(name:string,releaseMethod:string,releaseEvent?:string){
@@ -66,6 +68,8 @@ function install(){
  if(window.__mhlTaskTrace?.version===5)return
  const state:TraceState={version:5,tasks:new Map(),components:new Map(),resources:new Map()};window.__mhlTaskTrace=state
  installEventListenerTracking()
+ const nativeFetch=window.fetch.bind(window)
+ window.fetch=((input:RequestInfo|URL,init?:RequestInit)=>{const url=typeof input==='string'?input:input instanceof URL?input.href:input.url;const release=trackResource('fetch',url,stackText());try{return nativeFetch(input,init).finally(release)}catch(error){release();throw error}}) as typeof window.fetch
  const nativeSetInterval=window.setInterval.bind(window),nativeSetTimeout=window.setTimeout.bind(window),nativeClearInterval=window.clearInterval.bind(window),nativeClearTimeout=window.clearTimeout.bind(window)
  const timerOwners=new Map<number,{release:()=>void}>()
  window.setInterval=((callback:TimerHandler,delay?:number,...args:unknown[])=>{if(typeof callback!=='function')return nativeSetInterval(callback,delay,...args);const t=addTask('setInterval',callback,stackText());const id=nativeSetInterval(t.wrapped as TimerHandler,delay,...args);timerOwners.set(id,{release:t.release});return id}) as typeof window.setInterval

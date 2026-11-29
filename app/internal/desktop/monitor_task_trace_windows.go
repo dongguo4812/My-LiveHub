@@ -353,6 +353,17 @@ func walkWebView2AllocationNode(node map[string]any,tr *WebView2TaskTrace,parent
 // collectWebView2AutomaticTasks samples timer/observer callback counters every
 // five seconds without running CPU or allocation profilers. This gives the
 // operation trace the same time resolution as per-Renderer Private Bytes.
+func (s *MonitorService) shouldSampleWebView2Allocations(targetID string, rendererPID uint32, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	growth, ok := s.rendererMemoryGrowth[rendererPID]
+	if !ok || !growth.Sustained { return false }
+	if s.webView2AllocationSampleAt == nil { s.webView2AllocationSampleAt = make(map[string]time.Time) }
+	if last := s.webView2AllocationSampleAt[targetID]; !last.IsZero() && now.Sub(last) < 30*time.Second { return false }
+	s.webView2AllocationSampleAt[targetID] = now
+	return true
+}
+
 func (s *MonitorService) collectWebView2AutomaticTasks() {
 	s.mu.Lock()
 	port := s.devToolsPort
@@ -364,7 +375,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 	}
 	defer s.releaseWebView2Capture()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/json/list", port), nil)
 	if err != nil { return }
@@ -396,8 +407,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		heapRaw, heapErr := sendDevToolsCommand(conn, 1, "Runtime.getHeapUsage", map[string]any{})
 		domRaw, domErr := sendDevToolsCommand(conn, 2, "Memory.getDOMCounters", map[string]any{})
 		raw, evalErr := sendDevToolsCommand(conn, 3, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
-		_ = conn.Close()
-		if evalErr != nil { continue }
+		if evalErr != nil { _ = conn.Close(); continue }
 		var root map[string]any
 		if json.Unmarshal(raw, &root) != nil { continue }
 		remote, _ := root["result"].(map[string]any)
@@ -410,6 +420,13 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		tr.CapturedAt = time.Now()
 		tr.Title, tr.URL, tr.WindowName = target.Title, target.URL, attr.WindowName
 		tr.RendererPID, tr.ProcessType, tr.MappingStatus = attr.RendererPID, attr.ProcessType, attr.MappingStatus
+		tr.Error = ""
+		version, versionOK := value["version"].(float64)
+		tr.InstrumentationReady = versionOK && int(version) == 5
+		if !tr.InstrumentationReady { tr.Error = "页面自动操作埋点未就绪或版本不匹配（要求 version=5）" }
+		tr.AllocationSites = make([]WebView2AllocationSite, 0)
+		tr.AllocationSampleCount, tr.AllocationTotalBytes = 0, 0
+		tr.AllocationSamplingActive, tr.AllocationSamplingCaptured = false, false
 		if heapErr == nil {
 			var heap struct { UsedSize uint64 `json:"usedSize"` }
 			if json.Unmarshal(heapRaw, &heap) == nil { tr.JSHeapUsedBytes = heap.UsedSize }
@@ -442,9 +459,27 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 				if json.Unmarshal(data, &resource) == nil { tr.ResourceLifetimes = append(tr.ResourceLifetimes, resource) }
 			}
 		}
+		if tr.InstrumentationReady && s.shouldSampleWebView2Allocations(target.ID, attr.RendererPID, time.Now()) {
+			tr.AllocationSamplingActive = true
+			if _, sampleErr := sendDevToolsCommand(conn, 4, "HeapProfiler.enable", map[string]any{}); sampleErr == nil {
+				if _, sampleErr = sendDevToolsCommand(conn, 5, "HeapProfiler.startSampling", map[string]any{"samplingInterval": 32768}); sampleErr == nil {
+					time.Sleep(1200 * time.Millisecond)
+					profile, stopErr := sendDevToolsCommand(conn, 6, "HeapProfiler.stopSampling", map[string]any{})
+					if stopErr == nil {
+						parseWebView2AllocationProfile(profile, &tr)
+						tr.AllocationSamplingCaptured = true
+						sort.Slice(tr.AllocationSites, func(i, j int) bool { return tr.AllocationSites[i].AllocatedBytes > tr.AllocationSites[j].AllocatedBytes })
+						if len(tr.AllocationSites) > 30 { tr.AllocationSites = tr.AllocationSites[:30] }
+					} else if tr.Error == "" { tr.Error = "V8 Allocation Sampling 读取失败: " + stopErr.Error() }
+				} else if tr.Error == "" { tr.Error = "V8 Allocation Sampling 启动失败: " + sampleErr.Error() }
+				_, _ = sendDevToolsCommand(conn, 7, "HeapProfiler.disable", map[string]any{})
+			} else if tr.Error == "" { tr.Error = "HeapProfiler 启用失败: " + sampleErr.Error() }
+			tr.AllocationSamplingActive = false
+		}
+		_ = conn.Close()
 		results = append(results, tr)
 	}
 	s.mu.Lock()
-	if s.devToolsPort == port && len(results) > 0 { s.webView2TaskTraces = results }
+	if s.devToolsPort == port { s.webView2TaskTraces = results }
 	s.mu.Unlock()
 }
