@@ -263,7 +263,7 @@ func TestMemoryInvestigationDoesNotGuessWhenPageFrameMatchIsAmbiguous(t *testing
 			WindowName: "main", WindowID: 7, WebViewInstanceID: "main:7",
 		}},
 		AssociatedFrames: []MemoryInvestigationFrameAssociation{{
-			WindowID: 7, WebViewFrameID: "9001", Name: "chat",
+			EnvironmentGroupID: "udf:abc", WindowID: 7, WebViewFrameID: "9001", Name: "chat",
 			URL: "https://example.test/chat", Kind: "iframe",
 			MappingStatus: "webview_frame_confirmed",
 		}},
