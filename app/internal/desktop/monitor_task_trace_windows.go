@@ -45,6 +45,8 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  for _,a:=range attrs{byTarget[a.TargetID]=a}
  results:=make([]WebView2TaskTrace,0,len(targets))
  heapTriggers:=make([]webView2HeapSnapshotTrigger,0)
+ var nativeTrigger *webView2NativeSnapshotTrigger
+ if processMemory,processErr:=readProcessMemorySnapshot();processErr==nil { if s.observeWebView2NativeGrowth(processMemory.WebView2PrivateBytes) { nativeTrigger=&webView2NativeSnapshotTrigger{WebView2PrivateBytes:processMemory.WebView2PrivateBytes,TriggeredAt:time.Now()} } }
  for _,target:=range targets {
   if target.Type!="page"||target.WebSocketDebuggerURL==""{continue}
   tr:=WebView2TaskTrace{CapturedAt:time.Now(),TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:classifyWebView2Window(target.Title,target.URL),MappingStatus:"unmapped",TaskFrames:[]WebView2TaskFrame{},AllocationSites:[]WebView2AllocationSite{},AutomaticTasks:[]WebView2AutomaticTask{},ComponentLifetimes:[]WebView2ComponentLifetime{}}
@@ -107,6 +109,48 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  if s.devToolsPort==port{s.webView2TaskTraces=results}
  s.mu.Unlock()
  for _,trigger:=range heapTriggers { go s.captureAutomaticHeapSnapshotPair(trigger) }
+ if nativeTrigger!=nil { go s.captureAutomaticNativeMemoryTracePair(*nativeTrigger) }
+}
+
+
+type webView2NativeSnapshotTrigger struct {
+ WebView2PrivateBytes uint64 `json:"webview2_private_bytes"`
+ TriggeredAt time.Time `json:"triggered_at"`
+}
+type webView2NativeSnapshotPairReport struct {
+ Version int `json:"version"`
+ Trigger webView2NativeSnapshotTrigger `json:"trigger"`
+ Threshold string `json:"threshold"`
+ FirstSnapshot RendererMemoryTraceResult `json:"first_snapshot"`
+ SecondSnapshot RendererMemoryTraceResult `json:"second_snapshot"`
+ FirstError string `json:"first_error,omitempty"`
+ SecondError string `json:"second_error,omitempty"`
+ CompletedAt time.Time `json:"completed_at"`
+}
+func (s *MonitorService) observeWebView2NativeGrowth(used uint64)bool{
+ s.mu.Lock();defer s.mu.Unlock()
+ state:=s.webView2NativeGrowth
+ if state.Samples==0{lastSnapshotAt:=state.LastSnapshotAt;state=WebView2NativeGrowthState{LastPrivateBytes:used,BaselineBytes:used,Samples:1,LastSnapshotAt:lastSnapshotAt};s.webView2NativeGrowth=state;return false}
+ state.Samples++
+ if used>=state.LastPrivateBytes{state.GrowthStreak++}else{state.GrowthStreak=0}
+ growth:=uint64(0);if used>state.BaselineBytes{growth=used-state.BaselineBytes}
+ due:=state.LastSnapshotAt.IsZero()||time.Since(state.LastSnapshotAt)>=6*time.Hour
+ trigger:=state.Samples>=4&&state.GrowthStreak>=3&&growth>=96<<20&&due
+ if trigger{state.LastSnapshotAt=time.Now();state.BaselineBytes=used;state.Samples=0;state.GrowthStreak=0}
+ state.LastPrivateBytes=used;s.webView2NativeGrowth=state
+ return trigger
+}
+func (s *MonitorService) captureAutomaticNativeMemoryTracePair(trigger webView2NativeSnapshotTrigger){
+ time.Sleep(2*time.Second)
+ report:=webView2NativeSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"WebView2 全部子进程私有内存连续 3 个采样区间增长，至少 4 次采样，且相对基线净增长 >= 96 MiB；每 6 小时最多触发一次"}
+ first,err:=s.CaptureWebView2MemoryTrace();if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first}
+ if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.CaptureWebView2MemoryTrace();if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second}}
+ report.CompletedAt=time.Now()
+ s.mu.Lock();logDir:="";if len(s.logDirs)>0{logDir=s.logDirs[0]};s.mu.Unlock()
+ if logDir==""||os.MkdirAll(logDir,0o700)!=nil{return}
+ data,marshalErr:=json.MarshalIndent(report,"","  ");if marshalErr!=nil{return}
+ name:="webview2-memory-auto-"+trigger.TriggeredAt.Format("20060102-150405")+".json"
+ _=os.WriteFile(filepath.Join(logDir,name),data,0o600)
 }
 
 type webView2HeapSnapshotTrigger struct {
