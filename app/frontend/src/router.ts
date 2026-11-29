@@ -2,6 +2,7 @@ import {createRouter,createWebHashHistory} from 'vue-router'
 const routes=[
 {path:'/',name:'overview',component:() => import('./views/DashboardView.vue'),meta:{title:'总览',section:'工作台'}},
 {path:'/monitor',component:() => import('./views/MonitorView.vue'),meta:{title:'实时监控',section:'工作台',description:'只读查看直播连接、互动事件、模块运行状态、系统资源和日志。'}},
+{path:'/memory-diagnostics',component:() => import('./views/MemoryDiagnosticsView.vue'),meta:{title:'内存调查',section:'工作台',description:'逐个追踪 WebView2 / Renderer 进程的 Private Bytes 与窗口映射证据。'}},
 {path:'/platforms',component:() => import('./views/PlatformsView.vue'),meta:{title:'平台管理',section:'直播接入',description:'管理直播平台适配器、账号授权和直播间连接。'}},
 {path:'/simulator/:platformID',name:'platform-simulator',component:() => import('./views/SimulatorView.vue'),meta:{title:'平台互动模拟器',standalone:true}},
 {path:'/events',component:() => import('./views/EventsView.vue'),meta:{title:'事件中心',section:'互动中心',description:'汇总多平台事件，同时保留各平台原生事件信息。'}},
