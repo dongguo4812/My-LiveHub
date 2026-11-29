@@ -427,13 +427,43 @@ func (s *MonitorService) startWebView2AttributionCollector() {
  s.mu.Lock();if s.webView2AttributionStarted{s.mu.Unlock();return};s.webView2AttributionStarted=true;s.mu.Unlock()
  go func(){s.refreshWebView2PageAttributions();ticker:=time.NewTicker(10*time.Second);defer ticker.Stop();for range ticker.C{s.refreshWebView2PageAttributions()}}()
 }
+func (s *MonitorService) acquireWebView2Capture(port int, wait time.Duration) bool {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		s.mu.Lock()
+		if s.devToolsPort != port || port <= 0 {
+			s.mu.Unlock()
+			return false
+		}
+		if !s.devToolsCaptureActive {
+			s.devToolsCaptureActive = true
+			s.mu.Unlock()
+			return true
+		}
+		s.mu.Unlock()
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			return false
+		}
+	}
+}
+
+func (s *MonitorService) releaseWebView2Capture() {
+	s.mu.Lock()
+	s.devToolsCaptureActive = false
+	s.mu.Unlock()
+}
+
 func (s *MonitorService) refreshWebView2PageAttributions() {
 	s.mu.Lock()
 	port := s.devToolsPort
-	if port <= 0 || s.devToolsCaptureActive { s.mu.Unlock(); return }
-	s.devToolsCaptureActive = true
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); s.devToolsCaptureActive = false; s.mu.Unlock() }()
+	if port <= 0 || !s.acquireWebView2Capture(port, 20*time.Second) { return }
+	defer s.releaseWebView2Capture()
 	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/json/list", port), nil)
