@@ -86,7 +86,7 @@ func (s *MonitorService) collectWebView2TaskTraces() {
     }
    } else { addError("DOM 计数解析失败",fmt.Errorf("CDP 返回值不是有效 JSON")) }
   } else { addError("DOM 计数读取失败",domErr) }
-  if heapTriggerReason!="" { tr.HeapSnapshotTriggered=true;heapTriggers=append(heapTriggers,webView2HeapSnapshotTrigger{TargetID:target.ID,Title:target.Title,URL:target.URL,UsedBytes:tr.JSHeapUsedBytes,Reason:heapTriggerReason,TriggeredAt:time.Now()}) }
+  if heapTriggerReason!="" { tr.HeapSnapshotTriggered=true;heapTriggers=append(heapTriggers,webView2HeapSnapshotTrigger{TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:tr.WindowName,UsedBytes:tr.JSHeapUsedBytes,Reason:heapTriggerReason,TriggeredAt:time.Now()}) }
   instrumentResult,instrumentErr:=command("Runtime.evaluate",map[string]any{"expression":webView2TaskInstrumentation,"returnByValue":true})
   addError("启动埋点状态读取失败",instrumentErr)
   if instrumentErr==nil { var status struct { Result struct { Value bool `json:"value"` } `json:"result"` };if json.Unmarshal(instrumentResult,&status)==nil&&!status.Result.Value{addError("页面启动埋点未就绪",fmt.Errorf("未检测到启动早期安装的任务追踪器"))} }
@@ -162,7 +162,7 @@ func (s *MonitorService) observeWebView2DOMGrowth(targetID string,nodes,listener
  if nodes>=state.LastNodes||listeners>=state.LastListeners{state.GrowthStreak++}else{state.GrowthStreak=0}
  nodeGrowth:=uint64(0);if nodes>state.BaselineNodes{nodeGrowth=nodes-state.BaselineNodes}
  listenerGrowth:=uint64(0);if listeners>state.BaselineListeners{listenerGrowth=listeners-state.BaselineListeners}
- due:=state.LastSnapshotAt.IsZero()||time.Since(state.LastSnapshotAt)>=time.Hour
+ due:=state.LastSnapshotAt.IsZero()||time.Since(state.LastSnapshotAt)>=6*time.Hour
  trigger:=state.Samples>=4&&state.GrowthStreak>=3&&(nodeGrowth>=500||listenerGrowth>=300)&&due
  if trigger{state.LastSnapshotAt=time.Now();state.BaselineNodes=nodes;state.BaselineListeners=listeners;state.Samples=0;state.GrowthStreak=0}
  state.LastNodes=nodes;state.LastListeners=listeners;s.webView2DOMGrowth[targetID]=state
@@ -184,14 +184,15 @@ func (s *MonitorService) observeWebView2NativeGrowth(used uint64)bool{
 func (s *MonitorService) captureAutomaticNativeMemoryTracePair(trigger webView2NativeSnapshotTrigger){
  time.Sleep(2*time.Second)
  report:=webView2NativeSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"WebView2 全部子进程私有内存连续 3 个采样区间增长，至少 4 次采样，且相对基线净增长 >= 96 MiB；每 6 小时最多触发一次"}
- first,err:=s.captureWebView2MemoryTraceWithRetry();if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first}
- if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.captureWebView2MemoryTraceWithRetry();if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second}}
- report.CompletedAt=time.Now()
  s.mu.Lock();logDir:="";if len(s.logDirs)>0{logDir=s.logDirs[0]};s.mu.Unlock()
  if logDir==""||os.MkdirAll(logDir,0o700)!=nil{return}
+ stamp:=trigger.TriggeredAt.Format("20060102-150405")
+ first,err:=s.captureWebView2MemoryTraceWithRetry();if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first;moveAutoDiagnosticFile(&report.FirstSnapshot.Path,logDir,"webview2-memory-auto-"+stamp+"-first.json")}
+ if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.captureWebView2MemoryTraceWithRetry();if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second;moveAutoDiagnosticFile(&report.SecondSnapshot.Path,logDir,"webview2-memory-auto-"+stamp+"-second.json")}}
+ report.CompletedAt=time.Now()
  data,marshalErr:=json.MarshalIndent(report,"","  ");if marshalErr!=nil{return}
- name:="webview2-memory-auto-"+trigger.TriggeredAt.Format("20060102-150405")+".json"
- _=os.WriteFile(filepath.Join(logDir,name),data,0o600)
+ _=os.WriteFile(filepath.Join(logDir,"webview2-memory-auto-"+stamp+"-report.json"),data,0o600)
+ if report.FirstSnapshot.Path!=""&&report.SecondSnapshot.Path!=""{pruneAutomaticDiagnosticFiles(logDir,"webview2-memory-auto-",stamp,"")}
 }
 
 type webView2HeapSnapshotTrigger struct {
@@ -199,6 +200,7 @@ type webView2HeapSnapshotTrigger struct {
  Title string `json:"title"`
  URL string `json:"url"`
  UsedBytes uint64 `json:"used_bytes"`
+ WindowName string `json:"window_name"`
  Reason string `json:"reason"`
  TriggeredAt time.Time `json:"triggered_at"`
 }
@@ -231,23 +233,32 @@ func (s *MonitorService) observeWebView2HeapGrowth(targetID string,used uint64)b
 }
 func (s *MonitorService) captureAutomaticHeapSnapshotPair(trigger webView2HeapSnapshotTrigger){
  time.Sleep(2*time.Second)
- report:=webView2HeapSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"JS Heap 连续增长 >= 32 MiB，或 DOM 节点增长 >= 500，或 JS 事件监听器增长 >= 300；至少 4 次采样且连续 3 次增长；每页面每小时最多触发一次"}
-	first,err:=s.captureWebView2HeapSnapshotWithRetry(trigger.TargetID);if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first}
-	if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.captureWebView2HeapSnapshotWithRetry(trigger.TargetID);if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second}}
-	if report.FirstSnapshot.Path!=""&&report.SecondSnapshot.Path!="" {
-  s.mu.Lock();analysisDir:="";if len(s.logDirs)>0{analysisDir=s.logDirs[0]};s.mu.Unlock()
-  if analysisDir!="" {
-   report.AnalysisPath=filepath.Join(analysisDir,"webview2-heap-diff-"+trigger.TriggeredAt.Format("20060102-150405")+"-"+trigger.TargetID[:min(8,len(trigger.TargetID))]+".json")
-   if analysisErr:=analyzeWebView2HeapSnapshotPair(report.FirstSnapshot.Path,report.SecondSnapshot.Path,report.AnalysisPath);analysisErr!=nil{report.AnalysisError=analysisErr.Error()}
-  }
+ report:=webView2HeapSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"JS Heap 连续增长 >= 32 MiB，或 DOM 节点增长 >= 500，或 JS 事件监听器增长 >= 300；至少 4 次采样且连续 3 次增长；每页面每 6 小时最多触发一次"}
+ s.mu.Lock();logDir:="";if len(s.logDirs)>0{logDir=s.logDirs[0]};s.mu.Unlock()
+ if logDir==""||os.MkdirAll(logDir,0o700)!=nil{return}
+ stamp:=trigger.TriggeredAt.Format("20060102-150405")
+ windowKey:=strings.ToLower(strings.TrimSpace(trigger.WindowName));if windowKey==""{windowKey="unknown"}
+ windowKey=strings.NewReplacer(" ","-","/","-","\\","-",":","-").Replace(windowKey)
+ targetPrefix:=trigger.TargetID[:min(8,len(trigger.TargetID))]
+ first,err:=s.captureWebView2HeapSnapshotWithRetry(trigger.TargetID);if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first;moveAutoDiagnosticFile(&report.FirstSnapshot.Path,logDir,"webview2-heap-auto-"+stamp+"-"+windowKey+"-"+targetPrefix+"-first.heapsnapshot")}
+ if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.captureWebView2HeapSnapshotWithRetry(trigger.TargetID);if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second;moveAutoDiagnosticFile(&report.SecondSnapshot.Path,logDir,"webview2-heap-auto-"+stamp+"-"+windowKey+"-"+targetPrefix+"-second.heapsnapshot")}}
+ if report.FirstSnapshot.Path!=""&&report.SecondSnapshot.Path!="" {
+  report.AnalysisPath=filepath.Join(logDir,"webview2-heap-diff-"+stamp+"-"+windowKey+"-"+targetPrefix+".json")
+  if analysisErr:=analyzeWebView2HeapSnapshotPair(report.FirstSnapshot.Path,report.SecondSnapshot.Path,report.AnalysisPath);analysisErr!=nil{report.AnalysisError=analysisErr.Error()}
  }
  s.mu.Lock();for i:=range s.webView2TaskTraces{if s.webView2TaskTraces[i].TargetID==trigger.TargetID{copyTrace:=s.webView2TaskTraces[i];report.PageTrace=&copyTrace;break}};s.mu.Unlock()
  report.CompletedAt=time.Now()
-	s.mu.Lock();logDir:="";if len(s.logDirs)>0{logDir=s.logDirs[0]};s.mu.Unlock()
-	if logDir==""{return};if os.MkdirAll(logDir,0o700)!=nil{return}
-	data,marshalErr:=json.MarshalIndent(report,"","  ");if marshalErr!=nil{return}
-	name:="webview2-heap-auto-"+trigger.TriggeredAt.Format("20060102-150405")+"-"+trigger.TargetID[:min(8,len(trigger.TargetID))]+".json"
-	_ = os.WriteFile(filepath.Join(logDir,name),data,0o600)
+ data,marshalErr:=json.MarshalIndent(report,"","  ");if marshalErr!=nil{return}
+ _=os.WriteFile(filepath.Join(logDir,"webview2-heap-auto-"+stamp+"-"+windowKey+"-"+targetPrefix+"-report.json"),data,0o600)
+ if report.FirstSnapshot.Path!=""&&report.SecondSnapshot.Path!=""{pruneAutomaticDiagnosticFiles(logDir,"webview2-heap-auto-",stamp,windowKey);pruneAutomaticDiagnosticFiles(logDir,"webview2-heap-diff-",stamp,windowKey)}
+}
+
+func moveAutoDiagnosticFile(path *string,logDir,newName string){
+ if path==nil||*path==""{return};newPath:=filepath.Join(logDir,newName);if os.Rename(*path,newPath)==nil{*path=newPath}
+}
+func pruneAutomaticDiagnosticFiles(logDir,prefix,keepStamp,scope string){
+ entries,err:=os.ReadDir(logDir);if err!=nil{return}
+ for _,entry:=range entries{if entry.IsDir(){continue};name:=entry.Name();if !strings.HasPrefix(name,prefix)||strings.Contains(name,keepStamp){continue};if scope!=""&&!strings.Contains(name,"-"+scope+"-"){continue};_ = os.Remove(filepath.Join(logDir,name))}
 }
 
 func parseWebView2CPUProfile(raw json.RawMessage,tr *WebView2TaskTrace){
