@@ -79,6 +79,12 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column prop="dom_nodes" label="DOM 节点" width="110"/>
       <el-table-column prop="dom_event_listeners" label="DOM 事件监听器" width="140"/>
       <el-table-column label="自动埋点" width="110"><template #default="{row}"><el-tag :type="row.instrumentation_ready?'success':'danger'">{{row.instrumentation_ready?'已就绪':'未就绪'}}</el-tag></template></el-table-column>
+      <el-table-column label="V8 采样" width="120"><template #default="{row}"><el-tag :type="row.allocation_sampling_captured?'success':row.allocation_sampling_active?'warning':'info'">{{row.allocation_sampling_captured?'已完成':row.allocation_sampling_active?'采集中':'未触发'}}</el-tag></template></el-table-column>
+      <el-table-column prop="allocation_sample_count" label="V8 样本数" width="105"/>
+      <el-table-column label="V8 分配量" width="120"><template #default="{row}">{{bytes(row.allocation_total_bytes)}}</template></el-table-column>
+      <el-table-column prop="automatic_task_count" label="自动任务数" width="105"/>
+      <el-table-column prop="component_count" label="Vue 组件数" width="105"/>
+      <el-table-column prop="resource_count" label="资源记录数" width="105"/>
       <el-table-column prop="error" label="埋点诊断" min-width="220" show-overflow-tooltip/>
       <el-table-column prop="url" label="页面 URL" min-width="240" show-overflow-tooltip/>
     </el-table>
@@ -110,6 +116,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
     <template #header><strong>增长 Renderer 的 V8 分配调用栈</strong></template>
     <el-table :data="allocationRows" size="small" max-height="360" row-key="row_key">
       <el-table-column label="Renderer PID" width="115"><template #default="{row}">{{row.renderer_pid||'待映射'}}</template></el-table-column>
+      <el-table-column prop="mapping_status" label="映射状态" width="120"/>
       <el-table-column prop="function_name" label="分配函数" width="180"/>
       <el-table-column label="分配量" width="120"><template #default="{row}">{{bytes(row.allocated_bytes)}}</template></el-table-column>
       <el-table-column prop="url" label="源码 URL" min-width="240" show-overflow-tooltip/>
