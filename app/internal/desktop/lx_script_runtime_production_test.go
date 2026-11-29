@@ -790,6 +790,9 @@ func containsLXXinghaiSource(values []string, target string) bool {
 
 
 func TestProductionLXScriptTestUsesBuiltinQuickJSSearchWhenScriptOmitsSearch(t *testing.T) {
+	if os.Getenv("MYLIVEHUB_LX_SCRIPT_TEST_LIVE_SEARCH") != "1" {
+		t.Skip("requires live provider network; built-in provider search is covered by TestProductionLXBuiltInSearchAllFiveProviders")
+	}
 	manager := testLXConfigManager(t)
 	runtime := newLXScriptRuntime(manager).(*productionMusicLXRuntime)
 	source := `
