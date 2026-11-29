@@ -539,12 +539,32 @@ func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port i
 		if json.Unmarshal(raw, &event) != nil { diag.MalformedEventCount++; continue }
 		name, _ := event["name"].(string)
 		if name != "" { diag.EventNames = appendUniqueString(diag.EventNames, name) }
-		if name != "TracingStartedInBrowser" { continue }
-		diag.MetadataEventCount++
-		if len(diag.MetadataEvents) < 10 { diag.MetadataEvents = append(diag.MetadataEvents, string(raw)) }
-		args, _ := event["args"].(map[string]any); data, _ := args["data"].(map[string]any); frames, _ := data["frames"].([]any)
-		for _, entry := range frames {
-			frame, _ := entry.(map[string]any); frameID, _ := frame["frame"].(string); pid := uint32(intNumber(frame["processId"]))
+		args, _ := event["args"].(map[string]any)
+		data, _ := args["data"].(map[string]any)
+		if data == nil { continue }
+
+		// The initial frame tree can omit processId while a Renderer is still
+		// starting. Chromium then emits ProcessReadyInBrowser for that same
+		// frame token. FrameCommittedInBrowser also carries refreshed mappings.
+		var frameEntries []any
+		switch name {
+		case "TracingStartedInBrowser":
+			diag.MetadataEventCount++
+			frameEntries, _ = data["frames"].([]any)
+		case "ProcessReadyInBrowser":
+			diag.ProcessReadyEventCount++
+			frameEntries = []any{data}
+		case "FrameCommittedInBrowser":
+			diag.FrameCommittedEventCount++
+			frameEntries = []any{data}
+		default:
+			continue
+		}
+		if len(diag.RawMappingEvents) < 30 { diag.RawMappingEvents = append(diag.RawMappingEvents, string(raw)) }
+		for _, entry := range frameEntries {
+			frame, _ := entry.(map[string]any)
+			frameID, _ := frame["frame"].(string)
+			pid := uint32(intNumber(frame["processId"]))
 			if frameID != "" && pid > 0 { out[frameID] = pid }
 		}
 	}
