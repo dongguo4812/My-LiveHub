@@ -461,7 +461,7 @@ func(s *MonitorService)webView2TraceProcessTypes(ctx context.Context,port int)ma
 }
 func(s *MonitorService)webView2TraceFrameProcesses(ctx context.Context,port int)map[string]uint32{
  out:=make(map[string]uint32);_,conn,err:=s.openWebView2BrowserCDP(ctx,port);if err!=nil{return out};defer conn.Close();var events []json.RawMessage
- if _,err:=sendDevToolsCommand(conn,1,"Tracing.start",map[string]any{"categories":"devtools.timeline,disabled-by-default-devtools.timeline","transferMode":"ReportEvents"},&events);err!=nil{return out}
+ if _,err:=sendDevToolsCommand(conn,1,"Tracing.start",map[string]any{"categories":"devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame","transferMode":"ReportEvents"},&events);err!=nil{return out}
  if writeDevToolsCommand(conn,2,"Tracing.end",map[string]any{})!=nil{return out};ack,complete:=false,false;deadline:=time.Now().Add(8*time.Second)
  for !ack||!complete{_=conn.SetReadDeadline(deadline);var msg devToolsMessage;if conn.ReadJSON(&msg)!=nil{break};if msg.ID==2{ack=true};if msg.Method=="Tracing.dataCollected"{var b traceDataCollected;if json.Unmarshal(msg.Params,&b)==nil{events=append(events,b.Value...)}};if msg.Method=="Tracing.tracingComplete"{complete=true}}
  for _,raw:=range events{var e map[string]any;if json.Unmarshal(raw,&e)!=nil||e["name"]!="TracingStartedInBrowser"{continue};args,_:=e["args"].(map[string]any);data,_:=args["data"].(map[string]any);frames,_:=data["frames"].([]any);for _,entry:=range frames{f,_:=entry.(map[string]any);id,_:=f["frame"].(string);pid:=uint32(intNumber(f["processId"]));if id!=""&&pid>0{out[id]=pid}}};return out

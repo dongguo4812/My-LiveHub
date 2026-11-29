@@ -102,9 +102,11 @@ type WebView2TaskTrace struct {
  ProcessType string `json:"process_type"`
  MappingStatus string `json:"mapping_status"`
  CPUProfileActive bool `json:"cpu_profile_active"`
+ CPUProfileCaptured bool `json:"cpu_profile_captured"`
  CPUProfileDurationMS float64 `json:"cpu_profile_duration_ms"`
  TaskFrames []WebView2TaskFrame `json:"task_frames"`
  AllocationSamplingActive bool `json:"allocation_sampling_active"`
+ AllocationSamplingCaptured bool `json:"allocation_sampling_captured"`
  AllocationSampleCount int `json:"allocation_sample_count"`
  AllocationTotalBytes uint64 `json:"allocation_total_bytes"`
  AllocationSites []WebView2AllocationSite `json:"allocation_sites"`
@@ -210,8 +212,6 @@ type MonitorService struct {
 	webView2PageAttributions []WebView2PageAttribution
 	webView2TaskTraceStarted bool
 	webView2TaskTraces []WebView2TaskTrace
-	webView2CPUProfilers map[string]bool
-	webView2HeapProfilers map[string]bool
 }
 
 func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorService {
