@@ -1,3 +1,5 @@
+import * as MemoryInvestigationService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/memoryinvestigationservice.js'
+
 type OperationEvent = {
   page_id: string
   operation_id: string
@@ -37,7 +39,6 @@ type PageSample = {
 }
 
 type MemoryDiagnosticsOptions = {
-  windowName: string
   runtimeKind?: string
   sampleIntervalMs?: number
   getRoute?: () => string
@@ -108,8 +109,9 @@ export function createSceneMemoryDiagnostics(options: MemoryDiagnosticsOptions) 
       memory?: { usedJSHeapSize?: number; totalJSHeapSize?: number; jsHeapSizeLimit?: number }
     }).memory
     const frames = Array.from(document.querySelectorAll('iframe')).map((frame, index) => ({
-      frame_id: frame.dataset.layerId || String(index),
-      name: frame.title || frame.name || '',
+      frame_id: frame.dataset.layerId || frame.id || String(index),
+      name: frame.name || '',
+      title: frame.title || '',
       url: frame.src || '',
     }))
     return {
@@ -300,14 +302,13 @@ export function createSceneMemoryDiagnostics(options: MemoryDiagnosticsOptions) 
   function start() {
     if (registered || disposed) return
     registered = true
-    void post('page/register', {
-      page_id: pageId,
-      window_name: options.windowName,
-      url: location.href,
-      route: options.getRoute?.() ?? location.pathname + location.search,
-      title: document.title,
-      runtime_kind: options.runtimeKind || 'webview2',
-    })
+    void MemoryInvestigationService.RegisterPageForCurrentWindow(
+      pageId,
+      location.href,
+      options.getRoute?.() ?? location.pathname + location.search,
+      document.title,
+      options.runtimeKind || 'webview2',
+    ).catch(() => undefined)
     void refreshStatus()
     statusTimer = setInterval(() => { void refreshStatus() }, 2000)
     sampleTimer = setInterval(() => {

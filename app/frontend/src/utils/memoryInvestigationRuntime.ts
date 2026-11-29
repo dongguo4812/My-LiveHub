@@ -148,9 +148,8 @@ export function installMemoryInvestigationRuntime(router: Router) {
       activeExecutions: 0,
     }
     activePage = page
-    void MemoryInvestigationService.RegisterPage(
+    void MemoryInvestigationService.RegisterPageForCurrentWindow(
       page.pageId,
-      window.name || 'main-webview',
       location.href,
       route.fullPath,
       document.title,

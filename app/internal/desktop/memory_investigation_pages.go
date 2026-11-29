@@ -14,12 +14,18 @@ const memoryInvestigationMaxRetainedOperations = 2000
 type MemoryInvestigationFrameSnapshot struct {
 	FrameID string `json:"frame_id"`
 	Name string `json:"name"`
+	Title string `json:"title,omitempty"`
 	URL string `json:"url"`
 }
 
 type MemoryInvestigationPageSnapshot struct {
 	PageID string `json:"page_id"`
 	WindowName string `json:"window_name"`
+	WindowID uint `json:"window_id,omitempty"`
+	WindowHWND string `json:"window_hwnd,omitempty"`
+	WebViewInstanceID string `json:"webview_instance_id,omitempty"`
+	WindowMappingStatus string `json:"window_mapping_status,omitempty"`
+	WindowMappingError string `json:"window_mapping_error,omitempty"`
 	RuntimeKind string `json:"runtime_kind"`
 	URL string `json:"url"`
 	Route string `json:"route"`

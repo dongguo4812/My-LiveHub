@@ -1,10 +1,22 @@
 # WebView2 / Renderer 内存增长调查计划
 
 > 目标分支：`memory-investigation`  
-> 计划状态：阶段 1 实施中；已建立独立工作台入口与逐进程采集基础，页面/frame/轮询归因仍待实施  
+> 计划状态：阶段 1 的 PID→WebView2→窗口映射与阶段 2 的页面/frame 关联已完成源码实现；Windows 编译和运行验证尚未完成  
 > 目标：在应用运行期间被动发现持续增长的内存，并定位到具体 WebView2 进程、Renderer、窗口、页面和轮询操作。  
 > 本计划新增一个独立的工作台页面，作为唯一的内存调查入口；不把监控功能塞进现有“实时监控”页面。
 
+## 0. 2026-11-29 实现进度与验证边界
+
+当前分支已增加以下映射实现（仅代表源码已写入，不能等同于运行验证通过）：
+
+- 页面注册通过 Wails application.WindowKey 取得真实调用窗口，并记录 WindowID、HWND、WebView 实例标识；不再用前端传入的默认窗口名猜测页面所属窗口。
+- Windows 端在 Wails UI 线程内读取 Wails v3.1.0 的具体 WebView2 Environment 指针。访问 WebviewWindow.impl → windowsWebviewWindow.chromium → Chromium.environment 时逐层检查具体类型和字段；Wails 内部布局变化时失败关闭并保留错误，不伪造映射。
+- 优先调用 WebView2 ICoreWebView2Environment13.GetProcessExtendedInfos，取得 PID、官方 ProcessKind 及该 Renderer 当前关联的 FrameInfo；通过 FrameInfo2 读取 WebView FrameID、FrameKind、ParentFrameID。
+- 如果当前 WebView2 Runtime 不支持 Environment13 或 Frame API 失败，则回退到 Environment8.GetProcessInfos，仍可取得 WebView2 Environment 到 PID 的官方进程集合，但明确标记 Frame 详情不可用。
+- PID 同时出现在多个 Environment 时标记为共享；只有 HWND 子窗口 PID 证据时只标记为候选。不会把父 PID、命令行或 HWND 候选提升为官方确认。
+- 页面注册与 FrameInfo 按 WindowID 关联；顶层页按 URL 唯一匹配，iframe 按 URL + name 唯一匹配。重复匹配标记歧义，不任意挑选。WebView FrameID 与页面 DOM iframe ID 分开保存。
+- Renderer→WebView Frame 的关联来自 WebView2 GetProcessExtendedInfos；WebView Frame→页面 iframe 的关联还需要唯一 DOM 元数据匹配。无法唯一匹配时保留 WebView Frame 原始信息并标记未匹配。
+- 当前尚未在用户 Windows 环境执行 Go 编译、前端类型检查或实际 WebView2 运行验证；正式测试前必须完成这些验证。
 ## 1. 最终要回答的问题
 
 监测结果必须能够回答：
@@ -235,8 +247,8 @@ UI 和 JSON 必须显示归因等级及依据，不能把相关性写成因果�
 - 现有实时监控仅汇总 My-LiveHub 主进程与所属 WebView2 子进程的内存，没有逐 Renderer 的 Private Bytes 记录。
 - 现有 WebView2 实例清单来自已知窗口名称及窗口注册表，只能说明窗口是否创建/可见，不能作为 PID 映射结果。
 - Wails v3.1.0 提供公开的 `Window.NativeWindow()` 和 `WindowManager.GetAll()`，可取得应用窗口 HWND。
-- Wails v3.1.0 的 WebView2 官方 `ICoreWebView2Environment8.GetProcessInfos()` 封装位于 Wails 的 internal 包，项目不能直接导入该 internal 包；当前应用层没有公开的 Environment/ProcessInfos 访问器。
-- 因此首阶段使用 Win32 子窗口枚举、`GetWindowThreadProcessId` 与进程命令行/父子关系建立映射候选，并保留每个候选的 HWND、窗口名、子窗口类名和证据说明；此路径不标记为官方确认映射。
+- Wails v3.1.0 的 WebView2 Environment/ProcessInfos 封装位于 Wails internal 包，项目不能直接导入；应用层没有公开的 Environment 访问器。当前实现通过受控、逐字段校验的 Windows 端桥接访问底层 Environment，并直接调用 COM 接口。
+- Win32 子窗口枚举与 `GetWindowThreadProcessId` 仍保留为低等级候选证据；WebView2 Environment8/13 官方进程接口作为确认映射依据。
 - 旧的独立内存追踪文件/模块未出现在本分支当前文件树；本次不恢复旧埋点。
 
 - 审查 Wails v3 当前版本对 WebView2 Environment、ProcessInfos、窗口 HWND 和 DevTools Protocol 的可访问程度。
@@ -245,13 +257,13 @@ UI 和 JSON 必须显示归因等级及依据，不能把相关性写成因果�
 - 确认旧的内存增长追踪埋点已按要求删除；不恢复旧方案，不复用未经验证的旧映射逻辑。
 - 输出能力矩阵：可直接获取 / 需要新增桥接 / 当前不可获取，并给出替代证据。
 
-### 阶段 1：建立可靠的进程和窗口映射
+### 阶段 1：建立可靠的进程和窗口映射（源码实现已完成，待 Windows 验证）
 - 完成 WebView2 进程枚举、分类、Private Bytes 采样。
 - 完成 WebView2 实例、Renderer PID、窗口名称/HWND 映射。
 - 保存全部原始映射证据和映射历史。
 - 工作台先显示进程与窗口映射，映射正确率通过验证后再进入下一阶段。
 
-### 阶段 2：页面和 frame 识别
+### 阶段 2：页面和 frame 识别（源码实现已完成，待 Windows 验证）
 - 注册页面实例、路由、URL、标题和生命周期。
 - 关联 Renderer 与页面/frame；支持多 frame 和一对多映射。
 - 工作台显示每个 Renderer 对应的页面，不能以 PID=0 或静态猜测代替映射。

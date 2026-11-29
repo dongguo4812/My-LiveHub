@@ -205,3 +205,73 @@ func TestMemoryInvestigationBoundsRetainedPageHistory(t *testing.T) {
 		t.Fatalf("retained page history exceeded its cap: %d", len(pages))
 	}
 }
+
+func TestMemoryInvestigationMapsWebViewFrameToUniquePageFrame(t *testing.T) {
+	service := &MemoryInvestigationService{
+		pages: map[string]*MemoryInvestigationPageSnapshot{
+			"page-1": {
+				PageID: "page-1", WindowID: 7, Status: "active", URL: "https://example.test/",
+				Frames: []MemoryInvestigationFrameSnapshot{
+					{FrameID: "dom-frame-1", Name: "chat", URL: "https://example.test/chat"},
+				},
+			},
+		},
+	}
+	processes := []MemoryInvestigationProcess{{
+		PID: 1234,
+		WindowCandidates: []MemoryInvestigationWindowCandidate{{
+			WindowName: "main", WindowID: 7, WebViewInstanceID: "main:7",
+		}},
+		AssociatedFrames: []MemoryInvestigationFrameAssociation{{
+			WindowID: 7, WebViewFrameID: "9001", Name: "chat",
+			URL: "https://example.test/chat", Kind: "iframe",
+			MappingStatus: "webview_frame_confirmed",
+		}},
+	}}
+	service.applyPageWindowAssociationsLocked(processes)
+	if processes[0].AssociatedPageMappingStatus != "confirmed" {
+		t.Fatalf("expected page mapping confirmed, got %q", processes[0].AssociatedPageMappingStatus)
+	}
+	if len(processes[0].AssociatedFrames) != 1 {
+		t.Fatalf("expected one associated WebView2 frame, got %d", len(processes[0].AssociatedFrames))
+	}
+	frame := processes[0].AssociatedFrames[0]
+	if frame.MappingStatus != "confirmed" || frame.PageID != "page-1" || frame.FrameID != "dom-frame-1" {
+		t.Fatalf("expected exact page/frame association, got %+v", frame)
+	}
+	if frame.WebViewFrameID != "9001" {
+		t.Fatalf("expected WebView2 frame ID to be preserved, got %q", frame.WebViewFrameID)
+	}
+}
+
+func TestMemoryInvestigationDoesNotGuessWhenPageFrameMatchIsAmbiguous(t *testing.T) {
+	service := &MemoryInvestigationService{
+		pages: map[string]*MemoryInvestigationPageSnapshot{
+			"page-1": {
+				PageID: "page-1", WindowID: 7, Status: "active", URL: "https://example.test/",
+				Frames: []MemoryInvestigationFrameSnapshot{
+					{FrameID: "dom-frame-1", Name: "chat", URL: "https://example.test/chat"},
+					{FrameID: "dom-frame-2", Name: "chat", URL: "https://example.test/chat"},
+				},
+			},
+		},
+	}
+	processes := []MemoryInvestigationProcess{{
+		PID: 1234,
+		WindowCandidates: []MemoryInvestigationWindowCandidate{{
+			WindowName: "main", WindowID: 7, WebViewInstanceID: "main:7",
+		}},
+		AssociatedFrames: []MemoryInvestigationFrameAssociation{{
+			WindowID: 7, WebViewFrameID: "9001", Name: "chat",
+			URL: "https://example.test/chat", Kind: "iframe",
+			MappingStatus: "webview_frame_confirmed",
+		}},
+	}}
+	service.applyPageWindowAssociationsLocked(processes)
+	if got := processes[0].AssociatedFrames[0].MappingStatus; got != "ambiguous_page_or_frame_match" {
+		t.Fatalf("expected ambiguous frame mapping, got %q", got)
+	}
+	if processes[0].AssociatedFrames[0].PageID != "" || processes[0].AssociatedFrames[0].FrameID != "" {
+		t.Fatal("ambiguous frame match must not be assigned to an arbitrary page frame")
+	}
+}
