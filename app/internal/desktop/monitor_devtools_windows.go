@@ -566,9 +566,9 @@ func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port i
 	diag.Stage = "parse_trace_events"
 	out = parseWebView2FrameProcessEvents(events, &diag)
 	diag.MappedFrameCount = len(out)
-	frameMappingEventCount := diag.MetadataEventCount + diag.ProcessReadyEventCount + diag.FrameCommittedEventCount
+	frameMappingEventCount := diag.MetadataEventCount + diag.ProcessReadyEventCount + diag.FrameCommittedEventCount + diag.TimelineFrameEventCount
 	if frameMappingEventCount == 0 && diag.Error == "" {
-		diag.Error = "Trace completed without frame mapping events (TracingStartedInBrowser, ProcessReadyInBrowser, FrameCommittedInBrowser); inspect event_names and enabled_categories"
+		diag.Error = "Trace completed without usable frame-to-process evidence (browser metadata or devtools.timeline frame events); inspect event_names and enabled_categories"
 	} else if frameMappingEventCount > 0 && diag.MappedFrameCount == 0 && diag.Error == "" {
 		diag.Error = "Frame mapping events received but contained no valid frame/processId pairs; inspect raw_mapping_events"
 	}
@@ -591,6 +591,19 @@ func parseWebView2FrameProcessEvents(events []json.RawMessage, diag *WebView2Fra
 		if diag != nil && name != "" { diag.EventNames = appendUniqueString(diag.EventNames, name) }
 		args, _ := event["args"].(map[string]any)
 		data, _ := args["data"].(map[string]any)
+		// Chromium devtools.timeline events (for example Paint) carry the
+		// originating frame in args.data.frame and the renderer PID in event.pid.
+		// This is an independent, directly observed mapping source when browser
+		// metadata events are absent from a WebView2 trace.
+		if data != nil {
+			category, _ := event["cat"].(string)
+			frameID, _ := data["frame"].(string)
+			pid := uint32(intNumber(event["pid"]))
+			if frameID != "" && pid > 0 && strings.Contains(category, "devtools.timeline") {
+				out[frameID] = pid
+				if diag != nil { diag.TimelineFrameEventCount++ }
+			}
+		}
 		if data == nil { continue }
 		var frameEntries []any
 		switch name {
