@@ -18,8 +18,7 @@ type TaskTrace = {
 type PageAttribution = {
   captured_at:string;target_id:string;title:string;url:string;window_name:string;
   renderer_pid:number;process_type:string;mapping_status:string;frame_id:string;mapping_diagnostics:any;
-  js_heap_available:boolean;js_heap_bytes:number;dom_elements:number;media_elements:number;
-  image_elements:number;canvas_elements:number;error?:string
+  error?:string
 }
 type RendererProcess = {pid:number;parent_pid:number;process_type:string;private_bytes:number;working_set_bytes:number;command_line?:string}
 type RendererGrowth = {pid:number;parent_pid:number;private_bytes:number;baseline_bytes:number;net_growth_bytes:number;delta_bytes:number;samples:number;positive_delta_streak:number;duration_seconds:number;sustained:boolean;history:{at:string;private_bytes:number;delta_bytes:number}[]}
@@ -68,9 +67,6 @@ async function readMetrics():Promise<Metrics>{
       renderer_pid:Number(p.renderer_pid||0),process_type:String(p.process_type||''),
       mapping_status:String(p.mapping_status||'unmapped'),frame_id:String(p.frame_id||''),
       mapping_diagnostics:p.mapping_diagnostics||null,
-      js_heap_available:Boolean(p.js_heap_available),js_heap_bytes:Number(p.js_heap_bytes||0),
-      dom_elements:Number(p.dom_elements||0),media_elements:Number(p.media_elements||0),
-      image_elements:Number(p.image_elements||0),canvas_elements:Number(p.canvas_elements||0),
       error:String(p.error||'')
     })):[]
   const rendererProcesses=Array.isArray(m.webview2_processes)?m.webview2_processes.filter((p:any)=>p.process_type==='renderer').map((p:any)=>({pid:Number(p.pid||0),parent_pid:Number(p.parent_pid||0),process_type:String(p.process_type||''),private_bytes:Number(p.private_bytes||0),working_set_bytes:Number(p.working_set_bytes||0),command_line:String(p.command_line||'')})):[]
