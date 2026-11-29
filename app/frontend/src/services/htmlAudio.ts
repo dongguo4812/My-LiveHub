@@ -52,15 +52,22 @@ function rememberAudibleVolume(volume: number) {
   }
 }
 
-function report(event: string, message = '', source: HTMLAudioElement = audio) {
-  if (source !== audio || !activeSession) return
-  void MusicService.ReportHTMLAudioEvent(
-    activeSession,
-    event,
-    Number.isFinite(source.currentTime) ? Math.round(source.currentTime * 1000) : 0,
-    Number.isFinite(source.duration) ? Math.round(source.duration * 1000) : 0,
-    message,
-  ).catch(error => console.error('HTMLAudio state bridge failed', error))
+function report(event: string, message = '', source: HTMLAudioElement = audio): Promise<void> | null {
+  if (source !== audio || !activeSession) return null
+  try {
+    return MusicService.ReportHTMLAudioEvent(
+      activeSession,
+      event,
+      Number.isFinite(source.currentTime) ? Math.round(source.currentTime * 1000) : 0,
+      Number.isFinite(source.duration) ? Math.round(source.duration * 1000) : 0,
+      message,
+    ).catch(error => {
+      console.error('HTMLAudio state bridge failed', error)
+    })
+  } catch (error) {
+    console.error('HTMLAudio state bridge failed', error)
+    return null
+  }
 }
 
 function bindAudioEvents(element: HTMLAudioElement) {
@@ -90,10 +97,23 @@ audio = createAudioElement()
 // Publish the real media clock to Go at a fixed 100ms cadence while playing.
 // The desktop lyrics window consumes this snapshot directly; it must not
 // extrapolate playback time independently.
-window.setInterval(() => {
-  if (!disposed && activeSession && !audio.paused && !audio.ended) {
-    report('timeupdate')
+let playbackTimeSyncInFlight = false
+
+const playbackTimeSyncTimer = window.setInterval(() => {
+  if (disposed || !activeSession || audio.paused || audio.ended || playbackTimeSyncInFlight) return
+
+  // Never queue multiple 100ms clock updates in the Wails bridge. If one
+  // report takes longer than the interval, skip ticks and send the latest
+  // playback position after the current request settles.
+  playbackTimeSyncInFlight = true
+  const request = report('timeupdate')
+  if (!request) {
+    playbackTimeSyncInFlight = false
+    return
   }
+  void request.finally(() => {
+    playbackTimeSyncInFlight = false
+  })
 }, 100)
 
 // Once MediaElementAudioSourceNode is created, that media element cannot be
@@ -318,6 +338,7 @@ const unsubscribe = Events.On('music:html-audio:command', event => {
 export function disposeHTMLAudioForShutdown() {
   if (disposed) return
   disposed = true
+  window.clearInterval(playbackTimeSyncTimer)
   unsubscribe()
   activeSession = 0
   audio.pause()
