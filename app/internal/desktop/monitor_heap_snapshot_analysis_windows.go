@@ -9,6 +9,7 @@ import (
  "os"
  "sort"
  "strconv"
+ "strings"
 )
 
 type heapNodeAggregate struct { TypeIndex uint64; NameIndex uint64; Count uint64; SelfBytes uint64 }
@@ -36,18 +37,18 @@ type heapSnapshotDiffReport struct {
 func analyzeWebView2HeapSnapshotPair(firstPath,secondPath,outputPath string) error {
  first,err:=readHeapSnapshotSummary(firstPath);if err!=nil{return fmt.Errorf("读取第一份堆快照失败: %w",err)}
  second,err:=readHeapSnapshotSummary(secondPath);if err!=nil{return fmt.Errorf("读取第二份堆快照失败: %w",err)}
- keys:=make(map[uint64]struct{},len(first.Nodes)+len(second.Nodes))
- for key:=range first.Nodes{keys[key]=struct{}{}}
- for key:=range second.Nodes{keys[key]=struct{}{}}
+ firstNodes:=normalizeHeapNodes(first);secondNodes:=normalizeHeapNodes(second)
+ keys:=make(map[string]struct{},len(firstNodes)+len(secondNodes))
+ for key:=range firstNodes{keys[key]=struct{}{}}
+ for key:=range secondNodes{keys[key]=struct{}{}}
  report:=heapSnapshotDiffReport{Version:1,FirstSnapshot:firstPath,SecondSnapshot:secondPath,FirstNodeCount:heapTotalNodes(first.Nodes),SecondNodeCount:heapTotalNodes(second.Nodes),PositiveGrowth:make([]heapSnapshotGrowth,0,100)}
  for key:=range keys {
-  a,aok:=first.Nodes[key];b,bok:=second.Nodes[key]
-  if !aok{a=heapNodeAggregate{TypeIndex:b.TypeIndex,NameIndex:b.NameIndex}}
-  if !bok{b=heapNodeAggregate{TypeIndex:a.TypeIndex,NameIndex:a.NameIndex}}
+  a,aok:=firstNodes[key];b,bok:=secondNodes[key]
+  if !aok{a=heapNodeAggregate{}}
+  if !bok{b=heapNodeAggregate{}}
   deltaBytes:=int64(b.SelfBytes)-int64(a.SelfBytes);deltaCount:=int64(b.Count)-int64(a.Count)
   if deltaBytes<=0&&deltaCount<=0{continue}
-  typeName:=heapString(first.Types,a.TypeIndex);if typeName==""{typeName=heapString(second.Types,b.TypeIndex)}
-  name:=heapString(first.Strings,a.NameIndex);if name==""{name=heapString(second.Strings,b.NameIndex)}
+  typeName,name,_:=strings.Cut(key,"\\x00")
   report.PositiveGrowth=append(report.PositiveGrowth,heapSnapshotGrowth{Type:typeName,Name:name,FirstCount:a.Count,SecondCount:b.Count,DeltaCount:deltaCount,FirstSelfBytes:a.SelfBytes,SecondSelfBytes:b.SelfBytes,DeltaSelfBytes:deltaBytes})
  }
  sort.Slice(report.PositiveGrowth,func(i,j int)bool{if report.PositiveGrowth[i].DeltaSelfBytes==report.PositiveGrowth[j].DeltaSelfBytes{return report.PositiveGrowth[i].DeltaCount>report.PositiveGrowth[j].DeltaCount};return report.PositiveGrowth[i].DeltaSelfBytes>report.PositiveGrowth[j].DeltaSelfBytes})
@@ -55,7 +56,14 @@ func analyzeWebView2HeapSnapshotPair(firstPath,secondPath,outputPath string) err
  data,err:=json.MarshalIndent(report,"","  ");if err!=nil{return err}
  return os.WriteFile(outputPath,data,0o600)
 }
-func heapTotalNodes(values map[uint64]heapNodeAggregate)uint64{var total uint64;for _,item:=range values{total+=item.Count};return total}
+func normalizeHeapNodes(summary heapSnapshotSummary)map[string]heapNodeAggregate{
+ normalized:=make(map[string]heapNodeAggregate,len(summary.Nodes))
+ for _,item:=range summary.Nodes{
+  typeName:=heapString(summary.Types,item.TypeIndex);name:=heapString(summary.Strings,item.NameIndex);key:=typeName+"\\x00"+name
+  aggregate:=normalized[key];aggregate.Count+=item.Count;aggregate.SelfBytes+=item.SelfBytes;normalized[key]=aggregate
+ }
+ return normalized
+}
 func heapString(values []string,index uint64)string{if index>=uint64(len(values)){return ""};return values[index]}
 func readHeapSnapshotSummary(path string)(heapSnapshotSummary,error){
  file,err:=os.Open(path);if err!=nil{return heapSnapshotSummary{},err};defer file.Close()
