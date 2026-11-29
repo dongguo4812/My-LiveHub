@@ -127,7 +127,7 @@ func (s *MonitorService) collectWebView2TaskTraces() {
   results=append(results,tr)
  }
  s.mu.Lock()
- if s.devToolsPort==port&&len(results)>0{s.webView2TaskTraces=results}
+ if s.devToolsPort==port{s.webView2TaskTraces=results}
  s.mu.Unlock()
  for _,trigger:=range heapTriggers { go s.captureAutomaticHeapSnapshotPair(trigger) }
 }
