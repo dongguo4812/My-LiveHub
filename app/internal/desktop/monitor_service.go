@@ -42,6 +42,22 @@ type ProcessMemorySnapshot struct {
 	WebView2Processes []WebView2ProcessSnapshot
 }
 
+type WebView2FrameMappingDiagnostics struct {
+ CapturedAt time.Time `json:"captured_at"`
+ Categories string `json:"enabled_categories"`
+ Stage string `json:"stage"`
+ Started bool `json:"tracing_started"`
+ EndAcknowledged bool `json:"tracing_end_acknowledged"`
+ TraceComplete bool `json:"trace_complete"`
+ EventCount int `json:"trace_event_count"`
+ EventNames []string `json:"trace_event_names"`
+ MetadataEventCount int `json:"metadata_event_count"`
+ MappedFrameCount int `json:"mapped_frame_count"`
+ MalformedEventCount int `json:"malformed_event_count"`
+ MetadataEvents []string `json:"raw_metadata_events,omitempty"`
+ Error string `json:"diagnostic_error,omitempty"`
+}
+
 type WebView2PageAttribution struct {
  CapturedAt time.Time `json:"captured_at"`
  TargetID string `json:"target_id"`
@@ -52,6 +68,7 @@ type WebView2PageAttribution struct {
  RendererPID uint32 `json:"renderer_pid"`
  ProcessType string `json:"process_type"`
  MappingStatus string `json:"mapping_status"`
+ MappingDiagnostics WebView2FrameMappingDiagnostics `json:"mapping_diagnostics"`
  JSHeapAvailable bool `json:"js_heap_available"`
  JSHeapBytes uint64 `json:"js_heap_bytes"`
  DOMElements int `json:"dom_elements"`
