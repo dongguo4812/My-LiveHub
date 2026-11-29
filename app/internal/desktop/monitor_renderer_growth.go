@@ -67,6 +67,7 @@ func (s *MonitorService) observeRendererMemoryGrowth(processes []WebView2Process
 			Samples: state.Samples,
 			PositiveDeltaStreak: state.PositiveDeltaStreak,
 			DurationSeconds: duration.Seconds(),
+            GrowthStartedAt: state.GrowthStartedAt,
 			Sustained: state.Sustained,
 		})
 	}
