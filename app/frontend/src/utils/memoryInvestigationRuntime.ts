@@ -45,6 +45,7 @@ type TimerRuntime = {
   source: string
   intervalMs: number
   registration: Promise<unknown>
+  operationType: string
 }
 
 type ActiveOperationContext = {
@@ -62,7 +63,7 @@ type ActiveOperationContext = {
 }
 
 const MAX_PENDING_EVENTS = 500
-const MIN_TRACKED_INTERVAL_MS = 250
+const MIN_TRACKED_INTERVAL_MS = 50
 
 export function installMemoryInvestigationRuntime(router: Router) {
   const windowWithFlag = window as Window & { __myLiveHubMemoryDiagnosticsInstalled?: boolean }
@@ -208,7 +209,7 @@ export function installMemoryInvestigationRuntime(router: Router) {
       operation_id: timer.operationId,
       name: timer.name,
       source: timer.source,
-      operation_type: 'interval',
+      operation_type: timer.operationType,
       event_type: 'started',
       interval_ms: timer.intervalMs,
       execution_id: context.executionId,
@@ -266,6 +267,36 @@ export function installMemoryInvestigationRuntime(router: Router) {
     }
   }
 
+  const manualOperationTimers = new Map<string, TimerRuntime>()
+
+  function runNamedOperation<T>(operationKey: string, name: string, source: string, callback: () => T): T {
+    const page = activePage
+    if (!page || page.disposed) return callback()
+    const operationId = page.pageId + ':manual:' + operationKey
+    let timer = manualOperationTimers.get(operationId)
+    if (!timer) {
+      timer = {
+        operationId,
+        name,
+        source,
+        intervalMs: 0,
+        operationType: 'on-demand',
+        registration: MemoryInvestigationService.RegisterOperation(
+          page.pageId, operationId, name, source, 'on-demand', 0,
+        ).catch(() => undefined),
+      }
+      manualOperationTimers.set(operationId, timer)
+    }
+    return runTimer(page, timer, callback, undefined, [])
+  }
+
+  const traceWindow = window as Window & {
+    __myLiveHubMemoryTrace?: {
+      run<T>(operationKey: string, name: string, source: string, callback: () => T): T
+    }
+  }
+  traceWindow.__myLiveHubMemoryTrace = { run: runNamedOperation }
+
   window.setInterval = function(handler: TimerHandler, timeout?: number, ...args: unknown[]): number {
     const page = activeOperation?.page ?? activePage
     const delay = Math.max(0, Number(timeout ?? 0))
@@ -279,6 +310,7 @@ export function installMemoryInvestigationRuntime(router: Router) {
       name: handler.name || 'anonymous interval callback',
       source,
       intervalMs: delay,
+      operationType: 'interval',
       registration: MemoryInvestigationService.RegisterOperation(
         page.pageId, operationId, handler.name || 'anonymous interval callback', source, 'interval', delay,
       ).catch(() => undefined),
