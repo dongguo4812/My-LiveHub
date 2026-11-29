@@ -498,18 +498,7 @@ func (s *MonitorService) refreshWebView2PageAttributions() {
 				if pid, ok := framePID[item.FrameID]; ok { item.RendererPID, item.MappingStatus, item.ProcessType = pid, "exact-frame", processTypes[pid] }
 			} else { item.Error = "Page.getFrameTree returned invalid JSON structure" }
 		} else { item.Error = cmdErr.Error() }
-		expr := `(() => {const m=performance&&performance.memory;return {heap:m&&typeof m.usedJSHeapSize==="number"?m.usedJSHeapSize:null,dom:document.getElementsByTagName("*").length,media:document.querySelectorAll("audio,video").length,images:document.images.length,canvas:document.querySelectorAll("canvas").length}})()`
-		raw, evalErr := sendDevToolsCommand(conn, 2, "Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true})
 		_ = conn.Close()
-		if evalErr == nil {
-			var result map[string]any
-			if json.Unmarshal(raw, &result) == nil {
-				remote, _ := result["result"].(map[string]any); value, _ := remote["value"].(map[string]any)
-				if n, ok := value["heap"].(float64); ok { item.JSHeapAvailable = true; item.JSHeapBytes = uint64(n) }
-				item.DOMElements, item.MediaElements = intNumber(value["dom"]), intNumber(value["media"])
-				item.ImageElements, item.CanvasElements = intNumber(value["images"]), intNumber(value["canvas"])
-			}
-		} else if item.Error == "" { item.Error = evalErr.Error() }
 		items = append(items, item)
 	}
 	s.mu.Lock(); if s.devToolsPort == port { s.webView2PageAttributions = items }; s.mu.Unlock()
