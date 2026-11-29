@@ -51,7 +51,7 @@ func (s *MonitorService) SetDevToolsPort(port int) {
 	s.mu.Lock()
 	s.devToolsPort = port
 	s.mu.Unlock()
-	if port > 0 { s.startWebView2AttributionCollector() }
+	if port > 0 { s.startWebView2AttributionCollector(); s.startWebView2TaskTraceCollector() }
 }
 
 // CaptureWebView2MemoryTrace asks Chromium MemoryInfra for one detailed global
