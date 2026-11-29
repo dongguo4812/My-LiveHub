@@ -149,8 +149,9 @@ async function performSample(){
         if(!trace.renderer_pid||trace.mapping_status!=='mapped')continue
         for(const task of trace.automatic_tasks||[]){
           const key=[trace.renderer_pid,trace.target_id,task.kind,task.name,task.schedule_stack].join('|')
+          const hasPrevious=previousTaskCounts.has(key)
           const previous=previousTaskCounts.get(key)||0
-          const delta=Math.max(0,Number(task.count||0)-previous)
+          const delta=hasPrevious?Math.max(0,Number(task.count||0)-previous):0
           previousTaskCounts.set(key,Number(task.count||0))
           if(delta>0)activity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,kind:task.kind,name:task.name,count_delta:delta,active_count:task.active_count,created_count:task.created_count,cleared_count:task.cleared_count,schedule_stack:task.schedule_stack})
         }
