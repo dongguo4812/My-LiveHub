@@ -147,6 +147,7 @@ async function performSample(){
     }else{
       lastTaskTraceSignature=traceSignature
       const activity:TaskActivity[]=[]
+      const componentActivity:ComponentActivity[]=[]
       for(const trace of current.taskTraces){
         if(!trace.renderer_pid||trace.mapping_status!=='exact-frame')continue
         for(const task of trace.automatic_tasks||[]){
@@ -178,6 +179,7 @@ async function performSample(){
       const page=pages[0]
       return {renderer_pid:g.pid,net_growth_bytes:g.net_growth_bytes,duration_seconds:g.duration_seconds,window_name:page?.window_name||tasks[0]?.window_name||'unmapped',url:page?.url||tasks[0]?.url||'',mapping_status:page?.mapping_status||'unmapped',tasks,evidence:tasks.length?'同一 Renderer PID 的自动任务计数在本次采样区间增加；属于关联线索，仍需结合后续增长与分配栈确认':'本次采样未观察到该 Renderer 的自动任务计数增量'}
     })
+    current.taskTraces=[]
     if(hasBaseline){
       const names=[...new Set(events.map(x=>x.name))]
       const keys=[...new Set(events.map(operationKey))]
