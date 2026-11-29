@@ -296,10 +296,9 @@ func main() {
 		sceneAssets = httputil.NewSingleHostReverseProxy(viteURL)
 	}
 	sceneAssets = desktop.WrapLive2DAssetHandler(live2dService, sceneAssets)
-	sceneService, err := desktop.NewSceneService(configManager, bilibiliEvents, sceneAssets, musicService, videoQueueService, live2dService)
+	sceneService, err := desktop.NewSceneService(configManager, bilibiliEvents, sceneAssets, musicService, videoQueueService, live2dService, memoryInvestigationService)
 	if err != nil { log.Fatalf("initialize scene browser source service: %v", err) }
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
-	sceneService.SetMemoryInvestigationService(memoryInvestigationService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
 	// Keep debug-level Wails runtime records as well as info/warnings/errors.
 	wailsLogLevel := slog.LevelInfo
