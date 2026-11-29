@@ -83,6 +83,48 @@ type WebView2AllocationSite struct {
  AllocatedBytes uint64 `json:"allocated_bytes"`
  CallStack []WebView2CallFrame `json:"call_stack"`
 }
+type WebView2AutomaticTask struct {
+ Kind string `json:"kind"`
+ Name string `json:"name"`
+ Count uint64 `json:"count"`
+ TotalDurationMS float64 `json:"total_duration_ms"`
+ MaxDurationMS float64 `json:"max_duration_ms"`
+ LastAt float64 `json:"last_at"`
+ ScheduleStack string `json:"schedule_stack"`
+}
+const webView2TaskInstrumentation = `(() => {
+ if (window.__mhlTaskTrace && window.__mhlTaskTrace.version === 1) return true;
+ const state = {version:1,tasks:new Map()};
+ const stack = () => { try { return (new Error()).stack || ""; } catch (_) { return ""; } };
+ const wrap = (kind, callback, scheduleStack) => {
+  if (typeof callback !== "function") return callback;
+  const name = callback.name || "(anonymous)";
+  return function(...args) {
+   const started = performance.now();
+   try { return callback.apply(this,args); }
+   finally {
+    const duration = Math.max(0,performance.now()-started);
+    const key = kind+"|"+name+"|"+scheduleStack;
+    let item = state.tasks.get(key);
+    if (!item && state.tasks.size < 300) { item={kind,name,count:0,totalDurationMS:0,maxDurationMS:0,lastAt:0,scheduleStack};state.tasks.set(key,item); }
+    if (item) { item.count++;item.totalDurationMS+=duration;item.maxDurationMS=Math.max(item.maxDurationMS,duration);item.lastAt=Date.now(); }
+   }
+  };
+ };
+ const si=window.setInterval,st=window.setTimeout,raf=window.requestAnimationFrame;
+ window.setInterval=function(fn,delay,...args){return si.call(this,wrap("setInterval",fn,stack()),delay,...args)};
+ window.setTimeout=function(fn,delay,...args){return st.call(this,wrap("setTimeout",fn,stack()),delay,...args)};
+ if(raf)window.requestAnimationFrame=function(fn){return raf.call(this,wrap("requestAnimationFrame",fn,stack()))};
+ if(window.requestIdleCallback){const f=window.requestIdleCallback;window.requestIdleCallback=function(fn,options){return f.call(this,wrap("requestIdleCallback",fn,stack()),options)}}
+ if(window.queueMicrotask){const f=window.queueMicrotask;window.queueMicrotask=function(fn){return f.call(this,wrap("queueMicrotask",fn,stack()))}}
+ for(const [kind,Native] of [["MutationObserver",window.MutationObserver],["ResizeObserver",window.ResizeObserver],["IntersectionObserver",window.IntersectionObserver]]){
+  if(!Native)continue;
+  try{window[kind]=class extends Native{constructor(fn){super(wrap(kind,fn,stack()))}}}catch(_){}
+ }
+ window.__mhlTaskTrace=state;
+ return true;
+})()`;
+
 type WebView2TaskTrace struct {
  CapturedAt time.Time `json:"captured_at"`
  TargetID string `json:"target_id"`
