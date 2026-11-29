@@ -416,6 +416,13 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 			results = append(results, tr); continue
 		}
 		conn.SetReadLimit(2 << 20)
+		tr, hasPrevious := byExisting[target.ID]
+		if !hasPrevious { tr = WebView2TaskTrace{TargetID: target.ID, TaskFrames: []WebView2TaskFrame{}, AllocationSites: []WebView2AllocationSite{}, AutomaticTasks: []WebView2AutomaticTask{}, ComponentLifetimes: []WebView2ComponentLifetime{}, ResourceLifetimes: []WebView2ResourceLifetime{}} }
+		tr.CapturedAt = time.Now()
+		tr.Title, tr.URL, tr.WindowName = target.Title, target.URL, attr.WindowName
+		tr.RendererPID, tr.ProcessType, tr.MappingStatus = attr.RendererPID, attr.ProcessType, attr.MappingStatus
+		tr.Error = ""
+		if attr.MappingStatus != "exact-frame" && attr.MappingDiagnostics.Error != "" { addTraceError(&tr, "Renderer PID 映射待解决: " + attr.MappingDiagnostics.Error) }
 		heapRaw, heapErr := sendDevToolsCommand(conn, 1, "Runtime.getHeapUsage", map[string]any{})
 		domRaw, domErr := sendDevToolsCommand(conn, 2, "Memory.getDOMCounters", map[string]any{})
 		raw, evalErr := sendDevToolsCommand(conn, 3, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
@@ -425,18 +432,9 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		remote, _ := root["result"].(map[string]any)
 		if exception, ok := remote["exceptionDetails"]; ok && exception != nil { addTraceError(&tr, fmt.Sprintf("自动任务埋点执行异常: %v", exception)); _ = conn.Close(); results = append(results, tr); continue }
 		value, _ := remote["value"].(map[string]any)
-		tr, hasPrevious := byExisting[target.ID]
-		if !hasPrevious {
-			tr = WebView2TaskTrace{TargetID: target.ID, TaskFrames: []WebView2TaskFrame{}, AllocationSites: []WebView2AllocationSite{}}
-		}
-		tr.CapturedAt = time.Now()
-		tr.Title, tr.URL, tr.WindowName = target.Title, target.URL, attr.WindowName
-		tr.RendererPID, tr.ProcessType, tr.MappingStatus = attr.RendererPID, attr.ProcessType, attr.MappingStatus
-		tr.Error = ""
-		if attr.MappingStatus != "exact-frame" && attr.MappingDiagnostics.Error != "" { tr.Error = "Renderer PID 映射待解决: " + attr.MappingDiagnostics.Error }
 		version, versionOK := value["version"].(float64)
 		tr.InstrumentationReady = versionOK && int(version) == 5
-		if !tr.InstrumentationReady { tr.Error = "页面自动操作埋点未就绪或版本不匹配（要求 version=5）" }
+		if !tr.InstrumentationReady { addTraceError(&tr, "页面自动操作埋点未就绪或版本不匹配（要求 version=5）") }
 		tr.AllocationSites = make([]WebView2AllocationSite, 0)
 		tr.AllocationSampleCount, tr.AllocationTotalBytes = 0, 0
 		tr.AllocationSamplingActive, tr.AllocationSamplingCaptured = false, false
@@ -484,10 +482,10 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 						tr.AllocationSamplingCaptured = true
 						sort.Slice(tr.AllocationSites, func(i, j int) bool { return tr.AllocationSites[i].AllocatedBytes > tr.AllocationSites[j].AllocatedBytes })
 						if len(tr.AllocationSites) > 30 { tr.AllocationSites = tr.AllocationSites[:30] }
-					} else if tr.Error == "" { tr.Error = "V8 Allocation Sampling 读取失败: " + stopErr.Error() }
-				} else if tr.Error == "" { tr.Error = "V8 Allocation Sampling 启动失败: " + sampleErr.Error() }
+					} else { addTraceError(&tr, "V8 Allocation Sampling 读取失败: " + stopErr.Error()) }
+				} else { addTraceError(&tr, "V8 Allocation Sampling 启动失败: " + sampleErr.Error()) }
 				_, _ = sendDevToolsCommand(conn, 7, "HeapProfiler.disable", map[string]any{})
-			} else if tr.Error == "" { tr.Error = "HeapProfiler 启用失败: " + sampleErr.Error() }
+			} else { addTraceError(&tr, "HeapProfiler 启用失败: " + sampleErr.Error()) }
 			tr.AllocationSamplingActive = false
 		}
 		_ = conn.Close()

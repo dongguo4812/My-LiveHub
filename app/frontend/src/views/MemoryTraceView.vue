@@ -12,11 +12,12 @@ const rendererRows=computed(()=> (latest.value?.rendererGrowth||[]).map(g=>{
   const page=(latest.value?.pageAttributions||[]).find(p=>p.renderer_pid===g.pid&&p.mapping_status==='exact-frame')
   return {...g,row_key:String(g.pid),window_name:page?.window_name||'待映射',url:page?.url||'',mapping_status:page?.mapping_status||'unmapped'}
 }).sort((a,b)=>Number(b.sustained)-Number(a.sustained)||b.growth_since_start_bytes-a.growth_since_start_bytes))
-const candidateRows=computed(()=> (latest.value?.automaticTaskActivity||[]).map(t=>({...t,row_key:[t.target_id,t.kind,t.name,t.schedule_stack].join('|'),window_name:t.window_name,renderer_pid:t.renderer_pid,mapping_status:t.mapping_status})))
-const componentRows=computed(()=>(latest.value?.componentActivity||[]).map(c=>({...c,row_key:c.renderer_pid+':'+c.instance_id})))
-const resourceRows=computed(()=>(latest.value?.resourceActivity||[]).map(r=>({...r,row_key:[r.renderer_pid,r.kind,r.name,r.source_stack].join('|')})))
+const growingRendererPids=computed(()=>new Set((latest.value?.rendererGrowth||[]).filter(g=>g.sustained).map(g=>g.pid)))
+const candidateRows=computed(()=> (latest.value?.automaticTaskActivity||[]).filter(t=>t.renderer_pid===0||growingRendererPids.value.has(t.renderer_pid)).map(t=>({...t,row_key:[t.target_id,t.kind,t.name,t.schedule_stack].join('|'),window_name:t.window_name,renderer_pid:t.renderer_pid,mapping_status:t.mapping_status})))
+const componentRows=computed(()=>(latest.value?.componentActivity||[]).filter(c=>c.renderer_pid===0||growingRendererPids.value.has(c.renderer_pid)).map(c=>({...c,row_key:c.renderer_pid+':'+c.instance_id})))
+const resourceRows=computed(()=>(latest.value?.resourceActivity||[]).filter(r=>r.renderer_pid===0||growingRendererPids.value.has(r.renderer_pid)).map(r=>({...r,row_key:[r.renderer_pid,r.kind,r.name,r.source_stack].join('|')})))
 const pageMemoryRows=computed(()=>(latest.value?.pageMemory||[]).map(p=>({...p,row_key:p.renderer_pid+':'+p.target_id})))
-const allocationRows=computed(()=>(latest.value?.allocationActivity||[]).map((a,i)=>({...a,call_stack_text:(a.call_stack||[]).map(f=>`${f.function_name||'(anonymous)'} (${f.url||''}:${f.line_number||0}:${f.column_number||0})`).join('\n'),row_key:[a.renderer_pid,a.function_name,a.url,a.line_number,i].join('|')})))
+const allocationRows=computed(()=>(latest.value?.allocationActivity||[]).filter(a=>a.renderer_pid===0||growingRendererPids.value.has(a.renderer_pid)).map((a,i)=>({...a,call_stack_text:(a.call_stack||[]).map(f=>`${f.function_name||'(anonymous)'} (${f.url||''}:${f.line_number||0}:${f.column_number||0})`).join('\n'),row_key:[a.renderer_pid,a.function_name,a.url,a.line_number,i].join('|')})))
 const events=computed(()=>[...traceState.operations].reverse().slice(0,50))
 onMounted(()=>timer=setInterval(()=>tick.value++,1000))
 onUnmounted(()=>{if(timer)clearInterval(timer)})
@@ -86,7 +87,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
   </el-card>
 
   <el-card shadow="never">
-    <template #header><strong>增长 Renderer 对应的自动操作</strong></template>
+    <template #header><strong>增长 Renderer 对应的自动操作（含待映射页面线索）</strong></template>
     <el-table :data="candidateRows" size="small" max-height="420" row-key="row_key">
       <el-table-column label="Renderer PID" width="115"><template #default="{row}">{{row.renderer_pid||'待映射'}}</template></el-table-column>
       <el-table-column prop="mapping_status" label="映射状态" width="120"/>
@@ -116,7 +117,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column prop="call_stack_text" label="调用栈" min-width="360" show-overflow-tooltip/>
     </el-table>
     <el-empty v-if="!allocationRows.length" description="Renderer 达到持续增长阈值后才启动短时 V8 分配采样"/>
-    <p class="hint">分配采样每 30 秒进行一次短采样，只在持续增长 Renderer 上启用；它定位 JS 分配热点，不等同于证明对象泄漏或原生内存来源。</p>
+    <p class="hint">分配采样每 30 秒进行一次短采样；已持续增长的 Renderer，或 JS Heap / DOM 已显示持续增长的页面均可触发。它定位 JS 分配热点，不等同于证明对象泄漏或原生内存来源。</p>
   </el-card>
 
   <el-card shadow="never">
