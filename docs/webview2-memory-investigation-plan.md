@@ -14,8 +14,8 @@
 - 优先调用 WebView2 ICoreWebView2Environment13.GetProcessExtendedInfos，取得 PID、官方 ProcessKind 及该 Renderer 当前关联的 FrameInfo；通过 FrameInfo2 读取 WebView FrameID、FrameKind、ParentFrameID。
 - 如果当前 WebView2 Runtime 不支持 Environment13 或 Frame API 失败，则回退到 Environment8.GetProcessInfos，仍可取得 WebView2 Environment 到 PID 的官方进程集合，但明确标记 Frame 详情不可用。
 - PID 同时出现在多个 Environment 时标记为共享；只有 HWND 子窗口 PID 证据时只标记为候选。不会把父 PID、命令行或 HWND 候选提升为官方确认。
-- 页面注册与 FrameInfo 按 WindowID 关联；顶层页按 URL 唯一匹配，iframe 按 URL + name 唯一匹配。重复匹配标记歧义，不任意挑选。WebView FrameID 与页面 DOM iframe ID 分开保存。若嵌套 iframe 不在顶层 DOM 可见范围内，但窗口内只有一个活动页面，则只确认其页面归属，不猜测 DOM iframe ID；多个活动页面时保留歧义。
-- Renderer→WebView Frame 的关联来自 WebView2 GetProcessExtendedInfos；WebView Frame→页面 iframe 的关联还需要唯一 DOM 元数据匹配。无法唯一匹配时保留 WebView Frame 原始信息并标记未匹配。
+- 页面注册时记录真实 WindowID；每个窗口独立读取 WebView2 主 FrameID。先按“用户数据目录组 + MainFrameID”与 Environment13 返回的 Renderer FrameID 精确匹配，确定主 Frame 所属窗口和页面；相同 URL 不参与主窗口身份判定，因此多个窗口打开相同 URL 也不会串页。重复 MainFrameID、多个活动页面或缺少 MainFrameID 时明确标记歧义/未匹配，不任意挑选。
+- 子 Frame 使用 ParentFrameID 链跨 Renderer 回溯到已确认的主 Frame，再确定所属页面；只有页面已确认后，才用 URL + name 唯一匹配页面 DOM iframe ID。WebView FrameID 与页面 DOM iframe ID 分开保存。嵌套 iframe 不在顶层 DOM 可见范围内时，只确认页面归属，不猜测 DOM iframe ID；无法唯一匹配时保留 WebView Frame 原始证据和错误。
 - 当前尚未在用户 Windows 环境执行 Go 编译、前端类型检查或实际 WebView2 运行验证；正式测试前必须完成这些验证。
 ## 1. 最终要回答的问题
 
