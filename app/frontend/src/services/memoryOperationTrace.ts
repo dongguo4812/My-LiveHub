@@ -17,7 +17,7 @@ type TaskTrace = {
 }
 type PageAttribution = {
   captured_at:string;target_id:string;title:string;url:string;window_name:string;
-  renderer_pid:number;process_type:string;mapping_status:string;frame_id:string;
+  renderer_pid:number;process_type:string;mapping_status:string;frame_id:string;mapping_diagnostics:any;
   js_heap_available:boolean;js_heap_bytes:number;dom_elements:number;media_elements:number;
   image_elements:number;canvas_elements:number;error?:string
 }
@@ -60,6 +60,7 @@ async function readMetrics():Promise<Metrics>{
       url:String(p.url||''),window_name:String(p.window_name||'unknown'),
       renderer_pid:Number(p.renderer_pid||0),process_type:String(p.process_type||''),
       mapping_status:String(p.mapping_status||'unmapped'),frame_id:String(p.frame_id||''),
+      mapping_diagnostics:p.mapping_diagnostics||null,
       js_heap_available:Boolean(p.js_heap_available),js_heap_bytes:Number(p.js_heap_bytes||0),
       dom_elements:Number(p.dom_elements||0),media_elements:Number(p.media_elements||0),
       image_elements:Number(p.image_elements||0),canvas_elements:Number(p.canvas_elements||0),
