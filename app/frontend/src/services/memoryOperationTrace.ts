@@ -1,28 +1,214 @@
 import { reactive } from 'vue'
 import { GetSystemMetrics } from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
 
-type TaskTrace = {js_heap_used_bytes:number;dom_documents:number;dom_nodes:number;dom_event_listeners:number;heap_snapshot_triggered:boolean;captured_at:string;target_id:string;title:string;url:string;window_name:string;cpu_profile_active:boolean;cpu_profile_captured:boolean;cpu_profile_duration_ms:number;task_frames:{function_name:string;url:string;line_number:number;column_number:number;self_time_ms:number;samples:number;call_stack:{function_name:string;url:string;line_number:number;column_number:number}[]}[];allocation_sampling_active:boolean;allocation_sampling_captured:boolean;allocation_sample_count:number;allocation_total_bytes:number;automatic_tasks:{kind:string;name:string;count:number;total_duration_ms:number;max_duration_ms:number;last_at:number;schedule_stack:string;created_count:number;cleared_count:number;active_count:number}[];component_lifetimes:{instance_id:string;name:string;file:string;mounted:number;unmounted:number;active:number;created_at:number;last_at:number}[];allocation_sites:{function_name:string;url:string;line_number:number;column_number:number;allocated_bytes:number;call_stack:{function_name:string;url:string;line_number:number;column_number:number}[]}[];error?:string}
-type PageAttribution = {captured_at:string;target_id:string;title:string;url:string;window_name:string;js_heap_available:boolean;js_heap_bytes:number;dom_elements:number;media_elements:number;image_elements:number;canvas_elements:number;error?:string}
+type CallFrame = { function_name:string; url:string; line_number:number; column_number:number }
+type TaskTrace = {
+  js_heap_used_bytes:number; dom_documents:number; dom_nodes:number; dom_event_listeners:number;
+  heap_snapshot_triggered:boolean; captured_at:string; target_id:string; title:string; url:string;
+  window_name:string; renderer_pid:number; process_type:string; mapping_status:string;
+  cpu_profile_active:boolean; cpu_profile_captured:boolean; cpu_profile_duration_ms:number;
+  task_frames:{function_name:string;url:string;line_number:number;column_number:number;self_time_ms:number;samples:number;call_stack:CallFrame[]}[];
+  allocation_sampling_active:boolean; allocation_sampling_captured:boolean; allocation_sample_count:number;
+  allocation_total_bytes:number;
+  automatic_tasks:{kind:string;name:string;count:number;total_duration_ms:number;max_duration_ms:number;last_at:number;schedule_stack:string;created_count:number;cleared_count:number;active_count:number}[];
+  component_lifetimes:{instance_id:string;name:string;file:string;mounted:number;unmounted:number;active:number;created_at:number;last_at:number}[];
+  allocation_sites:{function_name:string;url:string;line_number:number;column_number:number;allocated_bytes:number;call_stack:CallFrame[]}[];
+  error?:string
+}
+type PageAttribution = {
+  captured_at:string;target_id:string;title:string;url:string;window_name:string;
+  renderer_pid:number;process_type:string;mapping_status:string;frame_id:string;
+  js_heap_available:boolean;js_heap_bytes:number;dom_elements:number;media_elements:number;
+  image_elements:number;canvas_elements:number;error?:string
+}
 type Metrics = { taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; at:string }
-type OperationEvent = { id:number; at:string; type:string; name:string; path:string }
-type Sample = Metrics & { kind:'idle'|'single-operation'|'mixed-operations'; operationName?:string; actionCount:number }
-type Aggregate = { name:string; actionEvents:number; windows:number; lastAt:string }
-const state=reactive({running:false,startedAt:'',endedAt:'',elapsedMs:0,operations:[] as OperationEvent[],samples:[] as Sample[],aggregates:[] as Aggregate[],error:'',mixedWindows:0})
+type OperationEvent = {
+  id:number; at:string; type:string; name:string; path:string; selector:string;
+  tag:string; role:string; windowName:string
+}
+type Sample = Metrics & {
+  kind:'idle'|'single-operation'|'mixed-operations'; operationName?:string;
+  operationNames:string[]; operationEvents:OperationEvent[]; actionCount:number
+}
+type Aggregate = {
+  name:string; path:string; selector:string; actionEvents:number; sampleWindows:number;
+  lastAt:string; firstAt:string
+}
+const state=reactive({
+  running:false,startedAt:'',endedAt:'',elapsedMs:0,operations:[] as OperationEvent[],
+  samples:[] as Sample[],aggregates:[] as Aggregate[],error:'',mixedWindows:0
+})
 const interval=5000, maxEvents=3000, maxSamples=720
-let sampler:ReturnType<typeof setInterval>|undefined,installed=false,nextID=1,lastMetrics:Metrics|undefined,lastTaskTraceSignature='',startedMonotonic=0
+let sampler:ReturnType<typeof setInterval>|undefined,installed=false,nextID=1
+let lastMetrics:Metrics|undefined,lastTaskTraceSignature='',startedMonotonic=0
 const pendingActions:OperationEvent[]=[]
 const lastInputAt=new WeakMap<Element,number>()
 function save(){}
-async function readMetrics():Promise<Metrics>{const m=await GetSystemMetrics();return {at:new Date().toISOString(),taskTraces:Array.isArray((m as any).webview2_task_traces)?(m as any).webview2_task_traces.filter((t:any)=>t.window_name==='main-window').map((t:any)=>{const {renderer_pid,process_type,mapping_status,...pageTrace}=t;return pageTrace}):[],pageAttributions:Array.isArray((m as any).webview2_page_attributions)?(m as any).webview2_page_attributions.filter((p:any)=>p.window_name==='main-window'&&!String(p.url||'').includes('#/memory-trace')).map((p:any)=>({captured_at:String(p.captured_at||''),target_id:String(p.target_id||''),title:String(p.title||''),url:String(p.url||''),window_name:String(p.window_name||'unknown'),js_heap_available:Boolean(p.js_heap_available),js_heap_bytes:Number(p.js_heap_bytes||0),dom_elements:Number(p.dom_elements||0),media_elements:Number(p.media_elements||0),image_elements:Number(p.image_elements||0),canvas_elements:Number(p.canvas_elements||0),error:String(p.error||'')})):[]}}
-function cleanLabel(value:string){return value.replace(/\\s+/g,' ').trim().slice(0,120)}
-function label(target:EventTarget|null){if(!(target instanceof Element))return '';const el=target.closest('button,[role="button"],[role="combobox"],[role="menuitem"],a,input,textarea,select,[role="switch"],[role="tab"],.el-select,.el-switch');if(!(el instanceof HTMLElement)||el.closest('[data-trace-control],.trace-page'))return '';const text=el.innerText||el.getAttribute('aria-label')||el.getAttribute('title')||(el as HTMLInputElement).value||el.getAttribute('placeholder')||el.tagName;return cleanLabel(text)}
-function record(type:string,name:string){if(!state.running||location.hash.startsWith('#/memory-trace')||!name)return;const event={id:nextID++,at:new Date().toISOString(),type,name,path:location.hash||'/'};state.operations.push(event);pendingActions.push(event);if(state.operations.length>maxEvents)state.operations.shift();if(pendingActions.length>maxEvents)pendingActions.shift()}
-function aggregate(name:string,events:OperationEvent[],at:string){let item=state.aggregates.find(x=>x.name===name);if(!item){item={name,actionEvents:0,windows:0,lastAt:at};state.aggregates.push(item);if(state.aggregates.length>500)state.aggregates.shift()}item.actionEvents+=events.length;item.windows++;item.lastAt=at}
-async function sample(){try{const current=await readMetrics();const traceSignature=current.taskTraces.map(t=>t.target_id+':'+t.captured_at).join('|');if(traceSignature===lastTaskTraceSignature)current.taskTraces=[];else lastTaskTraceSignature=traceSignature;if(lastMetrics){const events=pendingActions.splice(0);const names=[...new Set(events.map(x=>x.name))];let kind:Sample['kind']='idle';let operationName:string|undefined;if(names.length===1){kind='single-operation';operationName=names[0];aggregate(operationName,events,current.at)}else if(names.length>1){kind='mixed-operations';state.mixedWindows++}const entry:Sample={...current,kind,operationName,actionCount:events.length};state.samples.push(entry);if(state.samples.length>maxSamples)state.samples.shift()}else pendingActions.splice(0);lastMetrics=current;save()}catch(e){state.error=e instanceof Error?e.message:String(e)}}
-function install(){if(installed)return;installed=true;document.addEventListener('click',e=>record('点击',label(e.target)),true);document.addEventListener('change',e=>record('输入变化',label(e.target)),true);document.addEventListener('input',e=>{const target=e.target;if(!(target instanceof Element))return;const now=Date.now();if(now-(lastInputAt.get(target)||0)<1000)return;lastInputAt.set(target,now);record('持续输入',label(target))},true);let path=location.hash;window.addEventListener('hashchange',()=>{const next=location.hash;if(path!==next&&!path.startsWith('#/memory-trace')&&!next.startsWith('#/memory-trace'))record('页面切换',next||'/');path=next})}
-async function start(){if(state.running)return;state.operations=[];state.samples=[];state.aggregates=[];state.error='';state.mixedWindows=0;pendingActions.length=0;nextID=1;lastMetrics=undefined;lastTaskTraceSignature='';state.startedAt=new Date().toISOString();state.endedAt='';state.elapsedMs=0;startedMonotonic=performance.now();state.running=true;try{lastMetrics=await readMetrics()}catch(e){state.error=e instanceof Error?e.message:String(e)}install();sampler=setInterval(()=>void sample(),interval);save()}
-async function stop(){if(!state.running)return;if(sampler)clearInterval(sampler);sampler=undefined;state.elapsedMs=Math.max(0,performance.now()-startedMonotonic);state.endedAt=new Date().toISOString();state.running=false;await sample();save()}
-function exportJSON(){const data=JSON.stringify({format:'My-LiveHub continuous-operation-memory-trace v6',startedAt:state.startedAt,endedAt:state.endedAt||null,sampleIntervalMs:interval,operations:state.operations,samples:state.samples.map(s=>({at:s.at,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,kind:s.kind,operationName:s.operationName,actionCount:s.actionCount})),aggregates:state.aggregates.map(a=>({name:a.name,actionEvents:a.actionEvents,windows:a.windows,lastAt:a.lastAt})),mixedWindows:state.mixedWindows,notes:{processes:'Process-level memory and PID attribution are deliberately excluded from this operation trace.',attribution:'Operation events are counted per 5-second interval only. No global process-memory delta is assigned to an individual action.',jsHeap:'Page-specific JS Heap is read from the main-window WebView2 Target; memory-trace dashboard measurements are excluded.',domElements:'Page-specific DOM element counts are read from main-window page attribution; dashboard DOM is excluded.',externalStringData:'not available as a lightweight live metric; requires a dedicated heap snapshot',automaticTasks:'Chromium CPU Profiler samples identify active callback/function stacks with script URL and line/column; this is sampled execution time, not exact invocation counts',allocationSampling:'Chromium HeapProfiler sampling records sampled allocation bytes by allocation call frame; allocation volume is not equivalent to retained/leaked bytes'}},null,2);const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='my-livehub-memory-trace.json';a.click();URL.revokeObjectURL(url)}
+async function readMetrics():Promise<Metrics>{
+  const m=await GetSystemMetrics() as any
+  const taskTraces=Array.isArray(m.webview2_task_traces)?m.webview2_task_traces
+    .filter((t:any)=>t.window_name!=='unknown'&&!String(t.url||'').includes('#/memory-trace'))
+    .map((t:any)=>({
+      ...t,renderer_pid:Number(t.renderer_pid||0),process_type:String(t.process_type||''),
+      mapping_status:String(t.mapping_status||'unmapped')
+    })):[]
+  const pageAttributions=Array.isArray(m.webview2_page_attributions)?m.webview2_page_attributions
+    .filter((p:any)=>p.window_name!=='unknown'&&!String(p.url||'').includes('#/memory-trace'))
+    .map((p:any)=>({
+      captured_at:String(p.captured_at||''),target_id:String(p.target_id||''),title:String(p.title||''),
+      url:String(p.url||''),window_name:String(p.window_name||'unknown'),
+      renderer_pid:Number(p.renderer_pid||0),process_type:String(p.process_type||''),
+      mapping_status:String(p.mapping_status||'unmapped'),frame_id:String(p.frame_id||''),
+      js_heap_available:Boolean(p.js_heap_available),js_heap_bytes:Number(p.js_heap_bytes||0),
+      dom_elements:Number(p.dom_elements||0),media_elements:Number(p.media_elements||0),
+      image_elements:Number(p.image_elements||0),canvas_elements:Number(p.canvas_elements||0),
+      error:String(p.error||'')
+    })):[]
+  return {at:new Date().toISOString(),taskTraces,pageAttributions}
+}
+function cleanLabel(value:string){return value.replace(/\s+/g,' ').trim().slice(0,100)}
+function selectorFor(element:Element){
+  const parts:string[]=[]
+  let current:Element|null=element
+  for(let depth=0;current&&depth<5;depth++,current=current.parentElement){
+    let part=current.tagName.toLowerCase()
+    if(current.id){part+='#'+current.id;parts.unshift(part);break}
+    const testId=current.getAttribute('data-testid')
+    const name=current.getAttribute('name')
+    const role=current.getAttribute('role')
+    if(testId)part+='[data-testid="'+testId+'"]'
+    else if(name)part+='[name="'+name+'"]'
+    else if(role)part+='[role="'+role+'"]'
+    const classes=Array.from(current.classList).filter(x=>x&&!x.startsWith('el-')).slice(0,2)
+    if(classes.length)part+='.'+classes.join('.')
+    parts.unshift(part)
+  }
+  return parts.join(' > ').slice(0,300)
+}
+function describeTarget(target:EventTarget|null){
+  if(!(target instanceof Element))return undefined
+  const el=target.closest('button,[role="button"],[role="combobox"],[role="menuitem"],a,input,textarea,select,[role="switch"],[role="tab"],.el-select,.el-switch')
+  if(!(el instanceof HTMLElement)||el.closest('[data-trace-control],.trace-page'))return undefined
+  const text=el.getAttribute('aria-label')||el.getAttribute('title')||
+    el.getAttribute('placeholder')||el.innerText||el.tagName
+  return {
+    name:cleanLabel(text),selector:selectorFor(el),tag:el.tagName.toLowerCase(),
+    role:el.getAttribute('role')||''
+  }
+}
+function record(type:string,target:EventTarget|null,overrideName=''){
+  if(!state.running||location.hash.startsWith('#/memory-trace'))return
+  const detail=describeTarget(target)
+  const name=cleanLabel(overrideName||detail?.name||'')
+  if(!name)return
+  const event:OperationEvent={
+    id:nextID++,at:new Date().toISOString(),type,name,path:location.hash||'/',
+    selector:detail?.selector||'',tag:detail?.tag||'',role:detail?.role||'',
+    windowName:'main-window'
+  }
+  state.operations.push(event);pendingActions.push(event)
+  if(state.operations.length>maxEvents)state.operations.shift()
+  if(pendingActions.length>maxEvents)pendingActions.shift()
+}
+function operationKey(event:OperationEvent){return [event.path,event.type,event.name,event.selector].join('|')}
+function aggregate(events:OperationEvent[],at:string){
+  const grouped=new Map<string,OperationEvent[]>()
+  for(const event of events){const key=operationKey(event);const group=grouped.get(key)||[];group.push(event);grouped.set(key,group)}
+  for(const group of grouped.values()){
+    const first=group[0]
+    let item=state.aggregates.find(x=>x.path===first.path&&x.selector===first.selector&&x.name===first.name&&x.name===first.name&&x.name!==''&&x.selector===first.selector)
+    if(!item){item={name:first.name,path:first.path,selector:first.selector,actionEvents:0,sampleWindows:0,lastAt:at,firstAt:first.at};state.aggregates.push(item);if(state.aggregates.length>500)state.aggregates.shift()}
+    item.actionEvents+=group.length;item.sampleWindows++;item.lastAt=at
+  }
+}
+async function sample(){
+  try{
+    const current=await readMetrics()
+    const traceSignature=current.taskTraces.map(t=>t.target_id+':'+t.captured_at).join('|')
+    if(traceSignature===lastTaskTraceSignature)current.taskTraces=[]
+    else lastTaskTraceSignature=traceSignature
+    if(lastMetrics){
+      const events=pendingActions.splice(0)
+      const names=[...new Set(events.map(x=>x.name))]
+      const keys=[...new Set(events.map(operationKey))]
+      let kind:Sample['kind']='idle',operationName:string|undefined
+      if(events.length&&keys.length===1){kind='single-operation';operationName=names[0];aggregate(events,current.at)}
+      else if(events.length){kind='mixed-operations';state.mixedWindows++;aggregate(events,current.at)}
+      const entry:Sample={
+        ...current,kind,operationName,operationNames:names,
+        operationEvents:events,actionCount:events.length
+      }
+      state.samples.push(entry);if(state.samples.length>maxSamples)state.samples.shift()
+    }else pendingActions.splice(0)
+    lastMetrics=current;save()
+  }catch(e){state.error=e instanceof Error?e.message:String(e)}
+}
+function install(){
+  if(installed)return
+  installed=true
+  document.addEventListener('click',e=>record('点击',e.target),true)
+  document.addEventListener('change',e=>record('输入变化',e.target),true)
+  document.addEventListener('submit',e=>record('表单提交',e.target),true)
+  document.addEventListener('input',e=>{
+    const target=e.target
+    if(!(target instanceof Element))return
+    const now=Date.now()
+    if(now-(lastInputAt.get(target)||0)<1000)return
+    lastInputAt.set(target,now);record('持续输入',target)
+  },true)
+  let path=location.hash
+  window.addEventListener('hashchange',()=>{
+    const next=location.hash
+    if(path!==next&&!path.startsWith('#/memory-trace')&&!next.startsWith('#/memory-trace')){
+      record('页面切换',null,next||'/')
+    }
+    path=next
+  })
+}
+async function start(){
+  if(state.running)return
+  state.operations=[];state.samples=[];state.aggregates=[];state.error='';state.mixedWindows=0
+  pendingActions.length=0;nextID=1;lastMetrics=undefined;lastTaskTraceSignature=''
+  state.startedAt=new Date().toISOString();state.endedAt='';state.elapsedMs=0
+  startedMonotonic=performance.now();state.running=true
+  try{lastMetrics=await readMetrics()}catch(e){state.error=e instanceof Error?e.message:String(e)}
+  install();sampler=setInterval(()=>void sample(),interval);save()
+}
+async function stop(){
+  if(!state.running)return
+  if(sampler)clearInterval(sampler)
+  sampler=undefined;state.elapsedMs=Math.max(0,performance.now()-startedMonotonic)
+  state.endedAt=new Date().toISOString();state.running=false;await sample();save()
+}
+function exportJSON(){
+  const data=JSON.stringify({
+    format:'My-LiveHub continuous-operation-memory-trace v7',
+    startedAt:state.startedAt,endedAt:state.endedAt||null,sampleIntervalMs:interval,
+    operations:state.operations,
+    samples:state.samples.map(s=>({
+      at:s.at,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,
+      kind:s.kind,operationName:s.operationName,operationNames:s.operationNames,
+      operationEvents:s.operationEvents,actionCount:s.actionCount
+    })),
+    aggregates:state.aggregates.map(a=>({
+      name:a.name,path:a.path,selector:a.selector,actionEvents:a.actionEvents,
+      sampleWindows:a.sampleWindows,firstAt:a.firstAt,lastAt:a.lastAt
+    })),
+    mixedWindows:state.mixedWindows,
+    notes:{
+      processes:'每个页面保留 Renderer PID、进程类型和映射状态；PID 为 0 时不得推断归属。',
+      attribution:'操作事件按 5 秒窗口记录；混合窗口保留逐条事件，不把整窗内存变化强行归因给单一操作。',
+      jsHeap:'按 WebView2 Target 记录各窗口 JS Heap；排除内存追踪仪表盘自身。',
+      domElements:'按 WebView2 Target 记录 DOM 元素、媒体、图片和 Canvas 数量。',
+      externalStringData:'轻量实时指标不可直接读取；需要堆快照分析。',
+      automaticTasks:'CPU Profiler 采样调用栈表示采样期间的执行热点，不等于精确调用次数。',
+      allocationSampling:'HeapProfiler 采样表示分配流量，不等于最终保留或泄漏字节。',
+      limitation:'操作事件与同一时间窗内的页面指标建立时间关联；只有单一操作窗口可作为强关联线索，多操作窗口必须结合调用栈和后续趋势判断。'
+    }
+  },null,2)
+  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
+  const a=document.createElement('a');a.href=url;a.download='my-livehub-memory-trace.json';a.click();URL.revokeObjectURL(url)
+}
 export const traceState=state
 export function elapsedSeconds(){return state.startedAt?Math.max(0,Math.floor((state.running?performance.now()-startedMonotonic:state.elapsedMs)/1000)):0}
 export const startMemoryTrace=start,stopMemoryTrace=stop,exportMemoryTrace=exportJSON
