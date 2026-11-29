@@ -79,6 +79,7 @@ type SystemMetricsSnapshot struct {
 	WebView2UnclassifiedProcessCount int `json:"webview2_unclassified_process_count"`
 	WebView2Processes []WebView2ProcessSnapshot `json:"webview2_processes"`
 	WebView2PageAttributions []WebView2PageAttribution `json:"webview2_page_attributions"`
+	WebView2TaskTraces []WebView2TaskTrace `json:"webview2_task_traces"`
 	MemoryBaselineReady bool `json:"memory_baseline_ready"`
 	ProcessWorkingSetDeltaBytes int64 `json:"process_working_set_delta_bytes"`
 	ProcessPrivateDeltaBytes int64 `json:"process_private_delta_bytes"`
@@ -154,6 +155,10 @@ type MonitorService struct {
 	devToolsCaptureActive bool
 	webView2AttributionStarted bool
 	webView2PageAttributions []WebView2PageAttribution
+	webView2TaskTraceStarted bool
+	webView2TaskTraces []WebView2TaskTrace
+	webView2CPUProfilers map[string]bool
+	webView2HeapProfilers map[string]bool
 }
 
 func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorService {
@@ -435,7 +440,12 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 		metrics.WebView2RendererPrivateBytes = processMemory.WebView2RendererPrivateBytes
 		metrics.WebView2UnclassifiedProcessCount = processMemory.WebView2UnclassifiedProcessCount
 		metrics.WebView2Processes = processMemory.WebView2Processes
-		if s != nil { s.mu.Lock(); metrics.WebView2PageAttributions = append([]WebView2PageAttribution(nil), s.webView2PageAttributions...); s.mu.Unlock() }
+		if s != nil {
+			s.mu.Lock()
+			metrics.WebView2PageAttributions = append([]WebView2PageAttribution(nil), s.webView2PageAttributions...)
+			metrics.WebView2TaskTraces = append([]WebView2TaskTrace(nil), s.webView2TaskTraces...)
+			s.mu.Unlock()
+		}
 		if s != nil {
 			s.mu.Lock()
 			metrics.MemoryBaselineReady = s.memoryBaselineReady
