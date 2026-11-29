@@ -24,8 +24,8 @@ type PageAttribution = {
 type RendererProcess = {pid:number;parent_pid:number;process_type:string;private_bytes:number;working_set_bytes:number;command_line?:string}
 type RendererGrowth = {pid:number;parent_pid:number;private_bytes:number;baseline_bytes:number;net_growth_bytes:number;delta_bytes:number;samples:number;positive_delta_streak:number;duration_seconds:number;sustained:boolean;history:{at:string;private_bytes:number;delta_bytes:number}[]}
 type TaskActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;kind:string;name:string;count_delta:number;created_delta:number;cleared_delta:number;active_count:number;created_count:number;cleared_count:number;schedule_stack:string}
-type GrowthTaskCandidate = {renderer_pid:number;net_growth_bytes:number;duration_seconds:number;window_name:string;url:string;mapping_status:string;tasks:TaskActivity[];evidence:string}
-type Metrics = { taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; automaticTaskActivity:TaskActivity[]; growthTaskCandidates:GrowthTaskCandidate[]; at:string }
+type GrowthTaskCandidate = {renderer_pid:number;net_growth_bytes:number;duration_seconds:number;window_name:string;url:string;mapping_status:string;tasks:TaskActivity[];evidence:string}\ntype ComponentActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;instance_id:string;name:string;file:string;mounted_delta:number;unmounted_delta:number;active:number}
+type Metrics = { taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; automaticTaskActivity:TaskActivity[]; growthTaskCandidates:GrowthTaskCandidate[]; componentActivity:ComponentActivity[]; at:string }
 type OperationEvent = {
   id:number; at:string; type:string; name:string; path:string; selector:string;
   tag:string; role:string; windowName:string
@@ -45,7 +45,7 @@ const state=reactive({
 const interval=5000, maxEvents=10000, maxSamples=2880
 let sampler:ReturnType<typeof setInterval>|undefined,installed=false,nextID=1
 let lastMetrics:Metrics|undefined,lastTaskTraceSignature='',startedMonotonic=0
-const previousTaskCounts=new Map<string,{count:number;created:number;cleared:number}>()
+const previousTaskCounts=new Map<string,{count:number;created:number;cleared:number}>()\nconst previousComponentCounts=new Map<string,{mounted:number;unmounted:number}>()
 const pendingActions:OperationEvent[]=[]
 let pendingActionDropsSinceSample=0
 const lastInputAt=new WeakMap<Element,number>()
@@ -73,7 +73,7 @@ async function readMetrics():Promise<Metrics>{
     })):[]
   const rendererProcesses=Array.isArray(m.webview2_processes)?m.webview2_processes.filter((p:any)=>p.process_type==='renderer').map((p:any)=>({pid:Number(p.pid||0),parent_pid:Number(p.parent_pid||0),process_type:String(p.process_type||''),private_bytes:Number(p.private_bytes||0),working_set_bytes:Number(p.working_set_bytes||0),command_line:String(p.command_line||'')})):[]
   const rendererGrowth=Array.isArray(m.renderer_memory_growth)?m.renderer_memory_growth.map((p:any)=>({...p,pid:Number(p.pid||0),private_bytes:Number(p.private_bytes||0),net_growth_bytes:Number(p.net_growth_bytes||0),delta_bytes:Number(p.delta_bytes||0),sustained:Boolean(p.sustained)})):[]
-  return {at:new Date().toISOString(),taskTraces,pageAttributions,rendererProcesses,rendererGrowth,automaticTaskActivity:[],growthTaskCandidates:[]}
+  return {at:new Date().toISOString(),taskTraces,pageAttributions,rendererProcesses,rendererGrowth,automaticTaskActivity:[],growthTaskCandidates:[],componentActivity:[]}
 }
 function cleanLabel(value:string){return value.replace(/\s+/g,' ').trim().slice(0,100)}
 function selectorFor(element:Element){
@@ -157,8 +157,18 @@ async function performSample(){
           previousTaskCounts.set(key,{count,created,cleared})
           if(countDelta>0||createdDelta>0||clearedDelta>0)activity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,kind:task.kind,name:task.name,count_delta:countDelta,created_delta:createdDelta,cleared_delta:clearedDelta,active_count:task.active_count,created_count:task.created_count,cleared_count:task.cleared_count,schedule_stack:task.schedule_stack})
         }
+        for(const component of trace.component_lifetimes||[]){
+          const key=[trace.renderer_pid,trace.target_id,component.instance_id].join('|')
+          const previous=previousComponentCounts.get(key)
+          const mounted=Number(component.mounted||0),unmounted=Number(component.unmounted||0)
+          const mountedDelta=previous?Math.max(0,mounted-previous.mounted):0
+          const unmountedDelta=previous?Math.max(0,unmounted-previous.unmounted):0
+          previousComponentCounts.set(key,{mounted,unmounted})
+          if(mountedDelta>0||unmountedDelta>0)componentActivity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,instance_id:component.instance_id,name:component.name,file:component.file,mounted_delta:mountedDelta,unmounted_delta:unmountedDelta,active:component.active})
+        }
       }
       current.automaticTaskActivity=activity
+      current.componentActivity=componentActivity
     }
     current.growthTaskCandidates=current.rendererGrowth.filter(g=>g.sustained).map(g=>{
       const pages=current.pageAttributions.filter(p=>p.renderer_pid===g.pid&&p.mapping_status==='exact-frame')
@@ -219,7 +229,7 @@ function install(){
 }
 async function start(){
   if(state.running)return
-  state.operations=[];state.samples=[];state.aggregates=[];state.error='';previousTaskCounts.clear();state.mixedWindows=0;state.droppedOperationCount=0;state.droppedPendingActionCount=0;state.droppedSampleCount=0
+  state.operations=[];state.samples=[];state.aggregates=[];state.error='';previousTaskCounts.clear();previousComponentCounts.clear();state.mixedWindows=0;state.droppedOperationCount=0;state.droppedPendingActionCount=0;state.droppedSampleCount=0
   pendingActions.length=0;pendingActionDropsSinceSample=0;nextID=1;lastMetrics=undefined;lastTaskTraceSignature=''
   state.startedAt=new Date().toISOString();state.endedAt='';state.elapsedMs=0
   startedMonotonic=performance.now();state.running=true
@@ -238,7 +248,7 @@ function exportJSON(){
     startedAt:state.startedAt,endedAt:state.endedAt||null,sampleIntervalMs:interval,retention:{maxSamples,maxEvents,droppedOperationCount:state.droppedOperationCount,droppedPendingActionCount:state.droppedPendingActionCount,droppedSampleCount:state.droppedSampleCount},
     operations:state.operations,
     samples:state.samples.map(s=>({
-      at:s.at,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,rendererProcesses:s.rendererProcesses,rendererGrowth:s.rendererGrowth,automaticTaskActivity:s.automaticTaskActivity,growthTaskCandidates:s.growthTaskCandidates,
+      at:s.at,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,rendererProcesses:s.rendererProcesses,rendererGrowth:s.rendererGrowth,automaticTaskActivity:s.automaticTaskActivity,growthTaskCandidates:s.growthTaskCandidates,componentActivity:s.componentActivity,
       kind:s.kind,operationName:s.operationName,operationNames:s.operationNames,
       operationEvents:s.operationEvents,actionCount:s.actionCount,droppedActionCount:s.droppedActionCount
     })),
@@ -253,7 +263,7 @@ function exportJSON(){
       jsHeap:'按 WebView2 Target 记录各窗口 JS Heap；排除内存追踪仪表盘自身。',
       domElements:'按 WebView2 Target 记录 DOM 元素、媒体、图片和 Canvas 数量。',
       externalStringData:'轻量实时指标不可直接读取；需要堆快照分析。',
-      automaticTasks:'按 Renderer PID + Target 关联自动任务；每次任务快照与上次累计 count 比较，输出该区间执行次数增量、调度调用栈、活动数、创建数和清除数。growthTaskCandidates 仅表示同一 PID 的增长与自动任务活动相关，不自动宣称因果。',
+      automaticTasks:'每 5 秒按 Renderer PID + Target 比较自动任务执行/创建/清除计数，导出发生变化的任务及其调度调用栈；组件挂载/卸载变化单独记录。growthTaskCandidates 仅表示同一 PID 的增长与自动任务活动相关，不自动宣称因果。'
       allocationSampling:'HeapProfiler 采样表示分配流量，不等于最终保留或泄漏字节。',
       limitation:'Renderer Private Bytes 是进程级指标。页面映射及自动任务必须通过相同 Renderer PID 关联；时间重叠本身不是因果证明。若一个增长窗口内存在多个自动任务，必须标记为多候选，不得擅自归因。'
     }
