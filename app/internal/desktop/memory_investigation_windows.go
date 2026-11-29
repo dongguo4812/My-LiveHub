@@ -105,7 +105,8 @@ func collectMemoryInvestigationProcesses(app *application.App, sampledAt time.Ti
 				WindowName: mapping.WindowName, WindowID: mapping.WindowID,
 				WebViewInstanceID: mapping.WebViewInstanceID, HWND: fmt.Sprintf("0x%X", mapping.WindowHWND),
 				ProcessKind: mapping.ProcessType,
-				Evidence: "WebView2 ICoreWebView2Environment8.GetProcessInfos：该窗口 Environment 的官方进程集合包含此 PID",
+				MappingSource: mapping.MappingSource,
+				Evidence: mapping.MappingSource + "：该窗口 Environment 的官方进程集合包含此 PID",
 			}
 			process.ProcessType = mapping.ProcessType
 			for _, frame := range mapping.Frames {
@@ -243,12 +244,14 @@ func classifyWebView2Process(commandLine string) string {
 func collectMemoryWindowHandles(app *application.App) []memoryWindowHandle {
 	if app == nil { return nil }
 	result := make([]memoryWindowHandle, 0)
-	for _, window := range app.Window.GetAll() {
-		if window == nil { continue }
-		hwnd := uintptr(window.NativeWindow())
-		if hwnd == 0 { continue }
-		result = append(result, memoryWindowHandle{name: window.Name(), id: window.ID(), hwnd: hwnd})
-	}
+	application.InvokeSync(func() {
+		for _, window := range app.Window.GetAll() {
+			if window == nil { continue }
+			hwnd := uintptr(window.NativeWindow())
+			if hwnd == 0 { continue }
+			result = append(result, memoryWindowHandle{name: window.Name(), id: window.ID(), hwnd: hwnd})
+		}
+	})
 	return result
 }
 
@@ -288,6 +291,7 @@ type memoryWebView2ProcessMapping struct {
 	WindowID uint
 	WindowHWND uintptr
 	WebViewInstanceID string
+	MappingSource string
 	Frames []memoryWebView2FrameInfo
 }
 
@@ -497,7 +501,7 @@ func readMemoryWebView2ProcessInfos(environment uintptr, window application.Wind
 		result = append(result, memoryWebView2ProcessMapping{
 			PID: uint32(pid), ProcessType: memoryWebView2ProcessKindName(kind),
 			WindowName: windowName, WindowID: windowID, WindowHWND: windowHWND,
-			WebViewInstanceID: instanceID,
+			WebViewInstanceID: instanceID, MappingSource: "ICoreWebView2Environment8.GetProcessInfos",
 		})
 	}
 	return result, nil
@@ -785,6 +789,7 @@ func memoryReadProcessExtendedInfoCollection(collection, errorCode uintptr, requ
 			PID: uint32(pid), ProcessType: memoryWebView2ProcessKindName(kind),
 			WindowName: request.windowName, WindowID: request.windowID,
 			WindowHWND: request.windowHWND, WebViewInstanceID: request.instanceID,
+			MappingSource: "ICoreWebView2Environment13.GetProcessExtendedInfos",
 		}
 		var framesCollection uintptr
 		hr, _, _ = syscall.SyscallN(extendedSlots[4], extended, uintptr(unsafe.Pointer(&framesCollection)))

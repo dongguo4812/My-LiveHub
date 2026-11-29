@@ -84,6 +84,10 @@ function frameMappingLabel(status: string) {
     ambiguous_page_or_frame_match: '页面 / iframe 匹配存在歧义',
     webview_frame_confirmed_page_unmatched: 'PID → WebView Frame 已确认，页面未匹配',
     webview_frame_id_unavailable: 'WebView FrameID 不可用',
+    page_confirmed_frame_id_unavailable: '页面已确认，FrameID 不可用',
+    page_confirmed_frame_unmatched: '页面已确认，DOM iframe 未匹配',
+    page_confirmed_dom_frame_ambiguous: '页面已确认，但 DOM iframe 匹配歧义',
+    ambiguous_page_match: '多个活动页面，无法确定所属页面',
     webview_frame_confirmed: 'WebView Frame 已确认，等待页面匹配',
     window_scoped_candidate: '仅窗口级候选，非精确 Frame 归属',
   } as Record<string, string>)[status] ?? status
@@ -181,7 +185,7 @@ async function sampleNow() {
 function mappingCandidates(row: Process) {
   return row.window_candidates?.map(item => {
     const source = item.webview_instance_id
-      ? 'WebView2=' + item.webview_instance_id + ' · WindowID=' + item.window_id + ' · HWND=' + item.hwnd + ' · Kind=' + (item.process_kind || 'unknown')
+      ? 'WebView2=' + item.webview_instance_id + ' · WindowID=' + item.window_id + ' · HWND=' + item.hwnd + ' · Kind=' + (item.process_kind || 'unknown') + ' · API=' + (item.mapping_source || 'unknown')
       : '窗口候选=' + item.window_name + ' · HWND=' + item.hwnd + ' · 子窗口类=' + (item.child_class || '未知') + ' (' + (item.child_hwnd || '无') + ')'
     return source + String.fromCharCode(10) + item.evidence
   }).join(String.fromCharCode(10)) || '没有取得 WebView2 官方进程集合或 HWND 候选证据'

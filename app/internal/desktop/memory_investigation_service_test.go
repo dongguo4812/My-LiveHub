@@ -275,3 +275,33 @@ func TestMemoryInvestigationDoesNotGuessWhenPageFrameMatchIsAmbiguous(t *testing
 		t.Fatal("ambiguous frame match must not be assigned to an arbitrary page frame")
 	}
 }
+
+func TestMemoryInvestigationKeepsPageAssociationWhenNestedFrameIsNotInTopDocumentDOM(t *testing.T) {
+	service := &MemoryInvestigationService{
+		pages: map[string]*MemoryInvestigationPageSnapshot{
+			"page-1": {
+				PageID: "page-1", WindowID: 7, Status: "active", URL: "https://example.test/",
+				Frames: []MemoryInvestigationFrameSnapshot{},
+			},
+		},
+	}
+	processes := []MemoryInvestigationProcess{{
+		PID: 1234,
+		WindowCandidates: []MemoryInvestigationWindowCandidate{{
+			WindowName: "main", WindowID: 7, WebViewInstanceID: "main:7",
+		}},
+		AssociatedFrames: []MemoryInvestigationFrameAssociation{{
+			WindowID: 7, WebViewFrameID: "9002", ParentWebViewFrameID: "9001",
+			Name: "nested", URL: "https://example.test/nested", Kind: "iframe",
+			MappingStatus: "webview_frame_confirmed",
+		}},
+	}}
+	service.applyPageWindowAssociationsLocked(processes)
+	frame := processes[0].AssociatedFrames[0]
+	if frame.PageID != "page-1" || frame.FrameID != "" {
+		t.Fatalf("expected page-only association without a guessed DOM frame ID, got %+v", frame)
+	}
+	if frame.MappingStatus != "page_confirmed_frame_unmatched" {
+		t.Fatalf("expected explicit page-only mapping status, got %q", frame.MappingStatus)
+	}
+}

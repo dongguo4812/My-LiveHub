@@ -25,6 +25,7 @@ type MemoryInvestigationWindowCandidate struct {
 	WindowID uint `json:"window_id,omitempty"`
 	WebViewInstanceID string `json:"webview_instance_id,omitempty"`
 	ProcessKind string `json:"process_kind,omitempty"`
+	MappingSource string `json:"mapping_source,omitempty"`
 	HWND string `json:"hwnd"`
 	ChildHWND string `json:"child_hwnd"`
 	ChildClass string `json:"child_class"`
@@ -104,7 +105,11 @@ func (s *MemoryInvestigationService) RegisterPageForCurrentWindow(ctx context.Co
 	if s == nil {
 		return errors.New("memory investigation service is unavailable")
 	}
-	window, ok := ctx.Value(application.WindowKey).(application.Window)
+	var window application.Window
+	var ok bool
+	if ctx != nil {
+		window, ok = ctx.Value(application.WindowKey).(application.Window)
+	}
 	if !ok || window == nil {
 		mappingErr := errors.New("Wails caller window context is unavailable; page-to-window mapping was not recorded")
 		if err := s.RegisterPage(pageID, "", url, route, title, runtimeKind); err != nil {
@@ -126,7 +131,10 @@ func (s *MemoryInvestigationService) RegisterPageForCurrentWindow(ctx context.Co
 		}
 		return mappingErr
 	}
-	if err := s.RegisterPage(pageID, window.Name(), url, route, title, runtimeKind); err != nil {
+	windowName, windowID := window.Name(), window.ID()
+	var windowHWND uintptr
+	application.InvokeSync(func() { windowHWND = uintptr(window.NativeWindow()) })
+	if err := s.RegisterPage(pageID, windowName, url, route, title, runtimeKind); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -135,9 +143,9 @@ func (s *MemoryInvestigationService) RegisterPageForCurrentWindow(ctx context.Co
 	if page == nil {
 		return errors.New("registered page disappeared before window mapping")
 	}
-	page.WindowID = window.ID()
-	page.WindowHWND = fmt.Sprintf("0x%X", uintptr(window.NativeWindow()))
-	page.WebViewInstanceID = fmt.Sprintf("%s:%d", window.Name(), window.ID())
+	page.WindowID = windowID
+	page.WindowHWND = fmt.Sprintf("0x%X", windowHWND)
+	page.WebViewInstanceID = fmt.Sprintf("%s:%d", windowName, windowID)
 	page.WindowMappingStatus = "confirmed"
 	page.WindowMappingError = ""
 	page.LastSeenAt = time.Now()
@@ -383,7 +391,7 @@ func (s *MemoryInvestigationService) applyPageWindowAssociationsLocked(processes
 		process.AssociatedPageIDs = process.AssociatedPageIDs[:0]
 		process.AssociatedPageMappingStatus = "unmapped"
 		pageMappingHasConfirmed, pageMappingHasCandidate, pageMappingAmbiguous := false, false, false
-		frames : append([]MemoryInvestigationFrameAssociation(nil), process.AssociatedFrames...)
+		frames := append([]MemoryInvestigationFrameAssociation(nil), process.AssociatedFrames...)
 		process.AssociatedFrames = process.AssociatedFrames[:0]
 		seenPages := make(map[string]struct{})
 		for _, candidate := range process.WindowCandidates {
@@ -422,8 +430,21 @@ func (s *MemoryInvestigationService) applyPageWindowAssociationsLocked(processes
 			}
 		}
 		for _, frame := range frames {
+			activePages := make([]*MemoryInvestigationPageSnapshot, 0, 1)
+			for _, page := range s.pages {
+				if page.WindowID == frame.WindowID && page.Status == "active" {
+					activePages = append(activePages, page)
+				}
+			}
 			if frame.WebViewFrameID == "" {
-				frame.MappingStatus = "webview_frame_id_unavailable"
+				if len(activePages) == 1 {
+					frame.PageID = activePages[0].PageID
+					frame.MappingStatus = "page_confirmed_frame_id_unavailable"
+				} else if len(activePages) > 1 {
+					frame.MappingStatus = "ambiguous_page_match"
+				} else {
+					frame.MappingStatus = "webview_frame_id_unavailable"
+				}
 				process.AssociatedFrames = append(process.AssociatedFrames, frame)
 				continue
 			}
@@ -431,8 +452,7 @@ func (s *MemoryInvestigationService) applyPageWindowAssociationsLocked(processes
 				page *MemoryInvestigationPageSnapshot
 				frame *MemoryInvestigationFrameSnapshot
 			}, 0, 1)
-			for _, page := range s.pages {
-				if page.WindowID != frame.WindowID || page.Status != "active" { continue }
+			for _, page := range activePages {
 				if frame.Kind == "main_frame" {
 					if page.URL == frame.URL {
 						matches = append(matches, struct {
@@ -462,7 +482,17 @@ func (s *MemoryInvestigationService) applyPageWindowAssociationsLocked(processes
 					process.AssociatedPageIDs = append(process.AssociatedPageIDs, frame.PageID)
 				}
 			} else if len(matches) > 1 {
-				frame.MappingStatus = "ambiguous_page_or_frame_match"
+				if len(activePages) == 1 {
+					frame.PageID = activePages[0].PageID
+					frame.MappingStatus = "page_confirmed_dom_frame_ambiguous"
+				} else {
+					frame.MappingStatus = "ambiguous_page_or_frame_match"
+				}
+			} else if len(activePages) == 1 {
+				frame.PageID = activePages[0].PageID
+				frame.MappingStatus = "page_confirmed_frame_unmatched"
+			} else if len(activePages) > 1 {
+				frame.MappingStatus = "ambiguous_page_match"
 			} else {
 				frame.MappingStatus = "webview_frame_confirmed_page_unmatched"
 			}
