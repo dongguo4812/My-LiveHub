@@ -4,6 +4,7 @@ package desktop
 
 import (
  "encoding/json"
+ "fmt"
  "os"
  "path/filepath"
  "testing"
@@ -11,13 +12,8 @@ import (
 
 func writeTestHeapSnapshot(t *testing.T,path string,stringsTable []string,nameIndex uint64,selfSize uint64){
  t.Helper()
- document:=map[string]any{
-  "snapshot":map[string]any{"meta":map[string]any{"node_fields":[]string{"type","name","id","self_size","edge_count","trace_node_id","detachedness"},"node_types":[]any{[]string{"hidden","array","string","object"}}}},
-  "nodes":[]uint64{3,nameIndex,1,selfSize,0,0,0},
-  "edges":[]any{},
-  "strings":stringsTable,
- }
- data,err:=json.Marshal(document);if err!=nil{t.Fatal(err)}
+ stringsJSON,err:=json.Marshal(stringsTable);if err!=nil{t.Fatal(err)}
+ data:=[]byte(fmt.Sprintf(`{"snapshot":{"meta":{"node_fields":["type","name","id","self_size","edge_count","trace_node_id","detachedness"],"node_types":[["hidden","array","string","object"]]}},"nodes":[3,%d,1,%d,0,0,0],"edges":[],"strings":%s}`,nameIndex,selfSize,stringsJSON))
  if err=os.WriteFile(path,data,0o600);err!=nil{t.Fatal(err)}
 }
 func TestAnalyzeWebView2HeapSnapshotPairMatchesStringNamesAcrossDifferentStringTables(t *testing.T){
