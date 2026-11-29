@@ -56,19 +56,26 @@ func parseWebView2CPUProfile(raw json.RawMessage,tr *WebView2TaskTrace){
  var root map[string]any;if json.Unmarshal(raw,&root)!=nil{return};prof,_:=root["profile"].(map[string]any);if prof==nil{prof=root}
  nodes,_:=prof["nodes"].([]any);samples,_:=prof["samples"].([]any);deltas,_:=prof["timeDeltas"].([]any)
  start,_:=prof["startTime"].(float64);end,_:=prof["endTime"].(float64);if end>start{tr.CPUProfileDurationMS=(end-start)/1000}
+ nodeByID:=make(map[int]map[string]any,len(nodes));parents:=make(map[int]int)
+ for _,v:=range nodes{if n,ok:=v.(map[string]any);ok{id:=intNumber(n["id"]);nodeByID[id]=n;children,_:=n["children"].([]any);for _,child:=range children{if idValue,ok:=child.(float64);ok{parents[int(idValue)]=id}}}}
  type timing struct{count int;micros float64};byNode:=make(map[int]timing)
  for i,v:=range samples{n,ok:=v.(float64);if !ok{continue};t:=byNode[int(n)];t.count++;if i<len(deltas){if d,ok:=deltas[i].(float64);ok{t.micros+=d}};byNode[int(n)]=t}
- for _,v:=range nodes{node,ok:=v.(map[string]any);if !ok{continue};id:=intNumber(node["id"]);cf,_:=node["callFrame"].(map[string]any);if cf==nil{continue};t:=byNode[id];if t.count==0{continue}
+ for id,n:=range nodeByID{t:=byNode[id];if t.count==0{continue};cf,_:=n["callFrame"].(map[string]any);if cf==nil{continue}
  fn,_:=cf["functionName"].(string);source,_:=cf["url"].(string)
- tr.TaskFrames=append(tr.TaskFrames,WebView2TaskFrame{FunctionName:fn,URL:source,LineNumber:intNumber(cf["lineNumber"]),ColumnNumber:intNumber(cf["columnNumber"]),SelfTimeMS:t.micros/1000,Samples:t.count})
+ tr.TaskFrames=append(tr.TaskFrames,WebView2TaskFrame{FunctionName:fn,URL:source,LineNumber:intNumber(cf["lineNumber"]),ColumnNumber:intNumber(cf["columnNumber"]),SelfTimeMS:t.micros/1000,Samples:t.count,CallStack:webView2CPUCallStack(id,nodeByID,parents)})
  }
+}
+func webView2CPUCallStack(id int,nodes map[int]map[string]any,parents map[int]int)[]WebView2CallFrame{
+ stack:=make([]WebView2CallFrame,0,8);for depth:=0;id!=0&&depth<64;depth++{node:=nodes[id];if node==nil{break};cf,_:=node["callFrame"].(map[string]any);if cf!=nil{fn,_:=cf["functionName"].(string);u,_:=cf["url"].(string);stack=append(stack,WebView2CallFrame{FunctionName:fn,URL:u,LineNumber:intNumber(cf["lineNumber"]),ColumnNumber:intNumber(cf["columnNumber"])})};id=parents[id]}
+ for i,j:=0,len(stack)-1;i<j;i,j=i+1,j-1{stack[i],stack[j]=stack[j],stack[i]};return stack
 }
 func parseWebView2AllocationProfile(raw json.RawMessage,tr *WebView2TaskTrace){
  var root map[string]any;if json.Unmarshal(raw,&root)!=nil{return};prof,_:=root["profile"].(map[string]any);if prof==nil{prof=root}
- samples,_:=prof["samples"].([]any);tr.AllocationSampleCount=len(samples);if head,ok:=prof["head"].(map[string]any);ok{walkWebView2AllocationNode(head,tr)}
+ samples,_:=prof["samples"].([]any);tr.AllocationSampleCount=len(samples);if head,ok:=prof["head"].(map[string]any);ok{walkWebView2AllocationNode(head,tr,[]WebView2CallFrame{})}
 }
-func walkWebView2AllocationNode(node map[string]any,tr *WebView2TaskTrace){
- cf,_:=node["callFrame"].(map[string]any);size:=uint64(intNumber(node["selfSize"]))
- if size>0&&cf!=nil{fn,_:=cf["functionName"].(string);source,_:=cf["url"].(string);tr.AllocationTotalBytes+=size;tr.AllocationSites=append(tr.AllocationSites,WebView2AllocationSite{FunctionName:fn,URL:source,LineNumber:intNumber(cf["lineNumber"]),ColumnNumber:intNumber(cf["columnNumber"]),AllocatedBytes:size})}
- children,_:=node["children"].([]any);for _,v:=range children{if child,ok:=v.(map[string]any);ok{walkWebView2AllocationNode(child,tr)}}
+func walkWebView2AllocationNode(node map[string]any,tr *WebView2TaskTrace,parentStack []WebView2CallFrame){
+ cf,_:=node["callFrame"].(map[string]any);stack:=append([]WebView2CallFrame(nil),parentStack...)
+ if cf!=nil{fn,_:=cf["functionName"].(string);u,_:=cf["url"].(string);stack=append(stack,WebView2CallFrame{FunctionName:fn,URL:u,LineNumber:intNumber(cf["lineNumber"]),ColumnNumber:intNumber(cf["columnNumber"])})}
+ size:=uint64(intNumber(node["selfSize"]));if size>0&&len(stack)>0{leaf:=stack[len(stack)-1];tr.AllocationTotalBytes+=size;tr.AllocationSites=append(tr.AllocationSites,WebView2AllocationSite{FunctionName:leaf.FunctionName,URL:leaf.URL,LineNumber:leaf.LineNumber,ColumnNumber:leaf.ColumnNumber,AllocatedBytes:size,CallStack:stack})}
+ children,_:=node["children"].([]any);for _,v:=range children{if child,ok:=v.(map[string]any);ok{walkWebView2AllocationNode(child,tr,stack)}}
 }

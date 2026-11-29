@@ -60,6 +60,12 @@ type WebView2PageAttribution struct {
  CanvasElements int `json:"canvas_elements"`
  Error string `json:"error,omitempty"`
 }
+type WebView2CallFrame struct {
+ FunctionName string `json:"function_name"`
+ URL string `json:"url"`
+ LineNumber int `json:"line_number"`
+ ColumnNumber int `json:"column_number"`
+}
 type WebView2TaskFrame struct {
  FunctionName string `json:"function_name"`
  URL string `json:"url"`
@@ -67,6 +73,7 @@ type WebView2TaskFrame struct {
  ColumnNumber int `json:"column_number"`
  SelfTimeMS float64 `json:"self_time_ms"`
  Samples int `json:"samples"`
+ CallStack []WebView2CallFrame `json:"call_stack"`
 }
 type WebView2AllocationSite struct {
  FunctionName string `json:"function_name"`
@@ -74,6 +81,7 @@ type WebView2AllocationSite struct {
  LineNumber int `json:"line_number"`
  ColumnNumber int `json:"column_number"`
  AllocatedBytes uint64 `json:"allocated_bytes"`
+ CallStack []WebView2CallFrame `json:"call_stack"`
 }
 type WebView2TaskTrace struct {
  CapturedAt time.Time `json:"captured_at"`
