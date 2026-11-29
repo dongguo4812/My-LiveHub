@@ -60,7 +60,7 @@ type WebView2PageAttribution struct {
  CanvasElements int `json:"canvas_elements"`
  Error string `json:"error,omitempty"`
 }
-type SystemMetricsSnapshot {
+type SystemMetricsSnapshot struct {
 	ProcessID uint32 `json:"process_id"`
 	ProcessWorkingSetBytes uint64 `json:"process_working_set_bytes"`
 	ProcessWorkingSetPeakBytes uint64 `json:"process_working_set_peak_bytes"`
