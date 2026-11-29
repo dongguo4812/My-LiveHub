@@ -508,6 +508,7 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 	collectedAt := time.Now()
 	systemTotal, systemIdle, processTotal, cpuErr := readCPUSnapshot()
 	processMemory, memoryErr := readProcessMemorySnapshot()
+	var rendererGrowth []RendererMemoryGrowthSnapshot
 	systemCPUPercent, processCPUPercent := 0.0, 0.0
 	if s != nil {
 		s.mu.Lock()
@@ -546,6 +547,7 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 			if processMemory.WebView2RendererWorkingSetBytes > s.webView2RendererWorkingSetPeak { s.webView2RendererWorkingSetPeak = processMemory.WebView2RendererWorkingSetBytes }
 			if processMemory.WebView2RendererPrivateBytes > s.webView2RendererPrivatePeak { s.webView2RendererPrivatePeak = processMemory.WebView2RendererPrivateBytes }
 			s.memorySampleCount++
+            rendererGrowth = s.observeRendererMemoryGrowth(processMemory.WebView2Processes, collectedAt)
 			if collectedAt.After(s.lastMemorySampleAt) { s.lastMemorySampleAt = collectedAt }
 		}
 		s.mu.Unlock()
@@ -575,7 +577,7 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 		metrics.WebView2RendererPrivateBytes = processMemory.WebView2RendererPrivateBytes
 		metrics.WebView2UnclassifiedProcessCount = processMemory.WebView2UnclassifiedProcessCount
 		metrics.WebView2Processes = processMemory.WebView2Processes
-        metrics.RendererMemoryGrowth = s.observeRendererMemoryGrowth(processMemory.WebView2Processes, collectedAt)
+        metrics.RendererMemoryGrowth = rendererGrowth
 		if s != nil {
 			s.mu.Lock()
 			metrics.WebView2PageAttributions = append([]WebView2PageAttribution(nil), s.webView2PageAttributions...)
