@@ -54,8 +54,16 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  if processMemory,processErr:=readProcessMemorySnapshot();processErr==nil { if s.observeWebView2NativeGrowth(processMemory.WebView2PrivateBytes) { nativeTrigger=&webView2NativeSnapshotTrigger{WebView2PrivateBytes:processMemory.WebView2PrivateBytes,TriggeredAt:time.Now()} } }
  for _,target:=range targets {
   if target.Type!="page"||target.WebSocketDebuggerURL==""{continue}
-  tr:=WebView2TaskTrace{CapturedAt:time.Now(),TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:classifyWebView2Window(target.Title,target.URL),MappingStatus:"unmapped",TaskFrames:[]WebView2TaskFrame{},AllocationSites:[]WebView2AllocationSite{},AutomaticTasks:[]WebView2AutomaticTask{},ComponentLifetimes:[]WebView2ComponentLifetime{}}
-  if a,ok:=byTarget[target.ID];ok{tr.WindowName=a.WindowName;tr.RendererPID=a.RendererPID;tr.ProcessType=a.ProcessType;tr.MappingStatus=a.MappingStatus}
+  attribution,hasAttribution:=byTarget[target.ID]
+  windowName:=classifyWebView2Window(target.Title,target.URL)
+  if hasAttribution&&attribution.WindowName!=""{windowName=attribution.WindowName}
+  // Only inspect the main application window. The danmaku overlay is stable and
+  // must not participate in leak detection or expensive profiler sampling.
+  // The trace dashboard is excluded because its own tables/components would
+  // contaminate the measurements of the application being investigated.
+  if windowName!="main-window"||strings.Contains(target.URL,"#/memory-trace"){continue}
+  tr:=WebView2TaskTrace{CapturedAt:time.Now(),TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:windowName,MappingStatus:"unmapped",TaskFrames:[]WebView2TaskFrame{},AllocationSites:[]WebView2AllocationSite{},AutomaticTasks:[]WebView2AutomaticTask{},ComponentLifetimes:[]WebView2ComponentLifetime{}}
+  if hasAttribution{tr.RendererPID=attribution.RendererPID;tr.ProcessType=attribution.ProcessType;tr.MappingStatus=attribution.MappingStatus}
   u,e:=url.Parse(target.WebSocketDebuggerURL)
   if e!=nil{tr.Error=e.Error();results=append(results,tr);continue}
   u.Host=fmt.Sprintf("127.0.0.1:%d",port)
@@ -125,7 +133,7 @@ func (s *MonitorService) collectWebView2TaskTraces() {
   results=append(results,tr)
  }
  s.mu.Lock()
- if s.devToolsPort==port{s.webView2TaskTraces=results}
+ if s.devToolsPort==port&&len(results)>0{s.webView2TaskTraces=results}
  s.mu.Unlock()
  for _,trigger:=range heapTriggers { go s.captureAutomaticHeapSnapshotPair(trigger) }
  if nativeTrigger!=nil { go s.captureAutomaticNativeMemoryTracePair(*nativeTrigger) }
