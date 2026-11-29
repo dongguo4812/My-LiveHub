@@ -329,6 +329,7 @@ func memoryWebView2EnvironmentPointer(window application.Window) (uintptr, error
 	return environment, nil
 }
 
+// Read the per-WebView main-frame ID through Wails' generated CoreWebView2_20 wrapper. This is the exact bridge from a Wails window to Environment13 FrameInfo IDs.
 func memoryWebView2MainFrameID(window application.Window) (string, error) {
 	if window == nil { return "", errors.New("Wails window is nil") }
 	value := reflect.ValueOf(window)
@@ -388,6 +389,7 @@ func memoryWebView2MainFrameID(window application.Window) (string, error) {
 	return strconv.FormatUint(frameID, 10), nil
 }
 
+// Hash the user-data-folder path so the raw path never enters diagnostics JSON.
 func memoryWebView2EnvironmentGroupID(environment uintptr) (string, error) {
 	if environment == 0 { return "", errors.New("WebView2 environment pointer is nil") }
 	baseSlots := memoryCOMSlots(environment, 3)
@@ -412,9 +414,10 @@ func memoryWebView2EnvironmentGroupID(environment uintptr) (string, error) {
 	normalized := strings.ToLower(filepath.Clean(windows.UTF16PtrToString(folder)))
 	if normalized == "" || normalized == "." { return "", errors.New("WebView2 returned an empty user data folder") }
 	digest := sha256.Sum256([]byte(normalized))
-	return fmt.Sprintf("udf:%x", digest[:8]), nil
+	return fmt.Sprintf("udf:%x", digest[:16]), nil
 }
 
+// All WebView2 COM access is dispatched to the UI thread. Query Environment13 once per user-data-folder group, not once per window, because the PID inventory is shared by that group.
 func collectMemoryInvestigationWebViewMappings(app *application.App) ([]memoryWebView2ProcessMapping, []MemoryInvestigationEnvironmentEvidence) {
 	result := make([]memoryWebView2ProcessMapping, 0)
 	evidence := make([]MemoryInvestigationEnvironmentEvidence, 0)
@@ -572,8 +575,8 @@ func readMemoryWebView2ProcessInfos(environment uintptr, environmentGroupID stri
 	result := make([]memoryWebView2ProcessMapping, 0, count)
 	for index := uint32(0); index < count; index++ {
 		var processInfo uintptr
-		hr, _, _ = syscall.SyscallN(collectionSlots[4], collection,
-			uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&processInfo)))
+		// The COM signature takes UINT32 index by value, not as a pointer.
+		hr, _, _ = syscall.SyscallN(collectionSlots[4], collection, uintptr(index), uintptr(unsafe.Pointer(&processInfo)))
 		if int32(hr) < 0 || processInfo == 0 {
 			memoryCOMRelease(processInfo)
 			return result, fmt.Errorf("process-info GetValueAtIndex(%d) failed: HRESULT 0x%08X", index, uint32(hr))
@@ -850,7 +853,8 @@ func memoryReadProcessExtendedInfoCollection(collection, errorCode uintptr, requ
 	result := memoryProcessExtendedResult{Mappings: make([]memoryWebView2ProcessMapping, 0, count)}
 	for index := uint32(0); index < count; index++ {
 		var extended uintptr
-		hr, _, _ = syscall.SyscallN(collectionSlots[4], collection, uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&extended)))
+		// The COM signature takes UINT32 index by value, not as a pointer.
+		hr, _, _ = syscall.SyscallN(collectionSlots[4], collection, uintptr(index), uintptr(unsafe.Pointer(&extended)))
 		if int32(hr) < 0 || extended == 0 {
 			memoryCOMRelease(extended)
 			return memoryProcessExtendedResult{Mappings: result.Mappings, Err: fmt.Errorf("process-extended GetValueAtIndex(%d) failed: HRESULT 0x%08X", index, uint32(hr))}
