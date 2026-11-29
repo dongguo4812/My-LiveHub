@@ -123,7 +123,7 @@ func snapshotProcesses() ([]processEntry32, error) {
 
 type oneProcessMemory struct {
 	WorkingSetBytes uint64
-	PrivateBytes uint64
+	PrivateBytes    uint64
 }
 
 func readOneProcessMemory(process windows.Handle) (oneProcessMemory, error) {
@@ -142,7 +142,7 @@ func readOneProcessMemory(process windows.Handle) (oneProcessMemory, error) {
 	}
 	return oneProcessMemory{
 		WorkingSetBytes: uint64(counters.WorkingSetSize),
-		PrivateBytes: uint64(counters.PrivateUsage),
+		PrivateBytes:    uint64(counters.PrivateUsage),
 	}, nil
 }
 
