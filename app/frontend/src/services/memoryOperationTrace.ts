@@ -28,7 +28,7 @@ type OperationEvent = {
 }
 type Sample = Metrics & {
   kind:'idle'|'single-operation'|'mixed-operations'; operationName?:string;
-  operationNames:string[]; operationEvents:OperationEvent[]; actionCount:number
+  operationNames:string[]; operationEvents:OperationEvent[]; actionCount:number; droppedActionCount:number
 }
 type Aggregate = {
   type:string; name:string; path:string; selector:string; actionEvents:number;
@@ -36,9 +36,9 @@ type Aggregate = {
 }
 const state=reactive({
   running:false,startedAt:'',endedAt:'',elapsedMs:0,operations:[] as OperationEvent[],
-  samples:[] as Sample[],aggregates:[] as Aggregate[],error:'',mixedWindows:0
+  samples:[] as Sample[],aggregates:[] as Aggregate[],error:'',mixedWindows:0,droppedOperationCount:0,droppedPendingActionCount:0,droppedSampleCount:0
 })
-const interval=5000, maxEvents=3000, maxSamples=720
+const interval=5000, maxEvents=10000, maxSamples=2880
 let sampler:ReturnType<typeof setInterval>|undefined,installed=false,nextID=1
 let lastMetrics:Metrics|undefined,lastTaskTraceSignature='',startedMonotonic=0
 const pendingActions:OperationEvent[]=[]
@@ -107,8 +107,8 @@ function record(type:string,target:EventTarget|null,overrideName=''){
     windowName:'main-window'
   }
   state.operations.push(event);pendingActions.push(event)
-  if(state.operations.length>maxEvents)state.operations.shift()
-  if(pendingActions.length>maxEvents)pendingActions.shift()
+  if(state.operations.length>maxEvents){state.operations.shift();state.droppedOperationCount++}
+  if(pendingActions.length>maxEvents){pendingActions.shift();state.droppedPendingActionCount++}
 }
 function operationKey(event:OperationEvent){return [event.path,event.type,event.name,event.selector].join('|')}
 function aggregate(events:OperationEvent[],at:string){
@@ -129,6 +129,7 @@ async function sample(){
     else lastTaskTraceSignature=traceSignature
     if(lastMetrics){
       const events=pendingActions.splice(0)
+      const droppedActionCount=state.droppedPendingActionCount;state.droppedPendingActionCount=0
       const names=[...new Set(events.map(x=>x.name))]
       const keys=[...new Set(events.map(operationKey))]
       let kind:Sample['kind']='idle',operationName:string|undefined
@@ -136,9 +137,9 @@ async function sample(){
       else if(events.length){kind='mixed-operations';state.mixedWindows++;aggregate(events,current.at)}
       const entry:Sample={
         ...current,kind,operationName,operationNames:names,
-        operationEvents:events,actionCount:events.length
+        operationEvents:events,actionCount:events.length,droppedActionCount
       }
-      state.samples.push(entry);if(state.samples.length>maxSamples)state.samples.shift()
+      state.samples.push(entry);if(state.samples.length>maxSamples){state.samples.shift();state.droppedSampleCount++}
     }else pendingActions.splice(0)
     lastMetrics=current;save()
   }catch(e){state.error=e instanceof Error?e.message:String(e)}
@@ -167,7 +168,7 @@ function install(){
 }
 async function start(){
   if(state.running)return
-  state.operations=[];state.samples=[];state.aggregates=[];state.error='';state.mixedWindows=0
+  state.operations=[];state.samples=[];state.aggregates=[];state.error='';state.mixedWindows=0;state.droppedOperationCount=0;state.droppedPendingActionCount=0;state.droppedSampleCount=0
   pendingActions.length=0;nextID=1;lastMetrics=undefined;lastTaskTraceSignature=''
   state.startedAt=new Date().toISOString();state.endedAt='';state.elapsedMs=0
   startedMonotonic=performance.now();state.running=true
@@ -183,12 +184,12 @@ async function stop(){
 function exportJSON(){
   const data=JSON.stringify({
     format:'My-LiveHub continuous-operation-memory-trace v7',
-    startedAt:state.startedAt,endedAt:state.endedAt||null,sampleIntervalMs:interval,
+    startedAt:state.startedAt,endedAt:state.endedAt||null,sampleIntervalMs:interval,retention:{maxSamples,maxEvents,droppedOperationCount:state.droppedOperationCount,droppedPendingActionCount:state.droppedPendingActionCount,droppedSampleCount:state.droppedSampleCount},
     operations:state.operations,
     samples:state.samples.map(s=>({
       at:s.at,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,
       kind:s.kind,operationName:s.operationName,operationNames:s.operationNames,
-      operationEvents:s.operationEvents,actionCount:s.actionCount
+      operationEvents:s.operationEvents,actionCount:s.actionCount,droppedActionCount:s.droppedActionCount
     })),
     aggregates:state.aggregates.map(a=>({
       type:a.type,name:a.name,path:a.path,selector:a.selector,actionEvents:a.actionEvents,
