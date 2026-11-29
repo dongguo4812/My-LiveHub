@@ -28,18 +28,14 @@ func (s *MonitorService) startWebView2TaskTraceCollector() {
 func (s *MonitorService) collectWebView2TaskTraces() {
  s.mu.Lock()
  port:=s.devToolsPort
- if port<=0 || s.devToolsCaptureActive { s.mu.Unlock(); return }
- s.devToolsCaptureActive=true
+ s.mu.Unlock()
+ if port<=0 || !s.acquireWebView2Capture(port,20*time.Second) { return }
+ s.mu.Lock()
  attrs:=append([]WebView2PageAttribution(nil),s.webView2PageAttributions...)
  s.mu.Unlock()
  defer func(){
-  // Release the shared DevTools gate before refreshing page attribution.
-  // The 10-second attribution ticker may have been skipped while this
-  // multi-target profiler pass held the gate; refresh immediately so the
-  // next task-trace pass can use current FrameID -> RendererPID mappings.
-  s.mu.Lock()
-  s.devToolsCaptureActive=false
-  s.mu.Unlock()
+  // Refresh PID mappings after the profiler releases the shared DevTools gate.
+  s.releaseWebView2Capture()
   s.refreshWebView2PageAttributions()
  }()
  ctx,cancel:=context.WithTimeout(context.Background(),55*time.Second)
