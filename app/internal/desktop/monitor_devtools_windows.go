@@ -428,27 +428,61 @@ func (s *MonitorService) startWebView2AttributionCollector() {
  go func(){s.refreshWebView2PageAttributions();ticker:=time.NewTicker(30*time.Second);defer ticker.Stop();for range ticker.C{s.refreshWebView2PageAttributions()}}()
 }
 func (s *MonitorService) refreshWebView2PageAttributions() {
- s.mu.Lock();port:=s.devToolsPort;if port<=0||s.devToolsCaptureActive{s.mu.Unlock();return};s.devToolsCaptureActive=true;s.mu.Unlock()
- defer func(){s.mu.Lock();s.devToolsCaptureActive=false;s.mu.Unlock()}()
- ctx,cancel:=context.WithTimeout(context.Background(),18*time.Second);defer cancel()
- req,err:=http.NewRequestWithContext(ctx,http.MethodGet,fmt.Sprintf("http://127.0.0.1:%d/json/list",port),nil);if err!=nil{return}
- resp,err:=(&http.Client{Timeout:4*time.Second}).Do(req);if err!=nil{return};defer resp.Body.Close();if resp.StatusCode!=http.StatusOK{return}
- var targets []devToolsTarget;if json.NewDecoder(resp.Body).Decode(&targets)!=nil{return}
- framePID:=s.webView2TraceFrameProcesses(ctx,port);processTypes:=s.webView2TraceProcessTypes(ctx,port)
- captured:=time.Now();items:=make([]WebView2PageAttribution,0,len(targets))
- for _,target:=range targets{if target.Type!="page"||target.WebSocketDebuggerURL==""{continue}
-  item:=WebView2PageAttribution{CapturedAt:captured,TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:classifyWebView2Window(target.Title,target.URL),MappingStatus:"unmapped"}
-  debugURL,parseErr:=url.Parse(target.WebSocketDebuggerURL);if parseErr!=nil{item.Error=parseErr.Error();items=append(items,item);continue}
-  debugURL.Host=fmt.Sprintf("127.0.0.1:%d",port);headers:=http.Header{};headers.Set("Origin","http://localhost")
-  conn,_,dialErr:=(&websocket.Dialer{HandshakeTimeout:3*time.Second}).DialContext(ctx,debugURL.String(),headers);if dialErr!=nil{item.Error=dialErr.Error();items=append(items,item);continue}
-  conn.SetReadLimit(2<<20);raw,cmdErr:=sendDevToolsCommand(conn,1,"Page.getFrameTree",map[string]any{})
-  if cmdErr==nil{var tree map[string]any;if json.Unmarshal(raw,&tree)==nil{ft,_:=tree["frameTree"].(map[string]any);fr,_:=ft["frame"].(map[string]any);item.FrameID,_=fr["id"].(string);if u,ok:=fr["url"].(string);ok&&u!=""{item.URL=u};if pid,ok:=framePID[item.FrameID];ok{item.RendererPID=pid;item.MappingStatus="exact-frame";item.ProcessType=processTypes[pid]}}}else{item.Error=cmdErr.Error()}
-  expr:=`(() => {const m=performance&&performance.memory;return {heap:m&&typeof m.usedJSHeapSize==="number"?m.usedJSHeapSize:null,dom:document.getElementsByTagName("*").length,media:document.querySelectorAll("audio,video").length,images:document.images.length,canvas:document.querySelectorAll("canvas").length}})()`
-  raw,evalErr:=sendDevToolsCommand(conn,2,"Runtime.evaluate",map[string]any{"expression":expr,"returnByValue":true});_=conn.Close()
-  if evalErr==nil{var result map[string]any;if json.Unmarshal(raw,&result)==nil{remote,_:=result["result"].(map[string]any);v,_:=remote["value"].(map[string]any);if n,ok:=v["heap"].(float64);ok{item.JSHeapAvailable=true;item.JSHeapBytes=uint64(n)};item.DOMElements=intNumber(v["dom"]);item.MediaElements=intNumber(v["media"]);item.ImageElements=intNumber(v["images"]);item.CanvasElements=intNumber(v["canvas"])}}else if item.Error==""{item.Error=evalErr.Error()}
-  items=append(items,item)
- }
- s.mu.Lock();if s.devToolsPort==port{s.webView2PageAttributions=items};s.mu.Unlock()
+	s.mu.Lock()
+	port := s.devToolsPort
+	if port <= 0 || s.devToolsCaptureActive { s.mu.Unlock(); return }
+	s.devToolsCaptureActive = true
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); s.devToolsCaptureActive = false; s.mu.Unlock() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/json/list", port), nil)
+	if err != nil { return }
+	resp, err := (&http.Client{Timeout: 4 * time.Second}).Do(req)
+	if err != nil { return }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { return }
+	var targets []devToolsTarget
+	if err := json.NewDecoder(resp.Body).Decode(&targets); err != nil { return }
+	framePID, mappingDiagnostics := s.webView2TraceFrameProcesses(ctx, port)
+	processTypes := s.webView2TraceProcessTypes(ctx, port)
+	captured := time.Now()
+	items := make([]WebView2PageAttribution, 0, len(targets))
+	for _, target := range targets {
+		if target.Type != "page" || target.WebSocketDebuggerURL == "" { continue }
+		item := WebView2PageAttribution{CapturedAt: captured, TargetID: target.ID, Title: target.Title, URL: target.URL, WindowName: classifyWebView2Window(target.Title, target.URL), MappingStatus: "unmapped", MappingDiagnostics: mappingDiagnostics}
+		debugURL, parseErr := url.Parse(target.WebSocketDebuggerURL)
+		if parseErr != nil { item.Error = parseErr.Error(); items = append(items, item); continue }
+		debugURL.Host = fmt.Sprintf("127.0.0.1:%d", port)
+		headers := http.Header{}; headers.Set("Origin", "http://localhost")
+		conn, _, dialErr := (&websocket.Dialer{HandshakeTimeout: 3 * time.Second}).DialContext(ctx, debugURL.String(), headers)
+		if dialErr != nil { item.Error = dialErr.Error(); items = append(items, item); continue }
+		conn.SetReadLimit(2 << 20)
+		raw, cmdErr := sendDevToolsCommand(conn, 1, "Page.getFrameTree", map[string]any{})
+		if cmdErr == nil {
+			var tree map[string]any
+			if json.Unmarshal(raw, &tree) == nil {
+				ft, _ := tree["frameTree"].(map[string]any); fr, _ := ft["frame"].(map[string]any)
+				item.FrameID, _ = fr["id"].(string)
+				if frameURL, ok := fr["url"].(string); ok && frameURL != "" { item.URL = frameURL }
+				if pid, ok := framePID[item.FrameID]; ok { item.RendererPID, item.MappingStatus, item.ProcessType = pid, "exact-frame", processTypes[pid] }
+			} else { item.Error = "Page.getFrameTree returned invalid JSON structure" }
+		} else { item.Error = cmdErr.Error() }
+		expr := `(() => {const m=performance&&performance.memory;return {heap:m&&typeof m.usedJSHeapSize==="number"?m.usedJSHeapSize:null,dom:document.getElementsByTagName("*").length,media:document.querySelectorAll("audio,video").length,images:document.images.length,canvas:document.querySelectorAll("canvas").length}})()`
+		raw, evalErr := sendDevToolsCommand(conn, 2, "Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true})
+		_ = conn.Close()
+		if evalErr == nil {
+			var result map[string]any
+			if json.Unmarshal(raw, &result) == nil {
+				remote, _ := result["result"].(map[string]any); value, _ := remote["value"].(map[string]any)
+				if n, ok := value["heap"].(float64); ok { item.JSHeapAvailable = true; item.JSHeapBytes = uint64(n) }
+				item.DOMElements, item.MediaElements = intNumber(value["dom"]), intNumber(value["media"])
+				item.ImageElements, item.CanvasElements = intNumber(value["images"]), intNumber(value["canvas"])
+			}
+		} else if item.Error == "" { item.Error = evalErr.Error() }
+		items = append(items, item)
+	}
+	s.mu.Lock(); if s.devToolsPort == port { s.webView2PageAttributions = items }; s.mu.Unlock()
 }
 func intNumber(v any)int{if n,ok:=v.(float64);ok{return int(n)};return 0}
 func classifyWebView2Window(title,rawURL string)string{
@@ -463,82 +497,69 @@ func(s *MonitorService)webView2TraceProcessTypes(ctx context.Context,port int)ma
 // process mapping. TracingStartedInBrowser is emitted asynchronously after
 // Tracing.start; ending the trace immediately can produce a valid empty trace
 // and silently leave every WebView window unmapped.
-func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port int) map[string]uint32 {
+func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port int) (map[string]uint32, WebView2FrameMappingDiagnostics) {
 	out := make(map[string]uint32)
+	diag := WebView2FrameMappingDiagnostics{CapturedAt: time.Now(), Categories: "metadata,devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame", Stage: "browser_cdp_connect"}
 	_, conn, err := s.openWebView2BrowserCDP(ctx, port)
-	if err != nil {
-		return out
-	}
+	if err != nil { diag.Error = err.Error(); return out, diag }
 	defer conn.Close()
-
 	var events []json.RawMessage
-	if _, err := sendDevToolsCommand(conn, 1, "Tracing.start", map[string]any{
-		"categories":    "devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame",
-		"transferMode":  "ReportEvents",
-	}, &events); err != nil {
-		return out
+	diag.Stage = "tracing_start"
+	if _, err := sendDevToolsCommand(conn, 1, "Tracing.start", map[string]any{"categories": diag.Categories, "transferMode": "ReportEvents"}, &events); err != nil {
+		diag.Error = err.Error(); return out, diag
 	}
-
-	// Allow Chromium to publish TracingStartedInBrowser metadata before stopping.
-	// This is a one-off metadata capture, not a continuous high-frequency trace.
+	diag.Started = true
+	diag.Stage = "metadata_wait"
 	select {
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(750 * time.Millisecond):
 	case <-ctx.Done():
-		_ = conn.Close()
-		return out
+		diag.Error = "context cancelled while waiting for tracing metadata: " + ctx.Err().Error()
+		_ = conn.Close(); return out, diag
 	}
-
-	if err := writeDevToolsCommand(conn, 2, "Tracing.end", map[string]any{}); err != nil {
-		return out
-	}
+	diag.Stage = "tracing_end"
+	if err := writeDevToolsCommand(conn, 2, "Tracing.end", map[string]any{}); err != nil { diag.Error = err.Error(); return out, diag }
 	acknowledged, complete := false, false
 	deadline := time.Now().Add(8 * time.Second)
 	for !acknowledged || !complete {
-		if ctx.Err() != nil {
-			break
-		}
+		if ctx.Err() != nil { diag.Error = "context cancelled while collecting trace: " + ctx.Err().Error(); break }
 		_ = conn.SetReadDeadline(deadline)
 		var msg devToolsMessage
-		if err := conn.ReadJSON(&msg); err != nil {
-			break
-		}
-		if msg.ID == 2 {
-			acknowledged = true
-			if msg.Error != nil {
-				break
-			}
-		}
+		if err := conn.ReadJSON(&msg); err != nil { diag.Error = "waiting for tracing completion: " + err.Error(); break }
+		if msg.ID == 2 { acknowledged = true; if msg.Error != nil { diag.Error = "Tracing.end: " + msg.Error.Message; break } }
 		if msg.Method == "Tracing.dataCollected" {
 			var batch traceDataCollected
-			if json.Unmarshal(msg.Params, &batch) == nil {
-				events = append(events, batch.Value...)
-			}
+			if json.Unmarshal(msg.Params, &batch) == nil { events = append(events, batch.Value...) }
 		}
-		if msg.Method == "Tracing.tracingComplete" {
-			complete = true
-		}
+		if msg.Method == "Tracing.tracingComplete" { complete = true }
 	}
-
-	// Only accept explicit frame IDs paired with Chromium renderer process IDs.
-	// Never infer ownership from process order, PID proximity, or target order.
+	diag.EndAcknowledged, diag.TraceComplete, diag.EventCount = acknowledged, complete, len(events)
+	diag.Stage = "parse_trace_events"
 	for _, raw := range events {
 		var event map[string]any
-		if json.Unmarshal(raw, &event) != nil || event["name"] != "TracingStartedInBrowser" {
-			continue
-		}
-		args, _ := event["args"].(map[string]any)
-		data, _ := args["data"].(map[string]any)
-		frames, _ := data["frames"].([]any)
+		if json.Unmarshal(raw, &event) != nil { diag.MalformedEventCount++; continue }
+		name, _ := event["name"].(string)
+		if name != "" { diag.EventNames = appendUniqueString(diag.EventNames, name) }
+		if name != "TracingStartedInBrowser" { continue }
+		diag.MetadataEventCount++
+		if len(diag.MetadataEvents) < 10 { diag.MetadataEvents = append(diag.MetadataEvents, string(raw)) }
+		args, _ := event["args"].(map[string]any); data, _ := args["data"].(map[string]any); frames, _ := data["frames"].([]any)
 		for _, entry := range frames {
-			frame, _ := entry.(map[string]any)
-			frameID, _ := frame["frame"].(string)
-			pid := uint32(intNumber(frame["processId"]))
-			if frameID != "" && pid > 0 {
-				out[frameID] = pid
-			}
+			frame, _ := entry.(map[string]any); frameID, _ := frame["frame"].(string); pid := uint32(intNumber(frame["processId"]))
+			if frameID != "" && pid > 0 { out[frameID] = pid }
 		}
 	}
-	return out
+	diag.MappedFrameCount = len(out)
+	if diag.MetadataEventCount == 0 && diag.Error == "" {
+		diag.Error = "Trace completed without TracingStartedInBrowser metadata; inspect event_names and enabled_categories"
+	} else if diag.MetadataEventCount > 0 && diag.MappedFrameCount == 0 && diag.Error == "" {
+		diag.Error = "TracingStartedInBrowser received but contained no valid frame/processId pairs"
+	}
+	return out, diag
+}
+
+func appendUniqueString(values []string, value string) []string {
+	for _, existing := range values { if existing == value { return values } }
+	return append(values, value)
 }
 func(s *MonitorService)openWebView2BrowserCDP(ctx context.Context,port int)(devToolsVersion,*websocket.Conn,error){
  var v devToolsVersion;req,err:=http.NewRequestWithContext(ctx,http.MethodGet,fmt.Sprintf("http://127.0.0.1:%d/json/version",port),nil);if err!=nil{return v,nil,err}
