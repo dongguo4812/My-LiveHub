@@ -247,7 +247,7 @@ onUnmounted(() => {
       <div>
         <p class="eyebrow">WEBVIEW2 MEMORY INVESTIGATION</p>
         <h2>内存调查</h2>
-        <p class="muted">逐个采集 WebView2 子进程 Private Bytes；按用户数据目录分组采集 PID / Frame，并只在页面 URL 与父 Frame 链证据唯一时确认页面归属。切换页面不会中断后台采集。</p>
+        <p class="muted">逐个采集 WebView2 子进程 Private Bytes；按用户数据目录分组采集 PID / Frame，并用每个窗口的 MainFrameID 精确关联 Renderer Frame。子 Frame 再沿 ParentFrameID 回溯所属页面；无法唯一确认时保留歧义。切换页面不会中断后台采集。</p>
       </div>
       <div class="actions">
         <el-tag :type="stateType" effect="dark">{{ stateLabel }}</el-tag>
@@ -261,7 +261,7 @@ onUnmounted(() => {
 
     <el-alert
       title="当前映射状态说明"
-      description="WebView2 进程集合属于用户数据目录级别，不是单窗口列表；同一 Renderer 可以同时承载多个 WebView2 实例中的 Frame。现在每个用户数据目录只查询一次 Environment13，再用主 Frame URL 与 ParentFrameID 链关联页面。相同 URL 对应多个窗口时保持歧义，不会强行分配。Environment8 回退结果只标记为目录级 PID，不作为页面或窗口确认。"
+      description="WebView2 进程集合属于用户数据目录级别，不是单窗口列表；同一 Renderer 可以同时承载多个 WebView2 实例中的 Frame。每个用户数据目录只查询一次 Environment13；每个窗口独立读取 MainFrameID，并与 Renderer 返回的 FrameID 精确匹配。子 Frame 通过 ParentFrameID 链回溯到已确认的主 Frame。URL 仅用于页面内 DOM iframe 的辅助匹配，不用于替代窗口身份；无法唯一确认时保留歧义。Environment8 回退结果只标记为目录级 PID，不作为页面或窗口确认。"
       type="warning"
       :closable="false"
       show-icon
