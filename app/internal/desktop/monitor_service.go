@@ -108,6 +108,17 @@ type WebView2AutomaticTask struct {
  MaxDurationMS float64 `json:"max_duration_ms"`
  LastAt float64 `json:"last_at"`
  ScheduleStack string `json:"schedule_stack"`
+ CreatedCount uint64 `json:"created_count"`
+ ClearedCount uint64 `json:"cleared_count"`
+ ActiveCount uint64 `json:"active_count"`
+}
+type WebView2ComponentLifetime struct {
+ Name string `json:"name"`
+ File string `json:"file"`
+ Mounted uint64 `json:"mounted"`
+ Unmounted uint64 `json:"unmounted"`
+ Active int64 `json:"active"`
+ LastAt int64 `json:"last_at"`
 }
 type WebView2TaskTrace struct {
  CapturedAt time.Time `json:"captured_at"`
@@ -128,6 +139,7 @@ type WebView2TaskTrace struct {
  AllocationTotalBytes uint64 `json:"allocation_total_bytes"`
  AllocationSites []WebView2AllocationSite `json:"allocation_sites"`
  AutomaticTasks []WebView2AutomaticTask `json:"automatic_tasks"`
+ ComponentLifetimes []WebView2ComponentLifetime `json:"component_lifetimes"`
  Error string `json:"error,omitempty"`
 }
 

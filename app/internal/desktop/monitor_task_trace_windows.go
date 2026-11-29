@@ -13,50 +13,13 @@ import (
  "github.com/gorilla/websocket"
 )
 
-const webView2TaskInstrumentation = `(() => {
- if (window.__mhlTaskTrace && window.__mhlTaskTrace.version === 2) return true;
- const state = {version:2,tasks:new Map()};
- const stack = () => {
-  try { return ((new Error()).stack || "").split("\n").slice(2).join("\\n").slice(0,8192); }
-  catch (_) { return ""; }
- };
- const wrap = (kind, callback, scheduleStack) => {
-  if (typeof callback !== "function") return callback;
-  const name = callback.name || "(anonymous)";
-  return function(...args) {
-   const started = performance.now();
-   try { return callback.apply(this,args); }
-   finally {
-    const duration = Math.max(0,performance.now()-started);
-    const key = kind+"|"+name+"|"+scheduleStack;
-    let item = state.tasks.get(key);
-    if (!item && state.tasks.size < 300) {
-     item={kind,name,count:0,total_duration_ms:0,max_duration_ms:0,last_at:0,schedule_stack:scheduleStack};
-     state.tasks.set(key,item);
-    }
-    if (item) { item.count++;item.total_duration_ms+=duration;item.max_duration_ms=Math.max(item.max_duration_ms,duration);item.last_at=Date.now(); }
-   }
-  };
- };
- const si=window.setInterval,st=window.setTimeout,raf=window.requestAnimationFrame;
- window.setInterval=function(fn,delay,...args){return si.call(this,wrap("setInterval",fn,stack()),delay,...args)};
- window.setTimeout=function(fn,delay,...args){return st.call(this,wrap("setTimeout",fn,stack()),delay,...args)};
- if(raf)window.requestAnimationFrame=function(fn){return raf.call(this,wrap("requestAnimationFrame",fn,stack()))};
- if(window.requestIdleCallback){const f=window.requestIdleCallback;window.requestIdleCallback=function(fn,options){return f.call(this,wrap("requestIdleCallback",fn,stack()),options)}}
- if(window.queueMicrotask){const f=window.queueMicrotask;window.queueMicrotask=function(fn){return f.call(this,wrap("queueMicrotask",fn,stack()))}}
- for(const [kind,Native] of [["MutationObserver",window.MutationObserver],["ResizeObserver",window.ResizeObserver],["IntersectionObserver",window.IntersectionObserver]]){
-  if(!Native)continue;
-  try{window[kind]=class extends Native{constructor(fn){super(wrap(kind,fn,stack()))}}}catch(_){}
- }
- window.__mhlTaskTrace=state;
- return true;
-})()`;
+const webView2TaskInstrumentation = `Boolean(window.__mhlTaskTrace && window.__mhlTaskTrace.version === 3)`;
 func (s *MonitorService) startWebView2TaskTraceCollector() {
  s.mu.Lock()
  if s.webView2TaskTraceStarted || s.devToolsPort<=0 { s.mu.Unlock(); return }
  s.webView2TaskTraceStarted=true
  s.mu.Unlock()
- go func(){ ticker:=time.NewTicker(20*time.Second); defer ticker.Stop(); for { s.collectWebView2TaskTraces(); <-ticker.C } }()
+ go func(){ ticker:=time.NewTicker(30*time.Second); defer ticker.Stop(); for { s.collectWebView2TaskTraces(); <-ticker.C } }()
 }
 func (s *MonitorService) collectWebView2TaskTraces() {
  s.mu.Lock()
@@ -66,7 +29,7 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  attrs:=append([]WebView2PageAttribution(nil),s.webView2PageAttributions...)
  s.mu.Unlock()
  defer func(){s.mu.Lock();s.devToolsCaptureActive=false;s.mu.Unlock()}()
- ctx,cancel:=context.WithTimeout(context.Background(),18*time.Second)
+ ctx,cancel:=context.WithTimeout(context.Background(),28*time.Second)
  defer cancel()
  req,err:=http.NewRequestWithContext(ctx,http.MethodGet,fmt.Sprintf("http://127.0.0.1:%d/json/list",port),nil)
  if err!=nil{return}
@@ -81,7 +44,7 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  results:=make([]WebView2TaskTrace,0,len(targets))
  for _,target:=range targets {
   if target.Type!="page"||target.WebSocketDebuggerURL==""{continue}
-  tr:=WebView2TaskTrace{CapturedAt:time.Now(),TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:classifyWebView2Window(target.Title,target.URL),MappingStatus:"unmapped",TaskFrames:[]WebView2TaskFrame{},AllocationSites:[]WebView2AllocationSite{},AutomaticTasks:[]WebView2AutomaticTask{}}
+  tr:=WebView2TaskTrace{CapturedAt:time.Now(),TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:classifyWebView2Window(target.Title,target.URL),MappingStatus:"unmapped",TaskFrames:[]WebView2TaskFrame{},AllocationSites:[]WebView2AllocationSite{},AutomaticTasks:[]WebView2AutomaticTask{},ComponentLifetimes:[]WebView2ComponentLifetime{}}
   if a,ok:=byTarget[target.ID];ok{tr.WindowName=a.WindowName;tr.RendererPID=a.RendererPID;tr.ProcessType=a.ProcessType;tr.MappingStatus=a.MappingStatus}
   u,e:=url.Parse(target.WebSocketDebuggerURL)
   if e!=nil{tr.Error=e.Error();results=append(results,tr);continue}
@@ -103,18 +66,21 @@ func (s *MonitorService) collectWebView2TaskTraces() {
   cpuStarted,heapStarted:=false,false
   if cpuEnableErr==nil{_,e=command("Profiler.start",map[string]any{});if e==nil{cpuStarted=true}else{addError("CPU Profiler 启动失败",e)}}
   if heapEnableErr==nil{_,e=command("HeapProfiler.startSampling",map[string]any{"samplingInterval":32768});if e==nil{heapStarted=true}else{addError("HeapProfiler 启动失败",e)}}
-  if cpuStarted||heapStarted{time.Sleep(2*time.Second)}
+  if cpuStarted||heapStarted{time.Sleep(8*time.Second)}
   if cpuStarted{profile,e:=command("Profiler.stop",map[string]any{});if e==nil{parseWebView2CPUProfile(profile,&tr);tr.CPUProfileCaptured=true}else{addError("CPU Profile 读取失败",e)}}
   if heapStarted{profile,e:=command("HeapProfiler.stopSampling",map[string]any{});if e==nil{parseWebView2AllocationProfile(profile,&tr);tr.AllocationSamplingCaptured=true}else{addError("Allocation Profile 读取失败",e)}}
-  taskExpression:=`Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.tasks)||[]).map(([,t])=>({kind:t.kind,name:t.name,count:t.count,total_duration_ms:t.total_duration_ms,max_duration_ms:t.max_duration_ms,last_at:t.last_at,schedule_stack:t.schedule_stack}))`
+  taskExpression:=`({tasks:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.tasks)||[]).map(([,t])=>({kind:t.kind,name:t.name,count:t.count,total_duration_ms:t.total_duration_ms,max_duration_ms:t.max_duration_ms,last_at:t.last_at,schedule_stack:t.schedule_stack,created_count:t.created_count||0,cleared_count:t.cleared_count||0,active_count:t.active_count||0})),components:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.components)||[]).map(([,c])=>c)})`
   taskRaw,taskErr:=command("Runtime.evaluate",map[string]any{"expression":taskExpression,"returnByValue":true})
   if taskErr==nil{
    var root map[string]any
    if json.Unmarshal(taskRaw,&root)==nil{
     remote,_:=root["result"].(map[string]any)
     if exception,ok:=remote["exceptionDetails"];ok&&exception!=nil{addError("自动任务快照执行失败",fmt.Errorf("%v",exception))}else{
-     values,_:=remote["value"].([]any)
+     snapshot,_:=remote["value"].(map[string]any)
+     values,_:=snapshot["tasks"].([]any)
      for _,v:=range values{b,_:=json.Marshal(v);var task WebView2AutomaticTask;if json.Unmarshal(b,&task)==nil{tr.AutomaticTasks=append(tr.AutomaticTasks,task)}}
+     componentValues,_:=snapshot["components"].([]any)
+     for _,v:=range componentValues{b,_:=json.Marshal(v);var component WebView2ComponentLifetime;if json.Unmarshal(b,&component)==nil{tr.ComponentLifetimes=append(tr.ComponentLifetimes,component)}}
     }
    }else{addError("自动任务快照解析失败",fmt.Errorf("CDP 返回值不是有效 JSON"))}
   }else{addError("自动任务快照读取失败",taskErr)}
