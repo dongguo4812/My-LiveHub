@@ -286,7 +286,7 @@ function exportJSON(){
     })),
     mixedWindows:state.mixedWindows,
     notes:{
-      processes:'每 5 秒记录每个 Renderer PID 的 Private Bytes 独立序列；只把 process_type=renderer 纳入持续增长判定。',
+      processes:'每 5 秒记录每个 Renderer PID 的 Private Bytes 独立序列；较初始增长以本轮追踪首次采样为固定基线，当前增长区间净增单独统计。只把 process_type=renderer 纳入持续增长判定。',
       attribution:'通过 Chromium exact-frame 映射建立 Renderer PID → Target/Frame → 窗口/页面关系；映射失败时保留 unmapped，不猜归属。',
       automaticTasks:'每 5 秒按 Renderer PID + Target 比较自动任务执行/创建/清除计数，记录变化任务的名称、类型和调度调用栈；组件挂载/卸载变化单独记录；同时追踪 EventListener、MutationObserver、ResizeObserver、IntersectionObserver、PerformanceObserver、WebSocket、Worker、BroadcastChannel、AudioContext 等资源的创建/释放和源码栈。',
       limitation:'growthTaskCandidates 展示同一 Renderer 持续增长期间的自动任务关联；单一任务是强时间关联线索，多任务并发则列出全部候选。时间关联不是数学上的因果证明；V8 Allocation Sampling 是分配热点而非保留对象证明；若 Private Bytes 增长但 JS Heap 与 V8 分配热点无法解释，根因可能在 Chromium 原生分配器，需要进一步用 Windows ETW / MemoryInfra 原生分配证据定位。'

@@ -473,7 +473,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 				if json.Unmarshal(data, &resource) == nil { tr.ResourceLifetimes = append(tr.ResourceLifetimes, resource) }
 			}
 		}
-		if tr.InstrumentationReady && s.shouldSampleWebView2Allocations(target.ID, attr.RendererPID, pageGrowthCandidate, time.Now()) {
+		if s.shouldSampleWebView2Allocations(target.ID, attr.RendererPID, pageGrowthCandidate, time.Now()) {
 			tr.AllocationSamplingActive = true
 			if _, sampleErr := sendDevToolsCommand(conn, 4, "HeapProfiler.enable", map[string]any{}); sampleErr == nil {
 				if _, sampleErr = sendDevToolsCommand(conn, 5, "HeapProfiler.startSampling", map[string]any{"samplingInterval": 32768}); sampleErr == nil {

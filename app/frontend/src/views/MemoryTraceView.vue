@@ -11,7 +11,7 @@ const latest=computed(()=>traceState.samples.at(-1))
 const rendererRows=computed(()=> (latest.value?.rendererGrowth||[]).map(g=>{
   const page=(latest.value?.pageAttributions||[]).find(p=>p.renderer_pid===g.pid&&p.mapping_status==='exact-frame')
   return {...g,row_key:String(g.pid),window_name:page?.window_name||'待映射',url:page?.url||'',mapping_status:page?.mapping_status||'unmapped'}
-}).sort((a,b)=>Number(b.sustained)-Number(a.sustained)||b.net_growth_bytes-a.net_growth_bytes))
+}).sort((a,b)=>Number(b.sustained)-Number(a.sustained)||b.growth_since_start_bytes-a.growth_since_start_bytes))
 const candidateRows=computed(()=> (latest.value?.automaticTaskActivity||[]).map(t=>({...t,row_key:[t.target_id,t.kind,t.name,t.schedule_stack].join('|'),window_name:t.window_name,renderer_pid:t.renderer_pid,mapping_status:t.mapping_status})))
 const componentRows=computed(()=>(latest.value?.componentActivity||[]).map(c=>({...c,row_key:c.renderer_pid+':'+c.instance_id})))
 const resourceRows=computed(()=>(latest.value?.resourceActivity||[]).map(r=>({...r,row_key:[r.renderer_pid,r.kind,r.name,r.source_stack].join('|')})))
