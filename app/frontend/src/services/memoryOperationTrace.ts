@@ -21,7 +21,7 @@ type PageAttribution = {
   js_heap_available:boolean;js_heap_bytes:number;dom_elements:number;media_elements:number;
   image_elements:number;canvas_elements:number;error?:string
 }
-type Metrics = { taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; at:string }
+type RendererProcess = {pid:number;parent_pid:number;process_type:string;private_bytes:number;working_set_bytes:number;command_line?:string}\ntype RendererGrowth = {pid:number;parent_pid:number;private_bytes:number;baseline_bytes:number;net_growth_bytes:number;delta_bytes:number;samples:number;positive_delta_streak:number;duration_seconds:number;sustained:boolean;history:{at:string;private_bytes:number;delta_bytes:number}[]}\ntype Metrics = { taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; at:string }
 type OperationEvent = {
   id:number; at:string; type:string; name:string; path:string; selector:string;
   tag:string; role:string; windowName:string
@@ -66,7 +66,7 @@ async function readMetrics():Promise<Metrics>{
       image_elements:Number(p.image_elements||0),canvas_elements:Number(p.canvas_elements||0),
       error:String(p.error||'')
     })):[]
-  return {at:new Date().toISOString(),taskTraces,pageAttributions}
+  const rendererProcesses=Array.isArray(m.webview2_processes)?m.webview2_processes.filter((p:any)=>p.process_type==='renderer').map((p:any)=>({pid:Number(p.pid||0),parent_pid:Number(p.parent_pid||0),process_type:String(p.process_type||''),private_bytes:Number(p.private_bytes||0),working_set_bytes:Number(p.working_set_bytes||0),command_line:String(p.command_line||'')})):[]\n  const rendererGrowth=Array.isArray(m.renderer_memory_growth)?m.renderer_memory_growth.map((p:any)=>({...p,pid:Number(p.pid||0),private_bytes:Number(p.private_bytes||0),net_growth_bytes:Number(p.net_growth_bytes||0),delta_bytes:Number(p.delta_bytes||0),sustained:Boolean(p.sustained)})):[]\n  return {at:new Date().toISOString(),taskTraces,pageAttributions,rendererProcesses,rendererGrowth}
 }
 function cleanLabel(value:string){return value.replace(/\s+/g,' ').trim().slice(0,100)}
 function selectorFor(element:Element){
@@ -203,11 +203,11 @@ async function stop(){
 }
 function exportJSON(){
   const data=JSON.stringify({
-    format:'My-LiveHub continuous-operation-memory-trace v7',
+    format:'My-LiveHub renderer-private-growth-operation-trace v8',
     startedAt:state.startedAt,endedAt:state.endedAt||null,sampleIntervalMs:interval,retention:{maxSamples,maxEvents,droppedOperationCount:state.droppedOperationCount,droppedPendingActionCount:state.droppedPendingActionCount,droppedSampleCount:state.droppedSampleCount},
     operations:state.operations,
     samples:state.samples.map(s=>({
-      at:s.at,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,
+      at:s.at,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,rendererProcesses:s.rendererProcesses,rendererGrowth:s.rendererGrowth,
       kind:s.kind,operationName:s.operationName,operationNames:s.operationNames,
       operationEvents:s.operationEvents,actionCount:s.actionCount,droppedActionCount:s.droppedActionCount
     })),
@@ -217,14 +217,14 @@ function exportJSON(){
     })),
     mixedWindows:state.mixedWindows,
     notes:{
-      processes:'每个页面保留 Renderer PID、进程类型和映射状态；PID 为 0 时不得推断归属。',
+      processes:'每 5 秒记录每个 Renderer PID 的 Private Bytes 独立序列；rendererGrowth 给出逐 PID 净增长、相邻增量、连续正增长次数和持续增长判定。只将 process_type=renderer 纳入判定。',
       attribution:'操作事件按 5 秒窗口记录；混合窗口保留逐条事件，不把整窗内存变化强行归因给单一操作。',
       jsHeap:'按 WebView2 Target 记录各窗口 JS Heap；排除内存追踪仪表盘自身。',
       domElements:'按 WebView2 Target 记录 DOM 元素、媒体、图片和 Canvas 数量。',
       externalStringData:'轻量实时指标不可直接读取；需要堆快照分析。',
       automaticTasks:'CPU Profiler 采样调用栈表示采样期间的执行热点，不等于精确调用次数。',
       allocationSampling:'HeapProfiler 采样表示分配流量，不等于最终保留或泄漏字节。',
-      limitation:'操作事件与同一时间窗内的页面指标建立时间关联；只有单一操作窗口可作为强关联线索，多操作窗口必须结合调用栈和后续趋势判断。'
+      limitation:'Renderer Private Bytes 是进程级指标。页面映射及自动任务必须通过相同 Renderer PID 关联；时间重叠本身不是因果证明。若一个增长窗口内存在多个自动任务，必须标记为多候选，不得擅自归因。'
     }
   },null,2)
   const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
