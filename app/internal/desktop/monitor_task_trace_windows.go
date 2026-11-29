@@ -163,6 +163,7 @@ func (s *MonitorService) observeWebView2DOMGrowth(targetID string,nodes,listener
  nodeGrowth:=uint64(0);if nodes>state.BaselineNodes{nodeGrowth=nodes-state.BaselineNodes}
  listenerGrowth:=uint64(0);if listeners>state.BaselineListeners{listenerGrowth=listeners-state.BaselineListeners}
  due:=state.LastSnapshotAt.IsZero()||time.Since(state.LastSnapshotAt)>=6*time.Hour
+ if heapState,ok:=s.webView2HeapGrowth[targetID];ok&&!heapState.LastSnapshotAt.IsZero()&&time.Since(heapState.LastSnapshotAt)<6*time.Hour{due=false}
  trigger:=state.Samples>=4&&state.GrowthStreak>=3&&(nodeGrowth>=500||listenerGrowth>=300)&&due
  if trigger{state.LastSnapshotAt=time.Now();state.BaselineNodes=nodes;state.BaselineListeners=listeners;state.Samples=0;state.GrowthStreak=0}
  state.LastNodes=nodes;state.LastListeners=listeners;s.webView2DOMGrowth[targetID]=state
@@ -225,7 +226,8 @@ func (s *MonitorService) observeWebView2HeapGrowth(targetID string,used uint64)b
  state.Samples++
  if used>=state.LastUsedBytes{state.GrowthStreak++}else{state.GrowthStreak=0}
  growth:=uint64(0);if used>state.BaselineBytes{growth=used-state.BaselineBytes}
- due:=state.LastSnapshotAt.IsZero()||time.Since(state.LastSnapshotAt)>=time.Hour
+ due:=state.LastSnapshotAt.IsZero()||time.Since(state.LastSnapshotAt)>=6*time.Hour
+ if domState,ok:=s.webView2DOMGrowth[targetID];ok&&!domState.LastSnapshotAt.IsZero()&&time.Since(domState.LastSnapshotAt)<6*time.Hour{due=false}
  trigger:=state.Samples>=4&&state.GrowthStreak>=3&&growth>=32<<20&&due
  if trigger{state.LastSnapshotAt=time.Now();state.BaselineBytes=used;state.Samples=0;state.GrowthStreak=0}
  state.LastUsedBytes=used;s.webView2HeapGrowth[targetID]=state
