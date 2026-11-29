@@ -1,5 +1,5 @@
 type TaskItem={kind:string;name:string;count:number;total_duration_ms:number;max_duration_ms:number;last_at:number;schedule_stack:string;created_count:number;cleared_count:number;active_count:number}
-type ComponentItem={name:string;file:string;mounted:number;unmounted:number;active:number;last_at:number}
+type ComponentItem={instance_id:string;name:string;file:string;mounted:number;unmounted:number;active:number;created_at:number;last_at:number}
 type TraceState={version:number;tasks:Map<string,TaskItem>;components:Map<string,ComponentItem>}
 declare global{interface Window{__mhlTaskTrace?:TraceState}}
 const MAX_TASKS=500,MAX_COMPONENTS=500
@@ -23,4 +23,4 @@ function install(){
  for(const kind of ['MutationObserver','ResizeObserver','IntersectionObserver'] as const){const Native=(window as any)[kind];if(!Native)continue;try{(window as any)[kind]=class extends Native{constructor(callback:any){const t=addTask(kind,callback,stackText());super(t.wrapped);const original=this.disconnect.bind(this);this.disconnect=()=>{t.release();original()}}}}catch{}}
 }
 install()
-export function recordMemoryComponent(name:string,file:string,phase:'mounted'|'unmounted'){if(location.hash.startsWith('#/memory-trace'))return;const state=window.__mhlTaskTrace;if(!state||state.version!==3)return;const key=name+'|'+file;let item=state.components.get(key);if(!item){if(state.components.size>=MAX_COMPONENTS)return;item={name,file,mounted:0,unmounted:0,active:0,last_at:0};state.components.set(key,item)}if(phase==='mounted'){item.mounted++;item.active++}else{item.unmounted++;item.active=Math.max(0,item.active-1)}item.last_at=Date.now()}
+export function recordMemoryComponent(name:string,file:string,phase:'mounted'|'unmounted',instanceId:string){if(location.hash.startsWith('#/memory-trace'))return;const state=window.__mhlTaskTrace;if(!state||state.version!==3)return;const key=instanceId;let item=state.components.get(key);if(!item&&phase==='mounted'){if(state.components.size>=MAX_COMPONENTS){const oldestInactive=[...state.components.entries()].filter(([,v])=>v.active===0).sort((a,b)=>a[1].last_at-b[1].last_at)[0];if(oldestInactive)state.components.delete(oldestInactive[0]);else return}const now=Date.now();item={instance_id:instanceId,name,file,mounted:0,unmounted:0,active:0,created_at:now,last_at:now};state.components.set(key,item)}if(!item)return;if(phase==='mounted'){item.mounted++;item.active++}else{item.unmounted++;item.active=Math.max(0,item.active-1)}item.last_at=Date.now()}
