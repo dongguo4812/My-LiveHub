@@ -249,7 +249,7 @@ export function installMemoryInvestigationRuntime(router: Router) {
       intervalMs: delay,
       registration: MemoryInvestigationService.RegisterOperation(
         page.pageId, operationId, handler.name || 'anonymous interval callback', source, 'interval', delay,
-      ),
+      ).catch(() => undefined),
     }
     const wrapped = function(this: unknown, ...callbackArgs: unknown[]) {
       return runTimer(page, timer, handler as (...values: unknown[]) => unknown, this, callbackArgs)

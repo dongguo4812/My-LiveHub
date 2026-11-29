@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+const memoryInvestigationMaxRetainedPages = 100
+const memoryInvestigationMaxRetainedOperations = 2000
+
 type MemoryInvestigationFrameSnapshot struct {
 	FrameID string `json:"frame_id"`
 	Name string `json:"name"`
@@ -131,6 +134,7 @@ func (s *MemoryInvestigationService) RegisterPage(pageID, windowName, url, route
 	if s.state == "collecting" {
 		if err := s.writeRecordLocked(memoryInvestigationRecord{RecordType: "page_registered", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: s.sessionID, RecordedAt: now, Page: copyMemoryPage(page)}); err != nil { return s.failMemoryInvestigationLocked(err) }
 	}
+	s.pruneMemoryInvestigationHistoryLocked()
 	return nil
 }
 
@@ -154,6 +158,7 @@ func (s *MemoryInvestigationService) UnregisterPage(pageID string) error {
 	if s.state == "collecting" {
 		if err := s.writeRecordLocked(memoryInvestigationRecord{RecordType: "page_unregistered", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: s.sessionID, RecordedAt: now, Page: copyMemoryPage(page), Operations: s.copyMemoryOperationsLocked()}); err != nil { return s.failMemoryInvestigationLocked(err) }
 	}
+	s.pruneMemoryInvestigationHistoryLocked()
 	return nil
 }
 
@@ -224,6 +229,7 @@ func (s *MemoryInvestigationService) RegisterOperation(pageID, operationID, name
 	if s.state == "collecting" {
 		if err := s.writeRecordLocked(memoryInvestigationRecord{RecordType: "operation_registered", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: s.sessionID, RecordedAt: now, Operation: copyMemoryOperation(operation)}); err != nil { return s.failMemoryInvestigationLocked(err) }
 	}
+	s.pruneMemoryInvestigationHistoryLocked()
 	return nil
 }
 
@@ -246,6 +252,7 @@ func (s *MemoryInvestigationService) SetOperationScheduled(pageID, operationID s
 	if s.state == "collecting" {
 		if err := s.writeRecordLocked(memoryInvestigationRecord{RecordType: "operation_schedule", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: s.sessionID, RecordedAt: now, OperationEvents: []MemoryInvestigationOperationEvent{{PageID: pageID, OperationID: operationID, EventType: eventType, TimestampUnixMs: now.UnixMilli()}}}); err != nil { return s.failMemoryInvestigationLocked(err) }
 	}
+	s.pruneMemoryInvestigationHistoryLocked()
 	return nil
 }
 
@@ -312,7 +319,44 @@ func (s *MemoryInvestigationService) RecordOperationEvents(events []MemoryInvest
 	}
 	s.droppedOperationEvents += droppedCount
 	if err := s.writeRecordLocked(memoryInvestigationRecord{RecordType: "operation_batch", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: s.sessionID, RecordedAt: now, OperationEvents: events, DroppedOperationEvents: droppedCount}); err != nil { return s.failMemoryInvestigationLocked(err) }
+	s.pruneMemoryInvestigationHistoryLocked()
 	return nil
+}
+
+func (s *MemoryInvestigationService) pruneMemoryInvestigationHistoryLocked() {
+	if len(s.pages) > memoryInvestigationMaxRetainedPages {
+		type pageAge struct { id string; lastSeen time.Time }
+		candidates := make([]pageAge, 0, len(s.pages))
+		for id, page := range s.pages {
+			if page.Status != "unmounted" { continue }
+			hasLiveOperation := false
+			for _, operation := range s.operations {
+				if operation.PageID == id && (operation.IsScheduled || operation.ActiveCount > 0) { hasLiveOperation = true; break }
+			}
+			if !hasLiveOperation { candidates = append(candidates, pageAge{id: id, lastSeen: page.LastSeenAt}) }
+		}
+		sort.Slice(candidates, func(i, j int) bool { return candidates[i].lastSeen.Before(candidates[j].lastSeen) })
+		for _, candidate := range candidates {
+			if len(s.pages) <= memoryInvestigationMaxRetainedPages { break }
+			delete(s.pages, candidate.id)
+			for id, operation := range s.operations {
+				if operation.PageID == candidate.id { delete(s.operations, id) }
+			}
+		}
+	}
+	if len(s.operations) > memoryInvestigationMaxRetainedOperations {
+		type operationAge struct { id string; lastEvent time.Time }
+		candidates := make([]operationAge, 0, len(s.operations))
+		for id, operation := range s.operations {
+			page := s.pages[operation.PageID]
+			if !operation.IsScheduled && operation.ActiveCount == 0 && (page == nil || page.Status == "unmounted") { candidates = append(candidates, operationAge{id: id, lastEvent: operation.LastEventAt}) }
+		}
+		sort.Slice(candidates, func(i, j int) bool { return candidates[i].lastEvent.Before(candidates[j].lastEvent) })
+		for _, candidate := range candidates {
+			if len(s.operations) <= memoryInvestigationMaxRetainedOperations { break }
+			delete(s.operations, candidate.id)
+		}
+	}
 }
 
 func (s *MemoryInvestigationService) failMemoryInvestigationLocked(err error) error {

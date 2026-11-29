@@ -21,7 +21,7 @@ type Live2DWindow = Window & { live2dSetModelTransform?: (scale: number, x: numb
 type MusicDisplayConfig = { enabled: boolean; command_enabled: boolean; command_prefix: string; skip_command_enabled: boolean; skip_command: string; require_fan_medal: boolean; fan_medal_level: number }
 type RequestNotice = { id: number; kind: 'music_request_success' | 'music_request_failed' | 'music_skip_success' | 'music_skip_failed' | 'video_request_success' | 'video_request_failed' | 'video_skip_success' | 'video_skip_failed' | 'video_skip_finished'; user_name: string; item_name?: string; reason?: string; timestamp: number }
 const route = useRoute()
-const diagnostics = createSceneMemoryDiagnostics({ windowName: 'scene-renderer', runtimeKind: 'scene-renderer', sampleIntervalMs: 5000 })
+const diagnostics = createSceneMemoryDiagnostics({ windowName: 'scene-renderer', runtimeKind: 'scene-renderer', sampleIntervalMs: 5000, getRoute: () => route.fullPath })
 const diagnosticOperations = [
   { operationId: 'scene.loadScene', name: '场景配置轮询 loadScene', source: 'SceneRendererView.vue::loadScene', intervalMs: 1000, operationType: 'interval' },
   { operationId: 'scene.loadMusic', name: '音乐状态轮询 loadMusic', source: 'SceneRendererView.vue::loadMusic', intervalMs: 500, operationType: 'interval' },

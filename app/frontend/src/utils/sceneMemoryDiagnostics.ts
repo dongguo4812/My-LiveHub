@@ -40,6 +40,7 @@ type MemoryDiagnosticsOptions = {
   windowName: string
   runtimeKind?: string
   sampleIntervalMs?: number
+  getRoute?: () => string
 }
 
 type TrackedOperation = {
@@ -114,7 +115,7 @@ export function createSceneMemoryDiagnostics(options: MemoryDiagnosticsOptions) 
     return {
       page_id: pageId,
       url: location.href,
-      route: location.pathname + location.search,
+      route: options.getRoute?.() ?? location.pathname + location.search,
       heap_available: Boolean(memory && Number.isFinite(memory.usedJSHeapSize)),
       heap_used: Number(memory?.usedJSHeapSize ?? 0),
       heap_total: Number(memory?.totalJSHeapSize ?? 0),
@@ -250,6 +251,8 @@ export function createSceneMemoryDiagnostics(options: MemoryDiagnosticsOptions) 
       activeExecutions = Math.max(0, activeExecutions - 1)
       if (disposed && activeExecutions === 0) {
         void flushEvents().finally(() => {
+          if (statusTimer) clearInterval(statusTimer)
+          statusTimer = undefined
           if (flushTimer) clearInterval(flushTimer)
           flushTimer = undefined
         })
@@ -301,7 +304,7 @@ export function createSceneMemoryDiagnostics(options: MemoryDiagnosticsOptions) 
       page_id: pageId,
       window_name: options.windowName,
       url: location.href,
-      route: location.pathname + location.search,
+      route: options.getRoute?.() ?? location.pathname + location.search,
       title: document.title,
       runtime_kind: options.runtimeKind || 'webview2',
     })
@@ -318,7 +321,10 @@ export function createSceneMemoryDiagnostics(options: MemoryDiagnosticsOptions) 
     if (disposed) return
     disposed = true
     if (sampleTimer) clearInterval(sampleTimer)
-    if (statusTimer) clearInterval(statusTimer)
+    if (activeExecutions === 0 && statusTimer) {
+      clearInterval(statusTimer)
+      statusTimer = undefined
+    }
     if (activeExecutions === 0 && flushTimer) {
       clearInterval(flushTimer)
       flushTimer = undefined

@@ -16,7 +16,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const memoryInvestigationSchemaVersion = 1
+const memoryInvestigationSchemaVersion = 2
 const memoryInvestigationMaxFileBytes = 128 << 20
 
 type MemoryInvestigationWindowCandidate struct {
@@ -187,13 +187,18 @@ func (s *MemoryInvestigationService) Start() error {
 	for _, operation := range s.operations {
 		operation.ExecutionCount, operation.SuccessCount, operation.FailureCount = 0, 0, 0
 		operation.RequestCount, operation.RequestFailureCount = 0, 0
-		operation.ActiveCount, operation.MaxConcurrency = 0, 0
+		activeCount := operation.ActiveCount
+		operation.ActiveCount, operation.MaxConcurrency = activeCount, activeCount
 		operation.LastDurationMs, operation.LastRequestDurationMs = 0, 0
 		operation.HeapMetricsAvailable = false
 		operation.LastHeapBeforeBytes, operation.LastHeapAfterBytes, operation.LastHeapDeltaBytes = 0, 0, 0
 		operation.HeapSampleCount, operation.HeapPositiveDeltaCount = 0, 0
 		operation.HeapDeltaTotalBytes, operation.HeapPositiveDeltaTotalBytes = 0, 0
 		operation.LastError, operation.LastRequestURL, operation.LastRequestMethod = "", "", ""
+		if page := s.pages[operation.PageID]; page != nil && page.Status == "unmounted" {
+			if operation.IsScheduled { operation.LastError = "页面卸载后仍有定时器注册" }
+			if operation.ActiveCount > 0 { operation.LastError = "页面卸载时仍有操作正在执行" }
+		}
 		operation.LastStatusCode, operation.LastResponseBytes = 0, 0
 		operation.LastResponseBytesKnown = false
 		operation.LastStartedAt, operation.LastCompletedAt, operation.LastRequestAt, operation.LastEventAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}

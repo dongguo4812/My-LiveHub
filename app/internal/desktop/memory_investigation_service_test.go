@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -184,5 +185,23 @@ func TestMemoryInvestigationFlagsOperationsThatOutlivePageUnmount(t *testing.T) 
 	}
 	if err := service.Stop(); err != nil {
 		t.Fatalf("stop investigation: %v", err)
+	}
+}
+
+
+func TestMemoryInvestigationBoundsRetainedPageHistory(t *testing.T) {
+	service := NewMemoryInvestigationService(t.TempDir())
+	for i := 0; i < memoryInvestigationMaxRetainedPages+5; i++ {
+		pageID := "page-" + strconv.Itoa(i)
+		if err := service.RegisterPage(pageID, "main-webview", "http://localhost/", "/", "页面", "wails-main-webview"); err != nil {
+			t.Fatalf("register page %s: %v", pageID, err)
+		}
+		if err := service.UnregisterPage(pageID); err != nil {
+			t.Fatalf("unregister page %s: %v", pageID, err)
+		}
+	}
+	pages, _ := service.GetPagesAndOperations()
+	if len(pages) > memoryInvestigationMaxRetainedPages {
+		t.Fatalf("retained page history exceeded its cap: %d", len(pages))
 	}
 }
