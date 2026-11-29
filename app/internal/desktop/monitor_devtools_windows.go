@@ -425,7 +425,7 @@ func sendDevToolsCommand(conn *websocket.Conn, id int, method string, params any
 
 func (s *MonitorService) startWebView2AttributionCollector() {
  s.mu.Lock();if s.webView2AttributionStarted{s.mu.Unlock();return};s.webView2AttributionStarted=true;s.mu.Unlock()
- go func(){s.refreshWebView2PageAttributions();ticker:=time.NewTicker(30*time.Second);defer ticker.Stop();for range ticker.C{s.refreshWebView2PageAttributions()}}()
+ go func(){s.refreshWebView2PageAttributions();ticker:=time.NewTicker(10*time.Second);defer ticker.Stop();for range ticker.C{s.refreshWebView2PageAttributions()}}()
 }
 func (s *MonitorService) refreshWebView2PageAttributions() {
 	s.mu.Lock()
