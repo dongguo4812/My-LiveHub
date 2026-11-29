@@ -133,8 +133,29 @@ async function performSample(){
   try{
     const current=await readMetrics()
     const traceSignature=current.taskTraces.map(t=>t.target_id+':'+t.captured_at).join('|')
-    if(traceSignature===lastTaskTraceSignature)current.taskTraces=[]
-    else lastTaskTraceSignature=traceSignature
+    if(traceSignature===lastTaskTraceSignature){
+      current.taskTraces=[]
+    }else{
+      lastTaskTraceSignature=traceSignature
+      const activity:TaskActivity[]=[]
+      for(const trace of current.taskTraces){
+        if(!trace.renderer_pid||trace.mapping_status!=='mapped')continue
+        for(const task of trace.automatic_tasks||[]){
+          const key=[trace.renderer_pid,trace.target_id,task.kind,task.name,task.schedule_stack].join('|')
+          const previous=previousTaskCounts.get(key)||0
+          const delta=Math.max(0,Number(task.count||0)-previous)
+          previousTaskCounts.set(key,Number(task.count||0))
+          if(delta>0)activity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,kind:task.kind,name:task.name,count_delta:delta,active_count:task.active_count,created_count:task.created_count,cleared_count:task.cleared_count,schedule_stack:task.schedule_stack})
+        }
+      }
+      current.automaticTaskActivity=activity
+    }
+    current.growthTaskCandidates=current.rendererGrowth.filter(g=>g.sustained).map(g=>{
+      const pages=current.pageAttributions.filter(p=>p.renderer_pid===g.pid&&p.mapping_status==='mapped')
+      const tasks=current.automaticTaskActivity.filter(t=>t.renderer_pid===g.pid)
+      const page=pages[0]
+      return {renderer_pid:g.pid,net_growth_bytes:g.net_growth_bytes,duration_seconds:g.duration_seconds,window_name:page?.window_name||tasks[0]?.window_name||'unmapped',url:page?.url||tasks[0]?.url||'',mapping_status:page?.mapping_status||'unmapped',tasks,evidence:tasks.length?'同一 Renderer PID 的自动任务计数在本次采样区间增加；属于关联线索，仍需结合后续增长与分配栈确认':'本次采样未观察到该 Renderer 的自动任务计数增量'}
+    })
     if(hasBaseline){
       const names=[...new Set(events.map(x=>x.name))]
       const keys=[...new Set(events.map(operationKey))]
