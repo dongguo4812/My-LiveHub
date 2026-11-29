@@ -42,6 +42,7 @@ const interval=5000, maxEvents=10000, maxSamples=2880
 let sampler:ReturnType<typeof setInterval>|undefined,installed=false,nextID=1
 let lastMetrics:Metrics|undefined,lastTaskTraceSignature='',startedMonotonic=0
 const pendingActions:OperationEvent[]=[]
+let pendingActionDropsSinceSample=0
 const lastInputAt=new WeakMap<Element,number>()
 function save(){}
 async function readMetrics():Promise<Metrics>{
@@ -108,7 +109,7 @@ function record(type:string,target:EventTarget|null,overrideName=''){
   }
   state.operations.push(event);pendingActions.push(event)
   if(state.operations.length>maxEvents){state.operations.shift();state.droppedOperationCount++}
-  if(pendingActions.length>maxEvents){pendingActions.shift();state.droppedPendingActionCount++}
+  if(pendingActions.length>maxEvents){pendingActions.shift();state.droppedPendingActionCount++;pendingActionDropsSinceSample++}
 }
 function operationKey(event:OperationEvent){return [event.path,event.type,event.name,event.selector].join('|')}
 function aggregate(events:OperationEvent[],at:string){
@@ -129,7 +130,7 @@ async function sample(){
     else lastTaskTraceSignature=traceSignature
     if(lastMetrics){
       const events=pendingActions.splice(0)
-      const droppedActionCount=state.droppedPendingActionCount;state.droppedPendingActionCount=0
+      const droppedActionCount=pendingActionDropsSinceSample;pendingActionDropsSinceSample=0
       const names=[...new Set(events.map(x=>x.name))]
       const keys=[...new Set(events.map(operationKey))]
       let kind:Sample['kind']='idle',operationName:string|undefined
@@ -169,7 +170,7 @@ function install(){
 async function start(){
   if(state.running)return
   state.operations=[];state.samples=[];state.aggregates=[];state.error='';state.mixedWindows=0;state.droppedOperationCount=0;state.droppedPendingActionCount=0;state.droppedSampleCount=0
-  pendingActions.length=0;nextID=1;lastMetrics=undefined;lastTaskTraceSignature=''
+  pendingActions.length=0;pendingActionDropsSinceSample=0;nextID=1;lastMetrics=undefined;lastTaskTraceSignature=''
   state.startedAt=new Date().toISOString();state.endedAt='';state.elapsedMs=0
   startedMonotonic=performance.now();state.running=true
   try{lastMetrics=await readMetrics()}catch(e){state.error=e instanceof Error?e.message:String(e)}
