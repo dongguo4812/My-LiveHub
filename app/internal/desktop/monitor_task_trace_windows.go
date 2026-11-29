@@ -381,27 +381,36 @@ func addTraceError(trace *WebView2TaskTrace, message string) {
 	trace.Error += message
 }
 
+func (s *MonitorService) recordWebView2TaskTraceCollectorError(port int, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.devToolsPort != port { return }
+	traces := make([]WebView2TaskTrace, 0, len(s.webView2TaskTraces)+1)
+	for _, trace := range s.webView2TaskTraces { if trace.TargetID != "__collector__" { traces = append(traces, trace) } }
+	traces = append(traces, WebView2TaskTrace{CapturedAt: time.Now(), TargetID: "__collector__", WindowName: "采集器诊断", MappingStatus: "collector", Error: message})
+	s.webView2TaskTraces = traces
+}
+
 func (s *MonitorService) collectWebView2AutomaticTasks() {
 	s.mu.Lock()
 	port := s.devToolsPort
 	attrs := append([]WebView2PageAttribution(nil), s.webView2PageAttributions...)
 	existing := append([]WebView2TaskTrace(nil), s.webView2TaskTraces...)
 	s.mu.Unlock()
-	if port <= 0 || !s.acquireWebView2Capture(port, 3*time.Second) {
-		return
-	}
+	if port <= 0 { s.recordWebView2TaskTraceCollectorError(port, "WebView2 DevTools 端口尚未配置"); return }
+	if !s.acquireWebView2Capture(port, 3*time.Second) { s.recordWebView2TaskTraceCollectorError(port, "DevTools 采集锁被其他采集任务占用，本轮自动操作采样已跳过"); return }
 	defer s.releaseWebView2Capture()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/json/list", port), nil)
-	if err != nil { return }
+	if err != nil { s.recordWebView2TaskTraceCollectorError(port, "创建 DevTools Target 请求失败: "+err.Error()); return }
 	resp, err := (&http.Client{Timeout: 2*time.Second}).Do(req)
-	if err != nil { return }
+	if err != nil { s.recordWebView2TaskTraceCollectorError(port, "读取 DevTools Target 列表失败: "+err.Error()); return }
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK { return }
+	if resp.StatusCode != http.StatusOK { s.recordWebView2TaskTraceCollectorError(port, fmt.Sprintf("DevTools Target 列表返回 HTTP %d", resp.StatusCode)); return }
 	var targets []devToolsTarget
-	if json.NewDecoder(resp.Body).Decode(&targets) != nil { return }
+	if json.NewDecoder(resp.Body).Decode(&targets) != nil { s.recordWebView2TaskTraceCollectorError(port, "DevTools Target 列表 JSON 解析失败"); return }
 
 	byTarget := make(map[string]WebView2PageAttribution, len(attrs))
 	for _, item := range attrs { byTarget[item.TargetID] = item }
@@ -519,6 +528,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		_ = conn.Close()
 		results = append(results, tr)
 	}
+	if len(results) == 0 { results = append(results, WebView2TaskTrace{CapturedAt: time.Now(), TargetID: "__collector__", WindowName: "采集器诊断", MappingStatus: "collector", Error: "DevTools Target 列表中没有可采集的 page 页面"}) }
 	s.mu.Lock()
 	if s.devToolsPort == port { s.webView2TaskTraces = results }
 	s.mu.Unlock()
