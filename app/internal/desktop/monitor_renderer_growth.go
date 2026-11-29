@@ -61,7 +61,6 @@ func (s *MonitorService) observeRendererMemoryGrowth(processes []WebView2Process
 			PositiveDeltaStreak: state.PositiveDeltaStreak,
 			DurationSeconds: duration.Seconds(),
 			Sustained: state.Sustained,
-			History: append([]RendererMemorySample(nil), state.History...),
 		})
 	}
 	// Retain absent PIDs briefly for historical output, then discard their
