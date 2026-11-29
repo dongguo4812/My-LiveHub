@@ -550,6 +550,7 @@ func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port i
 		switch name {
 		case "TracingStartedInBrowser":
 			diag.MetadataEventCount++
+			if len(diag.MetadataEvents) < 10 { diag.MetadataEvents = append(diag.MetadataEvents, string(raw)) }
 			frameEntries, _ = data["frames"].([]any)
 		case "ProcessReadyInBrowser":
 			diag.ProcessReadyEventCount++
@@ -569,10 +570,11 @@ func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port i
 		}
 	}
 	diag.MappedFrameCount = len(out)
-	if diag.MetadataEventCount == 0 && diag.Error == "" {
-		diag.Error = "Trace completed without TracingStartedInBrowser metadata; inspect event_names and enabled_categories"
-	} else if diag.MetadataEventCount > 0 && diag.MappedFrameCount == 0 && diag.Error == "" {
-		diag.Error = "TracingStartedInBrowser received but contained no valid frame/processId pairs"
+	frameMappingEventCount := diag.MetadataEventCount + diag.ProcessReadyEventCount + diag.FrameCommittedEventCount
+	if frameMappingEventCount == 0 && diag.Error == "" {
+		diag.Error = "Trace completed without frame mapping events (TracingStartedInBrowser, ProcessReadyInBrowser, FrameCommittedInBrowser); inspect event_names and enabled_categories"
+	} else if frameMappingEventCount > 0 && diag.MappedFrameCount == 0 && diag.Error == "" {
+		diag.Error = "Frame mapping events received but contained no valid frame/processId pairs; inspect raw_mapping_events"
 	}
 	return out, diag
 }
