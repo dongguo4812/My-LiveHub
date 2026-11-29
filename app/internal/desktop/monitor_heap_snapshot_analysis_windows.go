@@ -64,6 +64,7 @@ func normalizeHeapNodes(summary heapSnapshotSummary)map[string]heapNodeAggregate
  }
  return normalized
 }
+func heapTotalNodes(values map[uint64]heapNodeAggregate)uint64{var total uint64;for _,item:=range values{total+=item.Count};return total}
 func heapString(values []string,index uint64)string{if index>=uint64(len(values)){return ""};return values[index]}
 func readHeapSnapshotSummary(path string)(heapSnapshotSummary,error){
  file,err:=os.Open(path);if err!=nil{return heapSnapshotSummary{},err};defer file.Close()

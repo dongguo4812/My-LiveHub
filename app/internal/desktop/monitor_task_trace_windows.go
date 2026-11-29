@@ -11,6 +11,7 @@ import (
  "os"
  "path/filepath"
  "sort"
+ "strings"
  "time"
  "github.com/gorilla/websocket"
 )
@@ -115,6 +116,17 @@ func (s *MonitorService) collectWebView2TaskTraces() {
 }
 
 
+func (s *MonitorService) captureWebView2HeapSnapshotWithRetry(targetID string)(RendererHeapSnapshotResult,error){
+ var result RendererHeapSnapshotResult;var err error
+ for attempt:=0;attempt<6;attempt++{result,err=s.CaptureWebView2HeapSnapshot(targetID);if err==nil{return result,nil};if !strings.Contains(err.Error(),"已有一次")&&!strings.Contains(err.Error(),"正在采集"){return result,err};time.Sleep(10*time.Second)}
+ return result,err
+}
+func (s *MonitorService) captureWebView2MemoryTraceWithRetry()(RendererMemoryTraceResult,error){
+ var result RendererMemoryTraceResult;var err error
+ for attempt:=0;attempt<6;attempt++{result,err=s.CaptureWebView2MemoryTrace();if err==nil{return result,nil};if !strings.Contains(err.Error(),"已有一次")&&!strings.Contains(err.Error(),"正在采集"){return result,err};time.Sleep(10*time.Second)}
+ return result,err
+}
+
 type webView2NativeSnapshotTrigger struct {
  WebView2PrivateBytes uint64 `json:"webview2_private_bytes"`
  TriggeredAt time.Time `json:"triggered_at"`
@@ -145,8 +157,8 @@ func (s *MonitorService) observeWebView2NativeGrowth(used uint64)bool{
 func (s *MonitorService) captureAutomaticNativeMemoryTracePair(trigger webView2NativeSnapshotTrigger){
  time.Sleep(2*time.Second)
  report:=webView2NativeSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"WebView2 全部子进程私有内存连续 3 个采样区间增长，至少 4 次采样，且相对基线净增长 >= 96 MiB；每 6 小时最多触发一次"}
- first,err:=s.CaptureWebView2MemoryTrace();if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first}
- if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.CaptureWebView2MemoryTrace();if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second}}
+ first,err:=s.captureWebView2MemoryTraceWithRetry();if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first}
+ if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.captureWebView2MemoryTraceWithRetry();if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second}}
  report.CompletedAt=time.Now()
  s.mu.Lock();logDir:="";if len(s.logDirs)>0{logDir=s.logDirs[0]};s.mu.Unlock()
  if logDir==""||os.MkdirAll(logDir,0o700)!=nil{return}
@@ -192,8 +204,8 @@ func (s *MonitorService) observeWebView2HeapGrowth(targetID string,used uint64)b
 func (s *MonitorService) captureAutomaticHeapSnapshotPair(trigger webView2HeapSnapshotTrigger){
  time.Sleep(2*time.Second)
  report:=webView2HeapSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"JS Heap 连续 3 个采样区间增长，至少 4 次采样，且相对基线净增长 >= 32 MiB；每页面每小时最多触发一次"}
-	first,err:=s.CaptureWebView2HeapSnapshot(trigger.TargetID);if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first}
-	if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.CaptureWebView2HeapSnapshot(trigger.TargetID);if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second}}
+	first,err:=s.captureWebView2HeapSnapshotWithRetry(trigger.TargetID);if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first}
+	if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.captureWebView2HeapSnapshotWithRetry(trigger.TargetID);if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second}}
 	if report.FirstSnapshot.Path!=""&&report.SecondSnapshot.Path!="" {
   s.mu.Lock();analysisDir:="";if len(s.logDirs)>0{analysisDir=s.logDirs[0]};s.mu.Unlock()
   if analysisDir!="" {
