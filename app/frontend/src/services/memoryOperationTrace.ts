@@ -24,7 +24,7 @@ type PageAttribution = {
 type RendererProcess = {pid:number;parent_pid:number;process_type:string;private_bytes:number;working_set_bytes:number;command_line?:string}
 type RendererGrowth = {pid:number;parent_pid:number;private_bytes:number;baseline_bytes:number;net_growth_bytes:number;delta_bytes:number;samples:number;positive_delta_streak:number;duration_seconds:number;sustained:boolean;history:{at:string;private_bytes:number;delta_bytes:number}[]}
 type TaskActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;kind:string;name:string;count_delta:number;created_delta:number;cleared_delta:number;active_count:number;created_count:number;cleared_count:number;schedule_stack:string}
-type GrowthTaskCandidate = {renderer_pid:number;net_growth_bytes:number;duration_seconds:number;window_name:string;url:string;mapping_status:string;tasks:TaskActivity[];evidence:string}
+type GrowthTaskCandidate = {renderer_pid:number;net_growth_bytes:number;duration_seconds:number;window_name:string;url:string;mapping_status:string;tasks:TaskActivity[];components:ComponentActivity[];uniqueTaskInWindow:boolean;evidence:string}
 type ComponentActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;instance_id:string;name:string;file:string;mounted_delta:number;unmounted_delta:number;active:number}
 type Metrics = { taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; automaticTaskActivity:TaskActivity[]; growthTaskCandidates:GrowthTaskCandidate[]; componentActivity:ComponentActivity[]; at:string }
 type OperationEvent = {
@@ -176,8 +176,11 @@ async function performSample(){
     current.growthTaskCandidates=current.rendererGrowth.filter(g=>g.sustained).map(g=>{
       const pages=current.pageAttributions.filter(p=>p.renderer_pid===g.pid&&p.mapping_status==='exact-frame')
       const tasks=current.automaticTaskActivity.filter(t=>t.renderer_pid===g.pid)
+      const components=current.componentActivity.filter(t=>t.renderer_pid===g.pid)
       const page=pages[0]
-      return {renderer_pid:g.pid,net_growth_bytes:g.net_growth_bytes,duration_seconds:g.duration_seconds,window_name:page?.window_name||tasks[0]?.window_name||'unmapped',url:page?.url||tasks[0]?.url||'',mapping_status:page?.mapping_status||'unmapped',tasks,evidence:tasks.length?'同一 Renderer PID 的自动任务计数在本次采样区间增加；属于关联线索，仍需结合后续增长与分配栈确认':'本次采样未观察到该 Renderer 的自动任务计数增量'}
+      const uniqueTaskInWindow=tasks.length===1
+      const evidence=uniqueTaskInWindow?'该增长 Renderer 在本采样区间只有一个自动任务出现执行/创建/清除计数变化；这是强时间关联线索，仍需验证该任务与 Private Bytes 增长的因果关系':tasks.length>1?'该增长 Renderer 在本采样区间有多个自动任务同时变化，不能仅凭本样本唯一归因':'本采样区间未观察到该 Renderer 的自动任务计数变化'
+      return {renderer_pid:g.pid,net_growth_bytes:g.net_growth_bytes,duration_seconds:g.duration_seconds,window_name:page?.window_name||tasks[0]?.window_name||'unmapped',url:page?.url||tasks[0]?.url||'',mapping_status:page?.mapping_status||'unmapped',tasks,components,uniqueTaskInWindow,evidence}
     })
     current.taskTraces=[]
     if(hasBaseline){
