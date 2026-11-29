@@ -18,7 +18,7 @@ import (
  "github.com/gorilla/websocket"
 )
 
-const webView2TaskInstrumentation = `Boolean(window.__mhlTaskTrace && window.__mhlTaskTrace.version === 3)`;
+const webView2TaskInstrumentation = `Boolean(window.__mhlTaskTrace && window.__mhlTaskTrace.version === 4)`;
 func (s *MonitorService) startWebView2TaskTraceCollector() {
  s.mu.Lock()
  if s.webView2TaskTraceStarted || s.devToolsPort<=0 { s.mu.Unlock(); return }
