@@ -30,9 +30,15 @@ func (s *MonitorService) observeRendererMemoryGrowth(processes []WebView2Process
 			delta = int64(process.PrivateBytes) - int64(state.LastPrivateBytes)
 			state.Samples++
 			if delta > 0 {
+				if state.PositiveDeltaStreak == 0 {
+					state.GrowthStartedAt = at
+					state.BaselineBytes = state.LastPrivateBytes
+				}
 				state.PositiveDeltaStreak++
-			} else if delta < 0 {
+			} else {
 				state.PositiveDeltaStreak = 0
+				state.GrowthStartedAt = time.Time{}
+				state.BaselineBytes = process.PrivateBytes
 			}
 			state.LastPrivateBytes = process.PrivateBytes
 			state.LastSampleAt = at
@@ -42,7 +48,8 @@ func (s *MonitorService) observeRendererMemoryGrowth(processes []WebView2Process
 			state.History = append([]RendererMemorySample(nil), state.History[len(state.History)-720:]...)
 		}
 		netGrowth := int64(process.PrivateBytes) - int64(state.BaselineBytes)
-		duration := at.Sub(state.FirstSampleAt)
+		duration := time.Duration(0)
+		if !state.GrowthStartedAt.IsZero() { duration = at.Sub(state.GrowthStartedAt) }
 		// Require a sustained sequence, meaningful net growth and at least
 		// 30 seconds of evidence. A single spike or peak cannot qualify.
 		state.Sustained = state.Samples >= 8 &&
