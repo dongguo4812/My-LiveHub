@@ -49,7 +49,7 @@ const canStart = computed(() => !snapshot.value || snapshot.value.state === 'idl
 const paused = computed(() => snapshot.value?.state === 'paused')
 const stateLabel = computed(() => ({
   idle: '未开始', collecting: '采集中', paused: '已暂停', stopped: '已停止', error: '采集异常', unavailable: '不可用',
-} as Record<string, string>)[snapshot.value?.state ?? 'idle'] ?? '状态未知'))
+} as Record<string, string>)[snapshot.value?.state ?? 'idle'] ?? '状态未知')
 const stateType = computed(() => snapshot.value?.state === 'collecting' ? 'success' : snapshot.value?.state === 'error' ? 'danger' : 'info')
 const growthCandidates = computed(() => snapshot.value?.processes.filter(item => item.trend_status === 'continuous_growth_candidate') ?? [])
 const activePages = computed(() => snapshot.value?.pages.filter(item => item.status === 'active') ?? [])
