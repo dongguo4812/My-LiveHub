@@ -32,3 +32,12 @@ func TestObserveWebView2DOMGrowthTriggersOnSustainedNodeIncrease(t *testing.T){
  for i,nodes:=range values{if s.observeWebView2DOMGrowth("target",nodes,40){t.Fatalf("triggered too early at sample %d",i+1)}}
  if !s.observeWebView2DOMGrowth("target",1500,40){t.Fatal("expected a trigger after DOM nodes increased by 500")}
 }
+
+func TestObserveGoHeapGrowthRequiresSustainedIncrease(t *testing.T){
+ s:=&MonitorService{}
+ mib:=uint64(1<<20)
+ values:=[]uint64{100*mib,110*mib,120*mib,130*mib}
+ for i,value:=range values{if s.observeGoHeapGrowth(value){t.Fatalf("triggered too early at sample %d",i+1)}}
+ if !s.observeGoHeapGrowth(170*mib){t.Fatal("expected a trigger after Go HeapAlloc increased by 70 MiB")}
+ if s.observeGoHeapGrowth(180*mib){t.Fatal("triggered again during the six-hour cooldown")}
+}

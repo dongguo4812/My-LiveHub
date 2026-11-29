@@ -210,6 +210,14 @@ type FrontendHeartbeatSnapshot struct {
 	Stale bool `json:"stale"`
 }
 
+type GoHeapGrowthState struct {
+	LastHeapAlloc uint64
+	BaselineBytes uint64
+	Samples int
+	GrowthStreak int
+	LastSnapshotAt time.Time
+}
+
 type WebView2DOMGrowthState struct {
 	LastNodes uint64
 	BaselineNodes uint64
@@ -275,6 +283,7 @@ type MonitorService struct {
 	webView2HeapGrowth map[string]WebView2HeapGrowthState
 	webView2NativeGrowth WebView2NativeGrowthState
 	webView2DOMGrowth map[string]WebView2DOMGrowthState
+	goHeapGrowth GoHeapGrowthState
 }
 
 func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorService {

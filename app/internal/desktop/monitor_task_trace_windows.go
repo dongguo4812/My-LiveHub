@@ -10,6 +10,8 @@ import (
  "net/url"
  "os"
  "path/filepath"
+ "runtime"
+ "runtime/pprof"
  "sort"
  "strings"
  "time"
@@ -47,6 +49,8 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  results:=make([]WebView2TaskTrace,0,len(targets))
  heapTriggers:=make([]webView2HeapSnapshotTrigger,0)
  var nativeTrigger *webView2NativeSnapshotTrigger
+ var goHeapTrigger *goHeapSnapshotTrigger
+ var goStats runtime.MemStats;runtime.ReadMemStats(&goStats);if s.observeGoHeapGrowth(goStats.HeapAlloc){goHeapTrigger=&goHeapSnapshotTrigger{HeapAllocBytes:goStats.HeapAlloc,TriggeredAt:time.Now()}}
  if processMemory,processErr:=readProcessMemorySnapshot();processErr==nil { if s.observeWebView2NativeGrowth(processMemory.WebView2PrivateBytes) { nativeTrigger=&webView2NativeSnapshotTrigger{WebView2PrivateBytes:processMemory.WebView2PrivateBytes,TriggeredAt:time.Now()} } }
  for _,target:=range targets {
   if target.Type!="page"||target.WebSocketDebuggerURL==""{continue}
@@ -125,6 +129,7 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  s.mu.Unlock()
  for _,trigger:=range heapTriggers { go s.captureAutomaticHeapSnapshotPair(trigger) }
  if nativeTrigger!=nil { go s.captureAutomaticNativeMemoryTracePair(*nativeTrigger) }
+ if goHeapTrigger!=nil { go s.captureAutomaticGoHeapProfilePair(*goHeapTrigger) }
 }
 
 
@@ -137,6 +142,49 @@ func (s *MonitorService) captureWebView2MemoryTraceWithRetry()(RendererMemoryTra
  var result RendererMemoryTraceResult;var err error
  for attempt:=0;attempt<6;attempt++{result,err=s.CaptureWebView2MemoryTrace();if err==nil{return result,nil};if !strings.Contains(err.Error(),"已有一次")&&!strings.Contains(err.Error(),"正在采集"){return result,err};time.Sleep(10*time.Second)}
  return result,err
+}
+
+
+type goHeapSnapshotTrigger struct {
+ HeapAllocBytes uint64 `json:"heap_alloc_bytes"`
+ TriggeredAt time.Time `json:"triggered_at"`
+}
+type goHeapSnapshotPairReport struct {
+ Version int `json:"version"`
+ Trigger goHeapSnapshotTrigger `json:"trigger"`
+ Threshold string `json:"threshold"`
+ FirstProfile string `json:"first_profile,omitempty"`
+ SecondProfile string `json:"second_profile,omitempty"`
+ FirstError string `json:"first_error,omitempty"`
+ SecondError string `json:"second_error,omitempty"`
+ CompletedAt time.Time `json:"completed_at"`
+}
+func (s *MonitorService) observeGoHeapGrowth(used uint64)bool{
+ s.mu.Lock();defer s.mu.Unlock()
+ state:=s.goHeapGrowth
+ if state.Samples==0{lastSnapshotAt:=state.LastSnapshotAt;state=GoHeapGrowthState{LastHeapAlloc:used,BaselineBytes:used,Samples:1,LastSnapshotAt:lastSnapshotAt};s.goHeapGrowth=state;return false}
+ state.Samples++
+ if used>=state.LastHeapAlloc{state.GrowthStreak++}else{state.GrowthStreak=0}
+ growth:=uint64(0);if used>state.BaselineBytes{growth=used-state.BaselineBytes}
+ due:=state.LastSnapshotAt.IsZero()||time.Since(state.LastSnapshotAt)>=6*time.Hour
+ trigger:=state.Samples>=4&&state.GrowthStreak>=3&&growth>=64<<20&&due
+ if trigger{state.LastSnapshotAt=time.Now();state.BaselineBytes=used;state.Samples=0;state.GrowthStreak=0}
+ state.LastHeapAlloc=used;s.goHeapGrowth=state
+ return trigger
+}
+func (s *MonitorService) captureAutomaticGoHeapProfilePair(trigger goHeapSnapshotTrigger){
+ time.Sleep(2*time.Second)
+ s.mu.Lock();logDir:="";if len(s.logDirs)>0{logDir=s.logDirs[0]};s.mu.Unlock()
+ if logDir==""||os.MkdirAll(logDir,0o700)!=nil{return}
+ stamp:=trigger.TriggeredAt.Format("20060102-150405")
+ report:=goHeapSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"Go HeapAlloc 连续 3 个采样区间增长，至少 4 次采样，且相对基线净增长 >= 64 MiB；每 6 小时最多触发一次"}
+ firstPath:=filepath.Join(logDir,"my-livehub-goheap-auto-"+stamp+"-first.pprof")
+ if file,err:=os.Create(firstPath);err!=nil{report.FirstError=err.Error()}else{err=pprof.WriteHeapProfile(file);closeErr:=file.Close();if err!=nil{report.FirstError=err.Error()}else if closeErr!=nil{report.FirstError=closeErr.Error()}else{report.FirstProfile=firstPath}}
+ if report.FirstProfile!=""{time.Sleep(5*time.Minute);secondPath:=filepath.Join(logDir,"my-livehub-goheap-auto-"+stamp+"-second.pprof");if file,err:=os.Create(secondPath);err!=nil{report.SecondError=err.Error()}else{err=pprof.WriteHeapProfile(file);closeErr:=file.Close();if err!=nil{report.SecondError=err.Error()}else if closeErr!=nil{report.SecondError=closeErr.Error()}else{report.SecondProfile=secondPath}}}
+ report.CompletedAt=time.Now()
+ data,err:=json.MarshalIndent(report,"","  ");if err!=nil{return}
+ _=os.WriteFile(filepath.Join(logDir,"my-livehub-goheap-auto-"+stamp+"-report.json"),data,0o600)
+ if report.FirstProfile!=""&&report.SecondProfile!=""{pruneAutomaticDiagnosticFiles(logDir,"my-livehub-goheap-auto-",stamp,"")}
 }
 
 type webView2NativeSnapshotTrigger struct {
