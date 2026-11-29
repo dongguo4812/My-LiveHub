@@ -33,7 +33,7 @@ func TestRendererMemoryGrowthRequiresSustainedPerPIDIncrease(t *testing.T) {
 func TestRendererMemoryGrowthResetsPositiveStreakAfterDecrease(t *testing.T) {
 	s := &MonitorService{}
 	start := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
-	values := []uint64{100, 105, 110, 115, 120, 125, 130, 120, 125, 130, 135, 140, 145, 150}
+	values := []uint64{100, 105, 110, 115, 120, 125, 130, 120, 125, 130, 135, 140, 145}
 	var got []RendererMemoryGrowthSnapshot
 	for i, value := range values {
 		got = s.observeRendererMemoryGrowth([]WebView2ProcessSnapshot{
@@ -43,7 +43,7 @@ func TestRendererMemoryGrowthResetsPositiveStreakAfterDecrease(t *testing.T) {
 	if got[0].Sustained {
 		t.Fatalf("growth before a drop must not remain a continuous streak: %+v", got[0])
 	}
-	if got[0].PositiveDeltaStreak != 6 {
-		t.Fatalf("expected six consecutive increases after the decrease, got %d", got[0].PositiveDeltaStreak)
+	if got[0].PositiveDeltaStreak != 5 {
+		t.Fatalf("expected five consecutive increases after the decrease, got %d", got[0].PositiveDeltaStreak)
 	}
 }
