@@ -290,7 +290,7 @@ onUnmounted(() => {
         <el-table-column prop="group_id" label="用户数据目录组 ID（哈希）" min-width="190" />
         <el-table-column label="查询状态" width="175"><template #default="{ row }"><el-tag :type="row.status === 'frame_info_available' ? 'success' : row.status === 'user_data_folder_only' || row.status === 'partial_frame_info' ? 'warning' : 'danger'" size="small">{{ environmentGroupStatusLabel(row.status) }}</el-tag></template></el-table-column>
         <el-table-column prop="mapping_source" label="数据来源" min-width="260" />
-        <el-table-column label="所属窗口实例" min-width="230"><template #default="{ row }">{{ row.windows?.map(item => item.window_name + ' / ' + item.webview_instance_id + ' / MainFrameID=' + (item.main_frame_id || item.main_frame_id_error || '未取得')).join('、') || '未知窗口' }}</template></el-table-column>
+        <el-table-column label="所属窗口实例" min-width="230"><template #default="{ row }">{{ row.windows?.map((item: EnvironmentGroup['windows'][number]) => item.window_name + ' / ' + item.webview_instance_id + ' / MainFrameID=' + (item.main_frame_id || item.main_frame_id_error || '未取得')).join('、') || '未知窗口' }}</template></el-table-column>
         <el-table-column label="错误 / 限制" min-width="300"><template #default="{ row }">{{ row.error || '—' }}</template></el-table-column>
       </el-table>
       <p class="hint">目录组 ID 是用户数据目录路径的 SHA-256 截断值，不保存原始路径。每个窗口通过 ICoreWebView2_20.GetFrameId 取得自己的主 FrameID，再与 Environment13 返回的 Renderer FrameID 精确关联；同一 Renderer 可映射到多个页面。Environment8 回退只保留目录级进程成员证据。</p>
