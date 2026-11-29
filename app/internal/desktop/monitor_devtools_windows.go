@@ -487,7 +487,7 @@ func (s *MonitorService) refreshWebView2PageAttributions() {
 func intNumber(v any)int{if n,ok:=v.(float64);ok{return int(n)};return 0}
 func classifyWebView2Window(title,rawURL string)string{
  u,_:=url.Parse(rawURL);hash:=strings.ToLower(u.Fragment);lower:=strings.ToLower(rawURL)
- switch{case strings.Contains(hash,"/danmaku/overlay"):return "danmaku-overlay";case strings.Contains(hash,"/music/lyrics-overlay"):return "music-lyrics-overlay";case strings.Contains(u.Hostname(),"bilibili.com"):return "bilibili-webview-player";case strings.Contains(hash,"/simulator/"):return "simulator";case title=="My-LiveHub"&&(u.Hostname()=="localhost"||u.Hostname()=="127.0.0.1"||u.Hostname()=="wails.localhost"||strings.HasPrefix(lower,"file:")):return "main-window";default:return "unknown"}
+ switch{case strings.Contains(hash,"/danmaku/overlay"):return "danmaku-overlay";case strings.Contains(hash,"/music/lyrics-overlay"):return "music-lyrics-overlay";case strings.Contains(hash,"/scene/"):return "scene-window";case strings.Contains(u.Hostname(),"bilibili.com"):return "bilibili-webview-player";case strings.Contains(hash,"/simulator/"):return "simulator";case title=="My-LiveHub"&&(u.Hostname()=="localhost"||u.Hostname()=="127.0.0.1"||u.Hostname()=="wails.localhost"||strings.HasPrefix(lower,"file:")):return "main-window";default:return "unknown"}
 }
 func(s *MonitorService)webView2TraceProcessTypes(ctx context.Context,port int)map[uint32]string{
  out:=make(map[uint32]string);_,conn,err:=s.openWebView2BrowserCDP(ctx,port);if err!=nil{return out};defer conn.Close();raw,err:=sendDevToolsCommand(conn,1,"SystemInfo.getProcessInfo",map[string]any{});if err!=nil{return out}
