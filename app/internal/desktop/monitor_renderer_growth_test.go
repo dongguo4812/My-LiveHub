@@ -26,7 +26,10 @@ func TestRendererMemoryGrowthRequiresSustainedPerPIDIncrease(t *testing.T) {
 		t.Fatalf("flat renderer must not be sustained: %+v", got[1])
 	}
 	if got[0].NetGrowthBytes < 32<<20 {
-		t.Fatalf("expected at least 32 MiB net growth, got %d", got[0].NetGrowthBytes)
+		t.Fatalf("expected at least 32 MiB episode growth, got %d", got[0].NetGrowthBytes)
+	}
+	if got[0].InitialPrivateBytes != 100<<20 || got[0].GrowthSinceStartBytes != 35<<20 {
+		t.Fatalf("initial baseline must remain fixed: %+v", got[0])
 	}
 }
 
@@ -45,5 +48,8 @@ func TestRendererMemoryGrowthResetsPositiveStreakAfterDecrease(t *testing.T) {
 	}
 	if got[0].PositiveDeltaStreak != 5 {
 		t.Fatalf("expected five consecutive increases after the decrease, got %d", got[0].PositiveDeltaStreak)
+	}
+	if got[0].InitialPrivateBytes != 100<<20 || got[0].GrowthSinceStartBytes != 45<<20 {
+		t.Fatalf("decrease must not reset session baseline: %+v", got[0])
 	}
 }

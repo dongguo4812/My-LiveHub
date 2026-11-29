@@ -10,9 +10,9 @@ const signed=(n:number|null|undefined)=>n==null?'—':(n>0?'+':'')+bytes(n)
 const latest=computed(()=>traceState.samples.at(-1))
 const rendererRows=computed(()=> (latest.value?.rendererGrowth||[]).map(g=>{
   const page=(latest.value?.pageAttributions||[]).find(p=>p.renderer_pid===g.pid&&p.mapping_status==='exact-frame')
-  return {...g,row_key:String(g.pid),window_name:page?.window_name||'未映射',url:page?.url||'',mapping_status:page?.mapping_status||'unmapped'}
+  return {...g,row_key:String(g.pid),window_name:page?.window_name||'待映射',url:page?.url||'',mapping_status:page?.mapping_status||'unmapped'}
 }).sort((a,b)=>Number(b.sustained)-Number(a.sustained)||b.net_growth_bytes-a.net_growth_bytes))
-const candidateRows=computed(()=> (latest.value?.growthTaskCandidates||[]).flatMap(g=>g.tasks.map(t=>({...t,row_key:[g.renderer_pid,t.kind,t.name,t.schedule_stack].join('|'),window_name:g.window_name,renderer_pid:g.renderer_pid,net_growth_bytes:g.net_growth_bytes,evidence:g.evidence,unique_task_in_window:g.uniqueTaskInWindow}))))
+const candidateRows=computed(()=> (latest.value?.automaticTaskActivity||[]).map(t=>({...t,row_key:[t.target_id,t.kind,t.name,t.schedule_stack].join('|'),window_name:t.window_name,renderer_pid:t.renderer_pid,mapping_status:t.mapping_status})))
 const componentRows=computed(()=>(latest.value?.componentActivity||[]).map(c=>({...c,row_key:c.renderer_pid+':'+c.instance_id})))
 const resourceRows=computed(()=>(latest.value?.resourceActivity||[]).map(r=>({...r,row_key:[r.renderer_pid,r.kind,r.name,r.source_stack].join('|')})))
 const pageMemoryRows=computed(()=>(latest.value?.pageMemory||[]).map(p=>({...p,row_key:p.renderer_pid+':'+p.target_id})))
@@ -54,8 +54,10 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column prop="pid" label="Renderer PID" width="115"/>
       <el-table-column prop="window_name" label="所属窗口" width="170"/>
       <el-table-column prop="mapping_status" label="映射状态" width="115"/>
+      <el-table-column label="初始 Private Bytes" width="150"><template #default="{row}">{{bytes(row.initial_private_bytes)}}</template></el-table-column>
       <el-table-column label="当前 Private Bytes" width="150"><template #default="{row}">{{bytes(row.private_bytes)}}</template></el-table-column>
-      <el-table-column label="本轮增长" width="130"><template #default="{row}">{{signed(row.net_growth_bytes)}}</template></el-table-column>
+      <el-table-column label="较初始增长" width="130"><template #default="{row}">{{signed(row.growth_since_start_bytes)}}</template></el-table-column>
+      <el-table-column label="当前增长区间净增" width="150"><template #default="{row}">{{signed(row.net_growth_bytes)}}</template></el-table-column>
       <el-table-column label="最近采样变化" width="130"><template #default="{row}">{{signed(row.delta_bytes)}}</template></el-table-column>
       <el-table-column label="连续增长时长" width="125"><template #default="{row}">{{row.duration_seconds.toFixed(0)}} 秒</template></el-table-column>
       <el-table-column label="连续正增长次数" width="130"><template #default="{row}">{{row.positive_delta_streak}}</template></el-table-column>
@@ -69,8 +71,9 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
   <el-card shadow="never">
     <template #header><strong>Renderer 页面内存交叉验证</strong></template>
     <el-table :data="pageMemoryRows" size="small" max-height="300" row-key="row_key">
-      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column label="Renderer PID" width="115"><template #default="{row}">{{row.renderer_pid||'待映射'}}</template></el-table-column>
       <el-table-column prop="window_name" label="窗口" width="150"/>
+      <el-table-column prop="mapping_status" label="映射状态" width="120"/>
       <el-table-column label="JS Heap Used" width="145"><template #default="{row}">{{bytes(row.js_heap_used_bytes)}}</template></el-table-column>
       <el-table-column prop="dom_nodes" label="DOM 节点" width="110"/>
       <el-table-column prop="dom_event_listeners" label="DOM 事件监听器" width="140"/>
@@ -78,14 +81,15 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column prop="error" label="埋点诊断" min-width="220" show-overflow-tooltip/>
       <el-table-column prop="url" label="页面 URL" min-width="240" show-overflow-tooltip/>
     </el-table>
-    <el-empty v-if="!pageMemoryRows.length" description="等待 exact-frame 页面内存采样"/>
+    <el-empty v-if="!pageMemoryRows.length" description="等待页面内存采样；PID 未映射时仍保留 Target 级数据"/>
     <p class="hint">JS Heap / DOM 与 Windows Private Bytes 分开记录。若 Private Bytes 持续增长而 JS Heap、DOM 稳定，说明增长更可能位于 V8 堆以外的 Chromium / WebView2 原生资源，不能误判为普通 JS 对象泄漏。</p>
   </el-card>
 
   <el-card shadow="never">
     <template #header><strong>增长 Renderer 对应的自动操作</strong></template>
     <el-table :data="candidateRows" size="small" max-height="420" row-key="row_key">
-      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column label="Renderer PID" width="115"><template #default="{row}">{{row.renderer_pid||'待映射'}}</template></el-table-column>
+      <el-table-column prop="mapping_status" label="映射状态" width="120"/>
       <el-table-column prop="window_name" label="窗口" width="150"/>
       <el-table-column prop="kind" label="自动任务类型" width="170"/>
       <el-table-column prop="name" label="回调名称" width="170"/>
@@ -95,7 +99,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column prop="active_count" label="当前活动数" width="105"/>
       <el-table-column prop="schedule_stack" label="任务创建源码 / 调用栈" min-width="360" show-overflow-tooltip/>
     </el-table>
-    <el-empty v-if="!candidateRows.length" description="当前没有同时满足持续增长条件且出现自动任务计数变化的 Renderer"/>
+    <el-empty v-if="!candidateRows.length" description="等待自动任务采集；未映射页面也会显示 Target 级记录"/>
     <p v-for="(row,index) in latest?.growthTaskCandidates||[]" :key="row.renderer_pid+'-'+index" class="hint">
       PID {{row.renderer_pid}}：{{row.evidence}}；关联 Private Bytes 净增长 {{bytes(row.net_growth_bytes)}}。
     </p>
@@ -104,7 +108,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
   <el-card shadow="never">
     <template #header><strong>增长 Renderer 的 V8 分配调用栈</strong></template>
     <el-table :data="allocationRows" size="small" max-height="360" row-key="row_key">
-      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column label="Renderer PID" width="115"><template #default="{row}">{{row.renderer_pid||'待映射'}}</template></el-table-column>
       <el-table-column prop="function_name" label="分配函数" width="180"/>
       <el-table-column label="分配量" width="120"><template #default="{row}">{{bytes(row.allocated_bytes)}}</template></el-table-column>
       <el-table-column prop="url" label="源码 URL" min-width="240" show-overflow-tooltip/>
@@ -118,7 +122,8 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
   <el-card shadow="never">
     <template #header><strong>增长 Renderer 对应的资源生命周期变化</strong></template>
     <el-table :data="resourceRows" size="small" max-height="360" row-key="row_key">
-      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column label="Renderer PID" width="115"><template #default="{row}">{{row.renderer_pid||'待映射'}}</template></el-table-column>
+      <el-table-column prop="mapping_status" label="映射状态" width="120"/>
       <el-table-column prop="window_name" label="窗口" width="150"/>
       <el-table-column prop="kind" label="资源类型" width="190"/>
       <el-table-column prop="name" label="资源 / 事件" width="180" show-overflow-tooltip/>
@@ -134,7 +139,8 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
   <el-card shadow="never">
     <template #header><strong>同一 Renderer 内的 Vue 组件生命周期变化</strong></template>
     <el-table :data="componentRows" size="small" max-height="320" row-key="row_key">
-      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column label="Renderer PID" width="115"><template #default="{row}">{{row.renderer_pid||'待映射'}}</template></el-table-column>
+      <el-table-column prop="mapping_status" label="映射状态" width="120"/>
       <el-table-column prop="window_name" label="窗口" width="150"/>
       <el-table-column prop="name" label="组件" width="180"/>
       <el-table-column prop="file" label="源码文件" min-width="280" show-overflow-tooltip/>

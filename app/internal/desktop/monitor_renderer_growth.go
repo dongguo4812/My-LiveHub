@@ -22,6 +22,7 @@ func (s *MonitorService) observeRendererMemoryGrowth(processes []WebView2Process
 			state = RendererMemoryGrowthState{
 				LastPrivateBytes: process.PrivateBytes,
 				BaselineBytes: process.PrivateBytes,
+				InitialPrivateBytes: process.PrivateBytes,
 				Samples: 1,
 				FirstSampleAt: at,
 				LastSampleAt: at,
@@ -48,6 +49,7 @@ func (s *MonitorService) observeRendererMemoryGrowth(processes []WebView2Process
 			state.History = append([]RendererMemorySample(nil), state.History[len(state.History)-720:]...)
 		}
 		netGrowth := int64(process.PrivateBytes) - int64(state.BaselineBytes)
+		growthSinceStart := int64(process.PrivateBytes) - int64(state.InitialPrivateBytes)
 		duration := time.Duration(0)
 		if !state.GrowthStartedAt.IsZero() { duration = at.Sub(state.GrowthStartedAt) }
 		// Require a sustained sequence, meaningful net growth and at least
@@ -61,13 +63,16 @@ func (s *MonitorService) observeRendererMemoryGrowth(processes []WebView2Process
 			PID: process.PID,
 			ParentPID: process.ParentPID,
 			PrivateBytes: process.PrivateBytes,
+			InitialPrivateBytes: state.InitialPrivateBytes,
+			GrowthSinceStartBytes: growthSinceStart,
 			BaselineBytes: state.BaselineBytes,
 			NetGrowthBytes: netGrowth,
 			DeltaBytes: delta,
 			Samples: state.Samples,
 			PositiveDeltaStreak: state.PositiveDeltaStreak,
 			DurationSeconds: duration.Seconds(),
-            GrowthStartedAt: state.GrowthStartedAt,
+			FirstSampleAt: state.FirstSampleAt,
+			GrowthStartedAt: state.GrowthStartedAt,
 			Sustained: state.Sustained,
 		})
 	}

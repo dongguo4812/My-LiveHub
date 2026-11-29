@@ -22,12 +22,12 @@ type PageAttribution = {
   error?:string
 }
 type RendererProcess = {pid:number;parent_pid:number;process_type:string;private_bytes:number;working_set_bytes:number}
-type RendererGrowth = {pid:number;parent_pid:number;private_bytes:number;baseline_bytes:number;net_growth_bytes:number;delta_bytes:number;samples:number;positive_delta_streak:number;duration_seconds:number;sustained:boolean;history:{at:string;private_bytes:number;delta_bytes:number}[]}
-type TaskActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;kind:string;name:string;count_delta:number;created_delta:number;cleared_delta:number;active_count:number;created_count:number;cleared_count:number;schedule_stack:string}
+type RendererGrowth = {pid:number;parent_pid:number;private_bytes:number;initial_private_bytes:number;growth_since_start_bytes:number;baseline_bytes:number;net_growth_bytes:number;delta_bytes:number;samples:number;positive_delta_streak:number;duration_seconds:number;sustained:boolean;history:{at:string;private_bytes:number;delta_bytes:number}[]}
+type TaskActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;mapping_status:string;kind:string;name:string;count_delta:number;created_delta:number;cleared_delta:number;active_count:number;created_count:number;cleared_count:number;schedule_stack:string}
 type GrowthTaskCandidate = {renderer_pid:number;net_growth_bytes:number;duration_seconds:number;window_name:string;url:string;mapping_status:string;tasks:TaskActivity[];components:ComponentActivity[];resources:ResourceActivity[];allocations:AllocationActivity[];uniqueTaskInWindow:boolean;evidence:string}
-type ComponentActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;instance_id:string;name:string;file:string;mounted_delta:number;unmounted_delta:number;active:number}
-type ResourceActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;kind:string;name:string;source_stack:string;created_delta:number;released_delta:number;active_count:number}
-type PageMemory = {renderer_pid:number;target_id:string;window_name:string;url:string;captured_at:string;js_heap_used_bytes:number;dom_documents:number;dom_nodes:number;dom_event_listeners:number;instrumentation_ready:boolean;error?:string}
+type ComponentActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;mapping_status:string;instance_id:string;name:string;file:string;mounted_delta:number;unmounted_delta:number;active:number}
+type ResourceActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;mapping_status:string;kind:string;name:string;source_stack:string;created_delta:number;released_delta:number;active_count:number}
+type PageMemory = {renderer_pid:number;target_id:string;window_name:string;url:string;mapping_status:string;captured_at:string;js_heap_used_bytes:number;dom_documents:number;dom_nodes:number;dom_event_listeners:number;instrumentation_ready:boolean;error?:string}
 type AllocationActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;function_name:string;line_number:number;column_number:number;allocated_bytes:number;call_stack:CallFrame[]}
 type Metrics = { allocationActivity:AllocationActivity[]; pageMemory:PageMemory[]; taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; automaticTaskActivity:TaskActivity[]; growthTaskCandidates:GrowthTaskCandidate[]; componentActivity:ComponentActivity[]; resourceActivity:ResourceActivity[]; at:string }
 type OperationEvent = {
@@ -52,6 +52,7 @@ let lastMetrics:Metrics|undefined,lastTaskTraceSignature='',startedMonotonic=0
 const previousTaskCounts=new Map<string,{count:number;created:number;cleared:number}>()
 const previousComponentCounts=new Map<string,{mounted:number;unmounted:number}>()
 const previousResourceCounts=new Map<string,{created:number;released:number;active:number}>()
+const rendererSessionBaselines=new Map<number,number>()
 const pendingActions:OperationEvent[]=[]
 let pendingActionDropsSinceSample=0
 const lastInputAt=new WeakMap<Element,number>()
@@ -59,13 +60,13 @@ function save(){}
 async function readMetrics():Promise<Metrics>{
   const m=await GetSystemMetrics() as any
   const taskTraces=Array.isArray(m.webview2_task_traces)?m.webview2_task_traces
-    .filter((t:any)=>t.window_name!=='unknown'&&!String(t.url||'').includes('#/memory-trace'))
+    .filter((t:any)=>!String(t.url||'').includes('#/memory-trace'))
     .map((t:any)=>({
       ...t,renderer_pid:Number(t.renderer_pid||0),process_type:String(t.process_type||''),
       mapping_status:String(t.mapping_status||'unmapped')
     })):[]
   const pageAttributions=Array.isArray(m.webview2_page_attributions)?m.webview2_page_attributions
-    .filter((p:any)=>p.window_name!=='unknown'&&!String(p.url||'').includes('#/memory-trace'))
+    .filter((p:any)=>!String(p.url||'').includes('#/memory-trace'))
     .map((p:any)=>({
       captured_at:String(p.captured_at||''),target_id:String(p.target_id||''),title:String(p.title||''),
       url:String(p.url||''),window_name:String(p.window_name||'unknown'),
@@ -75,9 +76,11 @@ async function readMetrics():Promise<Metrics>{
       error:String(p.error||'')
     })):[]
   const rendererProcesses=Array.isArray(m.webview2_processes)?m.webview2_processes.filter((p:any)=>p.process_type==='renderer').map((p:any)=>({pid:Number(p.pid||0),parent_pid:Number(p.parent_pid||0),process_type:String(p.process_type||''),private_bytes:Number(p.private_bytes||0),working_set_bytes:Number(p.working_set_bytes||0)})):[]
-  const rendererGrowth=Array.isArray(m.renderer_memory_growth)?m.renderer_memory_growth.map((p:any)=>({...p,pid:Number(p.pid||0),private_bytes:Number(p.private_bytes||0),net_growth_bytes:Number(p.net_growth_bytes||0),delta_bytes:Number(p.delta_bytes||0),sustained:Boolean(p.sustained)})):[]
-  const pageMemory:PageMemory[]=taskTraces.filter((t:any)=>t.mapping_status==='exact-frame'&&Number(t.renderer_pid)>0).map((t:any)=>({renderer_pid:Number(t.renderer_pid),target_id:String(t.target_id||''),window_name:String(t.window_name||''),url:String(t.url||''),captured_at:String(t.captured_at||''),js_heap_used_bytes:Number(t.js_heap_used_bytes||0),dom_documents:Number(t.dom_documents||0),dom_nodes:Number(t.dom_nodes||0),dom_event_listeners:Number(t.dom_event_listeners||0),instrumentation_ready:Boolean(t.instrumentation_ready),error:String(t.error||'')}))
-  const allocationActivity:AllocationActivity[]=taskTraces.filter((t:any)=>t.mapping_status==='exact-frame'&&Number(t.renderer_pid)>0).flatMap((t:any)=>(t.allocation_sites||[]).map((a:any)=>({renderer_pid:Number(t.renderer_pid),target_id:String(t.target_id||''),window_name:String(t.window_name||''),url:String(t.url||''),function_name:String(a.function_name||''),line_number:Number(a.line_number||0),column_number:Number(a.column_number||0),allocated_bytes:Number(a.allocated_bytes||0),call_stack:Array.isArray(a.call_stack)?a.call_stack:[]})))
+  const currentPids=new Set(rendererProcesses.map((p:any)=>p.pid))
+  for(const pid of rendererSessionBaselines.keys())if(!currentPids.has(pid))rendererSessionBaselines.delete(pid)
+  const rendererGrowth=Array.isArray(m.renderer_memory_growth)?m.renderer_memory_growth.map((p:any)=>{const pid=Number(p.pid||0),current=Number(p.private_bytes||0);if(!rendererSessionBaselines.has(pid))rendererSessionBaselines.set(pid,current);const initial=rendererSessionBaselines.get(pid)??current;return {...p,pid,private_bytes:current,initial_private_bytes:initial,growth_since_start_bytes:current-initial,net_growth_bytes:Number(p.net_growth_bytes||0),delta_bytes:Number(p.delta_bytes||0),sustained:Boolean(p.sustained)}}):[]
+  const pageMemory:PageMemory[]=taskTraces.map((t:any)=>({renderer_pid:Number(t.renderer_pid||0),target_id:String(t.target_id||''),window_name:String(t.window_name||''),url:String(t.url||''),mapping_status:String(t.mapping_status||'unmapped'),captured_at:String(t.captured_at||''),js_heap_used_bytes:Number(t.js_heap_used_bytes||0),dom_documents:Number(t.dom_documents||0),dom_nodes:Number(t.dom_nodes||0),dom_event_listeners:Number(t.dom_event_listeners||0),instrumentation_ready:Boolean(t.instrumentation_ready),error:String(t.error||'')}))
+  const allocationActivity:AllocationActivity[]=taskTraces.flatMap((t:any)=>(t.allocation_sites||[]).map((a:any)=>({renderer_pid:Number(t.renderer_pid),target_id:String(t.target_id||''),window_name:String(t.window_name||''),url:String(t.url||''),function_name:String(a.function_name||''),line_number:Number(a.line_number||0),column_number:Number(a.column_number||0),allocated_bytes:Number(a.allocated_bytes||0),call_stack:Array.isArray(a.call_stack)?a.call_stack:[]})))
   return {at:new Date().toISOString(),allocationActivity,pageMemory,taskTraces,pageAttributions,rendererProcesses,rendererGrowth,automaticTaskActivity:[],growthTaskCandidates:[],componentActivity:[],resourceActivity:[]}
 }
 function cleanLabel(value:string){return value.replace(/\s+/g,' ').trim().slice(0,100)}
@@ -153,35 +156,35 @@ async function performSample(){
       const componentActivity:ComponentActivity[]=[]
       const resourceActivity:ResourceActivity[]=[]
       for(const trace of current.taskTraces){
-        if(!trace.renderer_pid||trace.mapping_status!=='exact-frame')continue
+        if(!trace.target_id)continue
         for(const task of trace.automatic_tasks||[]){
-          const key=[trace.renderer_pid,trace.target_id,task.kind,task.name,task.schedule_stack].join('|')
+          const key=[trace.target_id,task.kind,task.name,task.schedule_stack].join('|')
           const previous=previousTaskCounts.get(key)
           const count=Number(task.count||0),created=Number(task.created_count||0),cleared=Number(task.cleared_count||0)
           const countDelta=previous?Math.max(0,count-previous.count):0
           const createdDelta=previous?Math.max(0,created-previous.created):0
           const clearedDelta=previous?Math.max(0,cleared-previous.cleared):0
           previousTaskCounts.set(key,{count,created,cleared})
-          if(countDelta>0||createdDelta>0||clearedDelta>0)activity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,kind:task.kind,name:task.name,count_delta:countDelta,created_delta:createdDelta,cleared_delta:clearedDelta,active_count:task.active_count,created_count:task.created_count,cleared_count:task.cleared_count,schedule_stack:task.schedule_stack})
+          if(countDelta>0||createdDelta>0||clearedDelta>0)activity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,mapping_status:trace.mapping_status,kind:task.kind,name:task.name,count_delta:countDelta,created_delta:createdDelta,cleared_delta:clearedDelta,active_count:task.active_count,created_count:task.created_count,cleared_count:task.cleared_count,schedule_stack:task.schedule_stack})
         }
         for(const resource of trace.resource_lifetimes||[]){
-          const key=[trace.renderer_pid,trace.target_id,resource.kind,resource.name,resource.source_stack].join('|')
+          const key=[trace.target_id,resource.kind,resource.name,resource.source_stack].join('|')
           const previous=previousResourceCounts.get(key)
           const created=Number(resource.created_count||0),released=Number(resource.released_count||0),active=Number(resource.active_count||0)
           const createdDelta=previous?Math.max(0,created-previous.created):0
           const releasedDelta=previous?Math.max(0,released-previous.released):0
           const activeDelta=previous?active-previous.active:active
           previousResourceCounts.set(key,{created,released,active})
-          if(createdDelta>0||releasedDelta>0||activeDelta!==0)resourceActivity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,kind:resource.kind,name:resource.name,source_stack:resource.source_stack,created_delta:createdDelta,released_delta:releasedDelta,active_count:Number(resource.active_count||0)})
+          if(createdDelta>0||releasedDelta>0||activeDelta!==0)resourceActivity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,mapping_status:trace.mapping_status,kind:resource.kind,name:resource.name,source_stack:resource.source_stack,created_delta:createdDelta,released_delta:releasedDelta,active_count:Number(resource.active_count||0)})
         }
         for(const component of trace.component_lifetimes||[]){
-          const key=[trace.renderer_pid,trace.target_id,component.instance_id].join('|')
+          const key=[trace.target_id,component.instance_id].join('|')
           const previous=previousComponentCounts.get(key)
           const mounted=Number(component.mounted||0),unmounted=Number(component.unmounted||0)
           const mountedDelta=previous?Math.max(0,mounted-previous.mounted):0
           const unmountedDelta=previous?Math.max(0,unmounted-previous.unmounted):0
           previousComponentCounts.set(key,{mounted,unmounted})
-          if(mountedDelta>0||unmountedDelta>0)componentActivity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,instance_id:component.instance_id,name:component.name,file:component.file,mounted_delta:mountedDelta,unmounted_delta:unmountedDelta,active:component.active})
+          if(mountedDelta>0||unmountedDelta>0)componentActivity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,mapping_status:trace.mapping_status,instance_id:component.instance_id,name:component.name,file:component.file,mounted_delta:mountedDelta,unmounted_delta:unmountedDelta,active:component.active})
         }
       }
       current.automaticTaskActivity=activity
@@ -255,7 +258,7 @@ function install(){
 async function start(){
   if(state.running)return
   state.operations=[];state.samples=[];state.aggregates=[];state.error='';previousTaskCounts.clear();previousComponentCounts.clear();previousResourceCounts.clear();state.mixedWindows=0;state.droppedOperationCount=0;state.droppedPendingActionCount=0;state.droppedSampleCount=0
-  pendingActions.length=0;pendingActionDropsSinceSample=0;nextID=1;lastMetrics=undefined;lastTaskTraceSignature=''
+  pendingActions.length=0;pendingActionDropsSinceSample=0;nextID=1;lastMetrics=undefined;lastTaskTraceSignature='';rendererSessionBaselines.clear()
   state.startedAt=new Date().toISOString();state.endedAt='';state.elapsedMs=0
   startedMonotonic=performance.now();state.running=true
   try{lastMetrics=await readMetrics()}catch(e){state.error=e instanceof Error?e.message:String(e)}

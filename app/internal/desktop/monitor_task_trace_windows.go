@@ -353,16 +353,22 @@ func walkWebView2AllocationNode(node map[string]any,tr *WebView2TaskTrace,parent
 // collectWebView2AutomaticTasks samples timer/observer callback counters every
 // five seconds without running CPU or allocation profilers. This gives the
 // operation trace the same time resolution as per-Renderer Private Bytes.
-func (s *MonitorService) shouldSampleWebView2Allocations(targetID string, rendererPID uint32, now time.Time) bool {
+func (s *MonitorService) shouldSampleWebView2Allocations(targetID string, rendererPID uint32, pageGrowthCandidate bool, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	growth, ok := s.rendererMemoryGrowth[rendererPID]
-	if !ok || !growth.Sustained { return false }
+	if (!ok || !growth.Sustained) && !pageGrowthCandidate { return false }
 	if s.webView2AllocationSampleAt == nil { s.webView2AllocationSampleAt = make(map[string]time.Time) }
-	key := fmt.Sprintf("%d|%s", rendererPID, targetID)
+	key := targetID
 	if last := s.webView2AllocationSampleAt[key]; !last.IsZero() && now.Sub(last) < 30*time.Second { return false }
 	s.webView2AllocationSampleAt[key] = now
 	return true
+}
+
+func addTraceError(trace *WebView2TaskTrace, message string) {
+	if trace == nil || message == "" { return }
+	if trace.Error != "" { trace.Error += "; " }
+	trace.Error += message
 }
 
 func (s *MonitorService) collectWebView2AutomaticTasks() {
@@ -371,7 +377,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 	attrs := append([]WebView2PageAttribution(nil), s.webView2PageAttributions...)
 	existing := append([]WebView2TaskTrace(nil), s.webView2TaskTraces...)
 	s.mu.Unlock()
-	if port <= 0 || !s.acquireWebView2Capture(port, 500*time.Millisecond) {
+	if port <= 0 || !s.acquireWebView2Capture(port, 3*time.Second) {
 		return
 	}
 	defer s.releaseWebView2Capture()
@@ -396,23 +402,28 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 	for _, target := range targets {
 		if target.Type != "page" || target.WebSocketDebuggerURL == "" || strings.Contains(target.URL, "#/memory-trace") { continue }
 		attr, ok := byTarget[target.ID]
-		if !ok || attr.WindowName == "" || attr.WindowName == "unknown" { continue }
+		if !ok { attr = WebView2PageAttribution{TargetID: target.ID, Title: target.Title, URL: target.URL, WindowName: classifyWebView2Window(target.Title, target.URL), MappingStatus: "unmapped", MappingDiagnostics: WebView2FrameMappingDiagnostics{Stage: "waiting_for_frame_pid_mapping", Error: "页面数据已采集，但尚未获得 Chromium Frame → Renderer PID 映射"}} }
+		if attr.WindowName == "" || attr.WindowName == "unknown" { attr.WindowName = classifyWebView2Window(target.Title, target.URL) }
+		if attr.WindowName == "" || attr.WindowName == "unknown" { attr.WindowName = "unclassified-webview" }
 		u, parseErr := url.Parse(target.WebSocketDebuggerURL)
 		if parseErr != nil { continue }
 		u.Host = fmt.Sprintf("127.0.0.1:%d", port)
 		headers := http.Header{}
 		headers.Set("Origin", "http://localhost")
 		conn, _, dialErr := (&websocket.Dialer{HandshakeTimeout: time.Second}).DialContext(ctx, u.String(), headers)
-		if dialErr != nil { continue }
+		if dialErr != nil {
+			tr := WebView2TaskTrace{CapturedAt: time.Now(), TargetID: target.ID, Title: target.Title, URL: target.URL, WindowName: attr.WindowName, RendererPID: attr.RendererPID, ProcessType: attr.ProcessType, MappingStatus: attr.MappingStatus, Error: "连接页面 DevTools 失败: " + dialErr.Error(), AutomaticTasks: []WebView2AutomaticTask{}, ComponentLifetimes: []WebView2ComponentLifetime{}, ResourceLifetimes: []WebView2ResourceLifetime{}, AllocationSites: []WebView2AllocationSite{}}
+			results = append(results, tr); continue
+		}
 		conn.SetReadLimit(2 << 20)
 		heapRaw, heapErr := sendDevToolsCommand(conn, 1, "Runtime.getHeapUsage", map[string]any{})
 		domRaw, domErr := sendDevToolsCommand(conn, 2, "Memory.getDOMCounters", map[string]any{})
 		raw, evalErr := sendDevToolsCommand(conn, 3, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
-		if evalErr != nil { _ = conn.Close(); continue }
+		if evalErr != nil { addTraceError(&tr, "自动任务埋点读取失败: " + evalErr.Error()); _ = conn.Close(); results = append(results, tr); continue }
 		var root map[string]any
-		if json.Unmarshal(raw, &root) != nil { _ = conn.Close(); continue }
+		if json.Unmarshal(raw, &root) != nil { addTraceError(&tr, "自动任务埋点返回值解析失败"); _ = conn.Close(); results = append(results, tr); continue }
 		remote, _ := root["result"].(map[string]any)
-		if exception, ok := remote["exceptionDetails"]; ok && exception != nil { _ = conn.Close(); continue }
+		if exception, ok := remote["exceptionDetails"]; ok && exception != nil { addTraceError(&tr, fmt.Sprintf("自动任务埋点执行异常: %v", exception)); _ = conn.Close(); results = append(results, tr); continue }
 		value, _ := remote["value"].(map[string]any)
 		tr, hasPrevious := byExisting[target.ID]
 		if !hasPrevious {
@@ -422,20 +433,22 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		tr.Title, tr.URL, tr.WindowName = target.Title, target.URL, attr.WindowName
 		tr.RendererPID, tr.ProcessType, tr.MappingStatus = attr.RendererPID, attr.ProcessType, attr.MappingStatus
 		tr.Error = ""
+		if attr.MappingStatus != "exact-frame" && attr.MappingDiagnostics.Error != "" { tr.Error = "Renderer PID 映射待解决: " + attr.MappingDiagnostics.Error }
 		version, versionOK := value["version"].(float64)
 		tr.InstrumentationReady = versionOK && int(version) == 5
 		if !tr.InstrumentationReady { tr.Error = "页面自动操作埋点未就绪或版本不匹配（要求 version=5）" }
 		tr.AllocationSites = make([]WebView2AllocationSite, 0)
 		tr.AllocationSampleCount, tr.AllocationTotalBytes = 0, 0
 		tr.AllocationSamplingActive, tr.AllocationSamplingCaptured = false, false
+		pageGrowthCandidate := false
 		if heapErr == nil {
 			var heap struct { UsedSize uint64 `json:"usedSize"` }
-			if json.Unmarshal(heapRaw, &heap) == nil { tr.JSHeapUsedBytes = heap.UsedSize }
-		}
+			if json.Unmarshal(heapRaw, &heap) == nil { tr.JSHeapUsedBytes = heap.UsedSize; if heap.UsedSize > 0 && s.observeWebView2HeapGrowth(target.ID, heap.UsedSize) { pageGrowthCandidate = true } } else { addTraceError(&tr, "JS Heap 返回值解析失败") }
+		} else { addTraceError(&tr, "JS Heap 读取失败: " + heapErr.Error()) }
 		if domErr == nil {
 			var dom struct { Documents int `json:"documents"`; Nodes int `json:"nodes"`; JSEventListeners int `json:"jsEventListeners"` }
-			if json.Unmarshal(domRaw, &dom) == nil { tr.DOMDocuments, tr.DOMNodes, tr.DOMEventListeners = dom.Documents, dom.Nodes, dom.JSEventListeners }
-		}
+			if json.Unmarshal(domRaw, &dom) == nil { tr.DOMDocuments, tr.DOMNodes, tr.DOMEventListeners = dom.Documents, dom.Nodes, dom.JSEventListeners; if s.observeWebView2DOMGrowth(target.ID, uint64(max(0, dom.Nodes)), uint64(max(0, dom.JSEventListeners))) { pageGrowthCandidate = true } } else { addTraceError(&tr, "DOM 计数返回值解析失败") }
+		} else { addTraceError(&tr, "DOM 计数读取失败: " + domErr.Error()) }
 		tr.AutomaticTasks = make([]WebView2AutomaticTask, 0)
 		tr.ResourceLifetimes = make([]WebView2ResourceLifetime, 0)
 		if values, ok := value["tasks"].([]any); ok {
@@ -460,7 +473,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 				if json.Unmarshal(data, &resource) == nil { tr.ResourceLifetimes = append(tr.ResourceLifetimes, resource) }
 			}
 		}
-		if tr.InstrumentationReady && s.shouldSampleWebView2Allocations(target.ID, attr.RendererPID, time.Now()) {
+		if tr.InstrumentationReady && s.shouldSampleWebView2Allocations(target.ID, attr.RendererPID, pageGrowthCandidate, time.Now()) {
 			tr.AllocationSamplingActive = true
 			if _, sampleErr := sendDevToolsCommand(conn, 4, "HeapProfiler.enable", map[string]any{}); sampleErr == nil {
 				if _, sampleErr = sendDevToolsCommand(conn, 5, "HeapProfiler.startSampling", map[string]any{"samplingInterval": 32768}); sampleErr == nil {

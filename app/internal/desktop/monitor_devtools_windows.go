@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"path/filepath"
 	"time"
@@ -503,10 +504,20 @@ func (s *MonitorService) refreshWebView2PageAttributions() {
 	}
 	s.mu.Lock(); if s.devToolsPort == port { s.webView2PageAttributions = items }; s.mu.Unlock()
 }
-func intNumber(v any)int{if n,ok:=v.(float64);ok{return int(n)};return 0}
+func intNumber(v any) int {
+	switch n := v.(type) {
+	case float64: return int(n)
+	case int: return n
+	case int64: return int(n)
+	case uint64: return int(n)
+	case json.Number: parsed, _ := n.Int64(); return int(parsed)
+	case string: parsed, _ := strconv.Atoi(n); return parsed
+	default: return 0
+	}
+}
 func classifyWebView2Window(title,rawURL string)string{
  u,_:=url.Parse(rawURL);hash:=strings.ToLower(u.Fragment);lower:=strings.ToLower(rawURL)
- switch{case strings.Contains(hash,"/danmaku/overlay"):return "danmaku-overlay";case strings.Contains(hash,"/music/lyrics-overlay"):return "music-lyrics-overlay";case strings.Contains(hash,"/scene/"):return "scene-window";case strings.Contains(u.Hostname(),"bilibili.com"):return "bilibili-webview-player";case strings.Contains(hash,"/simulator/"):return "simulator";case title=="My-LiveHub"&&(u.Hostname()=="localhost"||u.Hostname()=="127.0.0.1"||u.Hostname()=="wails.localhost"||strings.HasPrefix(lower,"file:")):return "main-window";default:return "unknown"}
+ switch{case strings.Contains(hash,"/danmaku/overlay"):return "danmaku-overlay";case strings.Contains(hash,"/music/lyrics-overlay"):return "music-lyrics-overlay";case strings.Contains(hash,"/scene/"):return "scene-window";case strings.Contains(u.Hostname(),"bilibili.com"):return "bilibili-webview-player";case strings.Contains(hash,"/simulator/"):return "simulator";case u.Hostname()=="localhost"||u.Hostname()=="127.0.0.1"||u.Hostname()=="wails.localhost"||strings.HasPrefix(lower,"file:"):return "main-window";default:return "unknown"}
 }
 func(s *MonitorService)webView2TraceProcessTypes(ctx context.Context,port int)map[uint32]string{
  out:=make(map[uint32]string);_,conn,err:=s.openWebView2BrowserCDP(ctx,port);if err!=nil{return out};defer conn.Close();raw,err:=sendDevToolsCommand(conn,1,"SystemInfo.getProcessInfo",map[string]any{});if err!=nil{return out}
@@ -518,7 +529,7 @@ func(s *MonitorService)webView2TraceProcessTypes(ctx context.Context,port int)ma
 // and silently leave every WebView window unmapped.
 func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port int) (map[string]uint32, WebView2FrameMappingDiagnostics) {
 	out := make(map[string]uint32)
-	diag := WebView2FrameMappingDiagnostics{CapturedAt: time.Now(), Categories: "metadata,devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame", Stage: "browser_cdp_connect"}
+	diag := WebView2FrameMappingDiagnostics{CapturedAt: time.Now(), Categories: "toplevel,metadata,devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame", Stage: "browser_cdp_connect"}
 	_, conn, err := s.openWebView2BrowserCDP(ctx, port)
 	if err != nil { diag.Error = err.Error(); return out, diag }
 	defer conn.Close()
@@ -530,7 +541,7 @@ func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port i
 	diag.Started = true
 	diag.Stage = "metadata_wait"
 	select {
-	case <-time.After(750 * time.Millisecond):
+	case <-time.After(1500 * time.Millisecond):
 	case <-ctx.Done():
 		diag.Error = "context cancelled while waiting for tracing metadata: " + ctx.Err().Error()
 		_ = conn.Close(); return out, diag
@@ -602,7 +613,13 @@ func parseWebView2FrameProcessEvents(events []json.RawMessage, diag *WebView2Fra
 		for _, entry := range frameEntries {
 			frame, _ := entry.(map[string]any)
 			frameID, _ := frame["frame"].(string)
+			if frameID == "" { frameID, _ = frame["frameId"].(string) }
+			if frameID == "" { frameID, _ = frame["frame_id"].(string) }
+			if nested, ok := frame["frame"].(map[string]any); ok && frameID == "" { frameID, _ = nested["id"].(string) }
 			pid := uint32(intNumber(frame["processId"]))
+			if pid == 0 { pid = uint32(intNumber(frame["process_id"])) }
+			if pid == 0 { pid = uint32(intNumber(frame["rendererProcessId"])) }
+			if process, ok := frame["process"].(map[string]any); ok && pid == 0 { pid = uint32(intNumber(process["id"])) }
 			if frameID != "" && pid > 0 { out[frameID] = pid }
 		}
 	}
