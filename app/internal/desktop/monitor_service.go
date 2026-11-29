@@ -143,6 +143,7 @@ type WebView2TaskTrace struct {
  RendererPID uint32 `json:"renderer_pid"`
  ProcessType string `json:"process_type"`
  MappingStatus string `json:"mapping_status"`
+ InstrumentationReady bool `json:"instrumentation_ready"`
  CPUProfileActive bool `json:"cpu_profile_active"`
  CPUProfileCaptured bool `json:"cpu_profile_captured"`
  CPUProfileDurationMS float64 `json:"cpu_profile_duration_ms"`

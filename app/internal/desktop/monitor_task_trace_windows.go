@@ -359,8 +359,9 @@ func (s *MonitorService) shouldSampleWebView2Allocations(targetID string, render
 	growth, ok := s.rendererMemoryGrowth[rendererPID]
 	if !ok || !growth.Sustained { return false }
 	if s.webView2AllocationSampleAt == nil { s.webView2AllocationSampleAt = make(map[string]time.Time) }
-	if last := s.webView2AllocationSampleAt[targetID]; !last.IsZero() && now.Sub(last) < 30*time.Second { return false }
-	s.webView2AllocationSampleAt[targetID] = now
+	key := fmt.Sprintf("%d|%s", rendererPID, targetID)
+	if last := s.webView2AllocationSampleAt[key]; !last.IsZero() && now.Sub(last) < 30*time.Second { return false }
+	s.webView2AllocationSampleAt[key] = now
 	return true
 }
 
@@ -409,9 +410,9 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		raw, evalErr := sendDevToolsCommand(conn, 3, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
 		if evalErr != nil { _ = conn.Close(); continue }
 		var root map[string]any
-		if json.Unmarshal(raw, &root) != nil { continue }
+		if json.Unmarshal(raw, &root) != nil { _ = conn.Close(); continue }
 		remote, _ := root["result"].(map[string]any)
-		if exception, ok := remote["exceptionDetails"]; ok && exception != nil { continue }
+		if exception, ok := remote["exceptionDetails"]; ok && exception != nil { _ = conn.Close(); continue }
 		value, _ := remote["value"].(map[string]any)
 		tr, hasPrevious := byExisting[target.ID]
 		if !hasPrevious {

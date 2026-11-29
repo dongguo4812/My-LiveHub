@@ -16,7 +16,7 @@ const candidateRows=computed(()=> (latest.value?.growthTaskCandidates||[]).flatM
 const componentRows=computed(()=>(latest.value?.componentActivity||[]).map(c=>({...c,row_key:c.renderer_pid+':'+c.instance_id})))
 const resourceRows=computed(()=>(latest.value?.resourceActivity||[]).map(r=>({...r,row_key:[r.renderer_pid,r.kind,r.name,r.source_stack].join('|')})))
 const pageMemoryRows=computed(()=>(latest.value?.pageMemory||[]).map(p=>({...p,row_key:p.renderer_pid+':'+p.target_id})))
-const allocationRows=computed(()=>(latest.value?.allocationActivity||[]).map((a,i)=>({...a,row_key:[a.renderer_pid,a.function_name,a.url,a.line_number,i].join('|')})))
+const allocationRows=computed(()=>(latest.value?.allocationActivity||[]).map((a,i)=>({...a,call_stack_text:(a.call_stack||[]).map(f=>`${f.function_name||'(anonymous)'} (${f.url||''}:${f.line_number||0}:${f.column_number||0})`).join('\n'),row_key:[a.renderer_pid,a.function_name,a.url,a.line_number,i].join('|')})))
 const events=computed(()=>[...traceState.operations].reverse().slice(0,50))
 onMounted(()=>timer=setInterval(()=>tick.value++,1000))
 onUnmounted(()=>{if(timer)clearInterval(timer)})
@@ -60,6 +60,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column label="连续增长时长" width="125"><template #default="{row}">{{row.duration_seconds.toFixed(0)}} 秒</template></el-table-column>
       <el-table-column label="连续正增长次数" width="130"><template #default="{row}">{{row.positive_delta_streak}}</template></el-table-column>
       <el-table-column label="判定" width="120"><template #default="{row}"><el-tag :type="row.sustained?'danger':'info'">{{row.sustained?'持续增长':'未达到阈值'}}</el-tag></template></el-table-column>
+      <el-table-column prop="error" label="埋点诊断" min-width="220" show-overflow-tooltip/>
       <el-table-column prop="url" label="页面 URL" min-width="240" show-overflow-tooltip/>
     </el-table>
     <el-empty v-if="!rendererRows.length" description="等待 Windows Renderer Private Bytes 采样"/>
@@ -108,7 +109,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column label="分配量" width="120"><template #default="{row}">{{bytes(row.allocated_bytes)}}</template></el-table-column>
       <el-table-column prop="url" label="源码 URL" min-width="240" show-overflow-tooltip/>
       <el-table-column label="行 / 列" width="100"><template #default="{row}">{{row.line_number}} / {{row.column_number}}</template></el-table-column>
-      <el-table-column prop="call_stack" label="调用栈" min-width="360" show-overflow-tooltip/>
+      <el-table-column prop="call_stack_text" label="调用栈" min-width="360" show-overflow-tooltip/>
     </el-table>
     <el-empty v-if="!allocationRows.length" description="Renderer 达到持续增长阈值后才启动短时 V8 分配采样"/>
     <p class="hint">分配采样每 30 秒进行一次短采样，只在持续增长 Renderer 上启用；它定位 JS 分配热点，不等同于证明对象泄漏或原生内存来源。</p>
