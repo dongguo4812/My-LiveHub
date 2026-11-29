@@ -443,12 +443,22 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		heapRaw, heapErr := sendDevToolsCommand(conn, 1, "Runtime.getHeapUsage", map[string]any{})
 		domRaw, domErr := sendDevToolsCommand(conn, 2, "Memory.getDOMCounters", map[string]any{})
 		raw, evalErr := sendDevToolsCommand(conn, 3, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
-		if evalErr != nil { addTraceError(&tr, "自动任务埋点读取失败: " + evalErr.Error()); _ = conn.Close(); results = append(results, tr); continue }
-		var root map[string]any
-		if json.Unmarshal(raw, &root) != nil { addTraceError(&tr, "自动任务埋点返回值解析失败"); _ = conn.Close(); results = append(results, tr); continue }
-		remote, _ := root["result"].(map[string]any)
-		if exception, ok := remote["exceptionDetails"]; ok && exception != nil { addTraceError(&tr, fmt.Sprintf("自动任务埋点执行异常: %v", exception)); _ = conn.Close(); results = append(results, tr); continue }
-		value, _ := remote["value"].(map[string]any)
+		value := map[string]any{}
+		if evalErr != nil {
+			addTraceError(&tr, "自动任务埋点读取失败: " + evalErr.Error())
+		} else {
+			var root map[string]any
+			if json.Unmarshal(raw, &root) != nil {
+				addTraceError(&tr, "自动任务埋点返回值解析失败")
+			} else {
+				remote, _ := root["result"].(map[string]any)
+				if exception, ok := remote["exceptionDetails"]; ok && exception != nil {
+					addTraceError(&tr, fmt.Sprintf("自动任务埋点执行异常: %v", exception))
+				} else if snapshot, ok := remote["value"].(map[string]any); ok {
+					value = snapshot
+				}
+			}
+		}
 		version, versionOK := value["version"].(float64)
 		tr.InstrumentationReady = versionOK && int(version) == 5
 		if !tr.InstrumentationReady { addTraceError(&tr, "页面自动操作埋点未就绪或版本不匹配（要求 version=5）") }
