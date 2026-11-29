@@ -113,11 +113,13 @@ type WebView2AutomaticTask struct {
  ActiveCount uint64 `json:"active_count"`
 }
 type WebView2ComponentLifetime struct {
+ InstanceID string `json:"instance_id"`
  Name string `json:"name"`
  File string `json:"file"`
  Mounted uint64 `json:"mounted"`
  Unmounted uint64 `json:"unmounted"`
  Active int64 `json:"active"`
+ CreatedAt int64 `json:"created_at"`
  LastAt int64 `json:"last_at"`
 }
 type WebView2TaskTrace struct {
