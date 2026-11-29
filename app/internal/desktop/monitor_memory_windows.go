@@ -94,24 +94,13 @@ func readProcessMemorySnapshot() (ProcessMemorySnapshot, error) {
 		result.WebView2WorkingSetBytes += memory.WorkingSetBytes
 		result.WebView2PrivateBytes += memory.PrivateBytes
 		commandLine, commandLineErr := readPIDProcessCommandLine(process.ProcessID)
-		processType := classifyWebView2Process(commandLine)
 		if commandLineErr != nil {
 			result.WebView2UnclassifiedProcessCount++
-			processType = "unclassified"
 		} else if isWebView2RendererCommandLine(commandLine) {
 			result.WebView2RendererCount++
 			result.WebView2RendererWorkingSetBytes += memory.WorkingSetBytes
 			result.WebView2RendererPrivateBytes += memory.PrivateBytes
 		}
-		result.WebView2Processes = append(result.WebView2Processes, WebView2ProcessSnapshot{
-			PID: process.ProcessID,
-			ParentPID: process.ParentProcessID,
-			Executable: windows.UTF16ToString(process.ExeFile[:]),
-			ProcessType: processType,
-			WorkingSetBytes: memory.WorkingSetBytes,
-			PrivateBytes: memory.PrivateBytes,
-			CommandLine: commandLine,
-		})
 	}
 	return result, nil
 }
@@ -214,24 +203,4 @@ func readPIDProcessCommandLine(pid uint32) (string, error) {
 	}
 	units := unsafe.Slice((*uint16)(unsafe.Pointer(value.Buffer)), int(value.Length/2))
 	return windows.UTF16ToString(units), nil
-}
-
-func classifyWebView2Process(commandLine string) string {
-	value := strings.ToLower(commandLine)
-	switch {
-	case strings.Contains(value, "--type=renderer"):
-		return "renderer"
-	case strings.Contains(value, "--type=gpu-process"):
-		return "gpu-process"
-	case strings.Contains(value, "--type=utility"):
-		return "utility"
-	case strings.Contains(value, "--type=crashpad-handler"):
-		return "crashpad-handler"
-	case strings.Contains(value, "--type=broker"):
-		return "broker"
-	case strings.TrimSpace(value) == "":
-		return "unknown"
-	default:
-		return "browser-or-other"
-	}
 }

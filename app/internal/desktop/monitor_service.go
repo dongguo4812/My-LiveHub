@@ -18,16 +18,6 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
-type WebView2ProcessSnapshot struct {
-	PID uint32 `json:"pid"`
-	ParentPID uint32 `json:"parent_pid"`
-	Executable string `json:"executable"`
-	ProcessType string `json:"process_type"`
-	WorkingSetBytes uint64 `json:"working_set_bytes"`
-	PrivateBytes uint64 `json:"private_bytes"`
-	CommandLine string `json:"command_line,omitempty"`
-}
-
 type ProcessMemorySnapshot struct {
 	ProcessID uint32
 	ProcessWorkingSetBytes uint64
@@ -39,127 +29,7 @@ type ProcessMemorySnapshot struct {
 	WebView2RendererWorkingSetBytes uint64
 	WebView2RendererPrivateBytes uint64
 	WebView2UnclassifiedProcessCount int
-	WebView2Processes []WebView2ProcessSnapshot
 }
-
-type WebView2FrameMappingDiagnostics struct {
- CapturedAt time.Time `json:"captured_at"`
- Categories string `json:"enabled_categories"`
- Stage string `json:"stage"`
- Started bool `json:"tracing_started"`
- EndAcknowledged bool `json:"tracing_end_acknowledged"`
- TraceComplete bool `json:"trace_complete"`
- EventCount int `json:"trace_event_count"`
- EventNames []string `json:"trace_event_names"`
- MetadataEventCount int `json:"metadata_event_count"`
- ProcessReadyEventCount int `json:"process_ready_event_count"`
- FrameCommittedEventCount int `json:"frame_committed_event_count"`
- TimelineFrameEventCount int `json:"timeline_frame_event_count"`
- MappedFrameCount int `json:"mapped_frame_count"`
- MalformedEventCount int `json:"malformed_event_count"`
- MetadataEvents []string `json:"raw_metadata_events,omitempty"`
- RawMappingEvents []string `json:"raw_mapping_events,omitempty"`
- Error string `json:"diagnostic_error,omitempty"`
-}
-
-type WebView2PageAttribution struct {
- CapturedAt time.Time `json:"captured_at"`
- TargetID string `json:"target_id"`
- Title string `json:"title"`
- URL string `json:"url"`
- FrameID string `json:"frame_id"`
- WindowName string `json:"window_name"`
- RendererPID uint32 `json:"renderer_pid"`
- ProcessType string `json:"process_type"`
- MappingStatus string `json:"mapping_status"`
- MappingDiagnostics WebView2FrameMappingDiagnostics `json:"mapping_diagnostics"`
- Error string `json:"error,omitempty"`
-}
-type WebView2CallFrame struct {
- FunctionName string `json:"function_name"`
- URL string `json:"url"`
- LineNumber int `json:"line_number"`
- ColumnNumber int `json:"column_number"`
-}
-type WebView2TaskFrame struct {
- FunctionName string `json:"function_name"`
- URL string `json:"url"`
- LineNumber int `json:"line_number"`
- ColumnNumber int `json:"column_number"`
- SelfTimeMS float64 `json:"self_time_ms"`
- Samples int `json:"samples"`
- CallStack []WebView2CallFrame `json:"call_stack"`
-}
-type WebView2AllocationSite struct {
- FunctionName string `json:"function_name"`
- URL string `json:"url"`
- LineNumber int `json:"line_number"`
- ColumnNumber int `json:"column_number"`
- AllocatedBytes uint64 `json:"allocated_bytes"`
- CallStack []WebView2CallFrame `json:"call_stack"`
-}
-type WebView2AutomaticTask struct {
- Kind string `json:"kind"`
- Name string `json:"name"`
- Count uint64 `json:"count"`
- TotalDurationMS float64 `json:"total_duration_ms"`
- MaxDurationMS float64 `json:"max_duration_ms"`
- LastAt float64 `json:"last_at"`
- ScheduleStack string `json:"schedule_stack"`
- CreatedCount uint64 `json:"created_count"`
- ClearedCount uint64 `json:"cleared_count"`
- ActiveCount uint64 `json:"active_count"`
-}
-type WebView2ComponentLifetime struct {
- InstanceID string `json:"instance_id"`
- Name string `json:"name"`
- File string `json:"file"`
- Mounted uint64 `json:"mounted"`
- Unmounted uint64 `json:"unmounted"`
- Active int64 `json:"active"`
- CreatedAt int64 `json:"created_at"`
- LastAt int64 `json:"last_at"`
-}
-type WebView2ResourceLifetime struct {
- Kind string `json:"kind"`
- Name string `json:"name"`
- SourceStack string `json:"source_stack"`
- CreatedCount uint64 `json:"created_count"`
- ReleasedCount uint64 `json:"released_count"`
- ActiveCount uint64 `json:"active_count"`
- CreatedAt int64 `json:"created_at"`
- LastAt int64 `json:"last_at"`
-}
-type WebView2TaskTrace struct {
- JSHeapUsedBytes uint64 `json:"js_heap_used_bytes"`
- DOMDocuments int `json:"dom_documents"`
- DOMNodes int `json:"dom_nodes"`
- DOMEventListeners int `json:"dom_event_listeners"`
- HeapSnapshotTriggered bool `json:"heap_snapshot_triggered"`
- CapturedAt time.Time `json:"captured_at"`
- TargetID string `json:"target_id"`
- Title string `json:"title"`
- URL string `json:"url"`
- WindowName string `json:"window_name"`
- RendererPID uint32 `json:"renderer_pid"`
- ProcessType string `json:"process_type"`
- MappingStatus string `json:"mapping_status"`
- InstrumentationReady bool `json:"instrumentation_ready"`
- CPUProfileActive bool `json:"cpu_profile_active"`
- CPUProfileCaptured bool `json:"cpu_profile_captured"`
- CPUProfileDurationMS float64 `json:"cpu_profile_duration_ms"`
- TaskFrames []WebView2TaskFrame `json:"task_frames"`
- AllocationSamplingActive bool `json:"allocation_sampling_active"`
- AllocationSamplingCaptured bool `json:"allocation_sampling_captured"`
- AllocationSampleCount int `json:"allocation_sample_count"`
- AllocationTotalBytes uint64 `json:"allocation_total_bytes"`
- AllocationSites []WebView2AllocationSite `json:"allocation_sites"`
- AutomaticTasks []WebView2AutomaticTask `json:"automatic_tasks"`
- ComponentLifetimes []WebView2ComponentLifetime `json:"component_lifetimes"`
- ResourceLifetimes []WebView2ResourceLifetime `json:"resource_lifetimes"`
- Error string `json:"error,omitempty"`
-}
-
 
 type SystemMetricsSnapshot struct {
 	ProcessID uint32 `json:"process_id"`
@@ -178,10 +48,6 @@ type SystemMetricsSnapshot struct {
 	WebView2RendererPrivateBytes uint64 `json:"webview2_renderer_private_bytes"`
 	WebView2RendererPrivatePeakBytes uint64 `json:"webview2_renderer_private_peak_bytes"`
 	WebView2UnclassifiedProcessCount int `json:"webview2_unclassified_process_count"`
-	WebView2Processes []WebView2ProcessSnapshot `json:"webview2_processes"`
- RendererMemoryGrowth []RendererMemoryGrowthSnapshot `json:"renderer_memory_growth"`
-	WebView2PageAttributions []WebView2PageAttribution `json:"webview2_page_attributions"`
-	WebView2TaskTraces []WebView2TaskTrace `json:"webview2_task_traces"`
 	MemoryBaselineReady bool `json:"memory_baseline_ready"`
 	ProcessWorkingSetDeltaBytes int64 `json:"process_working_set_delta_bytes"`
 	ProcessPrivateDeltaBytes int64 `json:"process_private_delta_bytes"`
@@ -223,43 +89,6 @@ type FrontendHeartbeatSnapshot struct {
 	Stale bool `json:"stale"`
 }
 
-type GoHeapGrowthState struct {
-	LastHeapAlloc uint64
-	BaselineBytes uint64
-	Samples int
-	GrowthStreak int
-	LastSnapshotAt time.Time
-}
-
-type WebView2DOMGrowthState struct {
-	LastNodes uint64
-	BaselineNodes uint64
-	LastListeners uint64
-	BaselineListeners uint64
-	Samples int
-	GrowthStreak int
-	LastSnapshotAt time.Time
-}
-
-type RendererMemoryGrowthState struct { LastPrivateBytes uint64; BaselineBytes uint64; InitialPrivateBytes uint64; Samples int; PositiveDeltaStreak int; FirstSampleAt time.Time; GrowthStartedAt time.Time; LastSampleAt time.Time; History []RendererMemorySample; Sustained bool }
-type RendererMemorySample struct { At time.Time `json:"at"`; PrivateBytes uint64 `json:"private_bytes"`; DeltaBytes int64 `json:"delta_bytes"` }
-type RendererMemoryGrowthSnapshot struct { PID uint32 `json:"pid"`; ParentPID uint32 `json:"parent_pid"`; PrivateBytes uint64 `json:"private_bytes"`; InitialPrivateBytes uint64 `json:"initial_private_bytes"`; GrowthSinceStartBytes int64 `json:"growth_since_start_bytes"`; BaselineBytes uint64 `json:"baseline_bytes"`; NetGrowthBytes int64 `json:"net_growth_bytes"`; DeltaBytes int64 `json:"delta_bytes"`; Samples int `json:"samples"`; PositiveDeltaStreak int `json:"positive_delta_streak"`; DurationSeconds float64 `json:"duration_seconds"`; FirstSampleAt time.Time `json:"first_sample_at"`; GrowthStartedAt time.Time `json:"growth_started_at,omitempty"`; Sustained bool `json:"sustained"`; History []RendererMemorySample `json:"history,omitempty"` }
-type WebView2NativeGrowthState struct {
-	LastPrivateBytes uint64
-	BaselineBytes uint64
-	Samples int
-	GrowthStreak int
-	LastSnapshotAt time.Time
-}
-
-type WebView2HeapGrowthState struct {
-	LastUsedBytes uint64
-	BaselineBytes uint64
-	Samples int
-	GrowthStreak int
-	LastSnapshotAt time.Time
-}
-
 type MonitorService struct {
 	startedAt time.Time
 	logDirs []string
@@ -290,19 +119,6 @@ type MonitorService struct {
 	memorySampleCount uint64
 	lastMemorySampleAt time.Time
 	memorySamplerStarted bool
-	devToolsPort int
-	devToolsCaptureActive bool
-	webView2AttributionStarted bool
-	webView2PageAttributions []WebView2PageAttribution
-	webView2TaskTraceStarted bool
-	webView2TaskTraces []WebView2TaskTrace
-	webView2AllocationSampleAt map[string]time.Time
-	webView2PageGrowthCandidateUntil map[string]time.Time
-	webView2HeapGrowth map[string]WebView2HeapGrowthState
-	rendererMemoryGrowth map[uint32]RendererMemoryGrowthState
- webView2NativeGrowth WebView2NativeGrowthState
-	webView2DOMGrowth map[string]WebView2DOMGrowthState
-	goHeapGrowth GoHeapGrowthState
 }
 
 func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorService {
@@ -517,7 +333,6 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 	collectedAt := time.Now()
 	systemTotal, systemIdle, processTotal, cpuErr := readCPUSnapshot()
 	processMemory, memoryErr := readProcessMemorySnapshot()
-	var rendererGrowth []RendererMemoryGrowthSnapshot
 	systemCPUPercent, processCPUPercent := 0.0, 0.0
 	if s != nil {
 		s.mu.Lock()
@@ -556,7 +371,6 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 			if processMemory.WebView2RendererWorkingSetBytes > s.webView2RendererWorkingSetPeak { s.webView2RendererWorkingSetPeak = processMemory.WebView2RendererWorkingSetBytes }
 			if processMemory.WebView2RendererPrivateBytes > s.webView2RendererPrivatePeak { s.webView2RendererPrivatePeak = processMemory.WebView2RendererPrivateBytes }
 			s.memorySampleCount++
-            rendererGrowth = s.observeRendererMemoryGrowth(processMemory.WebView2Processes, collectedAt)
 			if collectedAt.After(s.lastMemorySampleAt) { s.lastMemorySampleAt = collectedAt }
 		}
 		s.mu.Unlock()
@@ -585,14 +399,6 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 		metrics.WebView2RendererWorkingSetBytes = processMemory.WebView2RendererWorkingSetBytes
 		metrics.WebView2RendererPrivateBytes = processMemory.WebView2RendererPrivateBytes
 		metrics.WebView2UnclassifiedProcessCount = processMemory.WebView2UnclassifiedProcessCount
-		metrics.WebView2Processes = processMemory.WebView2Processes
-        metrics.RendererMemoryGrowth = rendererGrowth
-		if s != nil {
-			s.mu.Lock()
-			metrics.WebView2PageAttributions = append([]WebView2PageAttribution(nil), s.webView2PageAttributions...)
-			metrics.WebView2TaskTraces = append([]WebView2TaskTrace(nil), s.webView2TaskTraces...)
-			s.mu.Unlock()
-		}
 		if s != nil {
 			s.mu.Lock()
 			metrics.MemoryBaselineReady = s.memoryBaselineReady
