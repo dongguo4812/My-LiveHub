@@ -427,7 +427,7 @@ func TestMemoryInvestigationJSONPreservesRawMappingEvidence(t *testing.T) {
 	}
 	data, err := json.Marshal(record)
 	if err != nil { t.Fatalf("marshal raw mapping record: %v", err) }
-	for _, expected := range []string{'"pid":1234', '"group_id":"udf:abc"', '"main_frame_id":"9000"', '"webview_frame_id":"9001"', '"parent_webview_frame_id":"9000"', '"page_id":"page-1"', '"window_id":8', '"frame_id":"dom-1"'} {
+	for _, expected := range []string{`"pid":1234`, `"group_id":"udf:abc"`, `"main_frame_id":"9000"`, `"webview_frame_id":"9001"`, `"parent_webview_frame_id":"9000"`, `"page_id":"page-1"`, `"window_id":8`, `"frame_id":"dom-1"`} {
 		if !strings.Contains(string(data), expected) { t.Errorf("JSON omitted raw mapping evidence %s: %s", expected, data) }
 	}
 }
