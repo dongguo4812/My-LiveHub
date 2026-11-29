@@ -93,14 +93,14 @@ type SceneService struct {
 	mouthOpen float64
 }
 
-func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets http.Handler, musicProvider sceneMusicProvider, videoProvider sceneVideoProvider, live2dProvider sceneLive2DProvider) (*SceneService, error) {
+func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets http.Handler, musicProvider sceneMusicProvider, videoProvider sceneVideoProvider, live2dProvider sceneLive2DProvider, diagnosticsProvider sceneMemoryDiagnosticsProvider) (*SceneService, error) {
 	if manager == nil || events == nil || assets == nil {
 		return nil, errors.New("scene service requires config, event buffer and asset handler")
 	}
 	if _, err := config.LoadTyped[LayoutConfig](manager, layoutConfigName, validateLayoutConfig); err != nil {
 		return nil, fmt.Errorf("load layout configuration: %w", err)
 	}
-	service := &SceneService{manager: manager, events: events, music: musicProvider, video: videoProvider, live2d: live2dProvider}
+	service := &SceneService{manager: manager, events: events, music: musicProvider, video: videoProvider, live2d: live2dProvider, memoryDiagnostics: diagnosticsProvider}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/scenes/", service.handleScene)
 	mux.HandleFunc("/api/music", service.handleMusic)
