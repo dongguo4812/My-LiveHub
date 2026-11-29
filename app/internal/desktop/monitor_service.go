@@ -25,10 +25,6 @@ type ProcessMemorySnapshot struct {
 	WebView2ProcessCount int
 	WebView2WorkingSetBytes uint64
 	WebView2PrivateBytes uint64
-	WebView2RendererCount int
-	WebView2RendererWorkingSetBytes uint64
-	WebView2RendererPrivateBytes uint64
-	WebView2UnclassifiedProcessCount int
 }
 
 type SystemMetricsSnapshot struct {
@@ -42,19 +38,11 @@ type SystemMetricsSnapshot struct {
 	WebView2WorkingSetPeakBytes uint64 `json:"webview2_working_set_peak_bytes"`
 	WebView2PrivateBytes uint64 `json:"webview2_private_bytes"`
 	WebView2PrivatePeakBytes uint64 `json:"webview2_private_peak_bytes"`
-	WebView2RendererCount int `json:"webview2_renderer_count"`
-	WebView2RendererWorkingSetBytes uint64 `json:"webview2_renderer_working_set_bytes"`
-	WebView2RendererWorkingSetPeakBytes uint64 `json:"webview2_renderer_working_set_peak_bytes"`
-	WebView2RendererPrivateBytes uint64 `json:"webview2_renderer_private_bytes"`
-	WebView2RendererPrivatePeakBytes uint64 `json:"webview2_renderer_private_peak_bytes"`
-	WebView2UnclassifiedProcessCount int `json:"webview2_unclassified_process_count"`
 	MemoryBaselineReady bool `json:"memory_baseline_ready"`
 	ProcessWorkingSetDeltaBytes int64 `json:"process_working_set_delta_bytes"`
 	ProcessPrivateDeltaBytes int64 `json:"process_private_delta_bytes"`
 	WebView2WorkingSetDeltaBytes int64 `json:"webview2_working_set_delta_bytes"`
 	WebView2PrivateDeltaBytes int64 `json:"webview2_private_delta_bytes"`
-	WebView2RendererWorkingSetDeltaBytes int64 `json:"webview2_renderer_working_set_delta_bytes"`
-	WebView2RendererPrivateDeltaBytes int64 `json:"webview2_renderer_private_delta_bytes"`
 	MemorySampleCount uint64 `json:"memory_sample_count"`
 	LastMemorySampleAt time.Time `json:"last_memory_sample_at"`
 	ProcessMemoryError string `json:"process_memory_error,omitempty"`
@@ -108,14 +96,10 @@ type MonitorService struct {
 	processPrivateBaseline uint64
 	webView2WorkingSetBaseline uint64
 	webView2PrivateBaseline uint64
-	webView2RendererWorkingSetBaseline uint64
-	webView2RendererPrivateBaseline uint64
 	processWorkingSetPeak uint64
 	processPrivatePeak uint64
 	webView2WorkingSetPeak uint64
 	webView2PrivatePeak uint64
-	webView2RendererWorkingSetPeak uint64
-	webView2RendererPrivatePeak uint64
 	memorySampleCount uint64
 	lastMemorySampleAt time.Time
 	memorySamplerStarted bool
@@ -361,15 +345,11 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 				s.processPrivateBaseline = processMemory.ProcessPrivateBytes
 				s.webView2WorkingSetBaseline = processMemory.WebView2WorkingSetBytes
 				s.webView2PrivateBaseline = processMemory.WebView2PrivateBytes
-				s.webView2RendererWorkingSetBaseline = processMemory.WebView2RendererWorkingSetBytes
-				s.webView2RendererPrivateBaseline = processMemory.WebView2RendererPrivateBytes
 			}
 			if processMemory.ProcessWorkingSetBytes > s.processWorkingSetPeak { s.processWorkingSetPeak = processMemory.ProcessWorkingSetBytes }
 			if processMemory.ProcessPrivateBytes > s.processPrivatePeak { s.processPrivatePeak = processMemory.ProcessPrivateBytes }
 			if processMemory.WebView2WorkingSetBytes > s.webView2WorkingSetPeak { s.webView2WorkingSetPeak = processMemory.WebView2WorkingSetBytes }
 			if processMemory.WebView2PrivateBytes > s.webView2PrivatePeak { s.webView2PrivatePeak = processMemory.WebView2PrivateBytes }
-			if processMemory.WebView2RendererWorkingSetBytes > s.webView2RendererWorkingSetPeak { s.webView2RendererWorkingSetPeak = processMemory.WebView2RendererWorkingSetBytes }
-			if processMemory.WebView2RendererPrivateBytes > s.webView2RendererPrivatePeak { s.webView2RendererPrivatePeak = processMemory.WebView2RendererPrivateBytes }
 			s.memorySampleCount++
 			if collectedAt.After(s.lastMemorySampleAt) { s.lastMemorySampleAt = collectedAt }
 		}
@@ -395,10 +375,6 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 		metrics.WebView2ProcessCount = processMemory.WebView2ProcessCount
 		metrics.WebView2WorkingSetBytes = processMemory.WebView2WorkingSetBytes
 		metrics.WebView2PrivateBytes = processMemory.WebView2PrivateBytes
-		metrics.WebView2RendererCount = processMemory.WebView2RendererCount
-		metrics.WebView2RendererWorkingSetBytes = processMemory.WebView2RendererWorkingSetBytes
-		metrics.WebView2RendererPrivateBytes = processMemory.WebView2RendererPrivateBytes
-		metrics.WebView2UnclassifiedProcessCount = processMemory.WebView2UnclassifiedProcessCount
 		if s != nil {
 			s.mu.Lock()
 			metrics.MemoryBaselineReady = s.memoryBaselineReady
@@ -406,15 +382,11 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 			metrics.ProcessPrivateDeltaBytes = int64(processMemory.ProcessPrivateBytes) - int64(s.processPrivateBaseline)
 			metrics.WebView2WorkingSetDeltaBytes = int64(processMemory.WebView2WorkingSetBytes) - int64(s.webView2WorkingSetBaseline)
 			metrics.WebView2PrivateDeltaBytes = int64(processMemory.WebView2PrivateBytes) - int64(s.webView2PrivateBaseline)
-			metrics.WebView2RendererWorkingSetDeltaBytes = int64(processMemory.WebView2RendererWorkingSetBytes) - int64(s.webView2RendererWorkingSetBaseline)
-			metrics.WebView2RendererPrivateDeltaBytes = int64(processMemory.WebView2RendererPrivateBytes) - int64(s.webView2RendererPrivateBaseline)
 			metrics.ProcessWorkingSetPeakBytes = s.processWorkingSetPeak
 			metrics.ProcessPrivatePeakBytes = s.processPrivatePeak
 			metrics.WebView2WorkingSetPeakBytes = s.webView2WorkingSetPeak
 			metrics.WebView2PrivatePeakBytes = s.webView2PrivatePeak
-			metrics.WebView2RendererWorkingSetPeakBytes = s.webView2RendererWorkingSetPeak
-			metrics.WebView2RendererPrivatePeakBytes = s.webView2RendererPrivatePeak
-			metrics.MemorySampleCount = s.memorySampleCount
+					metrics.MemorySampleCount = s.memorySampleCount
 			metrics.LastMemorySampleAt = s.lastMemorySampleAt
 			s.mu.Unlock()
 		}
