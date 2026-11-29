@@ -41,3 +41,17 @@ func TestObserveGoHeapGrowthRequiresSustainedIncrease(t *testing.T){
  if !s.observeGoHeapGrowth(170*mib){t.Fatal("expected a trigger after Go HeapAlloc increased by 70 MiB")}
  if s.observeGoHeapGrowth(180*mib){t.Fatal("triggered again during the six-hour cooldown")}
 }
+
+func TestClassifyWebView2WindowIncludesStandaloneScene(t *testing.T) {
+ cases := []struct{ title, rawURL, want string }{
+  {title:"My-LiveHub",rawURL:"http://localhost:8769/#/scene/demo",want:"scene-window"},
+  {title:"My-LiveHub",rawURL:"http://localhost:8769/#/danmaku/overlay",want:"danmaku-overlay"},
+  {title:"My-LiveHub",rawURL:"http://localhost:8769/#/music/lyrics-overlay",want:"music-lyrics-overlay"},
+  {title:"External",rawURL:"https://example.com/",want:"unknown"},
+ }
+ for _,tc:=range cases {
+  if got:=classifyWebView2Window(tc.title,tc.rawURL);got!=tc.want {
+   t.Errorf("classifyWebView2Window(%q, %q) = %q, want %q",tc.title,tc.rawURL,got,tc.want)
+  }
+ }
+}
