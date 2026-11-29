@@ -52,11 +52,10 @@ func (s *MonitorService) collectWebView2TaskTraces() {
   attribution,hasAttribution:=byTarget[target.ID]
   windowName:=classifyWebView2Window(target.Title,target.URL)
   if hasAttribution&&attribution.WindowName!=""{windowName=attribution.WindowName}
-  // Only inspect the main application window. The danmaku overlay is stable and
-  // must not participate in leak detection or expensive profiler sampling.
-  // The trace dashboard is excluded because its own tables/components would
-  // contaminate the measurements of the application being investigated.
-  if windowName!="main-window"||strings.Contains(target.URL,"#/memory-trace"){continue}
+  // Collect every known application WebView2 window. Exclude only the
+  // diagnostic dashboard itself and targets that cannot be attributed to an
+  // application window; otherwise leaks in scene/overlay/player windows vanish.
+  if windowName=="unknown"||strings.Contains(target.URL,"#/memory-trace"){continue}
   tr:=WebView2TaskTrace{CapturedAt:time.Now(),TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:windowName,MappingStatus:"unmapped",TaskFrames:[]WebView2TaskFrame{},AllocationSites:[]WebView2AllocationSite{},AutomaticTasks:[]WebView2AutomaticTask{},ComponentLifetimes:[]WebView2ComponentLifetime{}}
   if hasAttribution{tr.RendererPID=attribution.RendererPID;tr.ProcessType=attribution.ProcessType;tr.MappingStatus=attribution.MappingStatus}
   u,e:=url.Parse(target.WebSocketDebuggerURL)
@@ -100,7 +99,7 @@ func (s *MonitorService) collectWebView2TaskTraces() {
   cpuStarted,heapStarted:=false,false
   if cpuEnableErr==nil{_,e=command("Profiler.start",map[string]any{});if e==nil{cpuStarted=true}else{addError("CPU Profiler 启动失败",e)}}
   if heapEnableErr==nil{_,e=command("HeapProfiler.startSampling",map[string]any{"samplingInterval":32768});if e==nil{heapStarted=true}else{addError("HeapProfiler 启动失败",e)}}
-  if cpuStarted||heapStarted{time.Sleep(8*time.Second)}
+  if cpuStarted||heapStarted{time.Sleep(3*time.Second)}
   if cpuStarted{profile,e:=command("Profiler.stop",map[string]any{});if e==nil{parseWebView2CPUProfile(profile,&tr);tr.CPUProfileCaptured=true}else{addError("CPU Profile 读取失败",e)}}
   if heapStarted{profile,e:=command("HeapProfiler.stopSampling",map[string]any{});if e==nil{parseWebView2AllocationProfile(profile,&tr);tr.AllocationSamplingCaptured=true}else{addError("Allocation Profile 读取失败",e)}}
   taskExpression:=`({tasks:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.tasks)||[]).map(([,t])=>({kind:t.kind,name:t.name,count:t.count,total_duration_ms:t.total_duration_ms,max_duration_ms:t.max_duration_ms,last_at:t.last_at,schedule_stack:t.schedule_stack,created_count:t.created_count||0,cleared_count:t.cleared_count||0,active_count:t.active_count||0})),components:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.components)||[]).map(([,c])=>c)})`
