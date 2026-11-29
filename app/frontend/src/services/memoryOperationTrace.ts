@@ -23,7 +23,7 @@ type PageAttribution = {
 }
 type RendererProcess = {pid:number;parent_pid:number;process_type:string;private_bytes:number;working_set_bytes:number;command_line?:string}
 type RendererGrowth = {pid:number;parent_pid:number;private_bytes:number;baseline_bytes:number;net_growth_bytes:number;delta_bytes:number;samples:number;positive_delta_streak:number;duration_seconds:number;sustained:boolean;history:{at:string;private_bytes:number;delta_bytes:number}[]}
-type TaskActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;kind:string;name:string;count_delta:number;active_count:number;created_count:number;cleared_count:number;schedule_stack:string}
+type TaskActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;kind:string;name:string;count_delta:number;created_delta:number;cleared_delta:number;active_count:number;created_count:number;cleared_count:number;schedule_stack:string}
 type GrowthTaskCandidate = {renderer_pid:number;net_growth_bytes:number;duration_seconds:number;window_name:string;url:string;mapping_status:string;tasks:TaskActivity[];evidence:string}
 type Metrics = { taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; automaticTaskActivity:TaskActivity[]; growthTaskCandidates:GrowthTaskCandidate[]; at:string }
 type OperationEvent = {
@@ -45,7 +45,7 @@ const state=reactive({
 const interval=5000, maxEvents=10000, maxSamples=2880
 let sampler:ReturnType<typeof setInterval>|undefined,installed=false,nextID=1
 let lastMetrics:Metrics|undefined,lastTaskTraceSignature='',startedMonotonic=0
-const previousTaskCounts=new Map<string,number>()
+const previousTaskCounts=new Map<string,{count:number;created:number;cleared:number}>()
 const pendingActions:OperationEvent[]=[]
 let pendingActionDropsSinceSample=0
 const lastInputAt=new WeakMap<Element,number>()
@@ -149,11 +149,13 @@ async function performSample(){
         if(!trace.renderer_pid||trace.mapping_status!=='exact-frame')continue
         for(const task of trace.automatic_tasks||[]){
           const key=[trace.renderer_pid,trace.target_id,task.kind,task.name,task.schedule_stack].join('|')
-          const hasPrevious=previousTaskCounts.has(key)
-          const previous=previousTaskCounts.get(key)||0
-          const delta=hasPrevious?Math.max(0,Number(task.count||0)-previous):0
-          previousTaskCounts.set(key,Number(task.count||0))
-          if(delta>0)activity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,kind:task.kind,name:task.name,count_delta:delta,active_count:task.active_count,created_count:task.created_count,cleared_count:task.cleared_count,schedule_stack:task.schedule_stack})
+          const previous=previousTaskCounts.get(key)
+          const count=Number(task.count||0),created=Number(task.created_count||0),cleared=Number(task.cleared_count||0)
+          const countDelta=previous?Math.max(0,count-previous.count):0
+          const createdDelta=previous?Math.max(0,created-previous.created):0
+          const clearedDelta=previous?Math.max(0,cleared-previous.cleared):0
+          previousTaskCounts.set(key,{count,created,cleared})
+          if(countDelta>0||createdDelta>0||clearedDelta>0)activity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,kind:task.kind,name:task.name,count_delta:countDelta,created_delta:createdDelta,cleared_delta:clearedDelta,active_count:task.active_count,created_count:task.created_count,cleared_count:task.cleared_count,schedule_stack:task.schedule_stack})
         }
       }
       current.automaticTaskActivity=activity
