@@ -52,9 +52,12 @@ type WebView2FrameMappingDiagnostics struct {
  EventCount int `json:"trace_event_count"`
  EventNames []string `json:"trace_event_names"`
  MetadataEventCount int `json:"metadata_event_count"`
+ ProcessReadyEventCount int `json:"process_ready_event_count"`
+ FrameCommittedEventCount int `json:"frame_committed_event_count"`
  MappedFrameCount int `json:"mapped_frame_count"`
  MalformedEventCount int `json:"malformed_event_count"`
  MetadataEvents []string `json:"raw_metadata_events,omitempty"`
+ RawMappingEvents []string `json:"raw_mapping_events,omitempty"`
  Error string `json:"diagnostic_error,omitempty"`
 }
 
