@@ -25,9 +25,9 @@ func (s *MonitorService) startWebView2TaskTraceCollector() {
  s.mu.Unlock()
  go func(){
   time.Sleep(5*time.Second)
-  go func(){ ticker:=time.NewTicker(5*time.Second); defer ticker.Stop(); for { s.collectWebView2AutomaticTasks(); <-ticker.C } }()
-  ticker:=time.NewTicker(60*time.Second); defer ticker.Stop()
-  for { s.collectWebView2TaskTraces(); <-ticker.C }
+  ticker:=time.NewTicker(5*time.Second)
+  defer ticker.Stop()
+  for { s.collectWebView2AutomaticTasks(); <-ticker.C }
  }()
 }
 func (s *MonitorService) collectWebView2TaskTraces() {
