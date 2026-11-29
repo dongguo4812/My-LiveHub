@@ -21,7 +21,7 @@ func (s *MonitorService) startWebView2TaskTraceCollector() {
  if s.webView2TaskTraceStarted || s.devToolsPort<=0 { s.mu.Unlock(); return }
  s.webView2TaskTraceStarted=true
  s.mu.Unlock()
- go func(){ ticker:=time.NewTicker(30*time.Second); defer ticker.Stop(); for { s.collectWebView2TaskTraces(); <-ticker.C } }()
+ go func(){ ticker:=time.NewTicker(60*time.Second); defer ticker.Stop(); for { s.collectWebView2TaskTraces(); <-ticker.C } }()
 }
 func (s *MonitorService) collectWebView2TaskTraces() {
  s.mu.Lock()
@@ -31,7 +31,7 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  attrs:=append([]WebView2PageAttribution(nil),s.webView2PageAttributions...)
  s.mu.Unlock()
  defer func(){s.mu.Lock();s.devToolsCaptureActive=false;s.mu.Unlock()}()
- ctx,cancel:=context.WithTimeout(context.Background(),28*time.Second)
+ ctx,cancel:=context.WithTimeout(context.Background(),55*time.Second)
  defer cancel()
  req,err:=http.NewRequestWithContext(ctx,http.MethodGet,fmt.Sprintf("http://127.0.0.1:%d/json/list",port),nil)
  if err!=nil{return}
