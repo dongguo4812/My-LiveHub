@@ -261,14 +261,10 @@ function exportJSON(){
     })),
     mixedWindows:state.mixedWindows,
     notes:{
-      processes:'每 5 秒记录每个 Renderer PID 的 Private Bytes 独立序列；rendererGrowth 给出逐 PID 净增长、相邻增量、连续正增长次数和持续增长判定。只将 process_type=renderer 纳入判定。',
-      attribution:'操作事件按 5 秒窗口记录；混合窗口保留逐条事件，不把整窗内存变化强行归因给单一操作。',
-      jsHeap:'按 WebView2 Target 记录各窗口 JS Heap；排除内存追踪仪表盘自身。',
-      domElements:'按 WebView2 Target 记录 DOM 元素、媒体、图片和 Canvas 数量。',
-      externalStringData:'轻量实时指标不可直接读取；需要堆快照分析。',
-      automaticTasks:'每 5 秒按 Renderer PID + Target 比较自动任务执行/创建/清除计数，导出发生变化的任务及其调度调用栈；组件挂载/卸载变化单独记录。growthTaskCandidates 仅表示同一 PID 的增长与自动任务活动相关，不自动宣称因果。'
-      allocationSampling:'HeapProfiler 采样表示分配流量，不等于最终保留或泄漏字节。',
-      limitation:'Renderer Private Bytes 是进程级指标。页面映射及自动任务必须通过相同 Renderer PID 关联；时间重叠本身不是因果证明。若一个增长窗口内存在多个自动任务，必须标记为多候选，不得擅自归因。'
+      processes:'每 5 秒记录每个 Renderer PID 的 Private Bytes 独立序列；只把 process_type=renderer 纳入持续增长判定。',
+      attribution:'通过 Chromium exact-frame 映射建立 Renderer PID → Target/Frame → 窗口/页面关系；映射失败时保留 unmapped，不猜归属。',
+      automaticTasks:'每 5 秒按 Renderer PID + Target 比较自动任务执行/创建/清除计数，记录变化任务的名称、类型和调度调用栈；组件挂载/卸载变化单独记录。',
+      limitation:'growthTaskCandidates 展示同一 Renderer 持续增长期间的自动任务关联；单一任务是强时间关联线索，多任务并发则列出全部候选。时间关联不是数学上的因果证明，必须结合持续复现和分配证据确认根因。'
     }
   },null,2)
   const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
