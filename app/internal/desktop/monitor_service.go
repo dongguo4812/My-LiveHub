@@ -236,7 +236,7 @@ type WebView2DOMGrowthState struct {
 
 type RendererMemoryGrowthState struct { LastPrivateBytes uint64; BaselineBytes uint64; Samples int; PositiveDeltaStreak int; FirstSampleAt time.Time; GrowthStartedAt time.Time; LastSampleAt time.Time; History []RendererMemorySample; Sustained bool }
 type RendererMemorySample struct { At time.Time `json:"at"`; PrivateBytes uint64 `json:"private_bytes"`; DeltaBytes int64 `json:"delta_bytes"` }
-type RendererMemoryGrowthSnapshot struct { PID uint32 `json:"pid"`; ParentPID uint32 `json:"parent_pid"`; PrivateBytes uint64 `json:"private_bytes"`; BaselineBytes uint64 `json:"baseline_bytes"`; NetGrowthBytes int64 `json:"net_growth_bytes"`; DeltaBytes int64 `json:"delta_bytes"`; Samples int `json:"samples"`; PositiveDeltaStreak int `json:"positive_delta_streak"`; DurationSeconds float64 `json:"duration_seconds"`; Sustained bool `json:"sustained"`; History []RendererMemorySample `json:"history,omitempty"` }
+type RendererMemoryGrowthSnapshot struct { PID uint32 `json:"pid"`; ParentPID uint32 `json:"parent_pid"`; PrivateBytes uint64 `json:"private_bytes"`; BaselineBytes uint64 `json:"baseline_bytes"`; NetGrowthBytes int64 `json:"net_growth_bytes"`; DeltaBytes int64 `json:"delta_bytes"`; Samples int `json:"samples"`; PositiveDeltaStreak int `json:"positive_delta_streak"`; DurationSeconds float64 `json:"duration_seconds"`; GrowthStartedAt time.Time `json:"growth_started_at,omitempty"`; Sustained bool `json:"sustained"`; History []RendererMemorySample `json:"history,omitempty"` }
 type WebView2NativeGrowthState struct {
 	LastPrivateBytes uint64
 	BaselineBytes uint64
