@@ -23,7 +23,7 @@ func (s *MonitorService) startWebView2TaskTraceCollector() {
  if s.webView2TaskTraceStarted || s.devToolsPort<=0 { s.mu.Unlock(); return }
  s.webView2TaskTraceStarted=true
  s.mu.Unlock()
- go func(){ ticker:=time.NewTicker(60*time.Second); defer ticker.Stop(); for { s.collectWebView2TaskTraces(); <-ticker.C } }()
+ go func(){ time.Sleep(5*time.Second); ticker:=time.NewTicker(60*time.Second); defer ticker.Stop(); for { s.collectWebView2TaskTraces(); <-ticker.C } }()
 }
 func (s *MonitorService) collectWebView2TaskTraces() {
  s.mu.Lock()
