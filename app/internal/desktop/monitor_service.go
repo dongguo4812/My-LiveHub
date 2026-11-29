@@ -122,6 +122,9 @@ type WebView2ComponentLifetime struct {
 }
 type WebView2TaskTrace struct {
  JSHeapUsedBytes uint64 `json:"js_heap_used_bytes"`
+ DOMDocuments int `json:"dom_documents"`
+ DOMNodes int `json:"dom_nodes"`
+ DOMEventListeners int `json:"dom_event_listeners"`
  HeapSnapshotTriggered bool `json:"heap_snapshot_triggered"`
  CapturedAt time.Time `json:"captured_at"`
  TargetID string `json:"target_id"`
@@ -207,6 +210,16 @@ type FrontendHeartbeatSnapshot struct {
 	Stale bool `json:"stale"`
 }
 
+type WebView2DOMGrowthState struct {
+	LastNodes uint64
+	BaselineNodes uint64
+	LastListeners uint64
+	BaselineListeners uint64
+	Samples int
+	GrowthStreak int
+	LastSnapshotAt time.Time
+}
+
 type WebView2NativeGrowthState struct {
 	LastPrivateBytes uint64
 	BaselineBytes uint64
@@ -261,6 +274,7 @@ type MonitorService struct {
 	webView2TaskTraces []WebView2TaskTrace
 	webView2HeapGrowth map[string]WebView2HeapGrowthState
 	webView2NativeGrowth WebView2NativeGrowthState
+	webView2DOMGrowth map[string]WebView2DOMGrowthState
 }
 
 func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorService {

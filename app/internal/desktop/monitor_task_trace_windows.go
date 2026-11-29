@@ -68,13 +68,25 @@ func (s *MonitorService) collectWebView2TaskTraces() {
   _,heapEnableErr:=command("HeapProfiler.enable",map[string]any{})
   addError("HeapProfiler 启用失败",heapEnableErr)
   heapUsageRaw,heapUsageErr:=command("Runtime.getHeapUsage",map[string]any{})
+  heapTriggerReason:=""
   if heapUsageErr==nil {
    var usage struct { UsedSize uint64 `json:"usedSize"` }
    if json.Unmarshal(heapUsageRaw,&usage)==nil && usage.UsedSize>0 {
     tr.JSHeapUsedBytes=usage.UsedSize
-    if s.observeWebView2HeapGrowth(target.ID,usage.UsedSize) { tr.HeapSnapshotTriggered=true;heapTriggers=append(heapTriggers,webView2HeapSnapshotTrigger{TargetID:target.ID,Title:target.Title,URL:target.URL,UsedBytes:usage.UsedSize,TriggeredAt:time.Now()}) }
+    if s.observeWebView2HeapGrowth(target.ID,usage.UsedSize) { heapTriggerReason="JS Heap 持续增长 >= 32 MiB" }
    }
   } else { addError("JS Heap 用量读取失败",heapUsageErr) }
+  domRaw,domErr:=command("Memory.getDOMCounters",map[string]any{})
+  if domErr==nil {
+   var counters struct { Documents int `json:"documents"`; Nodes int `json:"nodes"`; JSEventListeners int `json:"jsEventListeners"` }
+   if json.Unmarshal(domRaw,&counters)==nil {
+    tr.DOMDocuments=counters.Documents;tr.DOMNodes=counters.Nodes;tr.DOMEventListeners=counters.JSEventListeners
+    if s.observeWebView2DOMGrowth(target.ID,uint64(max(0,counters.Nodes)),uint64(max(0,counters.JSEventListeners))) {
+     if heapTriggerReason=="" { heapTriggerReason="DOM 节点增长 >= 500 或事件监听器增长 >= 300" } else { heapTriggerReason+="；同时 DOM 计数增长" }
+    }
+   } else { addError("DOM 计数解析失败",fmt.Errorf("CDP 返回值不是有效 JSON")) }
+  } else { addError("DOM 计数读取失败",domErr) }
+  if heapTriggerReason!="" { tr.HeapSnapshotTriggered=true;heapTriggers=append(heapTriggers,webView2HeapSnapshotTrigger{TargetID:target.ID,Title:target.Title,URL:target.URL,UsedBytes:tr.JSHeapUsedBytes,Reason:heapTriggerReason,TriggeredAt:time.Now()}) }
   instrumentResult,instrumentErr:=command("Runtime.evaluate",map[string]any{"expression":webView2TaskInstrumentation,"returnByValue":true})
   addError("启动埋点状态读取失败",instrumentErr)
   if instrumentErr==nil { var status struct { Result struct { Value bool `json:"value"` } `json:"result"` };if json.Unmarshal(instrumentResult,&status)==nil&&!status.Result.Value{addError("页面启动埋点未就绪",fmt.Errorf("未检测到启动早期安装的任务追踪器"))} }
@@ -141,6 +153,21 @@ type webView2NativeSnapshotPairReport struct {
  SecondError string `json:"second_error,omitempty"`
  CompletedAt time.Time `json:"completed_at"`
 }
+func (s *MonitorService) observeWebView2DOMGrowth(targetID string,nodes,listeners uint64)bool{
+ s.mu.Lock();defer s.mu.Unlock()
+ if s.webView2DOMGrowth==nil{s.webView2DOMGrowth=make(map[string]WebView2DOMGrowthState)}
+ state,ok:=s.webView2DOMGrowth[targetID]
+ if !ok{state=WebView2DOMGrowthState{LastNodes:nodes,BaselineNodes:nodes,LastListeners:listeners,BaselineListeners:listeners,Samples:1};s.webView2DOMGrowth[targetID]=state;return false}
+ state.Samples++
+ if nodes>=state.LastNodes||listeners>=state.LastListeners{state.GrowthStreak++}else{state.GrowthStreak=0}
+ nodeGrowth:=uint64(0);if nodes>state.BaselineNodes{nodeGrowth=nodes-state.BaselineNodes}
+ listenerGrowth:=uint64(0);if listeners>state.BaselineListeners{listenerGrowth=listeners-state.BaselineListeners}
+ due:=state.LastSnapshotAt.IsZero()||time.Since(state.LastSnapshotAt)>=time.Hour
+ trigger:=state.Samples>=4&&state.GrowthStreak>=3&&(nodeGrowth>=500||listenerGrowth>=300)&&due
+ if trigger{state.LastSnapshotAt=time.Now();state.BaselineNodes=nodes;state.BaselineListeners=listeners;state.Samples=0;state.GrowthStreak=0}
+ state.LastNodes=nodes;state.LastListeners=listeners;s.webView2DOMGrowth[targetID]=state
+ return trigger
+}
 func (s *MonitorService) observeWebView2NativeGrowth(used uint64)bool{
  s.mu.Lock();defer s.mu.Unlock()
  state:=s.webView2NativeGrowth
@@ -172,6 +199,7 @@ type webView2HeapSnapshotTrigger struct {
  Title string `json:"title"`
  URL string `json:"url"`
  UsedBytes uint64 `json:"used_bytes"`
+ Reason string `json:"reason"`
  TriggeredAt time.Time `json:"triggered_at"`
 }
 type webView2HeapSnapshotPairReport struct {
@@ -203,7 +231,7 @@ func (s *MonitorService) observeWebView2HeapGrowth(targetID string,used uint64)b
 }
 func (s *MonitorService) captureAutomaticHeapSnapshotPair(trigger webView2HeapSnapshotTrigger){
  time.Sleep(2*time.Second)
- report:=webView2HeapSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"JS Heap 连续 3 个采样区间增长，至少 4 次采样，且相对基线净增长 >= 32 MiB；每页面每小时最多触发一次"}
+ report:=webView2HeapSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"JS Heap 连续增长 >= 32 MiB，或 DOM 节点增长 >= 500，或 JS 事件监听器增长 >= 300；至少 4 次采样且连续 3 次增长；每页面每小时最多触发一次"}
 	first,err:=s.captureWebView2HeapSnapshotWithRetry(trigger.TargetID);if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first}
 	if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.captureWebView2HeapSnapshotWithRetry(trigger.TargetID);if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second}}
 	if report.FirstSnapshot.Path!=""&&report.SecondSnapshot.Path!="" {

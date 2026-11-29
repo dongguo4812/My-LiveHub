@@ -25,3 +25,10 @@ func TestObserveWebView2NativeGrowthRequiresThresholdAndCooldown(t *testing.T){
  values=[]uint64{620*mib,650*mib,680*mib,710*mib,740*mib}
  for i,value:=range values{if s.observeWebView2NativeGrowth(value){t.Fatalf("cooldown ignored at sample %d",i+1)}}
 }
+
+func TestObserveWebView2DOMGrowthTriggersOnSustainedNodeIncrease(t *testing.T){
+ s:=&MonitorService{}
+ values:=[]uint64{1000,1100,1200,1300}
+ for i,nodes:=range values{if s.observeWebView2DOMGrowth("target",nodes,40){t.Fatalf("triggered too early at sample %d",i+1)}}
+ if !s.observeWebView2DOMGrowth("target",1500,40){t.Fatal("expected a trigger after DOM nodes increased by 500")}
+}
