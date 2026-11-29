@@ -60,3 +60,24 @@ func TestReadProcessCommandLineForCurrentProcess(t *testing.T) {
 		t.Fatal("current process command line is empty")
 	}
 }
+
+func TestClassifyWebView2Process(t *testing.T) {
+	tests := []struct {
+		name string
+		commandLine string
+		want string
+	}{
+		{name: "renderer", commandLine: `"msedgewebview2.exe" --type=renderer --lang=en-US`, want: "renderer"},
+		{name: "gpu", commandLine: `msedgewebview2.exe --type=gpu-process`, want: "gpu-process"},
+		{name: "utility", commandLine: `msedgewebview2.exe --type=utility --utility-sub-type=audio.mojom.AudioService`, want: "utility"},
+		{name: "browser", commandLine: `msedgewebview2.exe --embedded-browser-webview=1`, want: "browser-or-other"},
+		{name: "unknown", commandLine: "", want: "unknown"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := classifyWebView2Process(test.commandLine); got != test.want {
+				t.Fatalf("classifyWebView2Process() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}

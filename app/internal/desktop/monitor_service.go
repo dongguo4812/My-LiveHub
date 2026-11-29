@@ -18,6 +18,16 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
+type WebView2ProcessSnapshot struct {
+	PID uint32 `json:"pid"`
+	ParentPID uint32 `json:"parent_pid"`
+	Executable string `json:"executable"`
+	ProcessType string `json:"process_type"`
+	WorkingSetBytes uint64 `json:"working_set_bytes"`
+	PrivateBytes uint64 `json:"private_bytes"`
+	CommandLine string `json:"command_line,omitempty"`
+}
+
 type ProcessMemorySnapshot struct {
 	ProcessID uint32
 	ProcessWorkingSetBytes uint64
@@ -29,6 +39,7 @@ type ProcessMemorySnapshot struct {
 	WebView2RendererWorkingSetBytes uint64
 	WebView2RendererPrivateBytes uint64
 	WebView2UnclassifiedProcessCount int
+	WebView2Processes []WebView2ProcessSnapshot
 }
 
 type SystemMetricsSnapshot struct {
@@ -48,6 +59,7 @@ type SystemMetricsSnapshot struct {
 	WebView2RendererPrivateBytes uint64 `json:"webview2_renderer_private_bytes"`
 	WebView2RendererPrivatePeakBytes uint64 `json:"webview2_renderer_private_peak_bytes"`
 	WebView2UnclassifiedProcessCount int `json:"webview2_unclassified_process_count"`
+	WebView2Processes []WebView2ProcessSnapshot `json:"webview2_processes"`
 	MemoryBaselineReady bool `json:"memory_baseline_ready"`
 	ProcessWorkingSetDeltaBytes int64 `json:"process_working_set_delta_bytes"`
 	ProcessPrivateDeltaBytes int64 `json:"process_private_delta_bytes"`
@@ -401,6 +413,7 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 		metrics.WebView2RendererWorkingSetBytes = processMemory.WebView2RendererWorkingSetBytes
 		metrics.WebView2RendererPrivateBytes = processMemory.WebView2RendererPrivateBytes
 		metrics.WebView2UnclassifiedProcessCount = processMemory.WebView2UnclassifiedProcessCount
+		metrics.WebView2Processes = processMemory.WebView2Processes
 		if s != nil {
 			s.mu.Lock()
 			metrics.MemoryBaselineReady = s.memoryBaselineReady
