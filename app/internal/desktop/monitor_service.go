@@ -60,6 +60,41 @@ type WebView2PageAttribution struct {
  CanvasElements int `json:"canvas_elements"`
  Error string `json:"error,omitempty"`
 }
+type WebView2TaskFrame struct {
+ FunctionName string `json:"function_name"`
+ URL string `json:"url"`
+ LineNumber int `json:"line_number"`
+ ColumnNumber int `json:"column_number"`
+ SelfTimeMS float64 `json:"self_time_ms"`
+ Samples int `json:"samples"`
+}
+type WebView2AllocationSite struct {
+ FunctionName string `json:"function_name"`
+ URL string `json:"url"`
+ LineNumber int `json:"line_number"`
+ ColumnNumber int `json:"column_number"`
+ AllocatedBytes uint64 `json:"allocated_bytes"`
+}
+type WebView2TaskTrace struct {
+ CapturedAt time.Time `json:"captured_at"`
+ TargetID string `json:"target_id"`
+ Title string `json:"title"`
+ URL string `json:"url"`
+ WindowName string `json:"window_name"`
+ RendererPID uint32 `json:"renderer_pid"`
+ ProcessType string `json:"process_type"`
+ MappingStatus string `json:"mapping_status"`
+ CPUProfileActive bool `json:"cpu_profile_active"`
+ CPUProfileDurationMS float64 `json:"cpu_profile_duration_ms"`
+ TaskFrames []WebView2TaskFrame `json:"task_frames"`
+ AllocationSamplingActive bool `json:"allocation_sampling_active"`
+ AllocationSampleCount int `json:"allocation_sample_count"`
+ AllocationTotalBytes uint64 `json:"allocation_total_bytes"`
+ AllocationSites []WebView2AllocationSite `json:"allocation_sites"`
+ Error string `json:"error,omitempty"`
+}
+
+
 type SystemMetricsSnapshot struct {
 	ProcessID uint32 `json:"process_id"`
 	ProcessWorkingSetBytes uint64 `json:"process_working_set_bytes"`
