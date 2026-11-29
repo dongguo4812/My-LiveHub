@@ -63,7 +63,10 @@ window.addEventListener('unhandledrejection', event => {
 })
 
 const app=createApp(App)
-app.mixin({mounted(){const type=(this as any).$?.type;recordMemoryComponent(type?.name||type?.__name||'AnonymousComponent',type?.__file||'unknown','mounted')},unmounted(){const type=(this as any).$?.type;recordMemoryComponent(type?.name||type?.__name||'AnonymousComponent',type?.__file||'unknown','unmounted')}})
+const componentInstanceIds=new WeakMap<object,string>()
+let nextComponentInstanceId=1
+function componentInstanceId(instance:object){let id=componentInstanceIds.get(instance);if(!id){id=`vue-${nextComponentInstanceId++}`;componentInstanceIds.set(instance,id)}return id}
+app.mixin({mounted(){const instance=this as object;const type=(this as any).$?.type;recordMemoryComponent(type?.name||type?.__name||'AnonymousComponent',type?.__file||'unknown','mounted',componentInstanceId(instance))},unmounted(){const instance=this as object;const type=(this as any).$?.type;recordMemoryComponent(type?.name||type?.__name||'AnonymousComponent',type?.__file||'unknown','unmounted',componentInstanceId(instance));componentInstanceIds.delete(instance)}})
 app.use(router).use(ElementPlus)
 void router.isReady().then(async () => {
   // Music playback is owned by the main control window only. Wails events are
