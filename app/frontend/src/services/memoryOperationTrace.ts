@@ -125,15 +125,17 @@ function aggregate(events:OperationEvent[],at:string){
     item.actionEvents+=group.length;item.sampleWindows++;item.lastAt=at
   }
 }
-async function sample(){
+async function performSample(){
+  const hasBaseline=Boolean(lastMetrics)
+  const events=hasBaseline?pendingActions.splice(0):[]
+  const droppedActionCount=hasBaseline?pendingActionDropsSinceSample:0
+  if(hasBaseline)pendingActionDropsSinceSample=0
   try{
     const current=await readMetrics()
     const traceSignature=current.taskTraces.map(t=>t.target_id+':'+t.captured_at).join('|')
     if(traceSignature===lastTaskTraceSignature)current.taskTraces=[]
     else lastTaskTraceSignature=traceSignature
-    if(lastMetrics){
-      const events=pendingActions.splice(0)
-      const droppedActionCount=pendingActionDropsSinceSample;pendingActionDropsSinceSample=0
+    if(hasBaseline){
       const names=[...new Set(events.map(x=>x.name))]
       const keys=[...new Set(events.map(operationKey))]
       let kind:Sample['kind']='idle',operationName:string|undefined
@@ -143,10 +145,24 @@ async function sample(){
         ...current,kind,operationName,operationNames:names,
         operationEvents:events,actionCount:events.length,droppedActionCount
       }
-      state.samples.push(entry);if(state.samples.length>maxSamples){state.samples.shift();state.droppedSampleCount++}
-    }else pendingActions.splice(0)
-    lastMetrics=current;save()
-  }catch(e){state.error=e instanceof Error?e.message:String(e)}
+      state.samples.push(entry)
+      if(state.samples.length>maxSamples){state.samples.shift();state.droppedSampleCount++}
+    }
+    lastMetrics=current
+    save()
+  }catch(e){
+    if(hasBaseline){
+      pendingActions.unshift(...events)
+      pendingActionDropsSinceSample+=droppedActionCount
+    }
+    state.error=e instanceof Error?e.message:String(e)
+  }
+}
+let samplingPromise:Promise<void>|undefined
+function sample():Promise<void>{
+  if(samplingPromise)return samplingPromise
+  samplingPromise=performSample().finally(()=>{samplingPromise=undefined})
+  return samplingPromise
 }
 function install(){
   if(installed)return
@@ -183,7 +199,7 @@ async function stop(){
   if(!state.running)return
   if(sampler)clearInterval(sampler)
   sampler=undefined;state.elapsedMs=Math.max(0,performance.now()-startedMonotonic)
-  state.endedAt=new Date().toISOString();state.running=false;await sample();save()
+  state.endedAt=new Date().toISOString();state.running=false;await sample();if(pendingActions.length||pendingActionDropsSinceSample>0)await sample();save()
 }
 function exportJSON(){
   const data=JSON.stringify({
