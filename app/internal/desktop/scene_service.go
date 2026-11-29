@@ -86,6 +86,7 @@ type SceneService struct {
 	manager  *config.Manager
 	events   *eventstream.Buffer
 	notices  *RequestNoticeBroker
+	memoryDiagnostics sceneMemoryDiagnosticsProvider
 	server   *http.Server
 	listener net.Listener
 	baseURL  string
@@ -112,6 +113,7 @@ func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets
 	mux.HandleFunc("/api/events", service.handleEvents)
 	mux.HandleFunc("/api/events/recent", service.handleRecentEvents)
 	mux.HandleFunc("/api/request-notices", service.handleRequestNotices)
+	mux.HandleFunc("/api/diagnostics/", service.handleDiagnostics)
 	mux.Handle("/", assets)
 	var listener net.Listener
 	var listenErr error

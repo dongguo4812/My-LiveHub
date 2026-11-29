@@ -71,6 +71,11 @@ type MemoryInvestigationSnapshot struct {
 	OutputBytes int64 `json:"output_bytes"`
 	LastError string `json:"last_error,omitempty"`
 	Processes []MemoryInvestigationProcess `json:"processes"`
+	Pages []MemoryInvestigationPageSnapshot `json:"pages"`
+	Operations []MemoryInvestigationOperationSnapshot `json:"operations"`
+	PageCount int `json:"page_count"`
+	OperationCount int `json:"operation_count"`
+	OperationEventsDropped uint64 `json:"operation_events_dropped"`
 }
 
 type memoryInvestigationRecord struct {
@@ -80,6 +85,12 @@ type memoryInvestigationRecord struct {
 	RecordedAt time.Time `json:"recorded_at"`
 	IntervalSeconds int `json:"interval_seconds,omitempty"`
 	Processes []MemoryInvestigationProcess `json:"processes,omitempty"`
+	Page *MemoryInvestigationPageSnapshot `json:"page,omitempty"`
+	Operation *MemoryInvestigationOperationSnapshot `json:"operation,omitempty"`
+	Pages []MemoryInvestigationPageSnapshot `json:"pages,omitempty"`
+	Operations []MemoryInvestigationOperationSnapshot `json:"operations,omitempty"`
+	OperationEvents []MemoryInvestigationOperationEvent `json:"operation_events,omitempty"`
+	DroppedOperationEvents uint64 `json:"dropped_operation_events,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -107,6 +118,9 @@ type MemoryInvestigationService struct {
 	sampleCount uint64
 	latest []MemoryInvestigationProcess
 	hasSnapshot bool
+	pages map[string]*MemoryInvestigationPageSnapshot
+	operations map[string]*MemoryInvestigationOperationSnapshot
+	droppedOperationEvents uint64
 	lastError string
 	outputPath string
 	file *os.File
@@ -117,7 +131,7 @@ type MemoryInvestigationService struct {
 }
 
 func NewMemoryInvestigationService(logDirectory string) *MemoryInvestigationService {
-	return &MemoryInvestigationService{outputDir: filepath.Join(logDirectory, "memory-investigation"), state: "idle", trends: make(map[string]*memoryProcessTrend)}
+	return &MemoryInvestigationService{outputDir: filepath.Join(logDirectory, "memory-investigation"), state: "idle", trends: make(map[string]*memoryProcessTrend), pages: make(map[string]*MemoryInvestigationPageSnapshot), operations: make(map[string]*MemoryInvestigationOperationSnapshot)}
 }
 
 func (s *MemoryInvestigationService) AttachApplication(app *application.App) {
@@ -160,10 +174,34 @@ func (s *MemoryInvestigationService) Start() error {
 	s.sampleCount, s.latest, s.lastError = 0, nil, ""
 	s.hasSnapshot = false
 	s.trends = make(map[string]*memoryProcessTrend)
+	s.droppedOperationEvents = 0
+	for _, page := range s.pages {
+		page.heapBaselineReady, page.domBaselineReady = false, false
+		page.HeapMetricsAvailable = false
+		page.InitialJSHeapUsedBytes, page.JSHeapUsedBytes, page.JSHeapTotalBytes, page.JSHeapLimitBytes = 0, 0, 0, 0
+		page.JSHeapDeltaBytes, page.RecentJSHeapDeltaBytes, page.previousJSHeapUsedBytes = 0, 0, 0
+		page.InitialDOMNodeCount, page.DOMNodeCount, page.DOMNodeDelta = 0, 0, 0
+		page.FrameCount, page.ResourceCount, page.LastSampleAt = 0, 0, time.Time{}
+		page.Frames, page.FrameMetadataError = nil, ""
+	}
+	for _, operation := range s.operations {
+		operation.ExecutionCount, operation.SuccessCount, operation.FailureCount = 0, 0, 0
+		operation.RequestCount, operation.RequestFailureCount = 0, 0
+		operation.ActiveCount, operation.MaxConcurrency = 0, 0
+		operation.LastDurationMs, operation.LastRequestDurationMs = 0, 0
+		operation.HeapMetricsAvailable = false
+		operation.LastHeapBeforeBytes, operation.LastHeapAfterBytes, operation.LastHeapDeltaBytes = 0, 0, 0
+		operation.HeapSampleCount, operation.HeapPositiveDeltaCount = 0, 0
+		operation.HeapDeltaTotalBytes, operation.HeapPositiveDeltaTotalBytes = 0, 0
+		operation.LastError, operation.LastRequestURL, operation.LastRequestMethod = "", "", ""
+		operation.LastStatusCode, operation.LastResponseBytes = 0, 0
+		operation.LastResponseBytesKnown = false
+		operation.LastStartedAt, operation.LastCompletedAt, operation.LastRequestAt, operation.LastEventAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
+	}
 	s.outputPath, s.file, s.writer = path, file, bufio.NewWriterSize(file, 64*1024)
 	s.stop, s.done, s.stopOnce = make(chan struct{}), make(chan struct{}), sync.Once{}
 	s.state = "collecting"
-	header := memoryInvestigationRecord{RecordType: "session_start", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: sessionID, RecordedAt: now, IntervalSeconds: 2}
+	header := memoryInvestigationRecord{RecordType: "session_start", SchemaVersion: memoryInvestigationSchemaVersion, SessionID: sessionID, RecordedAt: now, IntervalSeconds: 2, Pages: s.copyMemoryPagesLocked(), Operations: s.copyMemoryOperationsLocked()}
 	if err := s.writeRecordLocked(header); err != nil {
 		s.state, s.lastError = "error", err.Error()
 		_ = s.writer.Flush()
@@ -397,12 +435,14 @@ func (s *MemoryInvestigationService) GetSnapshot() MemoryInvestigationSnapshot {
 		State: s.state, SessionID: s.sessionID, StartedAt: s.startedAt, LastSampleAt: s.lastSampleAt,
 		SampleIntervalSeconds: 2, SampleCount: s.sampleCount, OutputPath: s.outputPath, LastError: s.lastError,
 		Processes: append([]MemoryInvestigationProcess(nil), s.latest...),
+		Pages: s.copyMemoryPagesLocked(), Operations: s.copyMemoryOperationsLocked(), OperationEventsDropped: s.droppedOperationEvents,
 	}
 	if !s.startedAt.IsZero() {
 		end := time.Now()
 		if s.state != "collecting" && !s.lastSampleAt.IsZero() { end = s.lastSampleAt }
 		snapshot.DurationSeconds = int64(end.Sub(s.startedAt).Seconds())
 	}
+	snapshot.PageCount, snapshot.OperationCount = len(snapshot.Pages), len(snapshot.Operations)
 	for _, process := range s.latest {
 		snapshot.ProcessCount++
 		if process.ProcessType == "renderer" { snapshot.RendererCount++ }

@@ -3,7 +3,25 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as MemoryInvestigationService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/memoryinvestigationservice.js'
 
-type Snapshot = Awaited<ReturnType<typeof MemoryInvestigationService.GetSnapshot>>
+type PageSnapshot = {
+  page_id: string; window_name: string; runtime_kind: string; url: string; route: string; title: string; status: string
+  last_seen_at: string; last_sample_at: string; heap_metrics_available: boolean
+  js_heap_used_bytes: number; js_heap_total_bytes: number; js_heap_limit_bytes: number
+  initial_js_heap_used_bytes: number; js_heap_delta_bytes: number; recent_js_heap_delta_bytes: number
+  dom_node_count: number; initial_dom_node_count: number; dom_node_delta: number
+  frame_count: number; resource_count: number; frames: { frame_id: string; name: string; url: string }[]; frame_metadata_error?: string
+}
+type OperationSnapshot = {
+  operation_id: string; page_id: string; name: string; source: string; operation_type: string
+  interval_ms: number; is_scheduled: boolean; execution_count: number; success_count: number; failure_count: number
+  active_count: number; max_concurrency: number; request_count: number; request_failure_count: number
+  last_duration_ms: number; last_request_duration_ms: number; heap_metrics_available: boolean; last_heap_before_bytes: number; last_heap_after_bytes: number; last_heap_delta_bytes: number; heap_sample_count: number; heap_positive_delta_count: number; heap_delta_total_bytes: number; heap_positive_delta_total_bytes: number; last_error?: string
+  last_request_url?: string; last_request_method?: string; last_status_code: number
+  last_response_bytes: number; last_response_bytes_known: boolean
+}
+type Snapshot = Awaited<ReturnType<typeof MemoryInvestigationService.GetSnapshot>> & {
+  pages: PageSnapshot[]; operations: OperationSnapshot[]; page_count: number; operation_count: number; operation_events_dropped: number
+}
 type Process = Snapshot['processes'][number]
 
 const snapshot = ref<Snapshot | null>(null)
@@ -19,6 +37,8 @@ const stateLabel = computed(() => ({
 } as Record<string, string>)[snapshot.value?.state ?? 'idle'] ?? '状态未知'))
 const stateType = computed(() => snapshot.value?.state === 'collecting' ? 'success' : snapshot.value?.state === 'error' ? 'danger' : 'info')
 const growthCandidates = computed(() => snapshot.value?.processes.filter(item => item.trend_status === 'continuous_growth_candidate') ?? [])
+const activePages = computed(() => snapshot.value?.pages.filter(item => item.status === 'active') ?? [])
+const runningOperations = computed(() => snapshot.value?.operations.filter(item => item.is_scheduled || item.active_count > 0) ?? [])
 
 function formatBytes(value?: number) {
   const bytes = Number(value ?? 0)
@@ -30,6 +50,13 @@ function formatBytes(value?: number) {
 function formatSignedBytes(value?: number) {
   const bytes = Number(value ?? 0)
   return `${bytes > 0 ? '+' : ''}${formatBytes(bytes)}`
+}
+function formatSignedCount(value?: number) {
+  const count = Number(value ?? 0)
+  return `${count > 0 ? '+' : ''}${count}`
+}
+function formatFrames(frames?: PageSnapshot['frames']) {
+  return frames?.map(frame => [frame.frame_id, frame.name, frame.url].filter(Boolean).join(' · ')).join(' · ') || '无 iframe'
 }
 function formatDuration(seconds?: number) {
   let value = Math.max(0, Math.floor(Number(seconds ?? 0)))
@@ -156,7 +183,7 @@ onUnmounted(() => {
 
     <el-alert
       title="当前映射状态说明"
-      description="窗口关联使用 Win32 子 HWND 的所属 PID 作为候选证据，不是 WebView2 官方 ProcessInfos 确认结果。单窗口候选、多个窗口候选和未映射会分别显示；不会把候选当成已确认。当前阶段尚未接入页面/frame Heap 和轮询函数归因。"
+      description="窗口关联目前仍是 Win32 子 HWND 的候选证据，尚非 WebView2 官方 ProcessInfos 确认。页面 Heap / DOM 与操作追踪已覆盖工作台主窗口各路由及场景渲染页；主窗口会自动登记间隔 ≥250 ms 的 setInterval 回调并记录调用位置。Private Bytes 仍是进程级数据，不能直接分摊给页面或操作。"
       type="warning"
       :closable="false"
       show-icon
@@ -169,6 +196,51 @@ onUnmounted(() => {
       <el-card shadow="never" class="metric-card"><span>持续增长候选</span><strong>{{ growthCandidates.length }}</strong><small>至少 10 个样本、窗口净增 ≥ 5 MB 且 80% 采样步为正增长</small></el-card>
       <el-card shadow="never" class="metric-card"><span>窗口映射候选</span><strong>{{ snapshot?.mapped_candidate_count ?? 0 }}</strong><small>未映射 {{ snapshot?.unmapped_count ?? 0 }} 个</small></el-card>
     </div>
+
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-heading">
+          <strong>页面 / Frame 内存采样</strong>
+          <span class="muted">当前活动页面 {{ activePages.length }} · 已登记页面 {{ snapshot?.page_count ?? 0 }}</span>
+        </div>
+      </template>
+      <el-table :data="snapshot?.pages ?? []" size="small" row-key="page_id" empty-text="尚无页面上报；打开场景渲染页后会自动登记">
+        <el-table-column prop="window_name" label="窗口" width="125" />
+        <el-table-column prop="title" label="页面标题" min-width="150" />
+        <el-table-column prop="route" label="路由" min-width="150" />
+        <el-table-column label="JS Heap 当前 / 增长" min-width="170"><template #default="{ row }">{{ row.heap_metrics_available ? formatBytes(row.js_heap_used_bytes) + ' / ' + formatSignedBytes(row.js_heap_delta_bytes) : '浏览器未提供 Heap 指标' }}</template></el-table-column>
+        <el-table-column label="最近 Heap 变化" min-width="130"><template #default="{ row }">{{ row.heap_metrics_available ? formatSignedBytes(row.recent_js_heap_delta_bytes) : '—' }}</template></el-table-column>
+        <el-table-column label="DOM 节点 / 增长" min-width="135"><template #default="{ row }">{{ row.dom_node_count }} / {{ formatSignedCount(row.dom_node_delta) }}</template></el-table-column>
+        <el-table-column label="iframe / 资源" width="115"><template #default="{ row }">{{ row.frame_count }} / {{ row.resource_count }}</template></el-table-column>
+        <el-table-column prop="status" label="页面状态" width="100" />
+        <el-table-column type="expand"><template #default="{ row }"><div class="process-detail"><div><b>Page Instance ID</b><span>{{ row.page_id }}</span></div><div><b>完整 URL</b><span class="break">{{ row.url }}</span></div><div><b>JS Heap 初始值 / 总量 / 上限</b><span>{{ formatBytes(row.initial_js_heap_used_bytes) }} / {{ formatBytes(row.js_heap_total_bytes) }} / {{ formatBytes(row.js_heap_limit_bytes) }}</span></div><div><b>Frame 元数据</b><span class="break">{{ row.frame_metadata_error || formatFrames(row.frames) }}</span></div></div></template></el-table-column>
+      </el-table>
+      <p class="hint">JS Heap 取自 Chromium performance.memory（若当前 WebView2 未暴露则标记不可用）；DOM、iframe、资源数量是页面级指标。当前逐页接入范围为场景渲染页。</p>
+    </el-card>
+
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-heading">
+          <strong>轮询 / 请求操作追踪</strong>
+          <span class="muted">运行中 {{ runningOperations.length }} · 事件丢弃 {{ snapshot?.operation_events_dropped ?? 0 }}</span>
+        </div>
+      </template>
+      <el-table :data="snapshot?.operations ?? []" size="small" row-key="operation_id" empty-text="尚无操作登记">
+        <el-table-column prop="name" label="操作名称" min-width="190" />
+        <el-table-column prop="source" label="源码位置" min-width="210" />
+        <el-table-column label="周期" width="90"><template #default="{ row }">{{ row.interval_ms ? row.interval_ms + ' ms' : row.operation_type }}</template></el-table-column>
+        <el-table-column label="执行成功 / 失败" width="130"><template #default="{ row }">{{ row.success_count }} / {{ row.failure_count }}</template></el-table-column>
+        <el-table-column label="当前 / 最大并发" width="125"><template #default="{ row }">{{ row.active_count }} / {{ row.max_concurrency }}</template></el-table-column>
+        <el-table-column label="请求成功 / 失败" width="130"><template #default="{ row }">{{ row.request_count - row.request_failure_count }} / {{ row.request_failure_count }}</template></el-table-column>
+        <el-table-column label="最近耗时" width="100"><template #default="{ row }">{{ row.last_duration_ms }} ms</template></el-table-column>
+        <el-table-column label="执行前后 Heap 变化" min-width="160"><template #default="{ row }">{{ row.heap_metrics_available ? formatBytes(row.last_heap_before_bytes) + ' → ' + formatBytes(row.last_heap_after_bytes) + ' (' + formatSignedBytes(row.last_heap_delta_bytes) + ')' : '不可用' }}</template></el-table-column>
+        <el-table-column label="Heap 正增长执行次数" width="145"><template #default="{ row }">{{ row.heap_positive_delta_count }} / {{ row.heap_sample_count }}</template></el-table-column>
+        <el-table-column label="累计 Heap 净变化" width="125"><template #default="{ row }">{{ formatSignedBytes(row.heap_delta_total_bytes) }}</template></el-table-column>
+        <el-table-column label="调度状态" width="95"><template #default="{ row }">{{ row.is_scheduled ? '运行中' : '未调度' }}</template></el-table-column>
+        <el-table-column type="expand"><template #default="{ row }"><div class="process-detail"><div><b>Operation ID</b><span>{{ row.operation_id }}</span></div><div><b>所属 Page ID</b><span>{{ row.page_id }}</span></div><div><b>最近请求</b><span class="break">{{ row.last_request_method }} {{ row.last_request_url || '—' }}</span></div><div><b>HTTP 状态 / 响应大小</b><span>{{ row.last_status_code || '—' }} / {{ row.last_response_bytes_known ? formatBytes(row.last_response_bytes) : '响应大小未知' }}</span></div><div><b>最近请求耗时</b><span>{{ row.last_request_duration_ms }} ms</span></div><div v-if="row.last_error"><b>最近错误 / 卸载异常</b><span class="error-text">{{ row.last_error }}</span></div></div></template></el-table-column>
+      </el-table>
+      <p class="hint">工作台页面会自动追踪间隔 ≥250 ms 的 setInterval 回调及其源码调用栈；场景渲染页另有明确命名的场景、音乐、队列、Live2D、嘴型同步、LOL Hex 健康检查、歌词与事件补载操作。请求响应大小仅在服务端提供 Content-Length 时标记为已知；跨越 await 后才发起的请求需要拆分子操作。操作时间相关性不等于已证明因果。</p>
+    </el-card>
 
     <el-card shadow="never">
       <template #header>

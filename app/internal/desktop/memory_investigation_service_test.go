@@ -94,3 +94,95 @@ func TestMemoryInvestigationPauseResumeAndStop(t *testing.T) {
 		if !strings.Contains(string(data), record) { t.Errorf("session output is missing %s", record) }
 	}
 }
+
+
+func TestMemoryInvestigationRecordsPageAndOperationDiagnostics(t *testing.T) {
+	service := NewMemoryInvestigationService(t.TempDir())
+	if err := service.RegisterPage("page-1", "scene-renderer", "http://127.0.0.1:18765/scenes/main", "/scenes/main", "主场景", "scene-renderer"); err != nil {
+		t.Fatalf("register page: %v", err)
+	}
+	if err := service.RegisterOperation("page-1", "scene.loadMusic", "音乐状态轮询", "SceneRendererView.vue::loadMusic", "interval", 500); err != nil {
+		t.Fatalf("register operation: %v", err)
+	}
+	if err := service.Start(); err != nil {
+		t.Fatalf("start investigation: %v", err)
+	}
+	if err := service.RecordPageMemorySample("page-1", "http://127.0.0.1:18765/scenes/main", "/scenes/main", true, 100, 200, 1000, 50, 1, 12, `[{"frame_id":"live2d-1","name":"Live2D","url":"http://127.0.0.1/frame"}]`); err != nil {
+		t.Fatalf("record first page sample: %v", err)
+	}
+	if err := service.RecordPageMemorySample("page-1", "http://127.0.0.1:18765/scenes/main", "/scenes/main", true, 180, 240, 1000, 57, 2, 14, `[{"frame_id":"live2d-2","name":"Live2D 主模型","url":"http://127.0.0.1/live2d"}]`); err != nil {
+		t.Fatalf("record second page sample: %v", err)
+	}
+	now := time.Now().UnixMilli()
+	events := []MemoryInvestigationOperationEvent{
+		{PageID: "page-1", OperationID: "scene.loadMusic", EventType: "started", TimestampUnixMs: now},
+		{PageID: "page-1", OperationID: "scene.loadMusic", EventType: "request", RequestURL: "/api/music", RequestMethod: "GET", StatusCode: 200, ResponseBytes: 512, ResponseBytesKnown: true, DurationMs: 8, Success: true, TimestampUnixMs: now + 1},
+		{PageID: "page-1", OperationID: "scene.loadMusic", EventType: "finished", DurationMs: 12, Success: true, HeapMetricsAvailable: true, HeapBeforeBytes: 100, HeapAfterBytes: 130, HeapDeltaBytes: 30, TimestampUnixMs: now + 2},
+	}
+	if err := service.RecordOperationEvents(events, 0); err != nil {
+		t.Fatalf("record operation events: %v", err)
+	}
+	snapshot := service.GetSnapshot()
+	if len(snapshot.Pages) != 1 || snapshot.PageCount != 1 {
+		t.Fatalf("expected one registered page, got %#v", snapshot.Pages)
+	}
+	page := snapshot.Pages[0]
+	if page.JSHeapDeltaBytes != 80 || page.RecentJSHeapDeltaBytes != 80 || page.DOMNodeDelta != 7 || page.FrameCount != 2 {
+		t.Fatalf("page memory deltas or frame metadata were not recorded: %#v", page)
+	}
+	if len(page.Frames) != 1 || page.Frames[0].FrameID != "live2d-2" {
+		t.Fatalf("latest frame metadata was not preserved: %#v", page.Frames)
+	}
+	if len(snapshot.Operations) != 1 {
+		t.Fatalf("expected one tracked operation, got %#v", snapshot.Operations)
+	}
+	operation := snapshot.Operations[0]
+	if operation.ExecutionCount != 1 || operation.SuccessCount != 1 || operation.RequestCount != 1 || operation.LastRequestURL != "/api/music" || operation.LastRequestDurationMs != 8 || !operation.HeapMetricsAvailable || operation.LastHeapDeltaBytes != 30 || operation.HeapSampleCount != 1 || operation.HeapPositiveDeltaCount != 1 || operation.HeapDeltaTotalBytes != 30 {
+		t.Fatalf("operation execution/request metrics were not recorded: %#v", operation)
+	}
+	if err := service.Stop(); err != nil {
+		t.Fatalf("stop investigation: %v", err)
+	}
+}
+
+
+func TestMemoryInvestigationFlagsOperationsThatOutlivePageUnmount(t *testing.T) {
+	service := NewMemoryInvestigationService(t.TempDir())
+	if err := service.RegisterPage("page-leak", "main-webview", "http://localhost/#/music", "/music", "音乐播放", "wails-main-webview"); err != nil {
+		t.Fatalf("register page: %v", err)
+	}
+	if err := service.RegisterOperation("page-leak", "page-leak:timer:1", "音乐轮询", "MusicView.vue:88", "interval", 1000); err != nil {
+		t.Fatalf("register operation: %v", err)
+	}
+	if err := service.Start(); err != nil {
+		t.Fatalf("start investigation: %v", err)
+	}
+	now := time.Now().UnixMilli()
+	if err := service.RecordOperationEvents([]MemoryInvestigationOperationEvent{{PageID: "page-leak", OperationID: "page-leak:timer:1", EventType: "started", TimestampUnixMs: now}}, 0); err != nil {
+		t.Fatalf("record operation start: %v", err)
+	}
+	if err := service.UnregisterPage("page-leak"); err != nil {
+		t.Fatalf("unregister page: %v", err)
+	}
+	_, operations := service.GetPagesAndOperations()
+	if len(operations) != 1 || operations[0].LastError != "页面卸载时仍有操作正在执行" {
+		t.Fatalf("expected active operation to be flagged at unmount: %#v", operations)
+	}
+	if err := service.RecordOperationEvents([]MemoryInvestigationOperationEvent{{PageID: "page-leak", OperationID: "page-leak:timer:1", EventType: "finished", Success: true, TimestampUnixMs: now + 5}}, 0); err != nil {
+		t.Fatalf("record operation finish: %v", err)
+	}
+	_, operations = service.GetPagesAndOperations()
+	if operations[0].LastError != "页面卸载后仍有定时器注册" || operations[0].ActiveCount != 0 {
+		t.Fatalf("expected remaining timer registration to remain visible after execution finished: %#v", operations[0])
+	}
+	if err := service.SetOperationScheduled("page-leak", "page-leak:timer:1", false); err != nil {
+		t.Fatalf("record timer cleanup: %v", err)
+	}
+	_, operations = service.GetPagesAndOperations()
+	if operations[0].LastError != "" || operations[0].IsScheduled {
+		t.Fatalf("expected timer cleanup to clear the unmount warning: %#v", operations[0])
+	}
+	if err := service.Stop(); err != nil {
+		t.Fatalf("stop investigation: %v", err)
+	}
+}

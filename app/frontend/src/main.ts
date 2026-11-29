@@ -8,6 +8,7 @@ import App from './App.vue'
 import router from './router'
 import {loadAppearance} from './services/appearance'
 import './styles.css'
+import { installMemoryInvestigationRuntime } from './utils/memoryInvestigationRuntime'
 
 function formatLogValue(value: unknown): string {
   if (value instanceof Error) return value.stack || value.message
@@ -62,6 +63,7 @@ window.addEventListener('unhandledrejection', event => {
 const app=createApp(App)
 app.use(router).use(ElementPlus)
 void router.isReady().then(async () => {
+  installMemoryInvestigationRuntime(router)
   // Music playback is owned by the main control window only. Wails events are
   // broadcast to every WebView, so importing htmlAudio in auxiliary windows
   // would create another player that receives the same playback commands.
