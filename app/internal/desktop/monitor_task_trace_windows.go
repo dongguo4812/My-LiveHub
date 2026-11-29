@@ -406,7 +406,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		if attr.WindowName == "" || attr.WindowName == "unknown" { attr.WindowName = classifyWebView2Window(target.Title, target.URL) }
 		if attr.WindowName == "" || attr.WindowName == "unknown" { attr.WindowName = "unclassified-webview" }
 		u, parseErr := url.Parse(target.WebSocketDebuggerURL)
-		if parseErr != nil { continue }
+		if parseErr != nil { results = append(results, WebView2TaskTrace{CapturedAt: time.Now(), TargetID: target.ID, Title: target.Title, URL: target.URL, WindowName: attr.WindowName, RendererPID: attr.RendererPID, ProcessType: attr.ProcessType, MappingStatus: attr.MappingStatus, Error: "页面 WebSocket 地址解析失败: " + parseErr.Error()}); continue }
 		u.Host = fmt.Sprintf("127.0.0.1:%d", port)
 		headers := http.Header{}
 		headers.Set("Origin", "http://localhost")
@@ -422,6 +422,13 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		tr.Title, tr.URL, tr.WindowName = target.Title, target.URL, attr.WindowName
 		tr.RendererPID, tr.ProcessType, tr.MappingStatus = attr.RendererPID, attr.ProcessType, attr.MappingStatus
 		tr.Error = ""
+		tr.JSHeapUsedBytes, tr.DOMDocuments, tr.DOMNodes, tr.DOMEventListeners = 0, 0, 0, 0
+		tr.InstrumentationReady = false
+		tr.TaskFrames = []WebView2TaskFrame{}
+		tr.AllocationSites = []WebView2AllocationSite{}
+		tr.AutomaticTasks = []WebView2AutomaticTask{}
+		tr.ComponentLifetimes = []WebView2ComponentLifetime{}
+		tr.ResourceLifetimes = []WebView2ResourceLifetime{}
 		if attr.MappingStatus != "exact-frame" && attr.MappingDiagnostics.Error != "" { addTraceError(&tr, "Renderer PID 映射待解决: " + attr.MappingDiagnostics.Error) }
 		heapRaw, heapErr := sendDevToolsCommand(conn, 1, "Runtime.getHeapUsage", map[string]any{})
 		domRaw, domErr := sendDevToolsCommand(conn, 2, "Memory.getDOMCounters", map[string]any{})

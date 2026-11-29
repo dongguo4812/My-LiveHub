@@ -133,7 +133,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column prop="active_count" label="当前活动数" width="110"/>
       <el-table-column prop="source_stack" label="创建源码 / 调用栈" min-width="360" show-overflow-tooltip/>
     </el-table>
-    <el-empty v-if="!resourceRows.length" description="当前没有观察到资源生命周期变化"/>
+    <el-empty v-if="!resourceRows.length" description="等待资源生命周期基线或后续创建 / 释放变化"/>
     <p class="hint">覆盖事件监听器、定时器回调、Observer、WebSocket、Worker、BroadcastChannel 和 AudioContext。活动数持续增加且释放数不足时，作为资源泄漏候选；仍需结合 Renderer 内存与分配采样判断。</p>
   </el-card>
 
@@ -149,7 +149,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
       <el-table-column prop="unmounted_delta" label="本区间卸载" width="110"/>
       <el-table-column prop="active" label="当前存活实例" width="120"/>
     </el-table>
-    <el-empty v-if="!componentRows.length" description="当前采样区间没有组件挂载或卸载变化"/>
+    <el-empty v-if="!componentRows.length" description="等待 Vue 组件生命周期基线采集或后续挂载 / 卸载变化"/>
   </el-card>
 
   <el-card shadow="never">

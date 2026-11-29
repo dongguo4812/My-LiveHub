@@ -165,7 +165,7 @@ async function performSample(){
           const createdDelta=previous?Math.max(0,created-previous.created):0
           const clearedDelta=previous?Math.max(0,cleared-previous.cleared):0
           previousTaskCounts.set(key,{count,created,cleared})
-          if(countDelta>0||createdDelta>0||clearedDelta>0)activity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,mapping_status:trace.mapping_status,kind:task.kind,name:task.name,count_delta:countDelta,created_delta:createdDelta,cleared_delta:clearedDelta,active_count:task.active_count,created_count:task.created_count,cleared_count:task.cleared_count,schedule_stack:task.schedule_stack})
+          if(countDelta>0||createdDelta>0||clearedDelta>0||(!previous&&Number(task.active_count||0)>0))activity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,mapping_status:trace.mapping_status,kind:task.kind,name:task.name,count_delta:countDelta,created_delta:createdDelta,cleared_delta:clearedDelta,active_count:task.active_count,created_count:task.created_count,cleared_count:task.cleared_count,schedule_stack:task.schedule_stack})
         }
         for(const resource of trace.resource_lifetimes||[]){
           const key=[trace.target_id,resource.kind,resource.name,resource.source_stack].join('|')
@@ -184,7 +184,7 @@ async function performSample(){
           const mountedDelta=previous?Math.max(0,mounted-previous.mounted):0
           const unmountedDelta=previous?Math.max(0,unmounted-previous.unmounted):0
           previousComponentCounts.set(key,{mounted,unmounted})
-          if(mountedDelta>0||unmountedDelta>0)componentActivity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,mapping_status:trace.mapping_status,instance_id:component.instance_id,name:component.name,file:component.file,mounted_delta:mountedDelta,unmounted_delta:unmountedDelta,active:component.active})
+          if(!previous||mountedDelta>0||unmountedDelta>0)componentActivity.push({renderer_pid:trace.renderer_pid,target_id:trace.target_id,window_name:trace.window_name,url:trace.url,mapping_status:trace.mapping_status,instance_id:component.instance_id,name:component.name,file:component.file,mounted_delta:mountedDelta,unmounted_delta:unmountedDelta,active:component.active})
         }
       }
       current.automaticTaskActivity=activity
