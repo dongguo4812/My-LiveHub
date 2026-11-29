@@ -72,12 +72,6 @@ type WebView2PageAttribution struct {
  ProcessType string `json:"process_type"`
  MappingStatus string `json:"mapping_status"`
  MappingDiagnostics WebView2FrameMappingDiagnostics `json:"mapping_diagnostics"`
- JSHeapAvailable bool `json:"js_heap_available"`
- JSHeapBytes uint64 `json:"js_heap_bytes"`
- DOMElements int `json:"dom_elements"`
- MediaElements int `json:"media_elements"`
- ImageElements int `json:"image_elements"`
- CanvasElements int `json:"canvas_elements"`
  Error string `json:"error,omitempty"`
 }
 type WebView2CallFrame struct {
