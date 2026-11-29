@@ -8,6 +8,8 @@ import (
  "fmt"
  "net/http"
  "net/url"
+ "os"
+ "path/filepath"
  "sort"
  "time"
  "github.com/gorilla/websocket"
@@ -42,6 +44,7 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  byTarget:=make(map[string]WebView2PageAttribution,len(attrs))
  for _,a:=range attrs{byTarget[a.TargetID]=a}
  results:=make([]WebView2TaskTrace,0,len(targets))
+ heapTriggers:=make([]webView2HeapSnapshotTrigger,0)
  for _,target:=range targets {
   if target.Type!="page"||target.WebSocketDebuggerURL==""{continue}
   tr:=WebView2TaskTrace{CapturedAt:time.Now(),TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:classifyWebView2Window(target.Title,target.URL),MappingStatus:"unmapped",TaskFrames:[]WebView2TaskFrame{},AllocationSites:[]WebView2AllocationSite{},AutomaticTasks:[]WebView2AutomaticTask{},ComponentLifetimes:[]WebView2ComponentLifetime{}}
@@ -61,6 +64,13 @@ func (s *MonitorService) collectWebView2TaskTraces() {
   addError("CPU Profiler 启用失败",cpuEnableErr)
   _,heapEnableErr:=command("HeapProfiler.enable",map[string]any{})
   addError("HeapProfiler 启用失败",heapEnableErr)
+  heapUsageRaw,heapUsageErr:=command("Runtime.getHeapUsage",map[string]any{})
+  if heapUsageErr==nil {
+   var usage struct { UsedSize uint64 `json:"usedSize"` }
+   if json.Unmarshal(heapUsageRaw,&usage)==nil && usage.UsedSize>0 {
+    if s.observeWebView2HeapGrowth(target.ID,usage.UsedSize) { heapTriggers=append(heapTriggers,webView2HeapSnapshotTrigger{TargetID:target.ID,Title:target.Title,URL:target.URL,UsedBytes:usage.UsedSize,TriggeredAt:time.Now()}) }
+   }
+  } else { addError("JS Heap 用量读取失败",heapUsageErr) }
   _,instrumentErr:=command("Runtime.evaluate",map[string]any{"expression":webView2TaskInstrumentation,"returnByValue":true})
   addError("自动任务埋点安装失败",instrumentErr)
   cpuStarted,heapStarted:=false,false
@@ -96,7 +106,64 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  s.mu.Lock()
  if s.devToolsPort==port{s.webView2TaskTraces=results}
  s.mu.Unlock()
+ for _,trigger:=range heapTriggers { go s.captureAutomaticHeapSnapshotPair(trigger) }
 }
+
+type webView2HeapSnapshotTrigger struct {
+ TargetID string `json:"target_id"`
+ Title string `json:"title"`
+ URL string `json:"url"`
+ UsedBytes uint64 `json:"used_bytes"`
+ TriggeredAt time.Time `json:"triggered_at"`
+}
+type webView2HeapSnapshotPairReport struct {
+ Version int `json:"version"`
+ Trigger webView2HeapSnapshotTrigger `json:"trigger"`
+ Threshold string `json:"threshold"`
+ FirstSnapshot RendererHeapSnapshotResult `json:"first_snapshot"`
+ SecondSnapshot RendererHeapSnapshotResult `json:"second_snapshot"`
+ FirstError string `json:"first_error,omitempty"`
+ SecondError string `json:"second_error,omitempty"`
+ CompletedAt time.Time `json:"completed_at"`
+ AnalysisPath string `json:"analysis_path,omitempty"`
+ AnalysisError string `json:"analysis_error,omitempty"`
+ PageTrace *WebView2TaskTrace `json:"page_trace,omitempty"`
+}
+func (s *MonitorService) observeWebView2HeapGrowth(targetID string,used uint64)bool{
+ s.mu.Lock();defer s.mu.Unlock()
+ if s.webView2HeapGrowth==nil{s.webView2HeapGrowth=make(map[string]WebView2HeapGrowthState)}
+ state,ok:=s.webView2HeapGrowth[targetID]
+ if !ok{state=WebView2HeapGrowthState{LastUsedBytes:used,BaselineBytes:used,Samples:1};s.webView2HeapGrowth[targetID]=state;return false}
+ state.Samples++
+ if used>=state.LastUsedBytes{state.GrowthStreak++}else{state.GrowthStreak=0}
+ growth:=uint64(0);if used>state.BaselineBytes{growth=used-state.BaselineBytes}
+ due:=state.LastSnapshotAt.IsZero()||time.Since(state.LastSnapshotAt)>=time.Hour
+ trigger:=state.Samples>=4&&state.GrowthStreak>=3&&growth>=32<<20&&due
+ if trigger{state.LastSnapshotAt=time.Now();state.BaselineBytes=used;state.Samples=0;state.GrowthStreak=0}
+ state.LastUsedBytes=used;s.webView2HeapGrowth[targetID]=state
+ return trigger
+}
+func (s *MonitorService) captureAutomaticHeapSnapshotPair(trigger webView2HeapSnapshotTrigger){
+ time.Sleep(2*time.Second)
+ report:=webView2HeapSnapshotPairReport{Version:1,Trigger:trigger,Threshold:"JS Heap 连续 3 个采样区间增长，至少 4 次采样，且相对基线净增长 >= 32 MiB；每页面每小时最多触发一次"}
+	first,err:=s.CaptureWebView2HeapSnapshot(trigger.TargetID);if err!=nil{report.FirstError=err.Error()}else{report.FirstSnapshot=first}
+	if err==nil{time.Sleep(5*time.Minute);second,secondErr:=s.CaptureWebView2HeapSnapshot(trigger.TargetID);if secondErr!=nil{report.SecondError=secondErr.Error()}else{report.SecondSnapshot=second}}
+	if report.FirstSnapshot.Path!=""&&report.SecondSnapshot.Path!="" {
+  s.mu.Lock();analysisDir:="";if len(s.logDirs)>0{analysisDir=s.logDirs[0]};s.mu.Unlock()
+  if analysisDir!="" {
+   report.AnalysisPath=filepath.Join(analysisDir,"webview2-heap-diff-"+trigger.TriggeredAt.Format("20060102-150405")+"-"+trigger.TargetID[:min(8,len(trigger.TargetID))]+".json")
+   if analysisErr:=analyzeWebView2HeapSnapshotPair(report.FirstSnapshot.Path,report.SecondSnapshot.Path,report.AnalysisPath);analysisErr!=nil{report.AnalysisError=analysisErr.Error()}
+  }
+ }
+ s.mu.Lock();for i:=range s.webView2TaskTraces{if s.webView2TaskTraces[i].TargetID==trigger.TargetID{copyTrace:=s.webView2TaskTraces[i];report.PageTrace=&copyTrace;break}};s.mu.Unlock()
+ report.CompletedAt=time.Now()
+	s.mu.Lock();logDir:="";if len(s.logDirs)>0{logDir=s.logDirs[0]};s.mu.Unlock()
+	if logDir==""{return};if os.MkdirAll(logDir,0o700)!=nil{return}
+	data,marshalErr:=json.MarshalIndent(report,"","  ");if marshalErr!=nil{return}
+	name:="webview2-heap-auto-"+trigger.TriggeredAt.Format("20060102-150405")+"-"+trigger.TargetID[:min(8,len(trigger.TargetID))]+".json"
+	_ = os.WriteFile(filepath.Join(logDir,name),data,0o600)
+}
+
 func parseWebView2CPUProfile(raw json.RawMessage,tr *WebView2TaskTrace){
  var root map[string]any;if json.Unmarshal(raw,&root)!=nil{return};prof,_:=root["profile"].(map[string]any);if prof==nil{prof=root}
  nodes,_:=prof["nodes"].([]any);samples,_:=prof["samples"].([]any);deltas,_:=prof["timeDeltas"].([]any)
