@@ -31,8 +31,8 @@ type Sample = Metrics & {
   operationNames:string[]; operationEvents:OperationEvent[]; actionCount:number
 }
 type Aggregate = {
-  name:string; path:string; selector:string; actionEvents:number; sampleWindows:number;
-  lastAt:string; firstAt:string
+  type:string; name:string; path:string; selector:string; actionEvents:number;
+  sampleWindows:number; lastAt:string; firstAt:string
 }
 const state=reactive({
   running:false,startedAt:'',endedAt:'',elapsedMs:0,operations:[] as OperationEvent[],
@@ -116,8 +116,8 @@ function aggregate(events:OperationEvent[],at:string){
   for(const event of events){const key=operationKey(event);const group=grouped.get(key)||[];group.push(event);grouped.set(key,group)}
   for(const group of grouped.values()){
     const first=group[0]
-    let item=state.aggregates.find(x=>x.path===first.path&&x.selector===first.selector&&x.name===first.name&&x.name===first.name&&x.name!==''&&x.selector===first.selector)
-    if(!item){item={name:first.name,path:first.path,selector:first.selector,actionEvents:0,sampleWindows:0,lastAt:at,firstAt:first.at};state.aggregates.push(item);if(state.aggregates.length>500)state.aggregates.shift()}
+    let item=state.aggregates.find(x=>x.type===first.type&&x.path===first.path&&x.selector===first.selector&&x.name===first.name)
+    if(!item){item={type:first.type,name:first.name,path:first.path,selector:first.selector,actionEvents:0,sampleWindows:0,lastAt:at,firstAt:first.at};state.aggregates.push(item);if(state.aggregates.length>500)state.aggregates.shift()}
     item.actionEvents+=group.length;item.sampleWindows++;item.lastAt=at
   }
 }
@@ -191,7 +191,7 @@ function exportJSON(){
       operationEvents:s.operationEvents,actionCount:s.actionCount
     })),
     aggregates:state.aggregates.map(a=>({
-      name:a.name,path:a.path,selector:a.selector,actionEvents:a.actionEvents,
+      type:a.type,name:a.name,path:a.path,selector:a.selector,actionEvents:a.actionEvents,
       sampleWindows:a.sampleWindows,firstAt:a.firstAt,lastAt:a.lastAt
     })),
     mixedWindows:state.mixedWindows,
