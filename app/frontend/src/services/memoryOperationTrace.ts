@@ -112,14 +112,16 @@ function record(type:string,target:EventTarget|null,overrideName=''){
   if(state.operations.length>maxEvents){state.operations.shift();state.droppedOperationCount++}
   if(pendingActions.length>maxEvents){pendingActions.shift();state.droppedPendingActionCount++;pendingActionDropsSinceSample++}
 }
-function operationKey(event:OperationEvent){return [event.path,event.type,event.name,event.selector].join('|')}
+function operationKey(event:OperationEvent){return [event.path,event.name,event.selector].join('|')}
 function aggregate(events:OperationEvent[],at:string){
   const grouped=new Map<string,OperationEvent[]>()
   for(const event of events){const key=operationKey(event);const group=grouped.get(key)||[];group.push(event);grouped.set(key,group)}
   for(const group of grouped.values()){
     const first=group[0]
-    let item=state.aggregates.find(x=>x.type===first.type&&x.path===first.path&&x.selector===first.selector&&x.name===first.name)
-    if(!item){item={type:first.type,name:first.name,path:first.path,selector:first.selector,actionEvents:0,sampleWindows:0,lastAt:at,firstAt:first.at};state.aggregates.push(item);if(state.aggregates.length>500)state.aggregates.shift()}
+    const types=[...new Set(group.map(event=>event.type))]
+    let item=state.aggregates.find(x=>x.path===first.path&&x.selector===first.selector&&x.name===first.name)
+    if(!item){item={type:types.join('+'),name:first.name,path:first.path,selector:first.selector,actionEvents:0,sampleWindows:0,lastAt:at,firstAt:first.at};state.aggregates.push(item);if(state.aggregates.length>500)state.aggregates.shift()}
+    else item.type=[...new Set((item.type+'+'+types.join('+')).split('+'))].join('+')
     item.actionEvents+=group.length;item.sampleWindows++;item.lastAt=at
   }
 }
