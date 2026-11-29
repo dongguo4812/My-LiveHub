@@ -63,7 +63,9 @@ type ActiveOperationContext = {
 }
 
 const MAX_PENDING_EVENTS = 500
-const MIN_TRACKED_INTERVAL_MS = 50
+// Keep high-frequency media clocks out of per-tick tracing; evaluate them separately
+// so the diagnostic wrapper does not amplify the workload.
+const MIN_TRACKED_INTERVAL_MS = 250
 
 export function installMemoryInvestigationRuntime(router: Router) {
   const windowWithFlag = window as Window & { __myLiveHubMemoryDiagnosticsInstalled?: boolean }
