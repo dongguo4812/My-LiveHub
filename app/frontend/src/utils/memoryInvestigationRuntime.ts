@@ -47,6 +47,20 @@ type TimerRuntime = {
   registration: Promise<unknown>
 }
 
+type ActiveOperationContext = {
+  page: PageRuntime
+  timer: TimerRuntime
+  operationId: string
+  executionId: string
+  startedAt: number
+  heapBefore: number | null
+  pendingRequests: number
+  finishRequested: boolean
+  finished: boolean
+  success: boolean
+  error?: unknown
+}
+
 const MAX_PENDING_EVENTS = 500
 const MIN_TRACKED_INTERVAL_MS = 250
 
@@ -60,7 +74,7 @@ export function installMemoryInvestigationRuntime(router: Router) {
   const nativeFetch = window.fetch.bind(window)
   const timerMetadata = new Map<number, { page: PageRuntime; timer: TimerRuntime }>()
   let activePage: PageRuntime | null = null
-  let activeOperation: { page: PageRuntime; operationId: string } | null = null
+  let activeOperation: ActiveOperationContext | null = null
   let nextTimerID = 0
 
   function heapUsed(): number | null {
@@ -178,9 +192,18 @@ export function installMemoryInvestigationRuntime(router: Router) {
   }
 
   function runTimer<T>(page: PageRuntime, timer: TimerRuntime, callback: (...args: unknown[]) => T, thisArg: unknown, args: unknown[]) {
-    const executionId = timer.operationId + ':' + Date.now() + ':' + Math.random().toString(36).slice(2, 7)
-    const startedAt = performance.now()
-    const before = heapUsed()
+    const context: ActiveOperationContext = {
+      page,
+      timer,
+      operationId: timer.operationId,
+      executionId: timer.operationId + ':' + Date.now() + ':' + Math.random().toString(36).slice(2, 7),
+      startedAt: performance.now(),
+      heapBefore: heapUsed(),
+      pendingRequests: 0,
+      finishRequested: false,
+      finished: false,
+      success: true,
+    }
     page.activeExecutions++
     enqueue(page, {
       operation_id: timer.operationId,
@@ -189,44 +212,54 @@ export function installMemoryInvestigationRuntime(router: Router) {
       operation_type: 'interval',
       event_type: 'started',
       interval_ms: timer.intervalMs,
-      execution_id: executionId,
+      execution_id: context.executionId,
     })
     const previous = activeOperation
-    activeOperation = { page, operationId: timer.operationId }
+    activeOperation = context
     let result: T
     try {
       result = callback.apply(thisArg, args)
     } catch (error) {
       activeOperation = previous
-      finishTimer(page, timer, executionId, startedAt, before, false, error)
+      requestTimerFinish(context, false, error)
       throw error
     }
     activeOperation = previous
     if (result && typeof (result as unknown as Promise<unknown>).then === 'function') {
       void Promise.resolve(result).then(
-        () => finishTimer(page, timer, executionId, startedAt, before, true),
-        error => finishTimer(page, timer, executionId, startedAt, before, false, error),
+        () => requestTimerFinish(context, true),
+        error => { requestTimerFinish(context, false, error); throw error },
       )
     } else {
-      finishTimer(page, timer, executionId, startedAt, before, true)
+      requestTimerFinish(context, true)
     }
     return result
   }
 
-  function finishTimer(page: PageRuntime, timer: TimerRuntime, executionId: string, startedAt: number, before: number | null, success: boolean, error?: unknown) {
+  function requestTimerFinish(context: ActiveOperationContext, success: boolean, error?: unknown) {
+    context.finishRequested = true
+    context.success = success
+    context.error = error
+    completeTimerIfReady(context)
+  }
+
+  function completeTimerIfReady(context: ActiveOperationContext) {
+    if (!context.finishRequested || context.pendingRequests > 0 || context.finished) return
+    context.finished = true
+    const page = context.page
     const after = heapUsed()
     page.activeExecutions = Math.max(0, page.activeExecutions - 1)
     enqueue(page, {
-      operation_id: timer.operationId,
+      operation_id: context.operationId,
       event_type: 'finished',
-      execution_id: executionId,
-      duration_ms: Math.max(0, Math.round(performance.now() - startedAt)),
-      success,
-      error: success ? '' : error instanceof Error ? error.message : String(error),
-      heap_metrics_available: before !== null && after !== null,
-      heap_before_bytes: before ?? 0,
+      execution_id: context.executionId,
+      duration_ms: Math.max(0, Math.round(performance.now() - context.startedAt)),
+      success: context.success,
+      error: context.success ? '' : context.error instanceof Error ? context.error.message : String(context.error),
+      heap_metrics_available: context.heapBefore !== null && after !== null,
+      heap_before_bytes: context.heapBefore ?? 0,
       heap_after_bytes: after ?? 0,
-      heap_delta_bytes: before !== null && after !== null ? after - before : 0,
+      heap_delta_bytes: context.heapBefore !== null && after !== null ? after - context.heapBefore : 0,
     })
     if (page.disposed && page.timers.size === 0 && page.activeExecutions === 0) {
       if (page.statusTimer !== undefined) nativeClearInterval(page.statusTimer)
@@ -284,9 +317,17 @@ export function installMemoryInvestigationRuntime(router: Router) {
     const request = input instanceof Request ? input : undefined
     const requestURL = request?.url ?? String(input)
     const requestMethod = (init?.method ?? request?.method ?? 'GET').toUpperCase()
-    const promise = nativeFetch(input, init)
-    if (!context) return promise
-    return promise.then(response => {
+    if (!context) return nativeFetch(input, init)
+    context.pendingRequests++
+    let requestPromise: Promise<Response>
+    try {
+      requestPromise = nativeFetch(input, init)
+    } catch (error) {
+      context.pendingRequests = Math.max(0, context.pendingRequests - 1)
+      completeTimerIfReady(context)
+      throw error
+    }
+    return requestPromise.then(response => {
       const contentLength = Number(response.headers.get('content-length'))
       enqueue(context.page, {
         operation_id: context.operationId,
@@ -300,6 +341,8 @@ export function installMemoryInvestigationRuntime(router: Router) {
         success: response.ok,
         error: response.ok ? '' : 'HTTP ' + response.status,
       })
+      context.pendingRequests = Math.max(0, context.pendingRequests - 1)
+      completeTimerIfReady(context)
       return response
     }, error => {
       enqueue(context.page, {
@@ -311,6 +354,8 @@ export function installMemoryInvestigationRuntime(router: Router) {
         success: false,
         error: error instanceof Error ? error.message : String(error),
       })
+      context.pendingRequests = Math.max(0, context.pendingRequests - 1)
+      completeTimerIfReady(context)
       throw error
     })
   } as typeof window.fetch
