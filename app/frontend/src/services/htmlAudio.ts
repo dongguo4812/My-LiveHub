@@ -90,7 +90,7 @@ audio = createAudioElement()
 // Publish the real media clock to Go at a fixed 100ms cadence while playing.
 // The desktop lyrics window consumes this snapshot directly; it must not
 // extrapolate playback time independently.
-window.setInterval(() => {
+const playbackTimeSyncTimer = window.setInterval(() => {
   if (!disposed && activeSession && !audio.paused && !audio.ended) {
     report('timeupdate')
   }
@@ -318,6 +318,7 @@ const unsubscribe = Events.On('music:html-audio:command', event => {
 export function disposeHTMLAudioForShutdown() {
   if (disposed) return
   disposed = true
+  window.clearInterval(playbackTimeSyncTimer)
   unsubscribe()
   activeSession = 0
   audio.pause()
