@@ -534,41 +534,7 @@ func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port i
 	}
 	diag.EndAcknowledged, diag.TraceComplete, diag.EventCount = acknowledged, complete, len(events)
 	diag.Stage = "parse_trace_events"
-	for _, raw := range events {
-		var event map[string]any
-		if json.Unmarshal(raw, &event) != nil { diag.MalformedEventCount++; continue }
-		name, _ := event["name"].(string)
-		if name != "" { diag.EventNames = appendUniqueString(diag.EventNames, name) }
-		args, _ := event["args"].(map[string]any)
-		data, _ := args["data"].(map[string]any)
-		if data == nil { continue }
-
-		// The initial frame tree can omit processId while a Renderer is still
-		// starting. Chromium then emits ProcessReadyInBrowser for that same
-		// frame token. FrameCommittedInBrowser also carries refreshed mappings.
-		var frameEntries []any
-		switch name {
-		case "TracingStartedInBrowser":
-			diag.MetadataEventCount++
-			if len(diag.MetadataEvents) < 10 { diag.MetadataEvents = append(diag.MetadataEvents, string(raw)) }
-			frameEntries, _ = data["frames"].([]any)
-		case "ProcessReadyInBrowser":
-			diag.ProcessReadyEventCount++
-			frameEntries = []any{data}
-		case "FrameCommittedInBrowser":
-			diag.FrameCommittedEventCount++
-			frameEntries = []any{data}
-		default:
-			continue
-		}
-		if len(diag.RawMappingEvents) < 30 { diag.RawMappingEvents = append(diag.RawMappingEvents, string(raw)) }
-		for _, entry := range frameEntries {
-			frame, _ := entry.(map[string]any)
-			frameID, _ := frame["frame"].(string)
-			pid := uint32(intNumber(frame["processId"]))
-			if frameID != "" && pid > 0 { out[frameID] = pid }
-		}
-	}
+	out = parseWebView2FrameProcessEvents(events, &diag)
 	diag.MappedFrameCount = len(out)
 	frameMappingEventCount := diag.MetadataEventCount + diag.ProcessReadyEventCount + diag.FrameCommittedEventCount
 	if frameMappingEventCount == 0 && diag.Error == "" {
@@ -577,6 +543,52 @@ func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port i
 		diag.Error = "Frame mapping events received but contained no valid frame/processId pairs; inspect raw_mapping_events"
 	}
 	return out, diag
+}
+
+
+// parseWebView2FrameProcessEvents accepts Chromium's three frame-to-process
+// mapping events. Keeping this parser pure makes the protocol contract testable
+// without a running WebView2 instance.
+func parseWebView2FrameProcessEvents(events []json.RawMessage, diag *WebView2FrameMappingDiagnostics) map[string]uint32 {
+	out := make(map[string]uint32)
+	for _, raw := range events {
+		var event map[string]any
+		if json.Unmarshal(raw, &event) != nil {
+			if diag != nil { diag.MalformedEventCount++ }
+			continue
+		}
+		name, _ := event["name"].(string)
+		if diag != nil && name != "" { diag.EventNames = appendUniqueString(diag.EventNames, name) }
+		args, _ := event["args"].(map[string]any)
+		data, _ := args["data"].(map[string]any)
+		if data == nil { continue }
+		var frameEntries []any
+		switch name {
+		case "TracingStartedInBrowser":
+			if diag != nil {
+				diag.MetadataEventCount++
+				if len(diag.MetadataEvents) < 10 { diag.MetadataEvents = append(diag.MetadataEvents, string(raw)) }
+			}
+			frameEntries, _ = data["frames"].([]any)
+		case "ProcessReadyInBrowser":
+			if diag != nil { diag.ProcessReadyEventCount++ }
+			frameEntries = []any{data}
+		case "FrameCommittedInBrowser":
+			if diag != nil { diag.FrameCommittedEventCount++ }
+			frameEntries = []any{data}
+		default:
+			continue
+		}
+		if diag != nil && len(diag.RawMappingEvents) < 30 { diag.RawMappingEvents = append(diag.RawMappingEvents, string(raw)) }
+		for _, entry := range frameEntries {
+			frame, _ := entry.(map[string]any)
+			frameID, _ := frame["frame"].(string)
+			pid := uint32(intNumber(frame["processId"]))
+			if frameID != "" && pid > 0 { out[frameID] = pid }
+		}
+	}
+	if diag != nil { diag.MappedFrameCount = len(out) }
+	return out
 }
 
 func appendUniqueString(values []string, value string) []string {
