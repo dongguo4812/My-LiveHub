@@ -48,10 +48,6 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  for _,a:=range attrs{byTarget[a.TargetID]=a}
  results:=make([]WebView2TaskTrace,0,len(targets))
  heapTriggers:=make([]webView2HeapSnapshotTrigger,0)
- var nativeTrigger *webView2NativeSnapshotTrigger
- var goHeapTrigger *goHeapSnapshotTrigger
- var goStats runtime.MemStats;runtime.ReadMemStats(&goStats);if s.observeGoHeapGrowth(goStats.HeapAlloc){goHeapTrigger=&goHeapSnapshotTrigger{HeapAllocBytes:goStats.HeapAlloc,TriggeredAt:time.Now()}}
- if processMemory,processErr:=readProcessMemorySnapshot();processErr==nil { if s.observeWebView2NativeGrowth(processMemory.WebView2PrivateBytes) { nativeTrigger=&webView2NativeSnapshotTrigger{WebView2PrivateBytes:processMemory.WebView2PrivateBytes,TriggeredAt:time.Now()} } }
  for _,target:=range targets {
   if target.Type!="page"||target.WebSocketDebuggerURL==""{continue}
   attribution,hasAttribution:=byTarget[target.ID]
@@ -136,8 +132,6 @@ func (s *MonitorService) collectWebView2TaskTraces() {
  if s.devToolsPort==port&&len(results)>0{s.webView2TaskTraces=results}
  s.mu.Unlock()
  for _,trigger:=range heapTriggers { go s.captureAutomaticHeapSnapshotPair(trigger) }
- if nativeTrigger!=nil { go s.captureAutomaticNativeMemoryTracePair(*nativeTrigger) }
- if goHeapTrigger!=nil { go s.captureAutomaticGoHeapProfilePair(*goHeapTrigger) }
 }
 
 
