@@ -15,6 +15,7 @@ const rendererRows=computed(()=> (latest.value?.rendererGrowth||[]).map(g=>{
 const candidateRows=computed(()=> (latest.value?.growthTaskCandidates||[]).flatMap(g=>g.tasks.map(t=>({...t,row_key:[g.renderer_pid,t.kind,t.name,t.schedule_stack].join('|'),window_name:g.window_name,renderer_pid:g.renderer_pid,net_growth_bytes:g.net_growth_bytes,evidence:g.evidence,unique_task_in_window:g.uniqueTaskInWindow}))))
 const componentRows=computed(()=>(latest.value?.componentActivity||[]).map(c=>({...c,row_key:c.renderer_pid+':'+c.instance_id})))
 const resourceRows=computed(()=>(latest.value?.resourceActivity||[]).map(r=>({...r,row_key:[r.renderer_pid,r.kind,r.name,r.source_stack].join('|')})))
+const pageMemoryRows=computed(()=>(latest.value?.pageMemory||[]).map(p=>({...p,row_key:p.renderer_pid+':'+p.target_id})))
 const events=computed(()=>[...traceState.operations].reverse().slice(0,50))
 onMounted(()=>timer=setInterval(()=>tick.value++,1000))
 onUnmounted(()=>{if(timer)clearInterval(timer)})
@@ -62,6 +63,20 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
     </el-table>
     <el-empty v-if="!rendererRows.length" description="等待 Windows Renderer Private Bytes 采样"/>
     <p class="hint">持续增长判定：同一 PID 至少 8 次采样、连续 6 个采样区间 Private Bytes 上升、当前连续增长区间净增至少 32 MiB 且持续至少 30 秒。短暂峰值、持平或回落不会被判定为持续增长。只按 Chromium exact-frame 映射归属页面；映射失败显示“未映射”，不会猜测。</p>
+  </el-card>
+
+  <el-card shadow="never">
+    <template #header><strong>Renderer 页面内存交叉验证</strong></template>
+    <el-table :data="pageMemoryRows" size="small" max-height="300" row-key="row_key">
+      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column prop="window_name" label="窗口" width="150"/>
+      <el-table-column label="JS Heap Used" width="145"><template #default="{row}">{{bytes(row.js_heap_used_bytes)}}</template></el-table-column>
+      <el-table-column prop="dom_nodes" label="DOM 节点" width="110"/>
+      <el-table-column prop="dom_event_listeners" label="DOM 事件监听器" width="140"/>
+      <el-table-column prop="url" label="页面 URL" min-width="240" show-overflow-tooltip/>
+    </el-table>
+    <el-empty v-if="!pageMemoryRows.length" description="等待 exact-frame 页面内存采样"/>
+    <p class="hint">JS Heap / DOM 与 Windows Private Bytes 分开记录。若 Private Bytes 持续增长而 JS Heap、DOM 稳定，说明增长更可能位于 V8 堆以外的 Chromium / WebView2 原生资源，不能误判为普通 JS 对象泄漏。</p>
   </el-card>
 
   <el-card shadow="never">

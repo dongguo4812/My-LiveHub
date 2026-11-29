@@ -82,7 +82,7 @@ function install(){
  wrapLifecycleConstructor('WebSocket','close','close')
  wrapLifecycleConstructor('Worker','terminate')
  wrapLifecycleConstructor('BroadcastChannel','close')
- wrapLifecycleConstructor('AudioContext','close','statechange')
+ wrapLifecycleConstructor('AudioContext','close')
 }
 install()
 export function recordMemoryComponent(name:string,file:string,phase:'mounted'|'unmounted',instanceId:string){if(phase==='mounted'&&location.hash.startsWith('#/memory-trace'))return;const state=window.__mhlTaskTrace;if(!state||state.version!==5)return;const key=instanceId;let item=state.components.get(key);if(!item&&phase==='mounted'){if(state.components.size>=MAX_COMPONENTS){const oldestInactive=[...state.components.entries()].filter(([,v])=>v.active===0).sort((a,b)=>a[1].last_at-b[1].last_at)[0];if(oldestInactive)state.components.delete(oldestInactive[0]);else return}const now=Date.now();item={instance_id:instanceId,name,file,mounted:0,unmounted:0,active:0,created_at:now,last_at:now};state.components.set(key,item)}if(!item)return;if(phase==='mounted'){item.mounted++;item.active++}else{item.unmounted++;item.active=Math.max(0,item.active-1)}item.last_at=Date.now()}

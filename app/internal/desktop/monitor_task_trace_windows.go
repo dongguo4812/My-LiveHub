@@ -17,7 +17,7 @@ import (
  "github.com/gorilla/websocket"
 )
 
-const webView2TaskInstrumentation = `Boolean(window.__mhlTaskTrace && window.__mhlTaskTrace.version === 4)`;
+const webView2TaskInstrumentation = `Boolean(window.__mhlTaskTrace && window.__mhlTaskTrace.version === 5)`;
 func (s *MonitorService) startWebView2TaskTraceCollector() {
  s.mu.Lock()
  if s.webView2TaskTraceStarted || s.devToolsPort<=0 { s.mu.Unlock(); return }
@@ -393,7 +393,9 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		conn, _, dialErr := (&websocket.Dialer{HandshakeTimeout: time.Second}).DialContext(ctx, u.String(), headers)
 		if dialErr != nil { continue }
 		conn.SetReadLimit(2 << 20)
-		raw, evalErr := sendDevToolsCommand(conn, 1, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
+		heapRaw, heapErr := sendDevToolsCommand(conn, 1, "Runtime.getHeapUsage", map[string]any{})
+		domRaw, domErr := sendDevToolsCommand(conn, 2, "Memory.getDOMCounters", map[string]any{})
+		raw, evalErr := sendDevToolsCommand(conn, 3, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
 		_ = conn.Close()
 		if evalErr != nil { continue }
 		var root map[string]any
@@ -408,6 +410,14 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		tr.CapturedAt = time.Now()
 		tr.Title, tr.URL, tr.WindowName = target.Title, target.URL, attr.WindowName
 		tr.RendererPID, tr.ProcessType, tr.MappingStatus = attr.RendererPID, attr.ProcessType, attr.MappingStatus
+		if heapErr == nil {
+			var heap struct { UsedSize uint64 `json:"usedSize"` }
+			if json.Unmarshal(heapRaw, &heap) == nil { tr.JSHeapUsedBytes = heap.UsedSize }
+		}
+		if domErr == nil {
+			var dom struct { Documents int `json:"documents"`; Nodes int `json:"nodes"`; JSEventListeners int `json:"jsEventListeners"` }
+			if json.Unmarshal(domRaw, &dom) == nil { tr.DOMDocuments, tr.DOMNodes, tr.DOMEventListeners = dom.Documents, dom.Nodes, dom.JSEventListeners }
+		}
 		tr.AutomaticTasks = make([]WebView2AutomaticTask, 0)
 		tr.ResourceLifetimes = make([]WebView2ResourceLifetime, 0)
 		if values, ok := value["tasks"].([]any); ok {

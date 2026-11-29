@@ -27,7 +27,8 @@ type TaskActivity = {renderer_pid:number;target_id:string;window_name:string;url
 type GrowthTaskCandidate = {renderer_pid:number;net_growth_bytes:number;duration_seconds:number;window_name:string;url:string;mapping_status:string;tasks:TaskActivity[];components:ComponentActivity[];resources:ResourceActivity[];uniqueTaskInWindow:boolean;evidence:string}
 type ComponentActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;instance_id:string;name:string;file:string;mounted_delta:number;unmounted_delta:number;active:number}
 type ResourceActivity = {renderer_pid:number;target_id:string;window_name:string;url:string;kind:string;name:string;source_stack:string;created_delta:number;released_delta:number;active_count:number}
-type Metrics = { taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; automaticTaskActivity:TaskActivity[]; growthTaskCandidates:GrowthTaskCandidate[]; componentActivity:ComponentActivity[]; resourceActivity:ResourceActivity[]; at:string }
+type PageMemory = {renderer_pid:number;target_id:string;window_name:string;url:string;captured_at:string;js_heap_used_bytes:number;dom_documents:number;dom_nodes:number;dom_event_listeners:number}
+type Metrics = { pageMemory:PageMemory[]; taskTraces:TaskTrace[]; pageAttributions:PageAttribution[]; rendererProcesses:RendererProcess[]; rendererGrowth:RendererGrowth[]; automaticTaskActivity:TaskActivity[]; growthTaskCandidates:GrowthTaskCandidate[]; componentActivity:ComponentActivity[]; resourceActivity:ResourceActivity[]; at:string }
 type OperationEvent = {
   id:number; at:string; type:string; name:string; path:string; selector:string;
   tag:string; role:string; windowName:string
@@ -74,7 +75,8 @@ async function readMetrics():Promise<Metrics>{
     })):[]
   const rendererProcesses=Array.isArray(m.webview2_processes)?m.webview2_processes.filter((p:any)=>p.process_type==='renderer').map((p:any)=>({pid:Number(p.pid||0),parent_pid:Number(p.parent_pid||0),process_type:String(p.process_type||''),private_bytes:Number(p.private_bytes||0),working_set_bytes:Number(p.working_set_bytes||0)})):[]
   const rendererGrowth=Array.isArray(m.renderer_memory_growth)?m.renderer_memory_growth.map((p:any)=>({...p,pid:Number(p.pid||0),private_bytes:Number(p.private_bytes||0),net_growth_bytes:Number(p.net_growth_bytes||0),delta_bytes:Number(p.delta_bytes||0),sustained:Boolean(p.sustained)})):[]
-  return {at:new Date().toISOString(),taskTraces,pageAttributions,rendererProcesses,rendererGrowth,automaticTaskActivity:[],growthTaskCandidates:[],componentActivity:[],resourceActivity:[]}
+  const pageMemory:PageMemory[]=taskTraces.filter((t:any)=>t.mapping_status==='exact-frame'&&Number(t.renderer_pid)>0).map((t:any)=>({renderer_pid:Number(t.renderer_pid),target_id:String(t.target_id||''),window_name:String(t.window_name||''),url:String(t.url||''),captured_at:String(t.captured_at||''),js_heap_used_bytes:Number(t.js_heap_used_bytes||0),dom_documents:Number(t.dom_documents||0),dom_nodes:Number(t.dom_nodes||0),dom_event_listeners:Number(t.dom_event_listeners||0)}))
+  return {at:new Date().toISOString(),pageMemory,taskTraces,pageAttributions,rendererProcesses,rendererGrowth,automaticTaskActivity:[],growthTaskCandidates:[],componentActivity:[],resourceActivity:[]}
 }
 function cleanLabel(value:string){return value.replace(/\s+/g,' ').trim().slice(0,100)}
 function selectorFor(element:Element){
@@ -267,7 +269,7 @@ function exportJSON(){
     startedAt:state.startedAt,endedAt:state.endedAt||null,sampleIntervalMs:interval,retention:{maxSamples,maxEvents,droppedOperationCount:state.droppedOperationCount,droppedPendingActionCount:state.droppedPendingActionCount,droppedSampleCount:state.droppedSampleCount},
     operations:state.operations,
     samples:state.samples.map(s=>({
-      at:s.at,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,rendererProcesses:s.rendererProcesses,rendererGrowth:s.rendererGrowth,automaticTaskActivity:s.automaticTaskActivity,growthTaskCandidates:s.growthTaskCandidates,componentActivity:s.componentActivity,resourceActivity:s.resourceActivity,
+      at:s.at,pageMemory:s.pageMemory,taskTraces:s.taskTraces,pageAttributions:s.pageAttributions,rendererProcesses:s.rendererProcesses,rendererGrowth:s.rendererGrowth,automaticTaskActivity:s.automaticTaskActivity,growthTaskCandidates:s.growthTaskCandidates,componentActivity:s.componentActivity,resourceActivity:s.resourceActivity,
       kind:s.kind,operationName:s.operationName,operationNames:s.operationNames,
       operationEvents:s.operationEvents,actionCount:s.actionCount,droppedActionCount:s.droppedActionCount
     })),
