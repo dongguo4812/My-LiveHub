@@ -11,7 +11,7 @@ func TestRendererMemoryGrowthRequiresSustainedPerPIDIncrease(t *testing.T) {
 	var got []RendererMemoryGrowthSnapshot
 	for i := 0; i < 8; i++ {
 		got = s.observeRendererMemoryGrowth([]WebView2ProcessSnapshot{
-			{PID: 101, ParentPID: 1, ProcessType: "renderer", PrivateBytes: 100<<20 + uint64(i)*5<<20},
+			{PID: 101, ParentPID: 1, ProcessType: "renderer", PrivateBytes: (100 << 20) + uint64(i)*(5 << 20)},
 			{PID: 202, ParentPID: 1, ProcessType: "renderer", PrivateBytes: 200 << 20},
 			{PID: 303, ParentPID: 1, ProcessType: "gpu-process", PrivateBytes: 900 << 20},
 		}, start.Add(time.Duration(i)*5*time.Second))
