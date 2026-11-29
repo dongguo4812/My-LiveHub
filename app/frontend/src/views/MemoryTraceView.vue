@@ -1,32 +1,114 @@
 <script setup lang="ts">
 import {computed,ref,onMounted,onUnmounted} from 'vue'
 import {traceState,startMemoryTrace,stopMemoryTrace,exportMemoryTrace,elapsedSeconds} from '../services/memoryOperationTrace'
-const tick=ref(0);let timer:ReturnType<typeof setInterval>|undefined
+
+const tick=ref(0)
+let timer:ReturnType<typeof setInterval>|undefined
 const timeText=computed(()=>{void tick.value;const n=elapsedSeconds();const h=Math.floor(n/3600),m=Math.floor(n%3600/60),s=n%60;return h>0?String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'):String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')})
-const bytes=(n:number|null|undefined)=>{if(n==null)return '不支持';if(!n)return '0 B';const u=['B','KB','MB','GB'];const i=Math.min(Math.floor(Math.log(Math.abs(n))/Math.log(1024)),3);return (n<0?'-':'')+Math.abs(n/1024**i).toFixed(1)+' '+u[i]}
+const bytes=(n:number|null|undefined)=>{if(n==null)return '—';if(!n)return '0 B';const u=['B','KB','MB','GB'];const i=Math.min(Math.floor(Math.log(Math.abs(n))/Math.log(1024)),3);return (n<0?'-':'')+Math.abs(n/1024**i).toFixed(1)+' '+u[i]}
 const signed=(n:number|null|undefined)=>n==null?'—':(n>0?'+':'')+bytes(n)
 const latest=computed(()=>traceState.samples.at(-1))
-const operationRows=computed(()=>[...traceState.aggregates].filter(x=>x.actionEvents>0).sort((a,b)=>b.actionEvents-a.actionEvents).slice(0,30).map(x=>({...x,row_key:[x.type,x.path,x.name,x.selector].join('|')})))
-const events=computed(()=>[...traceState.operations].reverse().slice(0,100))
-
-onMounted(()=>timer=setInterval(()=>tick.value++,1000));onUnmounted(()=>{if(timer)clearInterval(timer)})
-
-const latestTaskTraces=computed(()=>[...traceState.samples].reverse().find(s=>s.taskTraces?.length)?.taskTraces||[])
-const latestBusinessTrace=computed(()=>latestTaskTraces.value.find(t=>t.window_name==='main-window'))
-const traceStatusRows=computed(()=>latestTaskTraces.value.map(t=>({captured_at:t.captured_at,window_name:t.window_name,target_id:t.target_id,renderer_pid:t.renderer_pid,process_type:t.process_type,mapping_status:t.mapping_status,js_heap_used_bytes:t.js_heap_used_bytes,dom_nodes:t.dom_nodes,dom_event_listeners:t.dom_event_listeners,heap_snapshot_triggered:t.heap_snapshot_triggered,cpu_profile_captured:t.cpu_profile_captured,allocation_sampling_captured:t.allocation_sampling_captured,task_count:t.automatic_tasks?.length||0,frame_count:t.task_frames?.length||0,allocation_site_count:t.allocation_sites?.length||0,component_count:t.component_lifetimes?.length||0,error:t.error||''})))
-const automaticTaskRows=computed(()=>latestTaskTraces.value.flatMap(t=>(t.automatic_tasks||[]).map(a=>({...a,window_name:t.window_name,target_id:t.target_id}))).sort((a,b)=>b.total_duration_ms-a.total_duration_ms))
-const componentRows=computed(()=>latestTaskTraces.value.flatMap(t=>(t.component_lifetimes||[]).map(c=>({...c,row_key:t.target_id+':'+c.instance_id,window_name:t.window_name,target_id:t.target_id}))).sort((a,b)=>b.active-a.active))
-const taskRows=computed(()=> latestTaskTraces.value.flatMap(t=>(t.task_frames||[]).map((f,i)=>({...f,row_key:t.target_id+':cpu:'+i,window_name:t.window_name,target_id:t.target_id,profile_ms:t.cpu_profile_duration_ms,call_stack_text:(f.call_stack||[]).map(frame=>frame.function_name+' ('+frame.url+':'+(frame.line_number+1)+')').join(' ← ')}))).sort((a,b)=>b.self_time_ms-a.self_time_ms))
-const allocationRows=computed(()=> latestTaskTraces.value.flatMap(t=>(t.allocation_sites||[]).map((a,i)=>({...a,row_key:t.target_id+':allocation:'+i,window_name:t.window_name,target_id:t.target_id,total_bytes:t.allocation_total_bytes,sample_count:t.allocation_sample_count,call_stack_text:(a.call_stack||[]).map(frame=>frame.function_name+' ('+frame.url+':'+(frame.line_number+1)+')').join(' ← ')}))).sort((a,b)=>b.allocated_bytes-a.allocated_bytes))
+const rendererRows=computed(()=> (latest.value?.rendererGrowth||[]).map(g=>{
+  const page=(latest.value?.pageAttributions||[]).find(p=>p.renderer_pid===g.pid&&p.mapping_status==='exact-frame')
+  return {...g,window_name:page?.window_name||'未映射',url:page?.url||'',mapping_status:page?.mapping_status||'unmapped'}
+}).sort((a,b)=>Number(b.sustained)-Number(a.sustained)||b.net_growth_bytes-a.net_growth_bytes))
+const candidateRows=computed(()=> (latest.value?.growthTaskCandidates||[]).flatMap(g=>g.tasks.map(t=>({...t,window_name:g.window_name,renderer_pid:g.renderer_pid,net_growth_bytes:g.net_growth_bytes,evidence:g.evidence,unique_task_in_window:g.uniqueTaskInWindow}))))
+const componentRows=computed(()=>latest.value?.componentActivity||[])
+const events=computed(()=>[...traceState.operations].reverse().slice(0,50))
+onMounted(()=>timer=setInterval(()=>tick.value++,1000))
+onUnmounted(()=>{if(timer)clearInterval(timer)})
 </script>
-<template><section class="trace-page">
-<header class="page-heading"><div><p class="eyebrow">CONTINUOUS OPERATION MONITOR</p><h2>内存增长追踪</h2><p class="muted">操作事件按 5 秒区间记录；主窗口、场景、弹幕等已识别 WebView2 页面分别采集 JS Heap、DOM、CPU 调用栈和分配调用栈，不把全局进程内存或监测页面自身数据归到业务操作。</p></div><el-tag :type="traceState.running?'success':'info'">{{traceState.running?'正在持续监测':traceState.endedAt?'本轮已停止':'尚未开始'}}</el-tag></header>
-<el-card shadow="never"><div class="controls"><div><span>监测时长（本轮追踪计时）</span><strong>{{timeText}}</strong></div><div><span>已记录操作</span><strong>{{traceState.operations.length}}</strong></div><div><span>内存采样</span><strong>{{traceState.samples.length}}</strong></div><div><span>多操作混合区间</span><strong>{{traceState.mixedWindows}}</strong></div><div><span>已丢弃采样 / 操作</span><strong>{{traceState.droppedSampleCount}} / {{traceState.droppedOperationCount+traceState.droppedPendingActionCount}}</strong></div><div class="buttons"><el-button data-trace-control type="primary" :disabled="traceState.running" @click="startMemoryTrace">开始持续监测</el-button><el-button data-trace-control :disabled="!traceState.running" @click="stopMemoryTrace">停止监测</el-button><el-button data-trace-control :disabled="!traceState.samples.length" @click="exportMemoryTrace">导出 JSON</el-button></div></div><p v-if="traceState.error" class="error">{{traceState.error}}</p></el-card>
-<el-card shadow="never"><template #header><strong>当前内存状态</strong></template><div class="metrics"><div><span>主窗口 JS Heap</span><strong>{{bytes(latestBusinessTrace?.js_heap_used_bytes)}}</strong></div><div><span>主窗口 DOM 节点</span><strong>{{latestBusinessTrace?.dom_nodes??'—'}}</strong></div><div><span>主窗口事件监听器</span><strong>{{latestBusinessTrace?.dom_event_listeners??'—'}}</strong></div><div><span>JS 分配采样量</span><strong>{{bytes(latestBusinessTrace?.allocation_total_bytes)}}</strong></div><div><span>自动任务来源</span><strong>{{latestBusinessTrace?.automatic_tasks?.length??0}}</strong></div><div><span>Vue 组件实例</span><strong>{{latestBusinessTrace?.component_lifetimes?.length??0}}</strong></div></div><p class="hint">这里展示各个已识别应用窗口的页面级指标；本监测页面自身不参与采样或增长判定。JS Heap、DOM 节点和事件监听器均按具体页面 Target 记录。</p></el-card>
-<el-card shadow="never"><template #header><strong>操作事件与页面定位</strong></template><el-table :data="operationRows" size="small" max-height="300" row-key="row_key"><el-table-column prop="type" label="事件类型" width="100"/><el-table-column prop="name" label="操作名称" min-width="160" show-overflow-tooltip/><el-table-column prop="path" label="页面路由" min-width="160" show-overflow-tooltip/><el-table-column prop="selector" label="元素定位" min-width="220" show-overflow-tooltip/><el-table-column prop="actionEvents" label="记录次数" width="90"/><el-table-column prop="sampleWindows" label="关联采样区间" width="120"/><el-table-column prop="lastAt" label="最近发生时间" min-width="180"/></el-table><el-empty v-if="!operationRows.length" description="正在记录主窗口中的实际操作事件"/><p class="hint">每条记录包含事件类型、页面路由和可复核的 DOM 元素定位；同一采样窗口内发生多个不同操作时，JSON 会保留全部事件，不会把整窗内存变化强行归给其中一个操作。</p></el-card>
-<el-card shadow="never"><template #header><strong>各窗口页面实例（按 WebView2 Target）</strong></template><el-table :data="latest?.pageAttributions||[]" size="small" max-height="360" row-key="target_id"><el-table-column prop="window_name" label="窗口归属" width="170"/><el-table-column prop="renderer_pid" label="Renderer PID" width="110"/><el-table-column prop="mapping_status" label="PID 映射" width="110"/><el-table-column label="映射诊断" min-width="210"><template #default="{row}">{{row.mapping_diagnostics?.stage||"—"}} / {{row.mapping_diagnostics?.trace_event_count??0}} 事件 / {{row.mapping_diagnostics?.mapped_frame_count??0}} 帧</template></el-table-column><el-table-column label="JS Heap" width="110"><template #default="{row}">{{row.js_heap_available?bytes(row.js_heap_bytes):'不支持'}}</template></el-table-column><el-table-column prop="dom_elements" label="DOM" width="75"/><el-table-column prop="media_elements" label="音视频" width="85"/><el-table-column prop="image_elements" label="图片" width="75"/><el-table-column prop="canvas_elements" label="Canvas" width="85"/><el-table-column prop="url" label="页面 URL" min-width="240" show-overflow-tooltip/></el-table><p class="hint">每行是一个已识别应用窗口中的页面 Target。PID 映射为 unmapped 时不得推断进程归属；Canvas 数量不代表显存或 GPU 分配量。</p><p class="hint">自动诊断依据各个具体页面 Target 的 JS Heap、DOM 节点和事件监听器增长触发；全局 WebView2 私有内存与 Go Heap 不用于业务页面泄漏归因。报告保存在应用日志目录，自动快照仅保留最新一组。</p></el-card><el-card shadow="never"><template #header><strong>追踪采集状态（按窗口）</strong></template><el-table :data="traceStatusRows" size="small" row-key="target_id"><el-table-column prop="window_name" label="窗口" width="150"/><el-table-column prop="renderer_pid" label="Renderer PID" width="105"/><el-table-column prop="mapping_status" label="PID 映射" width="105"/><el-table-column label="JS Heap" width="115"><template #default="{row}">{{bytes(row.js_heap_used_bytes)}}</template></el-table-column><el-table-column label="DOM 节点" width="95"><template #default="{row}">{{row.dom_nodes}}</template></el-table-column><el-table-column label="事件监听器" width="110"><template #default="{row}">{{row.dom_event_listeners}}</template></el-table-column><el-table-column label="自动堆快照" width="110"><template #default="{row}">{{row.heap_snapshot_triggered?'已触发':'监测中'}}</template></el-table-column><el-table-column label="CPU 调用栈" width="110"><template #default="{row}">{{row.cpu_profile_captured ? '已采集' : '未采集'}}（{{row.frame_count}}）</template></el-table-column><el-table-column label="内存分配栈" width="120"><template #default="{row}">{{row.allocation_sampling_captured ? '已采集' : '未采集'}}（{{row.allocation_site_count}}）</template></el-table-column><el-table-column label="自动任务" width="100"><template #default="{row}">{{row.task_count}} 个来源</template></el-table-column><el-table-column label="Vue 组件" width="100"><template #default="{row}">{{row.component_count}} 个来源</template></el-table-column><el-table-column prop="error" label="采集错误" min-width="260" show-overflow-tooltip/></el-table><el-empty v-if="!traceStatusRows.length" description="等待 WebView2 页面追踪结果"/><p class="hint">CPU 与 JS 分配采样在同一 CDP 会话内启动、运行并停止，避免断开 WebSocket 后 Profiler 状态丢失。</p></el-card><el-card shadow="never"><template #header><strong>自动任务回调追踪（定时器 / 动画帧 / Observer）</strong></template><el-table :data="automaticTaskRows" size="small" max-height="360"><el-table-column prop="window_name" label="窗口" width="160"/><el-table-column prop="kind" label="任务类型" width="150"/><el-table-column prop="name" label="回调函数" width="150"/><el-table-column prop="count" label="执行次数" width="90"/><el-table-column prop="created_count" label="创建数" width="85"/><el-table-column prop="cleared_count" label="取消数" width="85"/><el-table-column prop="active_count" label="当前活动" width="90"/><el-table-column label="累计耗时" width="120"><template #default="{row}">{{row.total_duration_ms.toFixed(1)}} ms</template></el-table-column><el-table-column label="单次最大耗时" width="130"><template #default="{row}">{{row.max_duration_ms.toFixed(2)}} ms</template></el-table-column><el-table-column prop="schedule_stack" label="创建位置 / 调用栈" min-width="320" show-overflow-tooltip/></el-table><el-empty v-if="!automaticTaskRows.length" description="正在收集各个已识别 WebView2 窗口的自动回调执行数据"/><p class="hint">在应用脚本加载早期拦截 setTimeout/setInterval、RAF、requestIdleCallback、queueMicrotask 及 Mutation/Resize/IntersectionObserver；按创建位置聚合执行次数、活动数量与耗时。每个页面最多保留 500 个回调来源，避免追踪器自身无限增长。</p></el-card><el-card shadow="never"><template #header><strong>Vue 组件实例追踪</strong></template><el-table :data="componentRows" size="small" max-height="360" row-key="row_key"><el-table-column prop="instance_id" label="实例 ID" width="120"/><el-table-column prop="window_name" label="窗口" width="150"/><el-table-column prop="name" label="组件" width="180"/><el-table-column prop="file" label="源码文件" min-width="260" show-overflow-tooltip/><el-table-column prop="created_at" label="创建时间" width="170"><template #default="{row}">{{new Date(row.created_at).toLocaleTimeString()}}</template></el-table-column><el-table-column prop="mounted" label="挂载次数" width="90"/><el-table-column prop="unmounted" label="累计卸载" width="100"/><el-table-column prop="active" label="当前存活实例" width="120"/></el-table><el-empty v-if="!componentRows.length" description="等待 Vue 组件生命周期采样"/><p class="hint">在 Vue 根应用挂载时注册全局生命周期钩子，按每个 Vue 实例单独记录 ID、组件名、源码文件、创建时间、挂载/卸载次数和当前存活状态；实例记录有上限，优先保留仍存活的实例，不保存 Vue 实例对象引用。</p></el-card><el-card shadow="never"><template #header><strong>自动任务执行调用栈（Chromium CPU Profiler）</strong></template><el-table :data="taskRows" size="small" max-height="360" row-key="row_key"><el-table-column prop="window_name" label="窗口" width="160"/><el-table-column prop="function_name" label="函数" min-width="180" show-overflow-tooltip/><el-table-column label="调用栈" min-width="300" show-overflow-tooltip><template #default="{row}">{{row.call_stack_text}}</template></el-table-column><el-table-column prop="url" label="脚本 URL" min-width="240" show-overflow-tooltip/><el-table-column label="行/列" width="100"><template #default="{row}">{{row.line_number+1}}:{{row.column_number+1}}</template></el-table-column><el-table-column label="CPU 采样耗时" width="130"><template #default="{row}">{{row.self_time_ms.toFixed(1)}} ms</template></el-table-column><el-table-column prop="samples" label="命中采样数" width="110"/></el-table><el-empty v-if="!taskRows.length" description="正在累积自动任务 CPU 调用栈；页面空闲时可能没有命中样本"/><p class="hint">每个页面独立采样。耗时按 CPU Profiler 的 timeDeltas 汇总，显示实际被采样到的函数及源码位置；不等于精确回调次数。低频任务可能需要更长时间才会命中。</p></el-card><el-card shadow="never"><template #header><strong>JS 内存分配调用栈（HeapProfiler）</strong></template><el-table :data="allocationRows" size="small" max-height="360" row-key="row_key"><el-table-column prop="window_name" label="窗口" width="160"/><el-table-column prop="function_name" label="分配函数" min-width="180" show-overflow-tooltip/><el-table-column label="分配调用栈" min-width="300" show-overflow-tooltip><template #default="{row}">{{row.call_stack_text}}</template></el-table-column><el-table-column prop="url" label="脚本 URL" min-width="240" show-overflow-tooltip/><el-table-column label="行/列" width="100"><template #default="{row}">{{row.line_number+1}}:{{row.column_number+1}}</template></el-table-column><el-table-column label="采样分配字节" width="140"><template #default="{row}">{{bytes(row.allocated_bytes)}}</template></el-table-column><el-table-column label="本轮采样数" width="110"><template #default="{row}">{{row.sample_count}}</template></el-table-column></el-table><el-empty v-if="!allocationRows.length" description="正在累积分配采样；初始启动阶段可能尚无完整采样区间"/><p class="hint">每 60 秒读取一次 HeapProfiler 分配采样树，并立即开始下一轮。这里是 JS 分配来源及估算字节量，不代表对象仍然存活；原生 DOM、Skia、GPU 和媒体解码内存不在 JS HeapProfiler 覆盖范围内。</p></el-card><el-card shadow="never"><template #header><strong>最近操作记录</strong></template><el-table :data="events" size="small" max-height="300" row-key="id"><el-table-column label="时间" width="110"><template #default="{row}">{{new Date(row.at).toLocaleTimeString()}}</template></el-table-column><el-table-column prop="type" label="事件" width="100"/><el-table-column prop="name" label="具体操作" min-width="180" show-overflow-tooltip/><el-table-column prop="path" label="页面" min-width="130" show-overflow-tooltip/><el-table-column prop="selector" label="元素定位" min-width="220" show-overflow-tooltip/></el-table></el-card>
 
-</section></template>
+<template>
+<section class="trace-page">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">RENDERER PRIVATE MEMORY TRACE</p>
+      <h2>Renderer 私有内存持续增长追踪</h2>
+      <p class="muted">每 5 秒独立采样每个 Renderer PID 的 Windows Private Bytes，并把同一 PID 的自动任务执行、创建、清除记录和源码调度栈关联起来。</p>
+    </div>
+    <el-tag :type="traceState.running?'success':'info'">{{traceState.running?'正在持续监测':traceState.endedAt?'本轮已停止':'尚未开始'}}</el-tag>
+  </header>
+
+  <el-card shadow="never">
+    <div class="controls">
+      <div><span>追踪时长</span><strong>{{timeText}}</strong></div>
+      <div><span>采样次数</span><strong>{{traceState.samples.length}}</strong></div>
+      <div><span>已记录 UI 操作</span><strong>{{traceState.operations.length}}</strong></div>
+      <div><span>丢弃采样 / 操作</span><strong>{{traceState.droppedSampleCount}} / {{traceState.droppedOperationCount+traceState.droppedPendingActionCount}}</strong></div>
+      <div class="buttons">
+        <el-button data-trace-control type="primary" :disabled="traceState.running" @click="startMemoryTrace">开始持续监测</el-button>
+        <el-button data-trace-control :disabled="!traceState.running" @click="stopMemoryTrace">停止监测</el-button>
+        <el-button data-trace-control :disabled="!traceState.samples.length" @click="exportMemoryTrace">导出 JSON</el-button>
+      </div>
+    </div>
+    <p v-if="traceState.error" class="error">{{traceState.error}}</p>
+  </el-card>
+
+  <el-card shadow="never">
+    <template #header><strong>逐 Renderer 私有内存状态</strong></template>
+    <el-table :data="rendererRows" size="small" max-height="420" row-key="pid">
+      <el-table-column prop="pid" label="Renderer PID" width="115"/>
+      <el-table-column prop="window_name" label="所属窗口" width="170"/>
+      <el-table-column prop="mapping_status" label="映射状态" width="115"/>
+      <el-table-column label="当前 Private Bytes" width="150"><template #default="{row}">{{bytes(row.private_bytes)}}</template></el-table-column>
+      <el-table-column label="本轮增长" width="130"><template #default="{row}">{{signed(row.net_growth_bytes)}}</template></el-table-column>
+      <el-table-column label="最近采样变化" width="130"><template #default="{row}">{{signed(row.delta_bytes)}}</template></el-table-column>
+      <el-table-column label="连续增长时长" width="125"><template #default="{row}">{{row.duration_seconds.toFixed(0)}} 秒</template></el-table-column>
+      <el-table-column label="连续正增长次数" width="130"><template #default="{row}">{{row.positive_delta_streak}}</template></el-table-column>
+      <el-table-column label="判定" width="120"><template #default="{row}"><el-tag :type="row.sustained?'danger':'info'">{{row.sustained?'持续增长':'未达到阈值'}}</el-tag></template></el-table-column>
+      <el-table-column prop="url" label="页面 URL" min-width="240" show-overflow-tooltip/>
+    </el-table>
+    <el-empty v-if="!rendererRows.length" description="等待 Windows Renderer Private Bytes 采样"/>
+    <p class="hint">持续增长判定：同一 PID 至少 8 次采样、连续 6 个采样区间 Private Bytes 上升、当前连续增长区间净增至少 32 MiB 且持续至少 30 秒。短暂峰值、持平或回落不会被判定为持续增长。只按 Chromium exact-frame 映射归属页面；映射失败显示“未映射”，不会猜测。</p>
+  </el-card>
+
+  <el-card shadow="never">
+    <template #header><strong>增长 Renderer 对应的自动操作</strong></template>
+    <el-table :data="candidateRows" size="small" max-height="420" row-key="schedule_stack">
+      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column prop="window_name" label="窗口" width="150"/>
+      <el-table-column prop="kind" label="自动任务类型" width="170"/>
+      <el-table-column prop="name" label="回调名称" width="170"/>
+      <el-table-column prop="count_delta" label="本区间执行" width="105"/>
+      <el-table-column prop="created_delta" label="本区间创建" width="105"/>
+      <el-table-column prop="cleared_delta" label="本区间释放" width="105"/>
+      <el-table-column prop="active_count" label="当前活动数" width="105"/>
+      <el-table-column prop="schedule_stack" label="任务创建源码 / 调用栈" min-width="360" show-overflow-tooltip/>
+    </el-table>
+    <el-empty v-if="!candidateRows.length" description="当前没有同时满足持续增长条件且出现自动任务计数变化的 Renderer"/>
+    <p v-for="(row,index) in latest?.growthTaskCandidates||[]" :key="row.renderer_pid+'-'+index" class="hint">
+      PID {{row.renderer_pid}}：{{row.evidence}}；关联 Private Bytes 净增长 {{bytes(row.net_growth_bytes)}}。
+    </p>
+  </el-card>
+
+  <el-card shadow="never">
+    <template #header><strong>同一 Renderer 内的 Vue 组件生命周期变化</strong></template>
+    <el-table :data="componentRows" size="small" max-height="320" row-key="instance_id">
+      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column prop="window_name" label="窗口" width="150"/>
+      <el-table-column prop="name" label="组件" width="180"/>
+      <el-table-column prop="file" label="源码文件" min-width="280" show-overflow-tooltip/>
+      <el-table-column prop="mounted_delta" label="本区间挂载" width="110"/>
+      <el-table-column prop="unmounted_delta" label="本区间卸载" width="110"/>
+      <el-table-column prop="active" label="当前存活实例" width="120"/>
+    </el-table>
+    <el-empty v-if="!componentRows.length" description="当前采样区间没有组件挂载或卸载变化"/>
+  </el-card>
+
+  <el-card shadow="never">
+    <template #header><strong>最近 UI 操作事件（辅助定位触发入口）</strong></template>
+    <el-table :data="events" size="small" max-height="300" row-key="id">
+      <el-table-column label="时间" width="110"><template #default="{row}">{{new Date(row.at).toLocaleTimeString()}}</template></el-table-column>
+      <el-table-column prop="type" label="事件" width="100"/>
+      <el-table-column prop="name" label="操作" min-width="180" show-overflow-tooltip/>
+      <el-table-column prop="path" label="页面路由" min-width="150" show-overflow-tooltip/>
+      <el-table-column prop="selector" label="元素定位" min-width="240" show-overflow-tooltip/>
+    </el-table>
+  </el-card>
+</section>
+</template>
+
 <style scoped>
-.trace-page{display:flex;flex-direction:column;gap:16px}.page-heading{display:flex;justify-content:space-between;gap:16px}.eyebrow{margin:0 0 8px;color:var(--el-color-primary);font-size:11px;letter-spacing:.14em}.page-heading h2{margin:0;font-size:25px}.muted,.hint{color:var(--el-text-color-secondary);font-size:13px}.controls{display:flex;align-items:center;gap:28px;flex-wrap:wrap}.controls span,.metrics span{display:block;color:var(--el-text-color-secondary);font-size:12px}.controls strong{display:block;margin-top:6px;font-size:22px}.buttons{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.metrics strong{display:block;margin-top:8px;font-size:21px}.hint{margin:14px 0 0}.error{color:var(--el-color-danger)}@media(max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.trace-page{display:flex;flex-direction:column;gap:16px}.page-heading{display:flex;justify-content:space-between;gap:16px}.eyebrow{margin:0 0 8px;color:var(--el-color-primary);font-size:11px;letter-spacing:.14em}.page-heading h2{margin:0;font-size:25px}.muted,.hint{color:var(--el-text-color-secondary);font-size:13px}.controls{display:flex;align-items:center;gap:28px;flex-wrap:wrap}.controls span{display:block;color:var(--el-text-color-secondary);font-size:12px}.controls strong{display:block;margin-top:6px;font-size:22px}.buttons{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}.hint{margin:14px 0 0}.error{color:var(--el-color-danger)}
 </style>
