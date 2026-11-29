@@ -119,6 +119,16 @@ type WebView2ComponentLifetime struct {
  CreatedAt int64 `json:"created_at"`
  LastAt int64 `json:"last_at"`
 }
+type WebView2ResourceLifetime struct {
+ Kind string `json:"kind"`
+ Name string `json:"name"`
+ SourceStack string `json:"source_stack"`
+ CreatedCount uint64 `json:"created_count"`
+ ReleasedCount uint64 `json:"released_count"`
+ ActiveCount uint64 `json:"active_count"`
+ CreatedAt int64 `json:"created_at"`
+ LastAt int64 `json:"last_at"`
+}
 type WebView2TaskTrace struct {
  JSHeapUsedBytes uint64 `json:"js_heap_used_bytes"`
  DOMDocuments int `json:"dom_documents"`
@@ -144,6 +154,7 @@ type WebView2TaskTrace struct {
  AllocationSites []WebView2AllocationSite `json:"allocation_sites"`
  AutomaticTasks []WebView2AutomaticTask `json:"automatic_tasks"`
  ComponentLifetimes []WebView2ComponentLifetime `json:"component_lifetimes"`
+ ResourceLifetimes []WebView2ResourceLifetime `json:"resource_lifetimes"`
  Error string `json:"error,omitempty"`
 }
 

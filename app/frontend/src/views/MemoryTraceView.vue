@@ -14,6 +14,7 @@ const rendererRows=computed(()=> (latest.value?.rendererGrowth||[]).map(g=>{
 }).sort((a,b)=>Number(b.sustained)-Number(a.sustained)||b.net_growth_bytes-a.net_growth_bytes))
 const candidateRows=computed(()=> (latest.value?.growthTaskCandidates||[]).flatMap(g=>g.tasks.map(t=>({...t,row_key:[g.renderer_pid,t.kind,t.name,t.schedule_stack].join('|'),window_name:g.window_name,renderer_pid:g.renderer_pid,net_growth_bytes:g.net_growth_bytes,evidence:g.evidence,unique_task_in_window:g.uniqueTaskInWindow}))))
 const componentRows=computed(()=>(latest.value?.componentActivity||[]).map(c=>({...c,row_key:c.renderer_pid+':'+c.instance_id})))
+const resourceRows=computed(()=>(latest.value?.resourceActivity||[]).map(r=>({...r,row_key:[r.renderer_pid,r.kind,r.name,r.source_stack].join('|')})))
 const events=computed(()=>[...traceState.operations].reverse().slice(0,50))
 onMounted(()=>timer=setInterval(()=>tick.value++,1000))
 onUnmounted(()=>{if(timer)clearInterval(timer)})
@@ -80,6 +81,22 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
     <p v-for="(row,index) in latest?.growthTaskCandidates||[]" :key="row.renderer_pid+'-'+index" class="hint">
       PID {{row.renderer_pid}}：{{row.evidence}}；关联 Private Bytes 净增长 {{bytes(row.net_growth_bytes)}}。
     </p>
+  </el-card>
+
+  <el-card shadow="never">
+    <template #header><strong>增长 Renderer 对应的资源生命周期变化</strong></template>
+    <el-table :data="resourceRows" size="small" max-height="360" row-key="row_key">
+      <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
+      <el-table-column prop="window_name" label="窗口" width="150"/>
+      <el-table-column prop="kind" label="资源类型" width="190"/>
+      <el-table-column prop="name" label="资源 / 事件" width="180" show-overflow-tooltip/>
+      <el-table-column prop="created_delta" label="本区间创建" width="110"/>
+      <el-table-column prop="released_delta" label="本区间释放" width="110"/>
+      <el-table-column prop="active_count" label="当前活动数" width="110"/>
+      <el-table-column prop="source_stack" label="创建源码 / 调用栈" min-width="360" show-overflow-tooltip/>
+    </el-table>
+    <el-empty v-if="!resourceRows.length" description="当前没有观察到资源生命周期变化"/>
+    <p class="hint">覆盖事件监听器、定时器回调、Observer、WebSocket、Worker、BroadcastChannel 和 AudioContext。活动数持续增加且释放数不足时，作为资源泄漏候选；仍需结合 Renderer 内存与分配采样判断。</p>
   </el-card>
 
   <el-card shadow="never">

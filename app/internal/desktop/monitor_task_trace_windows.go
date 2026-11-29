@@ -380,7 +380,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 	byExisting := make(map[string]WebView2TaskTrace, len(existing))
 	for _, item := range existing { byExisting[item.TargetID] = item }
 	results := make([]WebView2TaskTrace, 0, len(targets))
-	expression := `({tasks:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.tasks)||[]).map(([,t])=>({kind:t.kind,name:t.name,count:t.count,total_duration_ms:t.total_duration_ms,max_duration_ms:t.max_duration_ms,last_at:t.last_at,schedule_stack:t.schedule_stack,created_count:t.created_count||0,cleared_count:t.cleared_count||0,active_count:t.active_count||0})),components:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.components)||[]).map(([,c])=>c)})`
+	expression := `({version:window.__mhlTaskTrace&&window.__mhlTaskTrace.version,tasks:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.tasks)||[]).map(([,t])=>({kind:t.kind,name:t.name,count:t.count,total_duration_ms:t.total_duration_ms,max_duration_ms:t.max_duration_ms,last_at:t.last_at,schedule_stack:t.schedule_stack,created_count:t.created_count||0,cleared_count:t.cleared_count||0,active_count:t.active_count||0})),components:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.components)||[]).map(([,c])=>c),resources:Array.from((window.__mhlTaskTrace&&window.__mhlTaskTrace.resources)||[]).map(([,r])=>r)})`
 	for _, target := range targets {
 		if target.Type != "page" || target.WebSocketDebuggerURL == "" || strings.Contains(target.URL, "#/memory-trace") { continue }
 		attr, ok := byTarget[target.ID]
@@ -409,6 +409,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 		tr.Title, tr.URL, tr.WindowName = target.Title, target.URL, attr.WindowName
 		tr.RendererPID, tr.ProcessType, tr.MappingStatus = attr.RendererPID, attr.ProcessType, attr.MappingStatus
 		tr.AutomaticTasks = make([]WebView2AutomaticTask, 0)
+		tr.ResourceLifetimes = make([]WebView2ResourceLifetime, 0)
 		if values, ok := value["tasks"].([]any); ok {
 			for _, item := range values {
 				data, _ := json.Marshal(item)
@@ -422,6 +423,13 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 				data, _ := json.Marshal(item)
 				var component WebView2ComponentLifetime
 				if json.Unmarshal(data, &component) == nil { tr.ComponentLifetimes = append(tr.ComponentLifetimes, component) }
+			}
+		}
+		if values, ok := value["resources"].([]any); ok {
+			for _, item := range values {
+				data, _ := json.Marshal(item)
+				var resource WebView2ResourceLifetime
+				if json.Unmarshal(data, &resource) == nil { tr.ResourceLifetimes = append(tr.ResourceLifetimes, resource) }
 			}
 		}
 		results = append(results, tr)
