@@ -10,10 +10,10 @@ const signed=(n:number|null|undefined)=>n==null?'—':(n>0?'+':'')+bytes(n)
 const latest=computed(()=>traceState.samples.at(-1))
 const rendererRows=computed(()=> (latest.value?.rendererGrowth||[]).map(g=>{
   const page=(latest.value?.pageAttributions||[]).find(p=>p.renderer_pid===g.pid&&p.mapping_status==='exact-frame')
-  return {...g,window_name:page?.window_name||'未映射',url:page?.url||'',mapping_status:page?.mapping_status||'unmapped'}
+  return {...g,row_key:String(g.pid),window_name:page?.window_name||'未映射',url:page?.url||'',mapping_status:page?.mapping_status||'unmapped'}
 }).sort((a,b)=>Number(b.sustained)-Number(a.sustained)||b.net_growth_bytes-a.net_growth_bytes))
-const candidateRows=computed(()=> (latest.value?.growthTaskCandidates||[]).flatMap(g=>g.tasks.map(t=>({...t,window_name:g.window_name,renderer_pid:g.renderer_pid,net_growth_bytes:g.net_growth_bytes,evidence:g.evidence,unique_task_in_window:g.uniqueTaskInWindow}))))
-const componentRows=computed(()=>latest.value?.componentActivity||[])
+const candidateRows=computed(()=> (latest.value?.growthTaskCandidates||[]).flatMap(g=>g.tasks.map(t=>({...t,row_key:[g.renderer_pid,t.kind,t.name,t.schedule_stack].join('|'),window_name:g.window_name,renderer_pid:g.renderer_pid,net_growth_bytes:g.net_growth_bytes,evidence:g.evidence,unique_task_in_window:g.uniqueTaskInWindow}))))
+const componentRows=computed(()=>(latest.value?.componentActivity||[]).map(c=>({...c,row_key:c.renderer_pid+':'+c.instance_id})))
 const events=computed(()=>[...traceState.operations].reverse().slice(0,50))
 onMounted(()=>timer=setInterval(()=>tick.value++,1000))
 onUnmounted(()=>{if(timer)clearInterval(timer)})
@@ -47,7 +47,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
 
   <el-card shadow="never">
     <template #header><strong>逐 Renderer 私有内存状态</strong></template>
-    <el-table :data="rendererRows" size="small" max-height="420" row-key="pid">
+    <el-table :data="rendererRows" size="small" max-height="420" row-key="row_key">
       <el-table-column prop="pid" label="Renderer PID" width="115"/>
       <el-table-column prop="window_name" label="所属窗口" width="170"/>
       <el-table-column prop="mapping_status" label="映射状态" width="115"/>
@@ -65,7 +65,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
 
   <el-card shadow="never">
     <template #header><strong>增长 Renderer 对应的自动操作</strong></template>
-    <el-table :data="candidateRows" size="small" max-height="420" row-key="schedule_stack">
+    <el-table :data="candidateRows" size="small" max-height="420" row-key="row_key">
       <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
       <el-table-column prop="window_name" label="窗口" width="150"/>
       <el-table-column prop="kind" label="自动任务类型" width="170"/>
@@ -84,7 +84,7 @@ onUnmounted(()=>{if(timer)clearInterval(timer)})
 
   <el-card shadow="never">
     <template #header><strong>同一 Renderer 内的 Vue 组件生命周期变化</strong></template>
-    <el-table :data="componentRows" size="small" max-height="320" row-key="instance_id">
+    <el-table :data="componentRows" size="small" max-height="320" row-key="row_key">
       <el-table-column prop="renderer_pid" label="Renderer PID" width="115"/>
       <el-table-column prop="window_name" label="窗口" width="150"/>
       <el-table-column prop="name" label="组件" width="180"/>
