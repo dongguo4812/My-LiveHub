@@ -172,6 +172,7 @@ type SystemMetricsSnapshot struct {
 	WebView2RendererPrivatePeakBytes uint64 `json:"webview2_renderer_private_peak_bytes"`
 	WebView2UnclassifiedProcessCount int `json:"webview2_unclassified_process_count"`
 	WebView2Processes []WebView2ProcessSnapshot `json:"webview2_processes"`
+ RendererMemoryGrowth []RendererMemoryGrowthSnapshot `json:"renderer_memory_growth"`
 	WebView2PageAttributions []WebView2PageAttribution `json:"webview2_page_attributions"`
 	WebView2TaskTraces []WebView2TaskTrace `json:"webview2_task_traces"`
 	MemoryBaselineReady bool `json:"memory_baseline_ready"`
@@ -233,6 +234,9 @@ type WebView2DOMGrowthState struct {
 	LastSnapshotAt time.Time
 }
 
+type RendererMemoryGrowthState struct { LastPrivateBytes uint64; BaselineBytes uint64; Samples int; PositiveDeltaStreak int; FirstSampleAt time.Time; LastSampleAt time.Time; History []RendererMemorySample; Sustained bool }
+type RendererMemorySample struct { At time.Time `json:"at"`; PrivateBytes uint64 `json:"private_bytes"`; DeltaBytes int64 `json:"delta_bytes"` }
+type RendererMemoryGrowthSnapshot struct { PID uint32 `json:"pid"`; ParentPID uint32 `json:"parent_pid"`; PrivateBytes uint64 `json:"private_bytes"`; BaselineBytes uint64 `json:"baseline_bytes"`; NetGrowthBytes int64 `json:"net_growth_bytes"`; DeltaBytes int64 `json:"delta_bytes"`; Samples int `json:"samples"`; PositiveDeltaStreak int `json:"positive_delta_streak"`; DurationSeconds float64 `json:"duration_seconds"`; Sustained bool `json:"sustained"`; History []RendererMemorySample `json:"history"` }
 type WebView2NativeGrowthState struct {
 	LastPrivateBytes uint64
 	BaselineBytes uint64
@@ -286,7 +290,8 @@ type MonitorService struct {
 	webView2TaskTraceStarted bool
 	webView2TaskTraces []WebView2TaskTrace
 	webView2HeapGrowth map[string]WebView2HeapGrowthState
-	webView2NativeGrowth WebView2NativeGrowthState
+	rendererMemoryGrowth map[uint32]RendererMemoryGrowthState
+ webView2NativeGrowth WebView2NativeGrowthState
 	webView2DOMGrowth map[string]WebView2DOMGrowthState
 	goHeapGrowth GoHeapGrowthState
 }
@@ -570,6 +575,7 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 		metrics.WebView2RendererPrivateBytes = processMemory.WebView2RendererPrivateBytes
 		metrics.WebView2UnclassifiedProcessCount = processMemory.WebView2UnclassifiedProcessCount
 		metrics.WebView2Processes = processMemory.WebView2Processes
+        metrics.RendererMemoryGrowth = s.observeRendererMemoryGrowth(processMemory.WebView2Processes, collectedAt)
 		if s != nil {
 			s.mu.Lock()
 			metrics.WebView2PageAttributions = append([]WebView2PageAttribution(nil), s.webView2PageAttributions...)
