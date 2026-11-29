@@ -42,7 +42,25 @@ type ProcessMemorySnapshot struct {
 	WebView2Processes []WebView2ProcessSnapshot
 }
 
-type SystemMetricsSnapshot struct {
+type WebView2PageAttribution struct {
+ CapturedAt time.Time `json:"captured_at"`
+ TargetID string `json:"target_id"`
+ Title string `json:"title"`
+ URL string `json:"url"`
+ FrameID string `json:"frame_id"`
+ WindowName string `json:"window_name"`
+ RendererPID uint32 `json:"renderer_pid"`
+ ProcessType string `json:"process_type"`
+ MappingStatus string `json:"mapping_status"`
+ JSHeapAvailable bool `json:"js_heap_available"`
+ JSHeapBytes uint64 `json:"js_heap_bytes"`
+ DOMElements int `json:"dom_elements"`
+ MediaElements int `json:"media_elements"`
+ ImageElements int `json:"image_elements"`
+ CanvasElements int `json:"canvas_elements"`
+ Error string `json:"error,omitempty"`
+}
+type SystemMetricsSnapshot {
 	ProcessID uint32 `json:"process_id"`
 	ProcessWorkingSetBytes uint64 `json:"process_working_set_bytes"`
 	ProcessWorkingSetPeakBytes uint64 `json:"process_working_set_peak_bytes"`
@@ -60,6 +78,7 @@ type SystemMetricsSnapshot struct {
 	WebView2RendererPrivatePeakBytes uint64 `json:"webview2_renderer_private_peak_bytes"`
 	WebView2UnclassifiedProcessCount int `json:"webview2_unclassified_process_count"`
 	WebView2Processes []WebView2ProcessSnapshot `json:"webview2_processes"`
+	WebView2PageAttributions []WebView2PageAttribution `json:"webview2_page_attributions"`
 	MemoryBaselineReady bool `json:"memory_baseline_ready"`
 	ProcessWorkingSetDeltaBytes int64 `json:"process_working_set_delta_bytes"`
 	ProcessPrivateDeltaBytes int64 `json:"process_private_delta_bytes"`
@@ -133,6 +152,8 @@ type MonitorService struct {
 	memorySamplerStarted bool
 	devToolsPort int
 	devToolsCaptureActive bool
+	webView2AttributionStarted bool
+	webView2PageAttributions []WebView2PageAttribution
 }
 
 func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorService {
@@ -414,6 +435,7 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 		metrics.WebView2RendererPrivateBytes = processMemory.WebView2RendererPrivateBytes
 		metrics.WebView2UnclassifiedProcessCount = processMemory.WebView2UnclassifiedProcessCount
 		metrics.WebView2Processes = processMemory.WebView2Processes
+		if s != nil { s.mu.Lock(); metrics.WebView2PageAttributions = append([]WebView2PageAttribution(nil), s.webView2PageAttributions...); s.mu.Unlock() }
 		if s != nil {
 			s.mu.Lock()
 			metrics.MemoryBaselineReady = s.memoryBaselineReady

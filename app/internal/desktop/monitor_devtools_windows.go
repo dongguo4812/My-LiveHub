@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"path/filepath"
 	"time"
 
@@ -50,6 +51,7 @@ func (s *MonitorService) SetDevToolsPort(port int) {
 	s.mu.Lock()
 	s.devToolsPort = port
 	s.mu.Unlock()
+	if port > 0 { s.startWebView2AttributionCollector() }
 }
 
 // CaptureWebView2MemoryTrace asks Chromium MemoryInfra for one detailed global
@@ -418,4 +420,55 @@ func sendDevToolsCommand(conn *websocket.Conn, id int, method string, params any
 		}
 		return message.Result, nil
 	}
+}
+
+
+func (s *MonitorService) startWebView2AttributionCollector() {
+ s.mu.Lock();if s.webView2AttributionStarted{s.mu.Unlock();return};s.webView2AttributionStarted=true;s.mu.Unlock()
+ go func(){s.refreshWebView2PageAttributions();ticker:=time.NewTicker(30*time.Second);defer ticker.Stop();for range ticker.C{s.refreshWebView2PageAttributions()}}()
+}
+func (s *MonitorService) refreshWebView2PageAttributions() {
+ s.mu.Lock();port:=s.devToolsPort;if port<=0||s.devToolsCaptureActive{s.mu.Unlock();return};s.devToolsCaptureActive=true;s.mu.Unlock()
+ defer func(){s.mu.Lock();s.devToolsCaptureActive=false;s.mu.Unlock()}()
+ ctx,cancel:=context.WithTimeout(context.Background(),18*time.Second);defer cancel()
+ req,err:=http.NewRequestWithContext(ctx,http.MethodGet,fmt.Sprintf("http://127.0.0.1:%d/json/list",port),nil);if err!=nil{return}
+ resp,err:=(&http.Client{Timeout:4*time.Second}).Do(req);if err!=nil{return};defer resp.Body.Close();if resp.StatusCode!=http.StatusOK{return}
+ var targets []devToolsTarget;if json.NewDecoder(resp.Body).Decode(&targets)!=nil{return}
+ framePID:=s.webView2TraceFrameProcesses(ctx,port);processTypes:=s.webView2TraceProcessTypes(ctx,port)
+ captured:=time.Now();items:=make([]WebView2PageAttribution,0,len(targets))
+ for _,target:=range targets{if target.Type!="page"||target.WebSocketDebuggerURL==""{continue}
+  item:=WebView2PageAttribution{CapturedAt:captured,TargetID:target.ID,Title:target.Title,URL:target.URL,WindowName:classifyWebView2Window(target.Title,target.URL),MappingStatus:"unmapped"}
+  debugURL,parseErr:=url.Parse(target.WebSocketDebuggerURL);if parseErr!=nil{item.Error=parseErr.Error();items=append(items,item);continue}
+  debugURL.Host=fmt.Sprintf("127.0.0.1:%d",port);headers:=http.Header{};headers.Set("Origin","http://localhost")
+  conn,_,dialErr:=(&websocket.Dialer{HandshakeTimeout:3*time.Second}).DialContext(ctx,debugURL.String(),headers);if dialErr!=nil{item.Error=dialErr.Error();items=append(items,item);continue}
+  conn.SetReadLimit(2<<20);raw,cmdErr:=sendDevToolsCommand(conn,1,"Page.getFrameTree",map[string]any{})
+  if cmdErr==nil{var tree map[string]any;if json.Unmarshal(raw,&tree)==nil{ft,_:=tree["frameTree"].(map[string]any);fr,_:=ft["frame"].(map[string]any);item.FrameID,_=fr["id"].(string);if u,ok:=fr["url"].(string);ok&&u!=""{item.URL=u};if pid,ok:=framePID[item.FrameID];ok{item.RendererPID=pid;item.MappingStatus="exact-frame";item.ProcessType=processTypes[pid]}}}else{item.Error=cmdErr.Error()}
+  expr:=`(() => {const m=performance&&performance.memory;return {heap:m&&typeof m.usedJSHeapSize==="number"?m.usedJSHeapSize:null,dom:document.getElementsByTagName("*").length,media:document.querySelectorAll("audio,video").length,images:document.images.length,canvas:document.querySelectorAll("canvas").length}})()`
+  raw,evalErr:=sendDevToolsCommand(conn,2,"Runtime.evaluate",map[string]any{"expression":expr,"returnByValue":true});_=conn.Close()
+  if evalErr==nil{var result map[string]any;if json.Unmarshal(raw,&result)==nil{remote,_:=result["result"].(map[string]any);v,_:=remote["value"].(map[string]any);if n,ok:=v["heap"].(float64);ok{item.JSHeapAvailable=true;item.JSHeapBytes=uint64(n)};item.DOMElements=intNumber(v["dom"]);item.MediaElements=intNumber(v["media"]);item.ImageElements=intNumber(v["images"]);item.CanvasElements=intNumber(v["canvas"])}}else if item.Error==""{item.Error=evalErr.Error()}
+  items=append(items,item)
+ }
+ s.mu.Lock();if s.devToolsPort==port{s.webView2PageAttributions=items};s.mu.Unlock()
+}
+func intNumber(v any)int{if n,ok:=v.(float64);ok{return int(n)};return 0}
+func classifyWebView2Window(title,rawURL string)string{
+ u,_:=url.Parse(rawURL);hash:=strings.ToLower(u.Fragment);lower:=strings.ToLower(rawURL)
+ switch{case strings.Contains(hash,"/danmaku/overlay"):return "danmaku-overlay";case strings.Contains(hash,"/music/lyrics-overlay"):return "music-lyrics-overlay";case strings.Contains(u.Hostname(),"bilibili.com"):return "bilibili-webview-player";case strings.Contains(hash,"/simulator/"):return "simulator";case title=="My-LiveHub"&&(u.Hostname()=="localhost"||u.Hostname()=="127.0.0.1"||strings.HasPrefix(lower,"file:")):return "main-window";default:return "unknown"}
+}
+func(s *MonitorService)webView2TraceProcessTypes(ctx context.Context,port int)map[uint32]string{
+ out:=make(map[uint32]string);_,conn,err:=s.openWebView2BrowserCDP(ctx,port);if err!=nil{return out};defer conn.Close();raw,err:=sendDevToolsCommand(conn,1,"SystemInfo.getProcessInfo",map[string]any{});if err!=nil{return out}
+ var root map[string]any;if json.Unmarshal(raw,&root)==nil{if list,ok:=root["processInfo"].([]any);ok{for _,entry:=range list{p,_:=entry.(map[string]any);id:=uint32(intNumber(p["id"]));typ,_:=p["type"].(string);if id>0{out[id]=typ}}}};return out
+}
+func(s *MonitorService)webView2TraceFrameProcesses(ctx context.Context,port int)map[string]uint32{
+ out:=make(map[string]uint32);_,conn,err:=s.openWebView2BrowserCDP(ctx,port);if err!=nil{return out};defer conn.Close();var events []json.RawMessage
+ if _,err:=sendDevToolsCommand(conn,1,"Tracing.start",map[string]any{"categories":"devtools.timeline,disabled-by-default-devtools.timeline","transferMode":"ReportEvents"},&events);err!=nil{return out}
+ if writeDevToolsCommand(conn,2,"Tracing.end",map[string]any{})!=nil{return out};ack,complete:=false,false;deadline:=time.Now().Add(8*time.Second)
+ for !ack||!complete{_=conn.SetReadDeadline(deadline);var msg devToolsMessage;if conn.ReadJSON(&msg)!=nil{break};if msg.ID==2{ack=true};if msg.Method=="Tracing.dataCollected"{var b traceDataCollected;if json.Unmarshal(msg.Params,&b)==nil{events=append(events,b.Value...)}};if msg.Method=="Tracing.tracingComplete"{complete=true}}
+ for _,raw:=range events{var e map[string]any;if json.Unmarshal(raw,&e)!=nil||e["name"]!="TracingStartedInBrowser"{continue};args,_:=e["args"].(map[string]any);data,_:=args["data"].(map[string]any);frames,_:=data["frames"].([]any);for _,entry:=range frames{f,_:=entry.(map[string]any);id,_:=f["frame"].(string);pid:=uint32(intNumber(f["processId"]));if id!=""&&pid>0{out[id]=pid}}};return out
+}
+func(s *MonitorService)openWebView2BrowserCDP(ctx context.Context,port int)(devToolsVersion,*websocket.Conn,error){
+ var v devToolsVersion;req,err:=http.NewRequestWithContext(ctx,http.MethodGet,fmt.Sprintf("http://127.0.0.1:%d/json/version",port),nil);if err!=nil{return v,nil,err}
+ resp,err:=(&http.Client{Timeout:3*time.Second}).Do(req);if err!=nil{return v,nil,err};defer resp.Body.Close();if resp.StatusCode!=http.StatusOK{return v,nil,fmt.Errorf("DevTools HTTP %d",resp.StatusCode)}
+ if err=json.NewDecoder(resp.Body).Decode(&v);err!=nil{return v,nil,err};u,err:=url.Parse(v.WebSocketDebuggerURL);if err!=nil{return v,nil,err};u.Host=fmt.Sprintf("127.0.0.1:%d",port)
+ h:=http.Header{};h.Set("Origin","http://localhost");conn,_,err:=(&websocket.Dialer{HandshakeTimeout:3*time.Second}).DialContext(ctx,u.String(),h);if err!=nil{return v,nil,err};conn.SetReadLimit(16<<20);return v,conn,nil
 }
