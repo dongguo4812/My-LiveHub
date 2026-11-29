@@ -60,12 +60,6 @@ type sceneDiagnosticsOperationBatch struct {
 	DroppedCount uint64 `json:"dropped_count"`
 }
 
-func (s *SceneService) SetMemoryInvestigationService(service sceneMemoryDiagnosticsProvider) {
-	if s == nil { return }
-	s.mu.Lock()
-	s.memoryDiagnostics = service
-	s.mu.Unlock()
-}
 
 func (s *SceneService) diagnosticsProvider() sceneMemoryDiagnosticsProvider {
 	if s == nil { return nil }
