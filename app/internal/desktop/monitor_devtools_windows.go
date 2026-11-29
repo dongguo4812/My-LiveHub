@@ -459,12 +459,86 @@ func(s *MonitorService)webView2TraceProcessTypes(ctx context.Context,port int)ma
  out:=make(map[uint32]string);_,conn,err:=s.openWebView2BrowserCDP(ctx,port);if err!=nil{return out};defer conn.Close();raw,err:=sendDevToolsCommand(conn,1,"SystemInfo.getProcessInfo",map[string]any{});if err!=nil{return out}
  var root map[string]any;if json.Unmarshal(raw,&root)==nil{if list,ok:=root["processInfo"].([]any);ok{for _,entry:=range list{p,_:=entry.(map[string]any);id:=uint32(intNumber(p["id"]));typ,_:=p["type"].(string);if id>0{out[id]=typ}}}};return out
 }
-func(s *MonitorService)webView2TraceFrameProcesses(ctx context.Context,port int)map[string]uint32{
- out:=make(map[string]uint32);_,conn,err:=s.openWebView2BrowserCDP(ctx,port);if err!=nil{return out};defer conn.Close();var events []json.RawMessage
- if _,err:=sendDevToolsCommand(conn,1,"Tracing.start",map[string]any{"categories":"devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame","transferMode":"ReportEvents"},&events);err!=nil{return out}
- if writeDevToolsCommand(conn,2,"Tracing.end",map[string]any{})!=nil{return out};ack,complete:=false,false;deadline:=time.Now().Add(8*time.Second)
- for !ack||!complete{_=conn.SetReadDeadline(deadline);var msg devToolsMessage;if conn.ReadJSON(&msg)!=nil{break};if msg.ID==2{ack=true};if msg.Method=="Tracing.dataCollected"{var b traceDataCollected;if json.Unmarshal(msg.Params,&b)==nil{events=append(events,b.Value...)}};if msg.Method=="Tracing.tracingComplete"{complete=true}}
- for _,raw:=range events{var e map[string]any;if json.Unmarshal(raw,&e)!=nil||e["name"]!="TracingStartedInBrowser"{continue};args,_:=e["args"].(map[string]any);data,_:=args["data"].(map[string]any);frames,_:=data["frames"].([]any);for _,entry:=range frames{f,_:=entry.(map[string]any);id,_:=f["frame"].(string);pid:=uint32(intNumber(f["processId"]));if id!=""&&pid>0{out[id]=pid}}};return out
+// webView2TraceFrameProcesses obtains Chromium's authoritative frame -> renderer
+// process mapping. TracingStartedInBrowser is emitted asynchronously after
+// Tracing.start; ending the trace immediately can produce a valid empty trace
+// and silently leave every WebView window unmapped.
+func (s *MonitorService) webView2TraceFrameProcesses(ctx context.Context, port int) map[string]uint32 {
+	out := make(map[string]uint32)
+	_, conn, err := s.openWebView2BrowserCDP(ctx, port)
+	if err != nil {
+		return out
+	}
+	defer conn.Close()
+
+	var events []json.RawMessage
+	if _, err := sendDevToolsCommand(conn, 1, "Tracing.start", map[string]any{
+		"categories":    "devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame",
+		"transferMode":  "ReportEvents",
+	}, &events); err != nil {
+		return out
+	}
+
+	// Allow Chromium to publish TracingStartedInBrowser metadata before stopping.
+	// This is a one-off metadata capture, not a continuous high-frequency trace.
+	select {
+	case <-time.After(500 * time.Millisecond):
+	case <-ctx.Done():
+		_ = conn.Close()
+		return out
+	}
+
+	if err := writeDevToolsCommand(conn, 2, "Tracing.end", map[string]any{}); err != nil {
+		return out
+	}
+	acknowledged, complete := false, false
+	deadline := time.Now().Add(8 * time.Second)
+	for !acknowledged || !complete {
+		if ctx.Err() != nil {
+			break
+		}
+		_ = conn.SetReadDeadline(deadline)
+		var msg devToolsMessage
+		if err := conn.ReadJSON(&msg); err != nil {
+			break
+		}
+		if msg.ID == 2 {
+			acknowledged = true
+			if msg.Error != nil {
+				break
+			}
+		}
+		if msg.Method == "Tracing.dataCollected" {
+			var batch traceDataCollected
+			if json.Unmarshal(msg.Params, &batch) == nil {
+				events = append(events, batch.Value...)
+			}
+		}
+		if msg.Method == "Tracing.tracingComplete" {
+			complete = true
+		}
+	}
+
+	// Only accept explicit frame IDs paired with Chromium renderer process IDs.
+	// Never infer ownership from process order, PID proximity, or target order.
+	for _, raw := range events {
+		var event map[string]any
+		if json.Unmarshal(raw, &event) != nil || event["name"] != "TracingStartedInBrowser" {
+			continue
+		}
+		args, _ := event["args"].(map[string]any)
+		data, _ := args["data"].(map[string]any)
+		frames, _ := data["frames"].([]any)
+		for _, entry := range frames {
+			frame, _ := entry.(map[string]any)
+			frameID, _ := frame["frame"].(string)
+			pid := uint32(intNumber(frame["processId"]))
+			if frameID != "" && pid > 0 {
+				out[frameID] = pid
+			}
+		}
+	}
+	return out
 }
 func(s *MonitorService)openWebView2BrowserCDP(ctx context.Context,port int)(devToolsVersion,*websocket.Conn,error){
  var v devToolsVersion;req,err:=http.NewRequestWithContext(ctx,http.MethodGet,fmt.Sprintf("http://127.0.0.1:%d/json/version",port),nil);if err!=nil{return v,nil,err}
