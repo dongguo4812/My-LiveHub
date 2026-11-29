@@ -1,5 +1,5 @@
-import '@wailsio/runtime'
 import './services/memoryInstrumentation'
+import '@wailsio/runtime'
 import {recordMemoryComponent} from './services/memoryInstrumentation'
 import {startMemoryTrace} from './services/memoryOperationTrace'
 import {WriteFrontendLog} from '../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
