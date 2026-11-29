@@ -365,6 +365,16 @@ func (s *MonitorService) shouldSampleWebView2Allocations(targetID string, render
 	return true
 }
 
+func (s *MonitorService) retainWebView2PageGrowthCandidate(targetID string, detected bool, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.webView2PageGrowthCandidateUntil == nil { s.webView2PageGrowthCandidateUntil = make(map[string]time.Time) }
+	if detected { s.webView2PageGrowthCandidateUntil[targetID] = now.Add(30 * time.Minute) }
+	until, ok := s.webView2PageGrowthCandidateUntil[targetID]
+	if !ok || !until.After(now) { delete(s.webView2PageGrowthCandidateUntil, targetID); return false }
+	return true
+}
+
 func addTraceError(trace *WebView2TaskTrace, message string) {
 	if trace == nil || message == "" { return }
 	if trace.Error != "" { trace.Error += "; " }
@@ -454,6 +464,7 @@ func (s *MonitorService) collectWebView2AutomaticTasks() {
 			var dom struct { Documents int `json:"documents"`; Nodes int `json:"nodes"`; JSEventListeners int `json:"jsEventListeners"` }
 			if json.Unmarshal(domRaw, &dom) == nil { tr.DOMDocuments, tr.DOMNodes, tr.DOMEventListeners = dom.Documents, dom.Nodes, dom.JSEventListeners; if s.observeWebView2DOMGrowth(target.ID, uint64(max(0, dom.Nodes)), uint64(max(0, dom.JSEventListeners))) { pageGrowthCandidate = true } } else { addTraceError(&tr, "DOM 计数返回值解析失败") }
 		} else { addTraceError(&tr, "DOM 计数读取失败: " + domErr.Error()) }
+		pageGrowthCandidate = s.retainWebView2PageGrowthCandidate(target.ID, pageGrowthCandidate, time.Now())
 		tr.AutomaticTasks = make([]WebView2AutomaticTask, 0)
 		tr.ResourceLifetimes = make([]WebView2ResourceLifetime, 0)
 		if values, ok := value["tasks"].([]any); ok {
