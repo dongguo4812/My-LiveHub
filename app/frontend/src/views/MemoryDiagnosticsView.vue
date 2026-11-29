@@ -366,6 +366,15 @@ onUnmounted(() => {
             <div class="process-detail">
               <div><b>可执行文件</b><span>{{ row.executable }}</span></div>
               <div><b>Working Set（辅助指标）</b><span>{{ formatBytes(row.working_set_bytes) }}</span></div>
+              <div><b>峰值 Working Set（仅辅助）</b><span>{{ formatBytes(row.peak_working_set_bytes) }}</span></div>
+              <div><b>线程数 / 句柄数</b><span>{{ row.thread_count }} / {{ row.handle_count || '未取得' }}</span></div>
+              <div><b>Page Faults</b><span>{{ row.page_fault_count.toLocaleString() }}</span></div>
+              <div><b>分页池 / 非分页池</b><span>{{ formatBytes(row.paged_pool_bytes) }} / {{ formatBytes(row.non_paged_pool_bytes) }}</span></div>
+              <div><b>Pagefile Usage</b><span>{{ formatBytes(row.pagefile_usage_bytes) }}</span></div>
+              <div><b>累计 I/O 读取 / 写入</b><span>{{ formatBytes(row.io_read_bytes) }} / {{ formatBytes(row.io_write_bytes) }}</span></div>
+              <div><b>I/O 读取 / 写入操作数</b><span>{{ row.io_read_operations.toLocaleString() }} / {{ row.io_write_operations.toLocaleString() }}</span></div>
+              <div><b>累计 CPU 内核 / 用户时间</b><span>{{ (row.kernel_time_100ns / 10000000).toFixed(2) }} s / {{ (row.user_time_100ns / 10000000).toFixed(2) }} s</span></div>
+              <div><b>扩展指标状态</b><span>{{ row.detailed_metrics_available ? '可用' : '部分不可用' }}{{ row.detailed_metrics_error ? ' · ' + row.detailed_metrics_error : '' }}</span></div>
               <div><b>进程启动时间</b><span>{{ row.start_time ? new Date(row.start_time).toLocaleString() : '读取失败' }}</span></div>
               <div><b>进程实例键</b><span>{{ row.process_key }}</span></div>
               <div><b>命令行</b><span class="break">{{ row.command_line || row.command_line_error || '未取得' }}</span></div>

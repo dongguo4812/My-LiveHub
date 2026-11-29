@@ -46,6 +46,8 @@ type childWindowEvidence struct {
 }
 
 var (
+	getProcessHandleCountMemoryProc = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessHandleCount")
+	getProcessIOCountersMemoryProc = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIoCounters")
 	ntQueryInformationProcessProc = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtQueryInformationProcess")
 	enumChildWindowsMemoryProc = windows.NewLazySystemDLL("user32.dll").NewProc("EnumChildWindows")
 	getWindowThreadProcessIDMemoryProc = windows.NewLazySystemDLL("user32.dll").NewProc("GetWindowThreadProcessId")
@@ -152,13 +154,77 @@ func readMemoryInvestigationProcess(entry processEntry32, sampledAt time.Time) (
 		PID: entry.ProcessID, ParentPID: entry.ParentProcessID, ProcessKey: key,
 		ProcessType: processType, Executable: windows.UTF16ToString(entry.ExeFile[:]),
 		CommandLine: commandLine, StartTime: startedAt, WorkingSetBytes: memory.WorkingSetBytes,
-		PrivateBytes: memory.PrivateBytes, WindowCandidates: []MemoryInvestigationWindowCandidate{},
+		PrivateBytes: memory.PrivateBytes, PeakWorkingSetBytes: memory.PeakWorkingSetBytes,
+		PageFaultCount: memory.PageFaultCount, PagedPoolBytes: memory.PagedPoolBytes,
+		NonPagedPoolBytes: memory.NonPagedPoolBytes, PagefileUsageBytes: memory.PagefileUsageBytes,
+		ThreadCount: entry.Threads, DetailedMetricsAvailable: memoryErr == nil,
+		WindowCandidates: []MemoryInvestigationWindowCandidate{},
 		MappingStatus: "unmapped", SampledAt: sampledAt,
 	}
 	if commandLineErr != nil { result.CommandLineError = commandLineErr.Error() }
 	if imageErr == nil && imagePath != "" { result.Executable = imagePath } else if imageErr != nil { result.ImagePathError = imageErr.Error() }
 	if memoryErr != nil { result.MemoryError = memoryErr.Error() }
+	if activity, activityErr := readMemoryProcessActivityCounters(handle); activityErr != nil {
+		result.DetailedMetricsError = activityErr.Error()
+		result.HandleCount = activity.HandleCount
+		result.IOReadBytes, result.IOWriteBytes = activity.IOReadBytes, activity.IOWriteBytes
+		result.IOReadOperations, result.IOWriteOperations = activity.IOReadOperations, activity.IOWriteOperations
+		result.KernelTime100ns, result.UserTime100ns = activity.KernelTime100ns, activity.UserTime100ns
+	} else {
+		result.HandleCount = activity.HandleCount
+		result.IOReadBytes, result.IOWriteBytes = activity.IOReadBytes, activity.IOWriteBytes
+		result.IOReadOperations, result.IOWriteOperations = activity.IOReadOperations, activity.IOWriteOperations
+		result.KernelTime100ns, result.UserTime100ns = activity.KernelTime100ns, activity.UserTime100ns
+	}
 	if startErr != nil { result.StartTimeError = startErr.Error() }
+	return result, nil
+}
+
+type memoryProcessIOCounters struct {
+	ReadOperationCount uint64
+	WriteOperationCount uint64
+	OtherOperationCount uint64
+	ReadTransferCount uint64
+	WriteTransferCount uint64
+	OtherTransferCount uint64
+}
+
+type memoryProcessActivityCounters struct {
+	HandleCount uint32
+	IOReadBytes uint64
+	IOWriteBytes uint64
+	IOReadOperations uint64
+	IOWriteOperations uint64
+	KernelTime100ns uint64
+	UserTime100ns uint64
+}
+
+func readMemoryProcessActivityCounters(handle windows.Handle) (memoryProcessActivityCounters, error) {
+	var result memoryProcessActivityCounters
+	var failures []string
+	var handleCount uint32
+	ok, _, callErr := getProcessHandleCountMemoryProc.Call(uintptr(handle), uintptr(unsafe.Pointer(&handleCount)))
+	if ok == 0 {
+		if callErr == syscall.Errno(0) { failures = append(failures, "GetProcessHandleCount failed") } else { failures = append(failures, "GetProcessHandleCount: "+callErr.Error()) }
+	} else {
+		result.HandleCount = handleCount
+	}
+	var ioCounters memoryProcessIOCounters
+	ok, _, callErr = getProcessIOCountersMemoryProc.Call(uintptr(handle), uintptr(unsafe.Pointer(&ioCounters)))
+	if ok == 0 {
+		if callErr == syscall.Errno(0) { failures = append(failures, "GetProcessIoCounters failed") } else { failures = append(failures, "GetProcessIoCounters: "+callErr.Error()) }
+	} else {
+		result.IOReadBytes, result.IOWriteBytes = ioCounters.ReadTransferCount, ioCounters.WriteTransferCount
+		result.IOReadOperations, result.IOWriteOperations = ioCounters.ReadOperationCount, ioCounters.WriteOperationCount
+	}
+	var creation, exit, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
+		failures = append(failures, "GetProcessTimes(CPU): "+err.Error())
+	} else {
+		result.KernelTime100ns = uint64(kernel.HighDateTime)<<32 | uint64(kernel.LowDateTime)
+		result.UserTime100ns = uint64(user.HighDateTime)<<32 | uint64(user.LowDateTime)
+	}
+	if len(failures) > 0 { return result, errors.New(strings.Join(failures, "; ")) }
 	return result, nil
 }
 
@@ -330,6 +396,9 @@ func memoryWebView2EnvironmentPointer(window application.Window) (uintptr, error
 }
 
 // Read the per-WebView main-frame ID through Wails' generated CoreWebView2_20 wrapper. This is the exact bridge from a Wails window to Environment13 FrameInfo IDs.
+// Read the per-WebView main-frame ID directly through the COM interface.
+// Do not depend on Wails' generated wrapper exposing ICoreWebView2_20: the
+// underlying WebView2 COM object supports QueryInterface independently.
 func memoryWebView2MainFrameID(window application.Window) (string, error) {
 	if window == nil { return "", errors.New("Wails window is nil") }
 	value := reflect.ValueOf(window)
@@ -362,31 +431,33 @@ func memoryWebView2MainFrameID(window application.Window) (string, error) {
 		return "", errors.New("Wails Chromium.webview is unavailable or has an unexpected type")
 	}
 	webviewValue := reflect.NewAt(webviewField.Type(), unsafe.Pointer(webviewField.UnsafeAddr())).Elem()
-	webview := reflect.ValueOf(webviewValue.Interface())
-	getFrameInfo20 := webview.MethodByName("GetICoreWebView2_20")
-	if !getFrameInfo20.IsValid() {
-		return "", errors.New("Wails WebView2 bindings do not expose ICoreWebView2_20.GetFrameId")
+	webview := webviewValue.Pointer()
+	if webview == 0 { return "", errors.New("Wails Chromium.webview COM pointer is nil") }
+
+	var frame20 uintptr
+	webviewSlots := memoryCOMSlots(webview, 3)
+	hr, _, _ := syscall.SyscallN(webviewSlots[0], webview,
+		uintptr(unsafe.Pointer(&memoryCoreWebView2_20IID)), uintptr(unsafe.Pointer(&frame20)))
+	runtime.KeepAlive(&memoryCoreWebView2_20IID)
+	if int32(hr) < 0 || frame20 == 0 {
+		memoryCOMRelease(frame20)
+		return "", fmt.Errorf("QueryInterface(ICoreWebView2_20) failed: HRESULT 0x%08X", uint32(hr))
 	}
-	frame20Values := getFrameInfo20.Call(nil)
-	if len(frame20Values) != 1 || frame20Values[0].IsNil() {
-		return "", errors.New("QueryInterface(ICoreWebView2_20) returned nil")
+	defer memoryCOMRelease(frame20)
+
+	// ICoreWebView2_20 inherits ICoreWebView2_19. IUnknown occupies slots
+	// 0-2; the inherited interface ends at slot 120; get_FrameId is slot 121.
+	frame20Slots := memoryCOMSlots(frame20, 122)
+	var frameID uint32
+	hr, _, _ = syscall.SyscallN(frame20Slots[121], frame20, uintptr(unsafe.Pointer(&frameID)))
+	runtime.KeepAlive(&frameID)
+	if int32(hr) < 0 {
+		return "", fmt.Errorf("ICoreWebView2_20.get_FrameId failed: HRESULT 0x%08X", uint32(hr))
 	}
-	frame20 := frame20Values[0]
-	defer memoryCOMRelease(frame20.Pointer())
-	getFrameID := frame20.MethodByName("GetFrameId")
-	if !getFrameID.IsValid() {
-		return "", errors.New("ICoreWebView2_20.GetFrameId method is unavailable")
+	if frameID == 0 {
+		return "", errors.New("ICoreWebView2_20.get_FrameId returned zero; WebView2 may not have completed its first navigation")
 	}
-	frameIDValues := getFrameID.Call(nil)
-	if len(frameIDValues) != 2 {
-		return "", errors.New("ICoreWebView2_20.GetFrameId returned an unexpected result")
-	}
-	if !frameIDValues[1].IsNil() {
-		return "", fmt.Errorf("ICoreWebView2_20.GetFrameId failed: %v", frameIDValues[1].Interface())
-	}
-	frameID := frameIDValues[0].Uint()
-	if frameID == 0 { return "", errors.New("ICoreWebView2_20.GetFrameId returned zero") }
-	return strconv.FormatUint(frameID, 10), nil
+	return strconv.FormatUint(uint64(frameID), 10), nil
 }
 
 // Hash the user-data-folder path so the raw path never enters diagnostics JSON.
@@ -677,6 +748,7 @@ var (
 	memoryIUnknownIID = memoryGUID{Data4: [8]byte{0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
 	memoryEnvironment13IID = memoryGUID{Data1: 0xaf641f58, Data2: 0x72b2, Data3: 0x11ee, Data4: [8]byte{0xb9, 0x62, 0x02, 0x42, 0xac, 0x12, 0x00, 0x02}}
 	memoryFrameInfo2IID = memoryGUID{Data1: 0x56f85cfa, Data2: 0x72c4, Data3: 0x11ee, Data4: [8]byte{0xb9, 0x62, 0x02, 0x42, 0xac, 0x12, 0x00, 0x02}}
+	memoryCoreWebView2_20IID = memoryGUID{Data1: 0xb4bc1926, Data2: 0x7305, Data3: 0x11ee, Data4: [8]byte{0xb9, 0x62, 0x02, 0x42, 0xac, 0x12, 0x00, 0x02}}
 	memoryExtendedHandlerVTable uintptr
 	memoryExtendedHandlerInitErr error
 	memoryExtendedHandlerOnce sync.Once

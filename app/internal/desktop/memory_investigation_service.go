@@ -18,7 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const memoryInvestigationSchemaVersion = 2
+const memoryInvestigationSchemaVersion = 3
 const memoryInvestigationMaxFileBytes = 128 << 20
 
 type MemoryInvestigationEnvironmentWindow struct {
@@ -77,6 +77,21 @@ type MemoryInvestigationProcess struct {
 	StartTime time.Time `json:"start_time"`
 	WorkingSetBytes uint64 `json:"working_set_bytes"`
 	PrivateBytes uint64 `json:"private_bytes"`
+	PeakWorkingSetBytes uint64 `json:"peak_working_set_bytes"`
+	PageFaultCount uint32 `json:"page_fault_count"`
+	PagedPoolBytes uint64 `json:"paged_pool_bytes"`
+	NonPagedPoolBytes uint64 `json:"non_paged_pool_bytes"`
+	PagefileUsageBytes uint64 `json:"pagefile_usage_bytes"`
+	ThreadCount uint32 `json:"thread_count"`
+	HandleCount uint32 `json:"handle_count"`
+	IOReadBytes uint64 `json:"io_read_bytes"`
+	IOWriteBytes uint64 `json:"io_write_bytes"`
+	IOReadOperations uint64 `json:"io_read_operations"`
+	IOWriteOperations uint64 `json:"io_write_operations"`
+	KernelTime100ns uint64 `json:"kernel_time_100ns"`
+	UserTime100ns uint64 `json:"user_time_100ns"`
+	DetailedMetricsAvailable bool `json:"detailed_metrics_available"`
+	DetailedMetricsError string `json:"detailed_metrics_error,omitempty"`
 	MemoryError string `json:"memory_error,omitempty"`
 	InitialPrivateBytes uint64 `json:"initial_private_bytes"`
 	PrivateDeltaBytes int64 `json:"private_delta_bytes"`
