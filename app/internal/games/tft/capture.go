@@ -2,6 +2,7 @@ package tft
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,4 +48,21 @@ func (s *TFTService) CaptureAndRecognize(ctx context.Context) (TFTAugmentRecogni
 	if err=captureTFTScreen(ctx,region,path);err!=nil{return TFTAugmentRecognition{},err}
 	result,err:=s.RecognizeAugmentScreenshot(ctx,path);if err!=nil{return TFTAugmentRecognition{},err}
 	if err=s.saveRecognitionHistory(result);err!=nil{return TFTAugmentRecognition{},err};return result,nil
+}
+
+type TFTScreenPreview struct {
+	DataURL string `json:"data_url"`
+	Width int `json:"width"`
+	Height int `json:"height"`
+}
+
+// CaptureScreenPreview captures the primary display for the interactive region picker.
+// The temporary full-screen image is returned to the UI and is not retained on disk.
+func (s *TFTService) CaptureScreenPreview() (TFTScreenPreview, error) {
+	if s == nil { return TFTScreenPreview{}, errors.New("TFT 截图服务不可用") }
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	imageBytes, width, height, err := captureTFTScreenPreview(ctx)
+	if err != nil { return TFTScreenPreview{}, err }
+	return TFTScreenPreview{DataURL:"data:image/png;base64,"+base64.StdEncoding.EncodeToString(imageBytes), Width:width, Height:height}, nil
 }

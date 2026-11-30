@@ -5,6 +5,7 @@ package tft
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strconv"
 	"syscall"
@@ -25,4 +26,26 @@ func startTFTF1Hotkey(ctx context.Context, trigger func()) {
 			if down && !pressed { go trigger() };pressed=down
 		} }
 	}()
+}
+
+var tftGetSystemMetrics = tftUser32.NewProc("GetSystemMetrics")
+
+func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
+	widthValue, _, _ := tftGetSystemMetrics.Call(0)
+	heightValue, _, _ := tftGetSystemMetrics.Call(1)
+	width, height := int(widthValue), int(heightValue)
+	if width < 80 || height < 80 || width > 16384 || height > 16384 {
+		return nil, 0, 0, errors.New("无法获取主显示器分辨率")
+	}
+	temp, err := os.CreateTemp("", "my-livehub-tft-preview-*.png")
+	if err != nil { return nil, 0, 0, err }
+	path := temp.Name()
+	if err := temp.Close(); err != nil { _ = os.Remove(path); return nil, 0, 0, err }
+	defer os.Remove(path)
+	if err := captureTFTScreen(ctx, TFTCaptureRegion{X:0,Y:0,Width:width,Height:height}, path); err != nil {
+		return nil, 0, 0, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil { return nil, 0, 0, err }
+	return data, width, height, nil
 }

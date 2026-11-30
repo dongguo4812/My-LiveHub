@@ -25,10 +25,27 @@ type TFTAugmentIndex = { set_number: number; set_names?: string[]; augment_count
 const augmentIndex = ref<TFTAugmentIndex | null>(null)
 const augmentBusy = ref(false)
 type TFTCaptureRegion = { x: number; y: number; width: number; height: number }
-type TFTRecognitionItem = { name?: string; api_name?: string; icon?: string; text: string; ocr_confidence: number; match_confidence: number; recognized: boolean }
+type TFTRecognitionItem = { name?: string; api_name?: string; icon?: string; icon_data_url?: string; box?: Array<{x:number;y:number}>; text: string; ocr_confidence: number; match_confidence: number; recognized: boolean }
+type TFTScreenPreview = { data_url: string; width: number; height: number }
 type TFTRecognition = { image_path: string; status: string; set_number: number; recognized_at: string; items: TFTRecognitionItem[]; ocr_text: string; error?: string }
 const captureRegion = ref<TFTCaptureRegion>({ x: 0, y: 0, width: 0, height: 0 })
 const captureBusy = ref(false)
+const screenPreview = ref<TFTScreenPreview | null>(null)
+const previewImage = ref<HTMLImageElement | null>(null)
+const dragStart = ref<{x:number;y:number} | null>(null)
+const draftRegion = ref<TFTCaptureRegion | null>(null)
+const activePreviewRegion = computed(() => draftRegion.value ?? captureRegion.value)
+const previewRegionStyle = computed(() => {
+  const region = activePreviewRegion.value
+  const screen = screenPreview.value
+  if (!screen || region.width <= 0 || region.height <= 0) return { display: 'none' }
+  return {
+    left: `${region.x / screen.width * 100}%`,
+    top: `${region.y / screen.height * 100}%`,
+    width: `${region.width / screen.width * 100}%`,
+    height: `${region.height / screen.height * 100}%`,
+  }
+})
 const recognitionHistory = ref<TFTRecognition[]>([])
 const latestRecognition = computed(() => recognitionHistory.value[0] ?? null)
 
@@ -41,6 +58,52 @@ async function loadCaptureSettings() {
     recognitionHistory.value = await TFTService.GetRecognitionHistory()
   } catch (error) { ElMessage.error('读取 TFT 截图设置失败：' + String(error)) }
 }
+
+async function loadScreenPreview() {
+  try {
+    screenPreview.value = await TFTService.CaptureScreenPreview() as TFTScreenPreview
+    draftRegion.value = null
+    ElMessage.success('屏幕预览已获取，直接在图片上拖动鼠标框选海克斯区域')
+  } catch (error) { ElMessage.error('获取屏幕预览失败：' + String(error)) }
+}
+function previewPoint(event: PointerEvent) {
+  const image = previewImage.value
+  const screen = screenPreview.value
+  if (!image || !screen) return null
+  const rect = image.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return null
+  return {
+    x: Math.max(0, Math.min(screen.width, Math.round((event.clientX - rect.left) / rect.width * screen.width))),
+    y: Math.max(0, Math.min(screen.height, Math.round((event.clientY - rect.top) / rect.height * screen.height))),
+  }
+}
+function beginCaptureSelection(event: PointerEvent) {
+  const point = previewPoint(event)
+  if (!point) return
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  dragStart.value = point
+  draftRegion.value = { x: point.x, y: point.y, width: 0, height: 0 }
+}
+function updateCaptureSelection(event: PointerEvent) {
+  if (!dragStart.value) return
+  const point = previewPoint(event)
+  if (!point) return
+  const start = dragStart.value
+  draftRegion.value = {
+    x: Math.min(start.x, point.x), y: Math.min(start.y, point.y),
+    width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y),
+  }
+}
+function finishCaptureSelection() {
+  if (draftRegion.value && draftRegion.value.width >= 80 && draftRegion.value.height >= 80) {
+    captureRegion.value = { ...draftRegion.value }
+  } else if (draftRegion.value) {
+    ElMessage.warning('选区太小，请至少框选 80 × 80 像素')
+  }
+  draftRegion.value = null
+  dragStart.value = null
+}
+
 async function saveCaptureRegion() {
   try {
     captureRegion.value = await TFTService.UpdateCaptureRegion(captureRegion.value)
@@ -351,17 +414,25 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <el-button type="primary" :loading="captureBusy" :disabled="captureBusy || moduleStatus !== 'running'" @click="captureAndRecognize">立即截图识别</el-button>
         </div>
       </div>
+      <div class="capture-preview-tools">
+        <el-button @click="loadScreenPreview">获取屏幕预览并框选</el-button>
+        <span v-if="screenPreview" class="muted">主显示器 {{ screenPreview.width }} × {{ screenPreview.height }} · 在预览图上按住鼠标拖动</span>
+      </div>
+      <div v-if="screenPreview" class="capture-preview" @pointerdown="beginCaptureSelection" @pointermove="updateCaptureSelection" @pointerup="finishCaptureSelection" @pointercancel="finishCaptureSelection">
+        <img ref="previewImage" :src="screenPreview.data_url" alt="主显示器截图选区预览" draggable="false">
+        <div class="capture-selection" :style="previewRegionStyle"></div>
+      </div>
       <div class="capture-region-grid">
         <label>左上角 X<input v-model.number="captureRegion.x" type="number" min="0"></label>
         <label>左上角 Y<input v-model.number="captureRegion.y" type="number" min="0"></label>
-        <label>宽度<input v-model.number="captureRegion.width" type="number" min="80" max="4096"></label>
-        <label>高度<input v-model.number="captureRegion.height" type="number" min="80" max="4096"></label>
+        <label>宽度<input v-model.number="captureRegion.width" type="number" min="80" max="16384"></label>
+        <label>高度<input v-model.number="captureRegion.height" type="number" min="80" max="16384"></label>
       </div>
-      <p class="muted">坐标单位为屏幕像素，原点位于主显示器左上角。当前使用坐标选区，拖拽式框选界面尚未接入。</p>
+      <p class="muted">选区坐标为主显示器像素坐标。拖动框选后可微调数值，再保存；截图识别只截取该区域。</p>
       <div v-if="latestRecognition" class="recognition-result">
         <div class="section-heading"><strong>最近一次识别 · Set {{ latestRecognition.set_number }}</strong><el-tag :type="latestRecognition.status === 'recognized' ? 'success' : 'warning'">{{ latestRecognition.status === 'recognized' ? '已匹配' : '未可靠识别' }}</el-tag></div>
         <div v-for="(item, index) in latestRecognition.items" :key="latestRecognition.recognized_at + '-' + index" class="recognition-item">
-          <strong v-if="item.recognized">{{ item.name }}</strong>
+          <img v-if="item.recognized && item.icon_data_url" class="recognition-icon" :src="item.icon_data_url" :alt="item.name || '海克斯图标'"><strong v-if="item.recognized">{{ item.name }}</strong>
           <strong v-else>未识别</strong>
           <span>{{ item.text }}</span>
           <small>OCR {{ Math.round(item.ocr_confidence * 100) }}% · 匹配 {{ item.recognized ? '精确别名' : '无可靠匹配' }}</small>
@@ -398,5 +469,5 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 </template>
 
 <style scoped>
-.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem{width:auto;height:auto;max-width:104px;max-height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;width:104px;height:104px;flex:none;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#422006;background:linear-gradient(135deg,#fde047,#eab308)}.placement-2{color:#172554;background:linear-gradient(135deg,#bfdbfe,#3b82f6)}.placement-3{color:#fff;background:linear-gradient(135deg,#a16207,#713f12)}.placement-4,.placement-5{color:#fff;background:linear-gradient(135deg,#d1d5db,#6b7280)}.placement-6{color:#fff;background:linear-gradient(135deg,#8b5cf6,#5b21b6)}.placement-last{color:rgba(255,255,255,.5);background:linear-gradient(135deg,#374151,#111827)}.capture-region-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin:16px 0}.capture-region-grid label{display:flex;flex-direction:column;gap:6px;color:var(--el-text-color-secondary);font-size:12px}.capture-region-grid input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--el-border-color);border-radius:6px;background:var(--el-fill-color-blank);color:var(--el-text-color-primary)}.recognition-result{margin-top:16px;padding-top:14px;border-top:1px solid var(--el-border-color-lighter)}.recognition-item{display:grid;grid-template-columns:minmax(90px,1fr) minmax(100px,2fr) auto;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--el-border-color-lighter)}.recognition-item span{overflow-wrap:anywhere}.recognition-item small{color:var(--el-text-color-secondary)}.augment-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}.augment-summary>div{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.augment-summary span{font-size:12px;color:var(--el-text-color-secondary)}.augment-summary strong{font-size:14px;overflow-wrap:anywhere}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
+.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem{width:auto;height:auto;max-width:104px;max-height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;width:104px;height:104px;flex:none;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#422006;background:linear-gradient(135deg,#fde047,#eab308)}.placement-2{color:#172554;background:linear-gradient(135deg,#bfdbfe,#3b82f6)}.placement-3{color:#fff;background:linear-gradient(135deg,#a16207,#713f12)}.placement-4,.placement-5{color:#fff;background:linear-gradient(135deg,#d1d5db,#6b7280)}.placement-6{color:#fff;background:linear-gradient(135deg,#8b5cf6,#5b21b6)}.placement-last{color:rgba(255,255,255,.5);background:linear-gradient(135deg,#374151,#111827)}.capture-preview-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}.capture-preview{position:relative;width:100%;overflow:hidden;border:1px solid var(--el-border-color);border-radius:8px;cursor:crosshair;touch-action:none;user-select:none}.capture-preview img{display:block;width:100%;height:auto;pointer-events:none}.capture-selection{position:absolute;border:2px solid #22c55e;background:rgba(34,197,94,.16);box-sizing:border-box;pointer-events:none}.recognition-icon{width:42px;height:42px;object-fit:contain;grid-row:span 2}.recognition-item{grid-template-columns:48px minmax(90px,1fr) minmax(100px,2fr) auto}.capture-region-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin:16px 0}.capture-region-grid label{display:flex;flex-direction:column;gap:6px;color:var(--el-text-color-secondary);font-size:12px}.capture-region-grid input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--el-border-color);border-radius:6px;background:var(--el-fill-color-blank);color:var(--el-text-color-primary)}.recognition-result{margin-top:16px;padding-top:14px;border-top:1px solid var(--el-border-color-lighter)}.recognition-item{display:grid;grid-template-columns:minmax(90px,1fr) minmax(100px,2fr) auto;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--el-border-color-lighter)}.recognition-item span{overflow-wrap:anywhere}.recognition-item small{color:var(--el-text-color-secondary)}.augment-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}.augment-summary>div{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.augment-summary span{font-size:12px;color:var(--el-text-color-secondary)}.augment-summary strong{font-size:14px;overflow-wrap:anywhere}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
 </style>

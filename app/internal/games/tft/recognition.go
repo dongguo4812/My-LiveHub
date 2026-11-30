@@ -2,6 +2,8 @@ package tft
 
 import (
 	"context"
+	"encoding/base64"
+	"path/filepath"
 	"errors"
 	"os"
 	"strings"
@@ -24,6 +26,8 @@ type TFTAugmentRecognitionItem struct {
 	Name string `json:"name,omitempty"`
 	APIName string `json:"api_name,omitempty"`
 	Icon string `json:"icon,omitempty"`
+	IconDataURL string `json:"icon_data_url,omitempty"`
+	Box []ocr.Point `json:"box,omitempty"`
 	Text string `json:"text"`
 	OCRConfidence float64 `json:"ocr_confidence"`
 	MatchConfidence float64 `json:"match_confidence"`
@@ -61,7 +65,7 @@ func matchTFTAugments(index TFTAugmentIndex, result ocr.Result) []TFTAugmentReco
 				}
 			}
 		}
-		item := TFTAugmentRecognitionItem{Text: text, OCRConfidence: line.Confidence}
+		item := TFTAugmentRecognitionItem{Text: text, OCRConfidence: line.Confidence, Box: line.Box}
 		if match != nil && !ambiguous && line.Confidence >= 0.75 {
 			item.Name, item.APIName, item.Icon = match.Name, match.APIName, match.Icon
 			item.MatchConfidence, item.Recognized = 1, true
@@ -82,7 +86,20 @@ func (s *TFTService) RecognizeAugmentScreenshot(ctx context.Context, imagePath s
 	if err != nil { return TFTAugmentRecognition{}, err }
 	if ocrResult.Error != "" && len(ocrResult.Lines) == 0 { return TFTAugmentRecognition{}, errors.New(ocrResult.Error) }
 	items := matchTFTAugments(index, ocrResult)
+	for i := range items {
+		if items[i].Recognized { items[i].IconDataURL = s.augmentIconDataURL(items[i].Icon) }
+	}
 	status := "unrecognized"
 	for _, item := range items { if item.Recognized { status = "recognized"; break } }
 	return TFTAugmentRecognition{ImagePath:imagePath, Status:status, SetNumber:index.SetNumber, RecognizedAt:time.Now().UTC().Format(time.RFC3339Nano), Items:items, OCRText:ocrResult.Text}, nil
+}
+
+func (s *TFTService) augmentIconDataURL(icon string) string {
+	if s == nil || strings.TrimSpace(icon) == "" { return "" }
+	relative := filepath.Clean(filepath.FromSlash(icon))
+	if relative == "." || filepath.IsAbs(relative) || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) { return "" }
+	fullPath := filepath.Join(s.rootDir, "cache", relative)
+	data, err := os.ReadFile(fullPath)
+	if err != nil || len(data) == 0 { return "" }
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
 }
