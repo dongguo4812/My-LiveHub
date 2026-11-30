@@ -920,5 +920,5 @@ app/frontend/public/assets/tft/
 - [x] 队列目录请求状态/HTTP 状态独立记录，不再把 catalog 伪装成一个队列条目。
 - [x] 排位 division 仅保留 I/II/III/IV；其他原始值（例如 NA）仍保留在受限原始证据字段，但不会作为段位阶级展示。
 - [x] 历史队列归类要求队列元数据明确标记 QueueAvailability=Available；缺字段、不可用、未知名称或请求失败的队列只排除对应对局，不会中断其他已确认对局的刷新。
-- [x] 新增测试覆盖区域字段脱敏、division 规范化、队列可用状态和单个未知队列不影响其他有效历史。
+- [x] 新增测试覆盖 region/locale 字符集脱敏、division 规范化、队列可用状态和单个未知队列不影响其他有效历史。
 - [ ] 仍需国服客户端生成新诊断报告，并用实际 region/locale、目标队列及排位响应验收。

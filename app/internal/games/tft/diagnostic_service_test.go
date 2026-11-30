@@ -315,7 +315,7 @@ func TestTFTQueueMetadataStageRequiresAllThreeAvailableCNQueues(t *testing.T) {
 	if status != "success" || httpStatus != 200 {
 		t.Fatalf("complete available catalog should pass, got status=%q HTTP=%d", status, httpStatus)
 	}
-	status, message, _ := tftQueueMetadataStage(items[:2])
+	status, message, _ := tftQueueMetadataStage(items[:2], TFTDiagnosticQueueCatalog{Status:"available",HTTPStatus:200})
 	if status != "warning" || !strings.Contains(message, "双人作战") {
 		t.Fatalf("missing double-up must warn, got (%q, %q)", status, message)
 	}
@@ -356,4 +356,13 @@ func TestParseTFTRankedQueuesDoesNotExposeNADivision(t *testing.T) {
 func TestParseTFTRankedQueuesKeepsValidRomanDivision(t *testing.T) {
 	queues := parseTFTRankedQueues(map[string]any{"queueMap": map[string]any{"RANKED_TFT": map[string]any{"tier":"GOLD","division":"III","leaguePoints":10.0}}})
 	if len(queues) != 1 || queues[0].Division != "III" || !containsString(queues[0].Fields, "division") { t.Fatalf("valid division should be retained: %#v", queues) }
+}
+
+
+func TestTFTSafeDiagnosticLabelAcceptsCNRegionAndLocale(t *testing.T) {
+	if got := tftSafeDiagnosticLabel("TENCENT"); got != "TENCENT" { t.Fatalf("region label changed: %q", got) }
+	if got := tftSafeDiagnosticLabel("zh_CN"); got != "zh_CN" { t.Fatalf("locale label changed: %q", got) }
+	for _, raw := range []string{"CN/NA", "https://example.com", "TENCENT\\n"} {
+		if got := tftSafeDiagnosticLabel(raw); got != "" { t.Fatalf("unsafe region label %q was retained as %q", raw, got) }
+	}
 }
