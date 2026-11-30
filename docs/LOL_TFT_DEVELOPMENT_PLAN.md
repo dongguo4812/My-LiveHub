@@ -493,3 +493,30 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 - https://github.com/WordlessMeteor/LoL-DIY-Programs/blob/main/src/core/dataframes/matchHistory.py
 
 **阶段 0 状态更新：** 增加了 SGP TFT 历史查询的代码级候选方案；国服运行时验证仍未完成。
+
+### 12.4 TFT 排位数据来源的开源实现交叉核验
+
+进一步检索多个公开项目后，发现它们均从 LCU 的 `GET /lol-ranked/v1/current-ranked-stats` 获取排位，并识别 TFT 队列：
+
+- `SYJun404/frank` 的 `src/lcu/aboutSummoner.ts` 从响应的 `queues` 数组中查找 `queueType === "RANKED_TFT"`，读取 `tier`、`division`、`leaguePoints`。
+- `Gollum-code/TFT-sidekick` 的 `src-tauri/src/lcu.rs` 从响应的 `queueMap.RANKED_TFT`（并兼容 `RANKED_TFT_TURBO`）读取 `tier`、`division`、`leaguePoints`、`wins`、`losses`。
+- `Commandcracker/lol-rank-overlay` 的 `server.jsx` 也通过 `current-ranked-stats` 获取队列数据，并展示 TFT 排位层级；其代码还区分标准 TFT、双人作战和狂暴模式队列。
+
+**重要发现：** 不同项目/客户端版本代码中出现了 `queues[]` 与 `queueMap{}` 两种响应访问方式。当前不能将任一结构硬编码为唯一结构。TFT 适配器应先检查实际 JSON 的顶层结构，再解析对应 TFT 队列；同时明确区分 `RANKED_TFT`、`RANKED_TFT_DOUBLE_UP`、`RANKED_TFT_TURBO` 等模式，默认战绩条只统计用户指定的标准排位队列，不把双人作战或狂暴模式混入标准 Avg. Place。
+
+**当前排位数据结论：** 相比此前“排位接口字段待完全摸索”，现在已有多份独立开源实现支持 `current-ranked-stats` 可返回 TFT 队列及 tier/division/LP 等字段；但这仍是代码级交叉证据，不是用户当前国服客户端的实测 JSON。最终以本机响应为准。
+
+参考代码：
+- https://github.com/SYJun404/frank/blob/341d4030f5e8edac7cb2759ed282cd82f16c24c7/src/lcu/aboutSummoner.ts
+- https://github.com/Gollum-code/TFT-sidekick/blob/a2474912fd058556cc53ea0c84a98fe83d98109a/src-tauri/src/lcu.rs
+- https://github.com/Commandcracker/lol-rank-overlay/blob/b40e45e134332712fdc2f5749aa208799993d999/server.jsx
+
+### 12.5 当前数据接入方案优先级
+
+1. **TFT 排位：** 首选 LCU `/lol-ranked/v1/current-ranked-stats`，解析 TFT 队列；如当前客户端返回结构不一致，再按实测兼容，不先假设 `queues` 或 `queueMap`。
+2. **TFT 对局列表：** 并行验证 LCU `/lol-match-history/v1/products/tft/{puuid}/matches` 与 SGP `/match-history-query/v1/products/tft/player/{puuid}/SUMMARY`。比较可获取场数、分页是否有效、时间戳、名次字段和请求稳定性。
+3. **单局详情：** 如列表响应字段不足，再按列表提供的 match ID 调用 SGP TFT summary，或验证 LCU 返回是否已含所需名次；避免为了显示名次而对每一场无条件发起多余详情请求。
+4. **账号/区服：** PUUID 从当前召唤师接口获取；SGP 的平台/域名按 LCU client settings 动态发现，不硬编码服务器域名。
+5. **标准排位统计口径：** 默认只纳入标准 TFT 排位队列；双人作战、狂暴模式是否额外支持，作为单独模式配置或后续需求，不与标准模式混算。
+
+阶段 0 的下一项实际工作是获取用户本机国服客户端的脱敏接口样本，确认字段结构、数据分页与名次提取；在此之前不开始依赖假设字段的正式数据适配实现。
