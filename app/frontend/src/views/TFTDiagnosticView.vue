@@ -38,7 +38,7 @@ interface TFTDiagnosticHistory {
   pagination_checked?: boolean
   pagination_message?: string
 }
-type TFTDiagnosticExtendedReport = Omit<TFTDiagnosticReport, 'lcu_history' | 'sgp_history'> & {
+type TFTDiagnosticExtendedReport = Omit<NonNullable<TFTDiagnosticReport>, 'lcu_history' | 'sgp_history'> & {
   lcu_history: TFTDiagnosticHistory
   sgp_history: TFTDiagnosticHistory
   queue_metadata?: TFTDiagnosticQueueMetadata[]
