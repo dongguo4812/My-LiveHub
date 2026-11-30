@@ -28,6 +28,7 @@ func TestParseTFTRankedQueuesSupportsQueueMapAndQueues(t *testing.T) {
 			"RANKED_TFT": map[string]any{"tier":"DIAMOND","division":"II","leaguePoints":77.0,"wins":12.0,"losses":8.0},
 		},
 		"queues": []any{
+			map[string]any{"queueType":"RANKED_TFT","tier":"DIAMOND","division":"II","leaguePoints":77.0,"wins":12.0,"losses":8.0},
 			map[string]any{"queueType":"RANKED_TFT_TURBO","tier":"BLUE","division":"I","leaguePoints":30.0},
 		},
 	}
