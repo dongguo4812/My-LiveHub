@@ -39,6 +39,8 @@ func (s *TFTService) saveRecognitionHistory(item TFTAugmentRecognition) error {
 }
 func (s *TFTService) CaptureAndRecognize(ctx context.Context) (TFTAugmentRecognition,error) {
 	if s==nil || ctx==nil{return TFTAugmentRecognition{},errors.New("TFT 截图服务不可用")}
+	s.captureMu.Lock()
+	defer s.captureMu.Unlock()
 	region,err:=s.GetCaptureRegion();if err!=nil{return TFTAugmentRecognition{},err};if region.Width==0 || region.Height==0{return TFTAugmentRecognition{},errors.New("请先设置 TFT 海克斯截图选区")}
 	dir:=filepath.Join(s.rootDir,"data","augments","screenshots");if err=os.MkdirAll(dir,0700);err!=nil{return TFTAugmentRecognition{},err}
 	path:=filepath.Join(dir,fmt.Sprintf("tft-%s.png",time.Now().Format("20060102-150405.000")))

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"path/filepath"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 )
@@ -89,5 +90,24 @@ func TestResetAugmentIndexOnlyRemovesAugmentResources(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("unrelated resource was removed: %s: %v", path, err)
 		}
+	}
+}
+
+func TestTFTCaptureRegionPersistsInModuleData(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tft")
+	service := NewTFTService(config.DefaultTFTConfig(), root)
+	want := TFTCaptureRegion{X: 120, Y: 80, Width: 640, Height: 360}
+	got, err := service.UpdateCaptureRegion(want)
+	if err != nil { t.Fatal(err) }
+	if got != want { t.Fatalf("saved region = %+v, want %+v", got, want) }
+	loaded, err := service.GetCaptureRegion()
+	if err != nil { t.Fatal(err) }
+	if loaded != want { t.Fatalf("loaded region = %+v, want %+v", loaded, want) }
+	if _, err := os.Stat(filepath.Join(root, "data", "capture", "region.json")); err != nil { t.Fatalf("region must be stored under TFT data: %v", err) }
+}
+func TestTFTCaptureRegionRejectsInvalidBounds(t *testing.T) {
+	service := NewTFTService(config.DefaultTFTConfig(), t.TempDir())
+	for _, region := range []TFTCaptureRegion{{X:-1,Y:0,Width:100,Height:100},{X:0,Y:0,Width:79,Height:100},{X:0,Y:0,Width:4097,Height:100}} {
+		if _, err := service.UpdateCaptureRegion(region); err == nil { t.Fatalf("expected invalid region rejection: %+v", region) }
 	}
 }

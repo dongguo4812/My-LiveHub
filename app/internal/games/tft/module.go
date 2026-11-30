@@ -271,9 +271,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 		s.watchGameflow(runtimeCtx)
 	}()
 	startTFTF1Hotkey(runtimeCtx, func() {
-		if !s.captureMu.TryLock() { return }
-		defer s.captureMu.Unlock()
-		captureCtx, captureCancel := context.WithTimeout(runtimeCtx, 45*time.Second)
+				captureCtx, captureCancel := context.WithTimeout(runtimeCtx, 45*time.Second)
 		defer captureCancel()
 		if _, captureErr := s.CaptureAndRecognize(captureCtx); captureErr != nil {
 			s.mu.Lock()

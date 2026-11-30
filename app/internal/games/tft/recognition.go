@@ -33,7 +33,7 @@ type TFTAugmentRecognitionItem struct {
 func normalizeTFTRecognitionText(value string) string {
 	var out strings.Builder
 	for _, r := range strings.ToLower(strings.TrimSpace(value)) {
-		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) { continue }
+		if unicode.IsSpace(r) || unicode.IsPunct(r) { continue }
 		out.WriteRune(r)
 	}
 	return out.String()
