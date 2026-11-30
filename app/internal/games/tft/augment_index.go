@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -49,6 +50,19 @@ type TFTAugmentIndexResult struct {
 }
 
 var tftAugmentUpdateMu sync.Mutex
+
+// newTFTAugmentHTTPClient prefers IPv4 for CommunityDragon. Some Windows networks
+// advertise IPv6 routes that reset long-lived Cloudflare connections; retries are
+// handled by UpdateAugmentIndex without changing the source or index format.
+func newTFTAugmentHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+		return dialer.DialContext(ctx, "tcp4", address)
+	}
+	return &http.Client{Transport: transport, Timeout: 35 * time.Second}
+}
+
 
 func (s *TFTService) augmentDataDir() string {
 	return filepath.Join(s.rootDir, "data", "augments")
@@ -123,22 +137,45 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tftAugmentSource, nil)
-	if err != nil {
-		return TFTAugmentIndexResult{}, err
+	client := newTFTAugmentHTTPClient()
+	var raw []byte
+	var fetchErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return TFTAugmentIndexResult{}, fmt.Errorf("获取 CommunityDragon 海克斯数据超时: %w", ctx.Err())
+			case <-time.After(time.Duration(attempt) * time.Second):
+			}
+		}
+		req, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, tftAugmentSource, nil)
+		if requestErr != nil {
+			return TFTAugmentIndexResult{}, requestErr
+		}
+		req.Header.Set("User-Agent", "My-LiveHub-TFT-AssetBuilder/1.0")
+		resp, requestErr := client.Do(req)
+		if requestErr != nil {
+			fetchErr = requestErr
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+		_ = resp.Body.Close()
+		if readErr == nil && resp.StatusCode == http.StatusOK {
+			raw = body
+			fetchErr = nil
+			break
+		}
+		if readErr != nil {
+			fetchErr = readErr
+		} else {
+			fetchErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests {
+			break
+		}
 	}
-	req.Header.Set("User-Agent", "My-LiveHub-TFT-AssetBuilder/1.0")
-	resp, err := (&http.Client{Timeout: 90 * time.Second}).Do(req)
-	if err != nil {
-		return TFTAugmentIndexResult{}, fmt.Errorf("获取 CommunityDragon 海克斯数据失败: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return TFTAugmentIndexResult{}, fmt.Errorf("获取海克斯数据失败，HTTP %d", resp.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if err != nil {
-		return TFTAugmentIndexResult{}, err
+	if fetchErr != nil {
+		return TFTAugmentIndexResult{}, fmt.Errorf("获取 CommunityDragon 海克斯数据失败（已尝试 IPv4 连接并重试 3 次）: %w", fetchErr)
 	}
 
 	var payload struct {
