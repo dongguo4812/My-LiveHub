@@ -217,6 +217,13 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		report.Stages[len(report.Stages)-1].RecordCount = report.LCUHistory.RecordCount
 	}
 
+	// Queue metadata is an LCU-local diagnostic and must not depend on SGP
+	// entitlement or match-history availability.
+	report.QueueMetadata = inspectTFTQueueMetadata(lcuRequest, report.LCUHistory)
+	metadataStatus, metadataMessage, metadataHTTPStatus := tftQueueMetadataStage(report.QueueMetadata)
+	addTFTStage(report, "queue_metadata", "国服目标队列元数据核验", metadataStatus, metadataMessage, metadataHTTPStatus, nil)
+	report.Stages[len(report.Stages)-1].RecordCount = len(report.QueueMetadata)
+
 	entitlementsResult, entitlementsErr := lcuRequest("/entitlements/v1/token")
 	if entitlementsErr != nil {
 		addTFTStage(report, "entitlements", "SGP 访问令牌", "failed", safeTFTRequestError(entitlementsErr), tftHTTPStatus(entitlementsErr), nil)
@@ -296,13 +303,6 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		report.SGPHistory.UniqueRecordCount = report.SGPHistory.RecordCount
 		report.SGPHistory.PaginationMessage = "第一页返回不足 20 场，未继续请求"
 	}
-	report.QueueMetadata = inspectTFTQueueMetadata(lcuRequest, report.LCUHistory, report.SGPHistory)
-	metadataStatus, metadataMessage := "success", "已查询历史记录中出现的 LCU 队列元数据；具体模式仍以元数据字段为准"
-	metadataFailed := 0
-	for _, item := range report.QueueMetadata { if item.Status != "available" { metadataFailed++ } }
-	if metadataFailed > 0 { metadataStatus, metadataMessage = "warning", fmt.Sprintf("%d 个队列元数据未能完整读取，未知队列不得纳入排位统计", metadataFailed) }
-	addTFTStage(report, "queue_metadata", "历史队列类型核验", metadataStatus, metadataMessage, 0, nil)
-	report.Stages[len(report.Stages)-1].RecordCount = len(report.QueueMetadata)
 	if report.LCUHistory.Available {
 		report.Comparison = compareTFTMatchHistories(report.LCUHistory, report.SGPHistory)
 	}
@@ -331,15 +331,21 @@ func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histor
 	// Read the complete queue catalog first. This finds supported queues even
 	// when the player has not recently played one of them.
 	catalog, catalogErr := request("/lol-game-queues/v1/queues")
-	if catalogErr == nil {
+	if catalogErr != nil {
+		resultsByID["catalog"] = TFTDiagnosticQueueMetadata{QueueID: "catalog", Status: "failed", HTTPStatus: tftHTTPStatus(catalogErr)}
+	} else {
 		decoded, decodeErr := decodeTFTJSON(catalog.Body)
-		if queues, ok := decoded.([]any); decodeErr == nil && ok {
+		queues, ok := decoded.([]any)
+		if decodeErr != nil || !ok {
+			resultsByID["catalog"] = TFTDiagnosticQueueMetadata{QueueID: "catalog", Status: "failed", HTTPStatus: catalog.Status}
+		} else {
 			for _, raw := range queues {
 				object, ok := raw.(map[string]any)
 				if !ok {
 					continue
 				}
 				item := tftQueueMetadataFromObject(object, "")
+				item.HTTPStatus = catalog.Status
 				if item.GameMode != "TFT" || !targetNames[item.Name] {
 					continue
 				}
@@ -423,6 +429,52 @@ func tftQueueMetadataFromObject(object map[string]any, id string) TFTDiagnosticQ
 	}
 	item.Mode = classifyTFTQueueMetadata(item)
 	return item
+}
+
+// tftQueueMetadataStage requires all three supported CN queues to be
+// present in the complete LCU catalog and explicitly available. History
+// fallback records alone cannot satisfy catalog coverage.
+func tftQueueMetadataStage(items []TFTDiagnosticQueueMetadata) (string, string, int) {
+	found := map[string]bool{"match": false, "ranked": false, "double_up": false}
+	missing := make([]string, 0, 3)
+	httpStatus := 0
+	catalogFailed := false
+	for _, item := range items {
+		if item.QueueID == "catalog" {
+			catalogFailed = item.Status != "available"
+			if item.HTTPStatus != 0 { httpStatus = item.HTTPStatus }
+			continue
+		}
+		if httpStatus == 0 && item.HTTPStatus != 0 { httpStatus = item.HTTPStatus }
+		if item.Status != "available" || item.HTTPStatus < 200 || item.HTTPStatus >= 300 ||
+			!strings.EqualFold(strings.TrimSpace(item.GameMode), "TFT") ||
+			!strings.EqualFold(strings.TrimSpace(item.QueueAvailability), "available") {
+			continue
+		}
+		switch {
+		case item.Name == "云顶之弈（自然之力 匹配 BETA测试）" && item.Description == "自然之力 匹配(BETA)" && item.Mode == TFTQueueModeSolo:
+			found["match"] = true
+		case item.Name == "自然之力匹配（BETA）" && item.Mode == TFTQueueModeSolo:
+			found["match"] = true
+		case item.Name == "自然之力排位" && item.Mode == TFTQueueModeSolo:
+			found["ranked"] = true
+		case item.Name == "双人作战" && item.Mode == TFTQueueModeDoubleUp:
+			found["double_up"] = true
+		}
+	}
+	labels := []struct{ key, label string }{
+		{"match", "自然之力匹配"}, {"ranked", "自然之力排位"}, {"double_up", "双人作战"},
+	}
+	for _, entry := range labels {
+		if !found[entry.key] { missing = append(missing, entry.label) }
+	}
+	if catalogFailed || len(missing) > 0 {
+		message := "国服 LCU 完整队列目录尚未完整确认"
+		if len(missing) > 0 { message += "；缺少或不可用：" + strings.Join(missing, "、") }
+		if catalogFailed { message += "；完整目录请求失败或响应格式无效" }
+		return "warning", message + "；未确认的队列不得纳入战绩统计", httpStatus
+	}
+	return "success", "国服 LCU 完整队列目录已确认自然之力匹配、自然之力排位和双人作战均可用", httpStatus
 }
 
 func finalizeTFTReport(report *TFTDiagnosticReport) *TFTDiagnosticReport {

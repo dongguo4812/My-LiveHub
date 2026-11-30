@@ -301,3 +301,46 @@ func TestParseTFTRankedQueuesPreservesRawDivisionEvidence(t *testing.T) {
 		t.Fatalf("expected numeric type without exporting numeric division, got %#v", queues[1])
 	}
 }
+
+
+func TestTFTQueueMetadataStageRequiresAllThreeAvailableCNQueues(t *testing.T) {
+	items := []TFTDiagnosticQueueMetadata{
+		{QueueID: "1090", Status: "available", HTTPStatus: 200, Name: "云顶之弈（自然之力 匹配 BETA测试）", Description: "自然之力 匹配(BETA)", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
+		{QueueID: "1100", Status: "available", HTTPStatus: 200, Name: "自然之力排位", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
+		{QueueID: "1160", Status: "available", HTTPStatus: 200, Name: "双人作战", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeDoubleUp},
+	}
+	status, _, httpStatus := tftQueueMetadataStage(items)
+	if status != "success" || httpStatus != 200 {
+		t.Fatalf("complete available catalog should pass, got status=%q HTTP=%d", status, httpStatus)
+	}
+	status, message, _ := tftQueueMetadataStage(items[:2])
+	if status != "warning" || !strings.Contains(message, "双人作战") {
+		t.Fatalf("missing double-up must warn, got (%q, %q)", status, message)
+	}
+}
+
+func TestTFTQueueMetadataStageRejectsUnavailableOrUnconfirmedEntries(t *testing.T) {
+	items := []TFTDiagnosticQueueMetadata{
+		{QueueID: "1090", Status: "available", HTTPStatus: 200, Name: "自然之力匹配（BETA）", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
+		{QueueID: "1100", Status: "available", HTTPStatus: 200, Name: "自然之力排位", GameMode: "TFT", QueueAvailability: "Unavailable", Mode: TFTQueueModeSolo},
+		{QueueID: "1160", Status: "available", HTTPStatus: 200, Name: "双人作战", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeDoubleUp},
+	}
+	status, message, _ := tftQueueMetadataStage(items)
+	if status != "warning" || !strings.Contains(message, "自然之力排位") {
+		t.Fatalf("unavailable ranked queue must warn, got (%q, %q)", status, message)
+	}
+}
+
+func TestInspectTFTQueueMetadataReportsCatalogFailure(t *testing.T) {
+	request := func(path string) (tftHTTPResult, error) {
+		if path == "/lol-game-queues/v1/queues" {
+			return tftHTTPResult{Status: 503}, tftHTTPStatusError{status: 503}
+		}
+		return tftHTTPResult{Status: 404}, tftHTTPStatusError{status: 404}
+	}
+	items := inspectTFTQueueMetadata(request)
+	status, message, httpStatus := tftQueueMetadataStage(items)
+	if status != "warning" || httpStatus != 503 || !strings.Contains(message, "完整目录请求失败") {
+		t.Fatalf("catalog failure should be explicit, got items=%#v status=%q HTTP=%d message=%q", items, status, httpStatus, message)
+	}
+}
