@@ -169,7 +169,8 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <div class="settings-grid">
         <label>统计模式
           <el-select v-model="settings.ranked_mode" :disabled="saving || historyBusy">
-            <el-option label="单人排位" value="solo" />\n            <el-option label="普通匹配" value="normal" />
+            <el-option label="单人排位" value="solo" />
+            <el-option label="普通匹配" value="normal" />
             <el-option label="双人排位（双人作战）" value="double_up" />
           </el-select>
         </label>
@@ -185,7 +186,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
     </el-card>
 
     <el-card shadow="never" class="rank-card">
-      <div class="section-heading"><h3>{{ modeLabel(settings.ranked_mode) }}段位</h3><span class="muted">{{ history?.source ? '历史来源：' + history.source.toUpperCase() : '等待段位数据' }}</span></div>
+      <div class="section-heading"><h3>{{ settings.ranked_mode === 'normal' ? '单人排位段位（普通匹配参考）' : modeLabel(settings.ranked_mode) + '段位' }}</h3><span class="muted">{{ history?.source ? '历史来源：' + history.source.toUpperCase() : '等待段位数据' }}</span></div>
       <div class="rank-content">
         <img v-if="rankImage && !rankImageFailed" class="rank-emblem" :src="rankImage" :alt="rankTitle" @error="rankImageFailed = true" />
         <div v-else class="rank-placeholder">?</div>
