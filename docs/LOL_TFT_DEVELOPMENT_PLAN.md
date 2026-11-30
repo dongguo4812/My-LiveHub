@@ -846,10 +846,10 @@ app/frontend/public/assets/tft/
 - 段位徽章来源：Riot 官方 Data Dragon `tft-regalia` 数据及其图标资源。
 - 海克斯数据来源按版本分流：TFT 19.x 优先从 Riot Data Dragon 归档的 `data/{locale}/tft-augments.json` 读取当前赛季名称和 `image.group`/`image.full` 独立图标；旧版继续使用 CommunityDragon `cdragon/tft/zh_cn.json` 的 `setData[].augments[]` 白名单与 `items[]` 本地化名称/描述。
 - Riot 官方已公告 TFT Data Dragon 自 19.1（2026-12-01）起切换到 Unreal 新管线：TFT 版本节奏独立、每个发布包只含当前赛季、移除 spritesheet 元数据、部分文件/标识符/locale/图片尺寸和文本标记变化。资源生成器必须以 TFT 补丁版本为准，不能继续把 LoL `versions.json` 当成 TFT 版本源。
-- 资源生成脚本保留旧版和新版两条路径：默认先尝试版本化 `tft-regalia.json`；旧接口不可用时自动回退到同版本 `dragontail-{version}.tgz`。也可通过 `MYLIVEHUB_TFT_DDRAGON_VERSION` 显式指定 TFT 补丁版本，直接读取归档。归档模式按 `data/{locale}/tft-regalia.json` 的 `image.group` + `image.full` 定位独立图片，不依赖 `sprite/x/y/w/h` 字段；locale 优先 `zh_cn/zh-cn`，缺失回退 `en_us/en-us`，段位中文名称由本地固定映射提供。
+- 资源生成脚本保留旧版和新版两条路径：未指定版本时，`versions.json` 仅用于选择 19.x 之前的旧版 LoL Data Dragon 包，不作为 TFT 19.x 版本索引；若该列表出现 19.x 版本号，脚本会拒绝推断并要求显式设置 `MYLIVEHUB_TFT_DDRAGON_VERSION`。19.1+ 必须使用 Riot 实际发布的 TFT 补丁版本直接读取 `dragontail-{version}.tgz`。归档模式按 `data/{locale}/tft-regalia.json` 的 `image.group` + `image.full` 定位独立图片，不依赖 `sprite/x/y/w/h` 字段；locale 优先 `zh_cn/zh-cn`，缺失回退 `en_us/en-us`，段位中文名称由本地固定映射提供。
 - 新版归档模式示例（仓库根目录 PowerShell）：`$env:MYLIVEHUB_TFT_DDRAGON_VERSION='19.1.0'; python scripts/tft-assets/update_assets.py`。版本号需使用 Riot 实际发布的 TFT Data Dragon 版本，不从 LoL 版本列表推断。
 - Riot 当前公开迁移说明未明确承诺新版 `tft-regalia.json` 的队列/段位层级结构；若归档中缺少该文件或结构不符，脚本会明确失败，不会伪造段位图标。必须等 19.1 实际归档发布后跑一次真实资源生成验收，才能标记新管线完全兼容。
-- TFT 19.x 海克斯 ID/名称/图标由 Riot Data Dragon 当前赛季 `tft-augments.json` 提供；若官方文件缺失或结构变化，脚本明确失败，不静默切换到旧 Set。旧版仍使用 CommunityDragon 当前 Set 索引。
+- TFT 19.x 海克斯 ID/名称/图标由 Riot Data Dragon 当前赛季 `tft-augments.json` 提供；若官方文件缺失或结构变化，脚本明确失败，不静默切换到旧 Set。Riot 明确允许部分 `image.full` 为空，因此这类强化符文仍保留真实 ID/名称、manifest 中图标路径留空并计入 `missing_asset_count`，前端应显示文字而不请求不存在的图片。旧版仍使用 CommunityDragon 当前 Set 索引。
 - 旧版 CommunityDragon 数据为社区整理的客户端资源索引，不是 Riot 官方 API；两种来源均在 manifest 中保留版本和来源信息。
 
 ### 16.5 本轮验收边界
