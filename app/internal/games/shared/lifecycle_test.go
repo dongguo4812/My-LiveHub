@@ -78,3 +78,34 @@ func TestSharedManagerCloseStopsActiveServices(t *testing.T) {
 	if service.stops != 1 { t.Fatalf("stop count = %d, want 1", service.stops) }
 	if err := manager.Acquire(context.Background(), "hex"); err == nil { t.Fatal("closed manager accepted a consumer") }
 }
+
+
+func TestSharedServiceSnapshotReportsLifecycleAndConsumers(t *testing.T) {
+	service := &fakeService{}
+	manager, err := NewManager(service)
+	if err != nil { t.Fatal(err) }
+	if err := manager.SetServiceNames("OCR"); err != nil { t.Fatal(err) }
+	if err := manager.Acquire(context.Background(), "hex"); err != nil { t.Fatal(err) }
+	if err := manager.Acquire(context.Background(), "tft"); err != nil { t.Fatal(err) }
+
+	snapshot := manager.Snapshot()
+	if len(snapshot) != 1 { t.Fatalf("snapshot entries = %d, want 1", len(snapshot)) }
+	item := snapshot[0]
+	if !item.Running || item.StartCount != 1 || item.StopCount != 0 || item.ConsumerCount != 2 {
+		t.Fatalf("unexpected running snapshot: %+v", item)
+	}
+	if len(item.Consumers) != 2 || item.Consumers[0] != "hex" || item.Consumers[1] != "tft" {
+		t.Fatalf("unexpected consumers: %#v", item.Consumers)
+	}
+
+	if err := manager.Release(context.Background(), "hex"); err != nil { t.Fatal(err) }
+	snapshot = manager.Snapshot()
+	if !snapshot[0].Running || snapshot[0].ConsumerCount != 1 || snapshot[0].Consumers[0] != "tft" {
+		t.Fatalf("unexpected snapshot after releasing Hex: %+v", snapshot[0])
+	}
+	if err := manager.Release(context.Background(), "tft"); err != nil { t.Fatal(err) }
+	snapshot = manager.Snapshot()
+	if snapshot[0].Running || snapshot[0].StartCount != 1 || snapshot[0].StopCount != 1 || snapshot[0].ConsumerCount != 0 {
+		t.Fatalf("unexpected stopped snapshot: %+v", snapshot[0])
+	}
+}
