@@ -47,6 +47,20 @@ func (s *TFTService) GetRankIcons() map[string]string {
 	return result
 }
 
+// GetRankIcon returns one cached emblem. Tier validation is shared with the
+// updater so request parameters can never escape the TFT icon cache directory.
+func (s *TFTService) GetRankIcon(tier string) ([]byte, bool) {
+	tier = strings.ToLower(strings.TrimSpace(tier))
+	if _, ok := tftRankIconURL(tier); !ok || s == nil || strings.TrimSpace(s.rootDir) == "" {
+		return nil, false
+	}
+	data, err := os.ReadFile(filepath.Join(s.rootDir, "cache", "rank-icons", tier+".png"))
+	if err != nil || len(data) < 8 || string(data[:8]) != "\\x89PNG\\r\\n\\x1a\\n" {
+		return nil, false
+	}
+	return data, true
+}
+
 // UpdateRankIcons downloads the official TFT rank emblem assets and stores
 // them in the TFT module's own cache directory.
 func (s *TFTService) UpdateRankIcons() (map[string]string, error) {

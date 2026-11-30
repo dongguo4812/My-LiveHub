@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
 import * as TFTService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/tft/tftservice.js'
+import * as SceneService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/sceneservice.js'
 
 type TFTHealth = {
   status: string
@@ -46,6 +47,7 @@ const rankTitle = computed(() => {
 })
 const rankIcons = ref<Record<string, string>>({})
 const rankIconBusy = ref(false)
+const overlayURL = ref('')
 const rankImage = computed(() => {
   if (history.value?.rank_status === 'unranked') return '/assets/tft/rank/unranked.svg'
   if (history.value?.rank_status !== 'ranked' || !rank.value?.tier) return ''
@@ -69,6 +71,29 @@ async function refreshHealth() {
   } catch (error) {
     ElMessage.error('读取 TFT 模块状态失败：' + String(error))
   }
+}
+
+async function refreshOverlayURL() {
+  try {
+    overlayURL.value = await SceneService.GetTFTBrowserSourceURL()
+  } catch (error) {
+    overlayURL.value = ''
+    ElMessage.error('获取 TFT OBS 地址失败：' + String(error))
+  }
+}
+
+async function copyOverlayURL() {
+  if (!overlayURL.value) return
+  try {
+    await navigator.clipboard.writeText(overlayURL.value)
+    ElMessage.success('TFT OBS 浏览器源地址已复制')
+  } catch (error) {
+    ElMessage.error('复制 OBS 地址失败：' + String(error))
+  }
+}
+
+function previewOverlay() {
+  if (overlayURL.value) window.open(overlayURL.value, '_blank', 'noopener')
 }
 
 async function loadRankIcons() {
@@ -158,6 +183,7 @@ let timer: ReturnType<typeof setInterval> | undefined
 onMounted(async () => {
   await refreshHealth()
   await loadRankIcons()
+  await refreshOverlayURL()
   if (moduleStatus.value === 'running') await loadHistory()
   timer = setInterval(() => void refreshHealth(), 5000)
 })
@@ -211,6 +237,17 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <el-button :disabled="moduleStatus !== 'running' || !history || historyBusy" @click="startNewBatch">开启新批次</el-button>
         <span class="muted">数据更新：{{ lastUpdated }}</span>
       </div>
+    </el-card>
+
+    <el-card shadow="never" class="overlay-card">
+      <div class="section-heading">
+        <div><h3>战绩条展示页</h3><span class="muted">透明背景，可直接添加到 OBS 浏览器源；展示内容跟随上方已保存的统计模式和显示局数。</span></div>
+        <div class="rank-actions">
+          <el-button :disabled="!overlayURL" @click="previewOverlay">预览</el-button>
+          <el-button type="primary" :disabled="!overlayURL" @click="copyOverlayURL">复制 OBS 地址</el-button>
+        </div>
+      </div>
+      <el-input :model-value="overlayURL" readonly placeholder="正在获取本地浏览器源地址…" />
     </el-card>
 
     <el-card shadow="never" class="rank-card">

@@ -10,6 +10,7 @@ const routes=[
 {path:'/modules',component:() => import('./views/ModulesView.vue'),meta:{title:'功能模块',section:'功能模块',description:'查看和控制内置模块运行状态。'}},
 {path:'/lol-hex',component:() => import('./views/LOLHexManagerView.vue'),meta:{title:'LOL Hex',section:'功能模块',description:'管理海克斯识别、截图、OCR、LCU 和战绩条。'}},
 {path:'/tft',component:() => import('./views/TFTView.vue'),meta:{title:'云顶之弈',section:'功能模块',description:'查看 TFT 独立模块运行状态与基础健康信息。'}},
+{path:'/tft/overlay',component:() => import('./views/TFTOverlayView.vue'),meta:{title:'TFT 战绩条',standalone:true}},
 {path:'/layouts',component:() => import('./views/LayoutsView.vue'),meta:{title:'综合展示',section:'展示管理',description:'编辑多个独立展示布局，并管理对应 OBS 浏览器地址。'}},
 {path:'/scene/:sceneID',component:() => import('./views/SceneRendererView.vue'),meta:{title:'场景输出',standalone:true}},
 {path:'/extensions',component:() => import('./views/ExtensionsView.vue'),meta:{title:'扩展管理',section:'扩展中心',description:'扩展中心预留入口；发现、安装、更新和权限管理尚未实现。'}},

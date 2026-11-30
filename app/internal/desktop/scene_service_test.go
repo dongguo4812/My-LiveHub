@@ -9,6 +9,7 @@ import (
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/tft"
 )
 
 type testSceneMusicProvider struct {
@@ -259,4 +260,72 @@ func TestSceneLive2DDisplayFollowsModuleState(t *testing.T) {
 	if request() { t.Fatal("scene should hide Live2D after module stop") }
 	if err := service.Start(); err != nil { t.Fatal(err) }
 	if !request() { t.Fatal("scene should display Live2D after module restart") }
+}
+
+
+type testSceneTFTProvider struct {
+	cfg config.TFTConfig
+	snapshot tft.TFTHistorySnapshot
+	icon []byte
+	mode string
+}
+
+func (p *testSceneTFTProvider) Config() config.TFTConfig { return p.cfg }
+func (p *testSceneTFTProvider) GetHistorySnapshot(mode string) (tft.TFTHistorySnapshot, error) {
+	p.mode = mode
+	return p.snapshot, nil
+}
+func (p *testSceneTFTProvider) GetRankIcon(string) ([]byte, bool) { return p.icon, len(p.icon) > 0 }
+
+func TestSceneTFTOverlayHandlers(t *testing.T) {
+	provider := &testSceneTFTProvider{
+		cfg: config.TFTConfig{RankedMode: config.TFTModeNormal, MaxGames: 7, BatchGapMin: 100000},
+		snapshot: tft.TFTHistorySnapshot{
+			Mode: config.TFTModeNormal, RankStatus: "ranked",
+			Ranked: tft.TFTRankedQueue{Tier: "GOLD", LeaguePoints: 42, Fields: []string{"leaguePoints"}},
+			Batch: tft.TFTBatchSummary{AveragePlacement: 3.5, CurrentBatchCount: 2},
+		},
+		icon: []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1},
+	}
+	service := &SceneService{tft: provider, baseURL: "http://127.0.0.1:18765"}
+
+	url, err := service.GetTFTBrowserSourceURL()
+	if err != nil || url != "http://127.0.0.1:18765/#/tft/overlay" {
+		t.Fatalf("unexpected TFT browser source URL %q, err=%v", url, err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/tft/overlay", nil)
+	response := httptest.NewRecorder()
+	service.handleTFTOverlay(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("TFT overlay returned %d: %s", response.Code, response.Body.String())
+	}
+	var payload struct {
+		Mode string `json:"mode"`
+		MaxGames int `json:"max_games"`
+		Region string `json:"region"`
+		History tft.TFTHistorySnapshot `json:"history"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode TFT overlay: %v", err)
+	}
+	if provider.mode != config.TFTModeNormal || payload.Mode != config.TFTModeNormal || payload.MaxGames != 7 || payload.Region != "国服" {
+		t.Fatalf("unexpected TFT overlay payload: %#v (requested mode %q)", payload, provider.mode)
+	}
+	if payload.History.Batch.CurrentBatchCount != 2 || payload.History.Ranked.Tier != "GOLD" {
+		t.Fatalf("unexpected TFT history in overlay: %#v", payload.History)
+	}
+
+	iconRequest := httptest.NewRequest(http.MethodGet, "/api/tft/rank-icon?tier=gold", nil)
+	iconResponse := httptest.NewRecorder()
+	service.handleTFTRankIcon(iconResponse, iconRequest)
+	if iconResponse.Code != http.StatusOK || iconResponse.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("TFT rank icon returned %d, headers=%v", iconResponse.Code, iconResponse.Header())
+	}
+	invalidIconRequest := httptest.NewRequest(http.MethodGet, "/api/tft/rank-icon?tier=../../secret", nil)
+	invalidIconResponse := httptest.NewRecorder()
+	service.handleTFTRankIcon(invalidIconResponse, invalidIconRequest)
+	if invalidIconResponse.Code != http.StatusNotFound {
+		t.Fatalf("invalid TFT rank icon tier returned %d", invalidIconResponse.Code)
+	}
 }
