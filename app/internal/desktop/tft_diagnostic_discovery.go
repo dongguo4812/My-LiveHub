@@ -62,7 +62,7 @@ func validateTFTLCUCredentials(credentials tftLCUCredentials) bool {
 		fmt.Sprintf("https://127.0.0.1:%d/lol-summoner/v1/current-summoner", credentials.Port),
 		"riot",
 		credentials.Token,
-		3*time.Second,
+		2*time.Second,
 	)
 	if err != nil {
 		return false
@@ -184,8 +184,8 @@ func readTFTClientLogCredentials(installDirs []string) []tftLCUCredentials {
 	sort.Slice(files, func(i, j int) bool {
 		return files[i].modTime.After(files[j].modTime)
 	})
-	if len(files) > 6 {
-		files = files[:6]
+	if len(files) > 4 {
+		files = files[:4]
 	}
 
 	var candidates []tftLCUCredentials
