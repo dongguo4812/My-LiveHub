@@ -1,0 +1,109 @@
+package desktop
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestExtractTFTCredentialsUsesLeagueRemotingToken(t *testing.T) {
+	credentials, ok := extractTFTCredentials(`"LeagueClientUx.exe" --riotclient-auth-token=wrong --remoting-auth-token=real_token-123 --app-port=54321`)
+	if !ok {
+		t.Fatal("expected LCU credentials to be extracted")
+	}
+	if credentials.Port != 54321 || credentials.Token != "real_token-123" {
+		t.Fatalf("unexpected credentials: port=%d token=%q", credentials.Port, credentials.Token)
+	}
+}
+
+func TestExtractTFTCredentialsRejectsRiotClientTokenOnly(t *testing.T) {
+	if _, ok := extractTFTCredentials(`RiotClientServices.exe --riotclient-auth-token=not-lcu --app-port=1234`); ok {
+		t.Fatal("Riot Client token must not be accepted as LCU credentials")
+	}
+}
+
+func TestParseTFTRankedQueuesSupportsQueueMapAndQueues(t *testing.T) {
+	value := map[string]any{
+		"queueMap": map[string]any{
+			"RANKED_TFT": map[string]any{"tier":"DIAMOND","division":"II","leaguePoints":77.0,"wins":12.0,"losses":8.0},
+		},
+		"queues": []any{
+			map[string]any{"queueType":"RANKED_TFT_TURBO","tier":"BLUE","division":"I","leaguePoints":30.0},
+		},
+	}
+	queues := parseTFTRankedQueues(value)
+	if len(queues) != 2 {
+		t.Fatalf("expected two TFT queues, got %d", len(queues))
+	}
+	if queues[0].QueueType != "RANKED_TFT" || queues[0].Tier != "DIAMOND" || queues[0].LeaguePoints != 77 {
+		t.Fatalf("unexpected standard queue: %#v", queues[0])
+	}
+	if queues[1].QueueType != "RANKED_TFT_TURBO" {
+		t.Fatalf("unexpected turbo queue: %#v", queues[1])
+	}
+}
+
+func TestSummarizeTFTMatchesRedactsIdentifiers(t *testing.T) {
+	const puuid = "sensitive-puuid-value"
+	value := map[string]any{
+		"active_puuid": puuid,
+		"games": []any{
+			map[string]any{
+				"json": map[string]any{
+					"gameId": "CN_987654321",
+					"gameCreation": float64(1790000000000),
+					"game_length": float64(1800),
+					"game_version": "16.1",
+					"queueId": float64(1100),
+					"tft_set_core_name": "TFTSet16",
+					"participants": []any{
+						map[string]any{"puuid":puuid,"placement":float64(2)},
+					},
+				},
+			},
+		},
+	}
+	salt := []byte("random-per-run-salt")
+	history := summarizeTFTMatches(value, puuid, salt)
+	if history.RecordCount != 1 || history.ValidPlacements != 1 || history.Matches[0].Placement != 2 {
+		t.Fatalf("unexpected history summary: %#v", history)
+	}
+	if history.Matches[0].GameStartMS != 1790000000000 || history.Matches[0].DurationMS != 1800000 {
+		t.Fatalf("unexpected time normalization: %#v", history.Matches[0])
+	}
+	if history.Matches[0].MatchRef == "CN_987654321" || !strings.HasPrefix(history.Matches[0].MatchRef, "match-") {
+		t.Fatalf("match id was not anonymized: %q", history.Matches[0].MatchRef)
+	}
+	encoded, err := json.Marshal(history)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), puuid) || strings.Contains(string(encoded), "CN_987654321") {
+		t.Fatalf("sensitive identifier leaked into exported history: %s", encoded)
+	}
+}
+
+func TestCountTFTDuplicateIDsAcrossPages(t *testing.T) {
+	first := map[string]any{"games":[]any{
+		map[string]any{"json":map[string]any{"gameId":"a"}},
+		map[string]any{"json":map[string]any{"gameId":"b"}},
+	}}
+	second := map[string]any{"games":[]any{
+		map[string]any{"json":map[string]any{"gameId":"b"}},
+		map[string]any{"json":map[string]any{"gameId":"c"}},
+	}}
+	if got := countTFTDuplicateIDs(first, second); got != 1 {
+		t.Fatalf("expected one duplicate id, got %d", got)
+	}
+}
+
+func TestValidTFTSGPBaseRequiresHTTPS(t *testing.T) {
+	if !validTFTSGPBase("https://sgp.example.invalid/") {
+		t.Fatal("expected HTTPS SGP route to be accepted")
+	}
+	for _, raw := range []string{"http://sgp.example.invalid", "https://user:pass@sgp.example.invalid", "not-a-url"} {
+		if validTFTSGPBase(raw) {
+			t.Fatalf("expected invalid SGP route to be rejected: %q", raw)
+		}
+	}
+}
