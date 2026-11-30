@@ -77,7 +77,6 @@ func resolveTFTAugmentSource(ctx context.Context, client *http.Client) (string, 
 	if end := strings.IndexByte(version, '-'); end >= 0 { version = version[:end] }
 	parts := strings.Split(version, ".")
 	if len(parts) < 2 { return "", "", fmt.Errorf("CommunityDragon TFT live 版本无效: %q", version) }
-	patch := parts[0] + "." + parts[1]
 	return tftAugmentSource, version, nil
 }
 
