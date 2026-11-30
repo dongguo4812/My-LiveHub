@@ -196,17 +196,8 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		addTFTStage(report, "ranked", "TFT 排位数据", "failed", "响应不是有效 JSON", rankedResult.Status, nil)
 	} else {
 		report.RankedQueues = parseTFTRankedQueues(rankedJSON)
-		state, message := "success", "已解析并去重 TFT 排位队列"
-		if len(report.RankedQueues) == 0 {
-			state, message = "warning", "接口有响应，但未找到 RANKED_TFT / RANKED_TFT_TURBO 队列"
-		} else {
-			for _, queue := range report.RankedQueues {
-				if queue.QueueType == "RANKED_TFT" && (queue.Tier == "" || !containsString(queue.Fields, "leaguePoints")) {
-					state, message = "warning", "已识别标准 TFT 队列，但 tier 或 leaguePoints 字段不完整；报告已保留安全字段清单"
-					break
-				}
-			}
-		}
+		state, message := validateTFTRankedQueueDiagnostics(report.RankedQueues)
+
 		addTFTStage(report, "ranked", "TFT 排位数据", state, message, rankedResult.Status, tftTopLevelFields(rankedJSON))
 		report.Stages[len(report.Stages)-1].RecordCount = len(report.RankedQueues)
 	}
@@ -493,6 +484,28 @@ func validTFTSGPBase(raw string) bool {
 		}
 	}
 	return false
+}
+
+
+// validateTFTRankedQueueDiagnostics verifies the two supported ranked queues
+// independently. A missing queue or incomplete fields is a warning, not an
+// inferred unranked result.
+func validateTFTRankedQueueDiagnostics(queues []TFTDiagnosticQueue) (string, string) {
+	byType := make(map[string]TFTDiagnosticQueue, len(queues))
+	for _, queue := range queues {
+		byType[queue.QueueType] = queue
+	}
+	for _, queueType := range []string{"RANKED_TFT", "RANKED_TFT_DOUBLE_UP"} {
+		queue, ok := byType[queueType]
+		if !ok {
+			return "warning", "排位接口未返回 " + queueType + "；不能确认该模式的段位数据"
+		}
+		if queue.Tier == "" || !containsString(queue.Fields, "tier") ||
+			!containsString(queue.Fields, "leaguePoints") {
+			return "warning", queueType + " 的 tier 或 leaguePoints 字段不完整；不能宣称该模式段位已验证"
+		}
+	}
+	return "success", "标准单人排位与双人作战排位均已返回 tier/leaguePoints 字段"
 }
 
 func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
