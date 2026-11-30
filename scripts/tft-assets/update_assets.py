@@ -91,10 +91,10 @@ def download_image(urls: list[str], destination: Path) -> bool:
 
 
 def _find_archive_member(archive: tarfile.TarFile, suffix: str) -> tarfile.TarInfo | None:
-    normalized = suffix.replace("\\\\", "/").lower().lstrip("/")
+    normalized = suffix.replace(chr(92), "/").lower().lstrip("/")
     matches = [
         member for member in archive.getmembers()
-        if member.isfile() and member.name.replace("\\\\", "/").lower().endswith(normalized)
+        if member.isfile() and member.name.replace(chr(92), "/").lower().endswith(normalized)
     ]
     return sorted(matches, key=lambda member: (member.name.count("/"), len(member.name)))[0] if matches else None
 
