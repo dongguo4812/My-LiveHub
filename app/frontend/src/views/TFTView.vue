@@ -28,6 +28,7 @@ const augmentMap = ref<Record<string, TFTAugment>>({})
 const busy = ref(false)
 const historyBusy = ref(false)
 const saving = ref(false)
+const settingsLoaded = ref(false)
 const statusLabels: Record<string, string> = { registered: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' }
 const healthLabels: Record<string, string> = { ready: '运行环境就绪', stopped: '已停止', starting: '初始化中', stopping: '停止中', failed: '初始化失败', unavailable: '不可用' }
 const modeLabel = (mode: string) => mode === 'double_up' ? '双人排位' : mode === 'solo' ? '单人排位' : '未配置'
@@ -56,10 +57,14 @@ const lastUpdated = computed(() => history.value?.updated_at ? new Date(history.
 
 async function refreshHealth() {
   try {
-    const [modules, snapshot, config] = await Promise.all([CoreService.GetModules(), TFTService.GetHealth(), TFTService.Config()])
+    const [modules, snapshot] = await Promise.all([CoreService.GetModules(), TFTService.GetHealth()])
     moduleStatus.value = modules.find(item => item.name === 'tft')?.status ?? 'unavailable'
     health.value = snapshot
-    settings.value = { ranked_mode: config.ranked_mode, max_games: config.max_games, batch_gap_min: config.batch_gap_min }
+    if (!settingsLoaded.value) {
+      const config = await TFTService.Config()
+      settings.value = { ranked_mode: config.ranked_mode, max_games: config.max_games, batch_gap_min: config.batch_gap_min }
+      settingsLoaded.value = true
+    }
   } catch (error) {
     ElMessage.error('读取 TFT 模块状态失败：' + String(error))
   }
