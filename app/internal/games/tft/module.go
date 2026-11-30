@@ -95,6 +95,22 @@ func (s *TFTService) GetHistorySnapshot(mode string) (TFTHistorySnapshot, error)
 	return s.decorateHistorySnapshot(puuid, snapshot), nil
 }
 
+// GetAccountIdentity returns the current Riot ID for the browser overlay.
+func (s *TFTService) GetAccountIdentity() (string, error) {
+	if s == nil || s.lcuService == nil || !s.lcuService.Snapshot().Available {
+		return "", errors.New("游戏客户端不可用")
+	}
+	result, err := s.lcuService.Get(context.Background(), "/lol-summoner/v1/current-summoner")
+	if err != nil { return "", err }
+	value, err := decodeTFTJSON(result.Body)
+	if err != nil { return "", err }
+	gameName := strings.TrimSpace(tftString(value, "gameName", "game_name"))
+	tagLine := strings.TrimSpace(tftString(value, "tagLine", "tag_line"))
+	if gameName != "" && tagLine != "" { return gameName + "#" + tagLine, nil }
+	if gameName != "" { return gameName, nil }
+	return strings.TrimSpace(tftString(value, "displayName", "summonerName", "name")), nil
+}
+
 func (s *TFTService) currentPUUID() (string, error) {
 	result, err := s.lcuService.Get(context.Background(), "/lol-summoner/v1/current-summoner")
 	if err != nil { return "", err }
