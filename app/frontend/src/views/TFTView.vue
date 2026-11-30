@@ -45,7 +45,7 @@ const rankTitle = computed(() => {
   const division = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND'].includes(tier) && rank.value.division ? ' ' + rank.value.division : ''
   return tierNames[tier] + division
 })
-const rankIcons = ref<Record<string, string>>({})
+const rankIcons = ref<Record<string, string | undefined>>({})
 const rankIconBusy = ref(false)
 const overlayURL = ref('')
 const rankImage = computed(() => {
