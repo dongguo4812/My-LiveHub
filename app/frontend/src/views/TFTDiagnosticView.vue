@@ -120,7 +120,8 @@ function exportReport() {
         <el-table-column prop="losses" label="负场" />
       </el-table>
 
-      <h3 class="section-title">LCU 与 SGP 对照</h3>\n      <p class="comparison-note">按两种来源各自最近返回的最多 20 场样本进行匹配；没有共同对局 ID 的记录不会进行猜测匹配。</p>
+      <h3 class="section-title">LCU 与 SGP 对照</h3>
+      <p class="comparison-note">按两种来源各自最近返回的最多 20 场样本进行匹配；没有共同对局 ID 的记录不会进行猜测匹配。</p>
       <el-alert v-if="!report.comparison?.compared" title="当前没有同时取得两种来源的对局记录，暂时无法交叉对照。" type="info" :closable="false" />
       <div v-else class="summary-grid comparison-grid">
         <div><span>相同对局</span><strong>{{ report.comparison.matched }}</strong></div>
