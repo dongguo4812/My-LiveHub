@@ -26,6 +26,7 @@ type TFTAugmentRecord struct {
 	Description string   `json:"description,omitempty"`
 	Aliases     []string `json:"aliases,omitempty"`
 	Icon        string   `json:"icon,omitempty"`
+	Level       string   `json:"level,omitempty"`
 }
 
 type TFTAugmentIndex struct {
@@ -63,6 +64,21 @@ func newTFTAugmentHTTPClient() *http.Client {
 	return &http.Client{Transport: transport, Timeout: 35 * time.Second}
 }
 
+
+
+ // normalizeTFTAugmentLevel converts CommunityDragon tier metadata to the same
+ // quality identifiers used by the LOL Hex cards. Unknown values stay unstyled.
+ func normalizeTFTAugmentLevel(raw json.RawMessage) string {
+ 	if len(raw) == 0 || string(raw) == "null" { return "" }
+ 	var text string
+ 	if err := json.Unmarshal(raw, &text); err != nil { text = strings.TrimSpace(string(raw)) }
+ 	switch strings.ToLower(strings.TrimSpace(text)) {
+ 	case "ksilver", "silver", "common", "1": return "kSilver"
+ 	case "kgold", "gold", "rare", "2": return "kGold"
+ 	case "kprismatic", "prismatic", "prism", "3": return "kPrismatic"
+ 	default: return ""
+ 	}
+ }
 
 func (s *TFTService) augmentDataDir() string {
 	return filepath.Join(s.rootDir, "data", "augments")
@@ -186,11 +202,14 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 			Augments []string `json:"augments"`
 		} `json:"setData"`
 		Items []struct {
-			APIName     string   `json:"apiName"`
-			Name        string   `json:"name"`
-			Description string   `json:"desc"`
-			Icon        string   `json:"icon"`
-			Aliases     []string `json:"aliases"`
+			APIName     string          `json:"apiName"`
+			Name        string          `json:"name"`
+			Description string          `json:"desc"`
+			Icon        string          `json:"icon"`
+			Aliases     []string        `json:"aliases"`
+			Rarity      json.RawMessage `json:"rarity"`
+			Tier        json.RawMessage `json:"tier"`
+			Level       json.RawMessage `json:"level"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
@@ -232,15 +251,22 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 	}
 
 	type itemInfo struct {
-		name, description, icon string
-		aliases                 []string
+		name, description, icon, level string
+		aliases                        []string
 	}
 	items := make(map[string]itemInfo, len(payload.Items))
 	for _, item := range payload.Items {
 		if item.APIName == "" {
 			continue
 		}
-		items[item.APIName] = itemInfo{item.Name, item.Description, item.Icon, item.Aliases}
+		level := normalizeTFTAugmentLevel(item.Tier)
+		if level == "" {
+			level = normalizeTFTAugmentLevel(item.Level)
+		}
+		if level == "" {
+			level = normalizeTFTAugmentLevel(item.Rarity)
+		}
+		items[item.APIName] = itemInfo{item.Name, item.Description, item.Icon, level, item.Aliases}
 	}
 
 	setNumbers := make([]int, 0, len(sets))
@@ -288,6 +314,7 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 				APIName: id, Name: strings.TrimSpace(item.name),
 				Description: strings.TrimSpace(item.description),
 				Aliases: uniqueTFTStrings(append(append([]string(nil), item.aliases...), item.name)),
+				Level: item.level,
 			}
 			if strings.TrimSpace(item.icon) != "" {
 				for _, iconURL := range tftAugmentIconURLs(item.icon) {

@@ -27,6 +27,7 @@ type TFTAugmentRecognitionItem struct {
 	APIName string `json:"api_name,omitempty"`
 	Icon string `json:"icon,omitempty"`
 	IconDataURL string `json:"icon_data_url,omitempty"`
+	Level string `json:"level,omitempty"`
 	Box []ocr.Point `json:"box,omitempty"`
 	Text string `json:"text"`
 	OCRConfidence float64 `json:"ocr_confidence"`
@@ -67,7 +68,7 @@ func matchTFTAugments(index TFTAugmentIndex, result ocr.Result) []TFTAugmentReco
 		}
 		item := TFTAugmentRecognitionItem{Text: text, OCRConfidence: line.Confidence, Box: line.Box}
 		if match != nil && !ambiguous && line.Confidence >= 0.75 {
-			item.Name, item.APIName, item.Icon = match.Name, match.APIName, match.Icon
+			item.Name, item.APIName, item.Icon, item.Level = match.Name, match.APIName, match.Icon, match.Level
 			item.MatchConfidence, item.Recognized = 1, true
 		}
 		items = append(items, item)

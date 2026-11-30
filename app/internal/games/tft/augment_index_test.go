@@ -16,6 +16,20 @@ func TestUniqueTFTStrings(t *testing.T) {
 	}
 }
 
+func TestNormalizeTFTAugmentLevel(t *testing.T) {
+	cases := map[string]string{
+		`1`: "kSilver", `"silver"`: "kSilver", `"kSilver"`: "kSilver",
+		`2`: "kGold", `"gold"`: "kGold", `"kGold"`: "kGold",
+		`3`: "kPrismatic", `"prismatic"`: "kPrismatic", `"kPrismatic"`: "kPrismatic",
+		`0`: "", `null`: "", `"unknown"`: "",
+	}
+	for raw, want := range cases {
+		if got := normalizeTFTAugmentLevel(json.RawMessage(raw)); got != want {
+			t.Errorf("normalizeTFTAugmentLevel(%s) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestTFTAugmentIconURLs(t *testing.T) {
 	got := tftAugmentIconURLs("ASSETS/UX/TFT/AUGMENTS/ICON.TEX")
 	if len(got) != 1 || got[0] != "https://raw.communitydragon.org/latest/game/assets/ux/tft/augments/icon.png" {
@@ -26,7 +40,7 @@ func TestTFTAugmentIconURLs(t *testing.T) {
 func TestAugmentIndexesAreStoredAndReadPerSet(t *testing.T) {
 	root := t.TempDir()
 	service := NewTFTService(config.TFTConfig{}, root)
-	older := TFTAugmentIndex{Version: 1, SetNumber: 15, GameVersion: "16.2", AugmentCount: 1, Augments: []TFTAugmentRecord{{APIName: "Set15_Augment", Name: "旧赛季海克斯"}}}
+	older := TFTAugmentIndex{Version: 1, SetNumber: 15, GameVersion: "16.2", AugmentCount: 1, Augments: []TFTAugmentRecord{{APIName: "Set15_Augment", Name: "旧赛季海克斯", Level: "kSilver"}}}
 	newer := TFTAugmentIndex{Version: 1, SetNumber: 16, GameVersion: "16.3", AugmentCount: 1, Augments: []TFTAugmentRecord{{APIName: "Set16_Augment", Name: "新赛季海克斯"}}}
 	if err := writeTFTAugmentIndex(service.augmentSetIndexPath(15), older); err != nil {
 		t.Fatal(err)
