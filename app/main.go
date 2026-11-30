@@ -276,7 +276,7 @@ func main() {
 	if err := coreApp.Modules().Register("lol-hex-display", desktop.NewLOLHexModule(lolHexService)); err != nil {
 		log.Fatalf("register LOL Hex module: %v", err)
 	}
-	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)
+	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)\n\ttftDiagnosticService := desktop.NewTFTDiagnosticService()
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
 	if cacheErr != nil { log.Printf("initialize local media image cache: %v", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
@@ -321,7 +321,7 @@ func main() {
 		},
 		Services: []application.Service{
 			application.NewService(desktop.NewCoreService(coreApp)),
-			application.NewService(lolHexService),
+			application.NewService(lolHexService),\n\t\t\tapplication.NewService(tftDiagnosticService),
 			application.NewService(updateService),
 			application.NewService(monitorService),
 			application.NewService(platformService),
