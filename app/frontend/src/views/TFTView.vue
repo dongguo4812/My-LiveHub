@@ -29,6 +29,7 @@ type TFTRecognition = { image_path: string; status: string; set_number: number; 
 const captureBusy = ref(false)
 const recognitionHistory = ref<TFTRecognition[]>([])
 const latestRecognition = computed(() => recognitionHistory.value[0] ?? null)
+const recognizedAugments = computed(() => recognitionHistory.value.flatMap(record => record.items.filter(item => item.recognized).map((item, index) => ({ ...item, key: record.recognized_at + '-' + index, setNumber: record.set_number, recognizedAt: record.recognized_at }))))
 
 const augmentResetBusy = ref(false)
 const augmentUpdatedAt = computed(() => augmentIndex.value?.updated_at ? new Date(augmentIndex.value.updated_at).toLocaleString() : '尚未建立索引')
@@ -365,20 +366,25 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       </div>
       <p class="muted">无需提前设置选区或填写坐标。识别结果会保存在 TFT 专属目录，并显示在下方海克斯列表中。</p>
       <div v-if="latestRecognition" class="recognition-result">
-        <div class="section-heading"><strong>最近一次识别 · Set {{ latestRecognition.set_number }}</strong><el-tag :type="latestRecognition.status === 'recognized' ? 'success' : 'warning'">{{ latestRecognition.status === 'recognized' ? '已匹配' : '未可靠识别' }}</el-tag></div>
-        <div class="recognition-list">
-          <div v-for="(item, index) in latestRecognition.items" :key="latestRecognition.recognized_at + '-' + index" class="recognition-item">
-            <img v-if="item.recognized && item.icon_data_url" class="recognition-icon" :src="item.icon_data_url" :alt="item.name || '海克斯图标'">
+        <div class="section-heading"><strong>最近一次截图 · Set {{ latestRecognition.set_number }}</strong><el-tag :type="latestRecognition.status === 'recognized' ? 'success' : 'warning'">{{ latestRecognition.status === 'recognized' ? '已匹配' : '未可靠识别' }}</el-tag></div>
+        <p class="muted">最近识别时间：{{ new Date(latestRecognition.recognized_at).toLocaleString() }}</p>
+        <p v-if="!latestRecognition.items.length" class="muted">最近截图中没有识别到文字。</p>
+      </div>
+      <div class="recognition-result">
+        <div class="section-heading"><strong>已识别海克斯列表</strong><span class="muted">{{ recognizedAugments.length }} 条识别结果</span></div>
+        <div v-if="recognizedAugments.length" class="recognition-list">
+          <div v-for="item in recognizedAugments" :key="item.key" class="recognition-item">
+            <img v-if="item.icon_data_url" class="recognition-icon" :src="item.icon_data_url" :alt="item.name || '海克斯图标'">
             <div class="recognition-main">
-              <strong>{{ item.recognized ? item.name : '未识别' }}</strong>
+              <strong>{{ item.name }}</strong>
               <span>{{ item.text }}</span>
-              <small>OCR {{ Math.round(item.ocr_confidence * 100) }}% · {{ item.recognized ? '已匹配当前 Set' : '无可靠匹配' }}</small>
+              <small>Set {{ item.setNumber }} · {{ new Date(item.recognizedAt).toLocaleString() }} · OCR {{ Math.round(item.ocr_confidence * 100) }}%</small>
             </div>
           </div>
         </div>
-        <p v-if="!latestRecognition.items.length" class="muted">截图中没有识别到文字。</p>
+        <p v-else class="muted">尚无可靠匹配的海克斯；游戏中按 F1 框选截图后，识别成功的海克斯会显示在这里。</p>
       </div>
-      <div v-else class="muted">暂无识别记录；启动 TFT 模块后，在游戏中按 F1 即可框选识别。</div>
+      <div v-if="!latestRecognition" class="muted">启动 TFT 模块后，在游戏中按 F1 即可冻结画面并框选识别。</div>
     </el-card>
 
   </section>
