@@ -120,6 +120,16 @@ function exportReport() {
         <el-table-column prop="losses" label="负场" />
       </el-table>
 
+      <h3 class="section-title">LCU 与 SGP 对照</h3>
+      <el-alert v-if="!report.comparison?.compared" title="当前没有同时取得两种来源的对局记录，暂时无法交叉对照。" type="info" :closable="false" />
+      <div v-else class="summary-grid comparison-grid">
+        <div><span>相同对局</span><strong>{{ report.comparison.matched }}</strong></div>
+        <div><span>仅 LCU 返回</span><strong>{{ report.comparison.lcu_only }}</strong></div>
+        <div><span>仅 SGP 返回</span><strong>{{ report.comparison.sgp_only }}</strong></div>
+        <div><span>名次不一致</span><strong>{{ report.comparison.placement_mismatch }}</strong></div>
+        <div><span>时间差超过 60 秒</span><strong>{{ report.comparison.timestamp_mismatch }}</strong></div>
+      </div>
+
       <h3 class="section-title">对局历史结构</h3>
       <div class="history-grid">
         <div class="history-panel">
@@ -139,7 +149,7 @@ function exportReport() {
         <div class="history-panel">
           <h4>SGP 历史</h4>
           <p>HTTP {{ report.sgp_history.http_status || '—' }} · {{ report.sgp_history.record_count }} 场 · 有效名次 {{ report.sgp_history.valid_placements }} 场 · 未匹配/无效 {{ report.sgp_history.unknown_placements }} 场</p>
-          <small>第二页检测：{{ report.sgp_history.pagination_message || (report.sgp_history.pagination_checked ? "已检查" : "未执行") }} · 第二页记录：{{ report.sgp_history.next_page_count }} 场 · 跨页重复 ID：{{ report.sgp_history.duplicate_ids }}</small>
+          <small>第二页检测：{{ report.sgp_history.pagination_message || (report.sgp_history.pagination_checked ? "已检查" : "未执行") }} · 第二页记录：{{ report.sgp_history.next_page_count || 0 }} 场 · 跨页重复 ID：{{ report.sgp_history.duplicate_ids || 0 }}</small>
           <small>字段：{{ report.sgp_history.fields?.join(', ') || '无' }}</small>
           <el-table v-if="report.sgp_history.matches?.length" :data="report.sgp_history.matches" size="small" max-height="250">
             <el-table-column prop="match_ref" label="脱敏对局" width="112" />
