@@ -76,7 +76,7 @@ type tftStoredHistory struct {
 }
 type TFTHistoryService struct { lcu *lcu.Service; dataRoot string; refreshMu sync.Mutex }
 func NewTFTHistoryService(service *lcu.Service, dataRoot string) *TFTHistoryService { return &TFTHistoryService{lcu:service,dataRoot:dataRoot} }
-func validTFTMode(mode string) bool { return mode==config.TFTRankedModeSolo || mode==config.TFTRankedModeDoubleUp }
+func validTFTMode(mode string) bool { return mode==config.TFTRankedModeSolo || mode==config.TFTModeNormal || mode==config.TFTRankedModeDoubleUp }
 func (s *TFTHistoryService) storagePath(puuid,mode string) string { hash:=sha256.Sum256([]byte(puuid)); return filepath.Join(s.dataRoot,hex.EncodeToString(hash[:]),mode+".json") }
 
 func (s *TFTHistoryService) Snapshot(puuid,mode string) (TFTHistorySnapshot,error) {
