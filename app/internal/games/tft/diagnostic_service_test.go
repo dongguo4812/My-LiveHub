@@ -244,3 +244,15 @@ func TestParseTFTRankedQueuesAcceptsZeroLeaguePoints(t *testing.T) {
 		t.Fatalf("valid tier and zero LP should pass field validation, got %q", status)
 	}
 }
+
+
+func TestValidateTFTRankedQueueDiagnosticsReportsBothFailures(t *testing.T) {
+	queues := []TFTDiagnosticQueue{
+		{QueueType: "RANKED_TFT", Division: "NA"},
+		{QueueType: "RANKED_TFT_DOUBLE_UP", Division: "NA"},
+	}
+	status, message := validateTFTRankedQueueDiagnostics(queues)
+	if status != "warning" || !strings.Contains(message, "RANKED_TFT") || !strings.Contains(message, "RANKED_TFT_DOUBLE_UP") {
+		t.Fatalf("expected both ranked queue failures in warning, got (%q, %q)", status, message)
+	}
+}
