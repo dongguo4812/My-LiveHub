@@ -48,6 +48,33 @@ class TFTAssetBuilderTests(unittest.TestCase):
             archive.close()
             archive_bytes.close()
 
+    def test_tft_19_augment_assets_use_standalone_ddragon_images(self) -> None:
+        augment_data = {
+            "type": "tft-augment",
+            "version": "19.1.0",
+            "data": {
+                "DA_19_Augment_Test": {
+                    "id": "DA_19_Augment_Test",
+                    "name": "测试强化符文",
+                    "desc": "测试描述",
+                    "image": {"full": "DA_19_Augment_Test.png", "group": "tft-augment"},
+                }
+            },
+        }
+        archive_payload = make_archive({
+            "19.1.0/data/zh_cn/tft-augments.json": json.dumps(augment_data, ensure_ascii=False).encode("utf-8"),
+            "19.1.0/img/tft-augment/DA_19_Augment_Test.png": bytes.fromhex("89504e470d0a1a0a") + b"augment",
+        })
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(BUILDER, "PUBLIC", Path(temp_dir)), patch.object(
+                BUILDER, "fetch_bytes", return_value=archive_payload
+            ):
+                manifest = BUILDER.build_augment_assets({"data_dragon_version": "19.1.0"})
+            self.assertEqual(manifest["set_number"], 19)
+            self.assertEqual(manifest["augment_count"], 1)
+            self.assertEqual(manifest["augments"][0]["api_name"], "DA_19_Augment_Test")
+            self.assertTrue((Path(temp_dir) / "augments/set19/DA_19_Augment_Test.png").is_file())
+
     def test_rank_assets_use_standalone_group_full_without_spritesheets(self) -> None:
         files: dict[str, bytes] = {}
         queues: dict[str, dict[str, dict[str, object]]] = {}
