@@ -807,7 +807,7 @@ TFT 运行数据根目录为应用数据目录下的 `tft/`，并分为：
 - [x] 对缺失/无效时间戳的对局不纳入当前批次统计，避免无法判断批次归属时污染 Avg. Place。
 - [x] 历史对局模型增加海克斯 ID 列表字段，解析响应中本人 participant 的 `augments` / `augmentIds` 字段；字段不存在时保持空列表，不伪造识别结果。
 - [x] 增加独立「未定级」SVG 徽章资源；UI 对未定级、段位接口不可用、段位字段未知分别显示状态，不将失败显示为未定级。
-- [x] 增加 TFT 静态资源生成脚本 `scripts/tft-assets/update_assets.py`：下载官方 Data Dragon 段位徽章，并从 CommunityDragon 简体中文 TFT 数据中提取当前 Set 的海克斯名称、描述和图标，生成本地 JSON 索引与图片文件。
+- [x] 增加 TFT 静态资源生成脚本 `scripts/tft-assets/update_assets.py`：下载官方 Data Dragon 段位徽章；旧版从 CommunityDragon 提取当前 Set 海克斯资源，19.x 优先从官方 Data Dragon 当前赛季文件提取名称和独立图标。
 - [x] 段位中文名称采用国服名称：坚韧黑铁、英勇黄铜、不屈白银、荣耀黄金、华贵铂金、流光翡翠、璀璨钻石、超凡大师、傲世宗师、最强王者。
 - [x] 队列分类器已从模糊包含判断收紧为精确名称白名单；未命中白名单的元数据继续排除。
 
@@ -844,13 +844,13 @@ app/frontend/public/assets/tft/
 ### 16.4 版本兼容和来源
 
 - 段位徽章来源：Riot 官方 Data Dragon `tft-regalia` 数据及其图标资源。
-- 海克斯数据来源：CommunityDragon 的 `cdragon/tft/zh_cn.json`，该数据提供当前赛季 setData 和 items 的本地化名称、描述、图标路径。
+- 海克斯数据来源按版本分流：TFT 19.x 优先从 Riot Data Dragon 归档的 `data/{locale}/tft-augments.json` 读取当前赛季名称和 `image.group`/`image.full` 独立图标；旧版继续使用 CommunityDragon `cdragon/tft/zh_cn.json` 的 `setData[].augments[]` 白名单与 `items[]` 本地化名称/描述。
 - Riot 官方已公告 TFT Data Dragon 自 19.1（2026-12-01）起切换到 Unreal 新管线：TFT 版本节奏独立、每个发布包只含当前赛季、移除 spritesheet 元数据、部分文件/标识符/locale/图片尺寸和文本标记变化。资源生成器必须以 TFT 补丁版本为准，不能继续把 LoL `versions.json` 当成 TFT 版本源。
 - 资源生成脚本保留旧版和新版两条路径：默认先尝试版本化 `tft-regalia.json`；旧接口不可用时自动回退到同版本 `dragontail-{version}.tgz`。也可通过 `MYLIVEHUB_TFT_DDRAGON_VERSION` 显式指定 TFT 补丁版本，直接读取归档。归档模式按 `data/{locale}/tft-regalia.json` 的 `image.group` + `image.full` 定位独立图片，不依赖 `sprite/x/y/w/h` 字段；locale 优先 `zh_cn/zh-cn`，缺失回退 `en_us/en-us`，段位中文名称由本地固定映射提供。
 - 新版归档模式示例（仓库根目录 PowerShell）：`$env:MYLIVEHUB_TFT_DDRAGON_VERSION='19.1.0'; python scripts/tft-assets/update_assets.py`。版本号需使用 Riot 实际发布的 TFT Data Dragon 版本，不从 LoL 版本列表推断。
 - Riot 当前公开迁移说明未明确承诺新版 `tft-regalia.json` 的队列/段位层级结构；若归档中缺少该文件或结构不符，脚本会明确失败，不会伪造段位图标。必须等 19.1 实际归档发布后跑一次真实资源生成验收，才能标记新管线完全兼容。
-- TFT 海克斯名称/描述/ID/图标仍由 CommunityDragon 当前 Set 索引生成；它不是 Riot 官方 Data Dragon。新赛季资源需检查 CDragon 是否已同步到 19.1 Set，不能只因 Data Dragon 已更新就假定第三方索引也已更新。
-- CommunityDragon 数据为社区整理的客户端资源索引，使用时保留版本信息和来源，不将其描述为 Riot 官方 API。
+- TFT 19.x 海克斯 ID/名称/图标由 Riot Data Dragon 当前赛季 `tft-augments.json` 提供；若官方文件缺失或结构变化，脚本明确失败，不静默切换到旧 Set。旧版仍使用 CommunityDragon 当前 Set 索引。
+- 旧版 CommunityDragon 数据为社区整理的客户端资源索引，不是 Riot 官方 API；两种来源均在 manifest 中保留版本和来源信息。
 
 ### 16.5 本轮验收边界
 
