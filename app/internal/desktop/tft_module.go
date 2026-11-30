@@ -82,11 +82,6 @@ func (s *TFTService) Start(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("TFT 启动上下文不可用")
 	}
-	if err := ctx.Err(); err != nil {
-		s.setStartFailure(err)
-		return err
-	}
-
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 
@@ -95,6 +90,10 @@ func (s *TFTService) Start(ctx context.Context) error {
 	s.mu.RUnlock()
 	if alreadyRunning {
 		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		s.setStartFailure(err)
+		return err
 	}
 	if s.rootDir == "" {
 		err := errors.New("TFT 数据目录未配置")
