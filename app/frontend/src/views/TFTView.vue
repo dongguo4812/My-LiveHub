@@ -174,7 +174,10 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
             <el-option label="双人排位（双人作战）" value="double_up" />
           </el-select>
         </label>
-        <label>战绩条显示局数\n          <el-input-number v-model="settings.max_games" :min="1" :max="100" :disabled="saving" />\n        </label>\n        <label>自动批次间隔（分钟）
+        <label>战绩条显示局数
+          <el-input-number v-model="settings.max_games" :min="1" :max="100" :disabled="saving" />
+        </label>
+        <label>自动批次间隔（分钟）
           <el-input-number v-model="settings.batch_gap_min" :min="1" :max="100000" :disabled="saving" />
         </label>
       </div>
