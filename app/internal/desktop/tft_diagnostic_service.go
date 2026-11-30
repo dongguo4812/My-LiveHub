@@ -60,6 +60,8 @@ type TFTDiagnosticHistory struct {
 	Fields            []string             `json:"fields,omitempty"`
 	NextPageCount     int                  `json:"next_page_count,omitempty"`
 	DuplicateIDs      int                  `json:"duplicate_ids,omitempty"`
+	PaginationChecked bool                 `json:"pagination_checked"`
+	PaginationMessage string               `json:"pagination_message,omitempty"`
 }
 
 type TFTDiagnosticReport struct {
@@ -243,10 +245,18 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 				nextMatches := summarizeTFTMatches(nextJSON, puuid, salt)
 				report.SGPHistory.NextPageCount = nextMatches.RecordCount
 				report.SGPHistory.DuplicateIDs = countTFTDuplicateIDs(sgpJSON, nextJSON)
+				report.SGPHistory.PaginationChecked = true
+				report.SGPHistory.PaginationMessage = "已成功读取第二页"
 			}
+		} else {
+			report.SGPHistory.PaginationChecked = true
+			report.SGPHistory.PaginationMessage = safeTFTRequestError(nextErr)
 		}
+	} else {
+		report.SGPHistory.PaginationChecked = true
+		report.SGPHistory.PaginationMessage = "第一页返回不足 20 场，未继续请求"
 	}
-	addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "success", "已读取 SUMMARY 并检查第二页分页（如有）", sgpResult.Status, report.SGPHistory.Fields)
+	addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "success", "已读取 SUMMARY 并检查分页情况", sgpResult.Status, report.SGPHistory.Fields)
 	report.Stages[len(report.Stages)-1].RecordCount = report.SGPHistory.RecordCount
 	return finalizeTFTReport(report), nil
 }
