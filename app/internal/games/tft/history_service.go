@@ -29,6 +29,7 @@ const (
  TFTRankStatusUnranked = "unranked"
  TFTRankStatusUnavailable = "unavailable"
  TFTRankStatusUnknown = "unknown"
+ TFTRankStatusClientUnavailable = "client_unavailable"
 )
 
 type TFTMatchRecord struct {
