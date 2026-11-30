@@ -22,7 +22,14 @@ import (
  "github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
 )
 
-const ( tftSGPPageSize = 200; tftSGPMaxPages = 10 )
+const (
+ tftSGPPageSize = 200
+ tftSGPMaxPages = 10
+ TFTRankStatusRanked = "ranked"
+ TFTRankStatusUnranked = "unranked"
+ TFTRankStatusUnavailable = "unavailable"
+ TFTRankStatusUnknown = "unknown"
+)
 
 type TFTMatchRecord struct {
  MatchID string `json:"match_id"`
@@ -35,6 +42,7 @@ type TFTMatchRecord struct {
 }
 type TFTHistorySnapshot struct {
  Mode string `json:"mode"`
+ RankStatus string `json:"rank_status"`
  Source string `json:"source"`
  UpdatedAt time.Time `json:"updated_at"`
  Ranked TFTDiagnosticQueue `json:"ranked"`
@@ -44,6 +52,7 @@ type TFTHistorySnapshot struct {
 type tftStoredHistory struct {
  Version int `json:"version"`
  Mode string `json:"mode"`
+ RankStatus string `json:"rank_status"`
  Source string `json:"source"`
  UpdatedAt time.Time `json:"updated_at"`
  Ranked TFTDiagnosticQueue `json:"ranked"`
@@ -62,7 +71,7 @@ func (s *TFTHistoryService) Snapshot(puuid,mode string) (TFTHistorySnapshot,erro
  if err!=nil { return TFTHistorySnapshot{},err }
  var v tftStoredHistory
  if err=json.Unmarshal(raw,&v);err!=nil{return TFTHistorySnapshot{},fmt.Errorf("读取 TFT 历史失败: %w",err)}
- return TFTHistorySnapshot{Mode:v.Mode,Source:v.Source,UpdatedAt:v.UpdatedAt,Ranked:v.Ranked,Matches:v.Matches},nil
+ rankStatus:=v.RankStatus; if rankStatus=="" { rankStatus=TFTRankStatusUnknown }; return TFTHistorySnapshot{Mode:v.Mode,RankStatus:rankStatus,Source:v.Source,UpdatedAt:v.UpdatedAt,Ranked:v.Ranked,Matches:v.Matches},nil
 }
 func (s *TFTHistoryService) save(puuid string,v tftStoredHistory) error {
  path:=s.storagePath(puuid,v.Mode);if err:=os.MkdirAll(filepath.Dir(path),0700);err!=nil{return err}
@@ -78,7 +87,14 @@ func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistoryS
  account,err:=decodeTFTJSON(accountResult.Body);if err!=nil{return TFTHistorySnapshot{},errors.New("当前账号响应格式无效")}
  puuid:=tftString(account,"puuid");if puuid==""{return TFTHistorySnapshot{},errors.New("当前账号缺少 PUUID")}
  ranked:=TFTDiagnosticQueue{}
- if rr,e:=s.lcu.Get(ctx,"/lol-ranked/v1/current-ranked-stats");e==nil{if value,de:=decodeTFTJSON(rr.Body);de==nil{wanted:="RANKED_TFT";if mode==config.TFTRankedModeDoubleUp{wanted="RANKED_TFT_DOUBLE_UP"};for _,q:=range parseTFTRankedQueues(value){if q.QueueType==wanted{ranked=q;break}}}}
+ rankStatus:=TFTRankStatusUnavailable
+ if rr,e:=s.lcu.Get(ctx,"/lol-ranked/v1/current-ranked-stats");e==nil{
+  if value,de:=decodeTFTJSON(rr.Body);de==nil{
+   wanted:="RANKED_TFT";if mode==config.TFTRankedModeDoubleUp{wanted="RANKED_TFT_DOUBLE_UP"}
+   rankStatus=TFTRankStatusUnknown
+   for _,q:=range parseTFTRankedQueues(value){if q.QueueType==wanted{ranked=q;rankStatus=classifyTFTRankStatus(q);break}}
+  }
+ }
  matches,source,sgpErr:=s.fetchSGP(ctx,puuid)
  warning:=""
  if sgpErr!=nil {
@@ -87,9 +103,9 @@ func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistoryS
   source="lcu";warning="SGP 不可用，当前使用 LCU 兜底数据；LCU 历史可能受默认返回窗口限制"
  }
  matches,err=s.filterQueue(ctx,matches,mode);if err!=nil{return TFTHistorySnapshot{},err}
- now:=time.Now();stored:=tftStoredHistory{Version:1,Mode:mode,Source:source,UpdatedAt:now,Ranked:ranked,Matches:matches}
+ now:=time.Now();stored:=tftStoredHistory{Version:1,Mode:mode,RankStatus:rankStatus,Source:source,UpdatedAt:now,Ranked:ranked,Matches:matches}
  if err=s.save(puuid,stored);err!=nil{return TFTHistorySnapshot{},fmt.Errorf("保存 TFT 历史失败: %w",err)}
- return TFTHistorySnapshot{Mode:mode,Source:source,UpdatedAt:now,Ranked:ranked,Matches:matches,Warning:warning},nil
+ return TFTHistorySnapshot{Mode:mode,RankStatus:rankStatus,Source:source,UpdatedAt:now,Ranked:ranked,Matches:matches,Warning:warning},nil
 }
 
 func (s *TFTHistoryService) fetchSGP(ctx context.Context,puuid string)([]TFTMatchRecord,string,error) {
@@ -123,6 +139,19 @@ func (s *TFTHistoryService) fetchLCU(ctx context.Context,puuid string)([]TFTMatc
  result,err:=s.lcu.Get(ctx,"/lol-match-history/v1/products/tft/"+url.PathEscape(puuid)+"/matches");if err!=nil{return nil,err}
  value,err:=decodeTFTJSON(result.Body);if err!=nil{return nil,errors.New("LCU TFT 历史 JSON 无效")}
  return parseTFTMatchRecords(value,puuid),nil
+}
+
+
+func classifyTFTRankStatus(queue TFTDiagnosticQueue) string {
+ tier:=strings.ToUpper(strings.TrimSpace(queue.Tier))
+ switch tier {
+ case "NONE", "UNRANKED":
+  return TFTRankStatusUnranked
+ case "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER":
+  return TFTRankStatusRanked
+ default:
+  return TFTRankStatusUnknown
+ }
 }
 
 func parseTFTMatchRecords(value any,puuid string)[]TFTMatchRecord {
