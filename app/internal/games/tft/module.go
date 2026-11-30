@@ -42,6 +42,7 @@ type TFTService struct {
 	health      TFTHealthSnapshot
 	runtimeCtx  context.Context
 	cancel      context.CancelFunc
+	monitorDone chan struct{}
 }
 
 func NewTFTService(cfg config.TFTConfig, dataRoot string) *TFTService {
@@ -259,9 +260,15 @@ func (s *TFTService) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.runtimeCtx = runtimeCtx
 	s.cancel = cancel
+	monitorDone := make(chan struct{})
+	s.monitorDone = monitorDone
 	s.health.Status = "ready"
 	s.health.Error = ""
 	s.mu.Unlock()
+	go func() {
+		defer close(monitorDone)
+		s.watchGameflow(runtimeCtx)
+	}()
 	return nil
 }
 
@@ -283,14 +290,19 @@ func (s *TFTService) Stop(context.Context) error {
 
 	s.mu.Lock()
 	cancel := s.cancel
+	monitorDone := s.monitorDone
 	s.health.Status = "stopping"
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
+	if monitorDone != nil {
+		<-monitorDone
+	}
 	s.mu.Lock()
 	s.runtimeCtx = nil
 	s.cancel = nil
+	s.monitorDone = nil
 	s.health.Status = "stopped"
 	s.health.Error = ""
 	s.mu.Unlock()
