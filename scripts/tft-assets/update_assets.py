@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import re
 import sys
+import tarfile
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -87,35 +90,108 @@ def download_image(urls: list[str], destination: Path) -> bool:
     return False
 
 
-def build_rank_assets() -> dict[str, object]:
-    versions = fetch_json(VERSIONS_SOURCE)
-    if not isinstance(versions, list) or not versions:
-        raise RuntimeError("Data Dragon version list is unavailable")
-    version = str(versions[0])
-    source = f"https://ddragon.leagueoflegends.com/cdn/{version}/data/{RANK_LOCALE}/tft-regalia.json"
-    payload = fetch_json(source)
+def _find_archive_member(archive: tarfile.TarFile, suffix: str) -> tarfile.TarInfo | None:
+    normalized = suffix.replace("\\\\", "/").lower().lstrip("/")
+    matches = [
+        member for member in archive.getmembers()
+        if member.isfile() and member.name.replace("\\\\", "/").lower().endswith(normalized)
+    ]
+    return sorted(matches, key=lambda member: (member.name.count("/"), len(member.name)))[0] if matches else None
+
+
+def _load_regalia_from_archive(version: str) -> tuple[dict[str, object], tarfile.TarFile, io.BytesIO]:
+    url = f"https://ddragon.leagueoflegends.com/cdn/dragontail-{quote(version)}.tgz"
+    archive_bytes = io.BytesIO(fetch_bytes(url))
+    archive = tarfile.open(fileobj=archive_bytes, mode="r:gz")
+    locales = ("zh_cn", "zh-cn", "en_us", "en-us")
+    member = None
+    for locale in locales:
+        member = _find_archive_member(archive, f"data/{locale}/tft-regalia.json")
+        if member:
+            break
+    if not member:
+        archive.close()
+        raise RuntimeError(
+            "TFT 19.1+ Data Dragon archive has no recognized data/<locale>/tft-regalia.json; "
+            "Riot's published migration notes do not yet define a replacement regalia schema"
+        )
+    stream = archive.extractfile(member)
+    if stream is None:
+        archive.close()
+        raise RuntimeError(f"cannot read regalia metadata from {member.name}")
+    payload = json.loads(stream.read().decode("utf-8"))
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
-        raise RuntimeError("Data Dragon tft-regalia schema is unavailable")
+        archive.close()
+        raise RuntimeError(f"unsupported TFT regalia metadata schema in {member.name}")
+    return data, archive, archive_bytes
+
+
+def build_rank_assets() -> dict[str, object]:
+    tft_version = os.environ.get("MYLIVEHUB_TFT_DDRAGON_VERSION", "").strip()
+    archive = None
+    archive_bytes = None
+    if tft_version:
+        data, archive, archive_bytes = _load_regalia_from_archive(tft_version)
+        version = tft_version
+        source = f"https://ddragon.leagueoflegends.com/cdn/dragontail-{quote(version)}.tgz"
+        source_format = "tft-unreal-archive"
+    else:
+        versions = fetch_json(VERSIONS_SOURCE)
+        if not isinstance(versions, list) or not versions:
+            raise RuntimeError("Data Dragon version list is unavailable")
+        version = str(versions[0])
+        source = f"https://ddragon.leagueoflegends.com/cdn/{version}/data/{RANK_LOCALE}/tft-regalia.json"
+        payload = fetch_json(source)
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            raise RuntimeError("Data Dragon legacy tft-regalia schema is unavailable")
+        source_format = "legacy-versioned-json"
+
     queues = ["RANKED_TFT", "RANKED_TFT_DOUBLE_UP"]
     rank_root = PUBLIC / "rank"
-    manifest: dict[str, object] = {"source": source, "data_dragon_version": version, "tiers": {}}
-    for tier, chinese_name in TIERS.items():
-        filenames: list[str] = []
-        for queue in queues:
-            queue_data = data.get(queue)
-            tier_data = queue_data.get(tier.title()) if isinstance(queue_data, dict) else None
-            image = tier_data.get("image") if isinstance(tier_data, dict) else None
-            filename = image.get("full") if isinstance(image, dict) else None
-            if isinstance(filename, str) and filename:
-                url = f"https://ddragon.leagueoflegends.com/cdn/{version}/img/tft-regalia/{quote(filename)}"
+    manifest: dict[str, object] = {
+        "source": source,
+        "data_dragon_version": version,
+        "source_format": source_format,
+        "tiers": {},
+    }
+    try:
+        for tier, chinese_name in TIERS.items():
+            filenames: list[str] = []
+            for queue in queues:
+                queue_data = data.get(queue)
+                tier_data = queue_data.get(tier.title()) if isinstance(queue_data, dict) else None
+                image = tier_data.get("image") if isinstance(tier_data, dict) else None
+                filename = image.get("full") if isinstance(image, dict) else None
+                if not isinstance(filename, str) or not filename:
+                    raise RuntimeError(f"Data Dragon is missing {queue}/{tier} rank emblem")
                 target = rank_root / queue.lower() / f"{tier.lower()}.png"
-                if not download_image([url], target):
-                    raise RuntimeError(f"failed to download rank asset: {url}")
+                if archive is not None:
+                    group = image.get("group") if isinstance(image, dict) else None
+                    group = group if isinstance(group, str) and group else "tft-regalia"
+                    member = _find_archive_member(archive, f"img/{group}/{filename}")
+                    stream = archive.extractfile(member) if member else None
+                    image_bytes = stream.read() if stream else b""
+                    if not image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+                        raise RuntimeError(f"TFT Unreal archive is missing rank image img/{group}/{filename}")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(image_bytes)
+                else:
+                    url = f"https://ddragon.leagueoflegends.com/cdn/{version}/img/tft-regalia/{quote(filename)}"
+                    if not download_image([url], target):
+                        raise RuntimeError(f"failed to download rank asset: {url}")
                 filenames.append(target.relative_to(PUBLIC).as_posix())
-            else:
-                raise RuntimeError(f"Data Dragon is missing {queue}/{tier} rank emblem")
-        manifest["tiers"][tier] = {"name_zh": chinese_name, "solo": filenames[0], "double_up": filenames[1]}
+            manifest["tiers"][tier] = {
+                "name_zh": chinese_name,
+                "solo": filenames[0],
+                "double_up": filenames[1],
+            }
+    finally:
+        if archive is not None:
+            archive.close()
+        if archive_bytes is not None:
+            archive_bytes.close()
     return manifest
 
 
