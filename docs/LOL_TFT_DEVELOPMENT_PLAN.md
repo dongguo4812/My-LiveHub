@@ -1,6 +1,6 @@
 # LOL TFT（云顶之弈）模块开发计划
 
-> 文档状态：持续更新；阶段 0 已结项，阶段 1 骨架及共享服务已落地，阶段 2 数据接入正在开发，尚未完成最终验收
+> 文档状态：持续更新；阶段 0 已结项，TFT 骨架、公共 LCU 和独立公共 OCR Worker 已落地；TFT OCR 业务识别与最终验收仍在开发
 > 目标分支：`feature/lol-tft`
 > 基础分支：`dev`
 > 适用范围：My-LiveHub Windows 桌面应用内置 LOL TFT 模块
@@ -89,11 +89,11 @@ TFT 应有独立的 Go 服务入口、运行组件/业务包、配置、数据�
 | TFT OCR 识别层 | 截图处理、OCR、候选匹配、置信度与结果状态 |
 | TFT 海克斯展示 | 展示已确认匹配的图标和名称 |
 
-### 3.2 游戏共享基础设施（迁移验收项）
+### 3.2 游戏共享基础设施（已落地，仍需集成验收）
 
 - `app/internal/games/lcu/`：统一管理国服客户端发现、凭据、LCU HTTP 会话及连接状态；Hex 与 TFT 只依赖共享接口。
-- `app/internal/games/ocr/`：统一管理 OCR 引擎实例、模型和识别调用；Hex 与 TFT 不得各自初始化引擎。
-- `desktop` 负责创建共享服务并注入两个业务模块；模块停止不得关闭仍被另一模块使用的共享服务。
+- `app/internal/games/ocr/`：统一管理独立 RapidOCR Worker、引擎实例、模型和识别调用；Worker 运行资源位于 OCR 自己的 runtime 目录，不再从 LOL Hex 目录启动。Hex 与 TFT 不得各自初始化引擎。
+- `desktop` 负责创建共享服务并注入两个业务模块；共享服务管理器采用独占租约，Hex 与 TFT 不能同时持有；停止当前模块后才允许启动另一个模块。
 
 上述两个共享包必须完成真实实现迁移和双模块接入后，才可宣告共享能力完成。仅建立目录或接口占位不算完成。
 
@@ -929,3 +929,24 @@ app/frontend/public/assets/tft/
 - [x] 索引记录 CommunityDragon 数据版本（`game_version`）；版本只作来源元数据，不作为目录维度。
 - [x] 管理页现有摘要读取编号最大的已保存 Set；重置操作一次清理所有 Set 索引与海克斯图标缓存，不影响战绩、段位图标及设置。
 - [ ] 仍需 Windows 国服环境执行实际更新，确认当前 CommunityDragon 快照对历史 Set 的覆盖情况及图标下载完整度。
+
+
+## 20.2 公共 LCU/OCR 实现审计与解耦（2026-11-30）
+
+审计结论：
+- 公共 LCU 已有 Go 实现：统一发现国服客户端凭据、维护 LCU 会话、提供受限 HTTP 请求和本地 IPC Bridge；TFT 已通过该服务读取账号与战绩。
+- 原公共 OCR 虽有 Go 服务入口，但实际从 `lol_hex_display` 运行目录启动 Hex 的 Python Launcher，并调用其中的 `run_ocr_worker`；因此只是共享入口，运行资源仍耦合 Hex。
+- 原 `shared.Manager` 使用引用计数，允许 Hex 与 TFT 同时 Acquire，与当前产品规则不符。
+- TFT 当前只有对共享 OCR 的调用封装，尚未完成 TFT 截图采集、海克斯文字匹配及结果展示；不得把公共引擎就绪描述为 TFT OCR 已完成。
+
+本次已实施：
+- 将独立 RapidOCR Worker 放入 `app/internal/games/ocr/runtime/`，使用独立启动入口、依赖清单和构建脚本；Worker 不导入 Hex 业务代码、不读取 Hex 配置或数据。
+- Go OCR 服务改为只依赖自己的 runtime 目录：开发环境使用 `internal/games/ocr/runtime`，正式版预留 `modules/ocr`；支持独立 Worker EXE 或该目录自己的 Python 环境。
+- 主程序不再把 Hex runtime/config 路径传给 OCR 服务。
+- 共享服务管理器改为独占租约：同一时刻只允许 `hex` 或 `tft` 一个消费者；重复启动同一模块幂等，另一模块启动会返回明确冲突提示；释放后另一模块可以启动。
+- 新增/调整生命周期测试，覆盖互斥、停止后切换、启动失败回滚和状态快照。
+
+待验证：
+- Windows 本机需在 OCR runtime 独立环境安装 `requirements.txt`，或运行 `build.bat` 生成 `dist/ocr_worker/ocr_worker.exe`；尚未完成正式版资源打包流水线接入。
+- 需要执行 `go test ./internal/games/ocr ./internal/games/shared ./internal/games/tft ./internal/games/lolhex`、Python Worker 语法检查及完整 CI。
+- TFT 海克斯截图触发、预处理、名称/别名匹配和 UI 展示仍属于后续 TFT OCR 业务实现。
