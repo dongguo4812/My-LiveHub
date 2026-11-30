@@ -845,7 +845,11 @@ app/frontend/public/assets/tft/
 
 - 段位徽章来源：Riot 官方 Data Dragon `tft-regalia` 数据及其图标资源。
 - 海克斯数据来源：CommunityDragon 的 `cdragon/tft/zh_cn.json`，该数据提供当前赛季 setData 和 items 的本地化名称、描述、图标路径。
-- Riot 官方已公告 TFT Data Dragon 自 19.1（2026-12-01）起切换到 Unreal 新管线，JSON schema、资源路径、图片尺寸和文件布局会变化。生成脚本目前按旧版 `tft-regalia` schema 读取；19.1 发布后必须先核对新 schema，再更新资源脚本，不能静默沿用旧路径。
+- Riot 官方已公告 TFT Data Dragon 自 19.1（2026-12-01）起切换到 Unreal 新管线：TFT 版本节奏独立、每个发布包只含当前赛季、移除 spritesheet 元数据、部分文件/标识符/locale/图片尺寸和文本标记变化。资源生成器必须以 TFT 补丁版本为准，不能继续把 LoL `versions.json` 当成 TFT 版本源。
+- 资源生成脚本现保留两条路径：旧版默认使用版本化 `tft-regalia.json`；新版通过 `MYLIVEHUB_TFT_DDRAGON_VERSION` 指定 TFT 版本，从 `dragontail-{version}.tgz` 中定位 `data/{locale}/tft-regalia.json` 和 `img/{image.group}/{image.full}` 独立图片，不依赖 spritesheet 字段。新版优先尝试 `zh_cn/zh-cn`，缺失时回退 `en_us/en-us`，段位中文名称仍由本地固定映射提供。
+- 新版归档模式示例（仓库根目录 PowerShell）：`$env:MYLIVEHUB_TFT_DDRAGON_VERSION='19.1.0'; python scripts/tft-assets/update_assets.py`。版本号需使用 Riot 实际发布的 TFT Data Dragon 版本，不从 LoL 版本列表推断。
+- Riot 当前公开迁移说明未明确承诺新版 `tft-regalia.json` 的队列/段位层级结构；若归档中缺少该文件或结构不符，脚本会明确失败，不会伪造段位图标。必须等 19.1 实际归档发布后跑一次真实资源生成验收，才能标记新管线完全兼容。
+- TFT 海克斯名称/描述/ID/图标仍由 CommunityDragon 当前 Set 索引生成；它不是 Riot 官方 Data Dragon。新赛季资源需检查 CDragon 是否已同步到 19.1 Set，不能只因 Data Dragon 已更新就假定第三方索引也已更新。
 - CommunityDragon 数据为社区整理的客户端资源索引，使用时保留版本信息和来源，不将其描述为 Riot 官方 API。
 
 ### 16.5 本轮验收边界
