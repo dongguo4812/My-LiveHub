@@ -518,8 +518,10 @@ func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
 			LeaguePoints: tftInt(item, "leaguePoints"), Wins: tftInt(item, "wins"), Losses: tftInt(item, "losses"),
 			Sources: []string{source},
 		}
-		for _, key := range []string{"tier", "division", "leaguePoints", "wins", "losses"} {
-			if _, exists := item[key]; exists { candidate.Fields = append(candidate.Fields, key) }
+		if candidate.Tier != "" { candidate.Fields = append(candidate.Fields, "tier") }
+		if candidate.Division != "" { candidate.Fields = append(candidate.Fields, "division") }
+		for _, key := range []string{"leaguePoints", "wins", "losses"} {
+			if tftHasNumericField(item, key) { candidate.Fields = append(candidate.Fields, key) }
 		}
 		if existing, exists := byType[queueType]; exists {
 			if existing.Tier == "" { existing.Tier = candidate.Tier }
@@ -556,6 +558,20 @@ func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
 func containsString(values []string, target string) bool {
 	for _, value := range values { if value == target { return true } }
 	return false
+}
+
+func tftHasNumericField(object map[string]any, key string) bool {
+	value, exists := object[key]
+	if !exists || value == nil { return false }
+	switch typed := value.(type) {
+	case float64, int, int64, json.Number:
+		return true
+	case string:
+		_, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
+		return err == nil
+	default:
+		return false
+	}
 }
 
 func tftInt(value any, key string) int {
