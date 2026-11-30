@@ -22,16 +22,26 @@ const (
 // describes whether a queue can be entered now; it must not exclude completed
 // games from a queue that has since been disabled or rotated out.
 func classifyTFTQueueMetadata(metadata TFTQueueMetadata) string {
-	if metadata.Status != "available" || strings.ToUpper(strings.TrimSpace(metadata.GameMode)) != "TFT" {
+	if metadata.Status != "available" {
 		return TFTQueueModeUnknown
 	}
 
+	// QueueType is the authoritative discriminator for known TFT queues.
+	// Some LCU queue metadata responses omit GameMode; requiring it before
+	// checking QueueType silently discarded valid ranked history.
+	gameMode := strings.ToUpper(strings.TrimSpace(metadata.GameMode))
+	if gameMode != "" && gameMode != "TFT" {
+		return TFTQueueModeUnknown
+	}
 	queueType := strings.ToUpper(strings.TrimSpace(metadata.QueueType))
 	switch queueType {
 	case "NORMAL_TFT", "RANKED_TFT":
 		return TFTQueueModeSolo
 	case "RANKED_TFT_DOUBLE_UP":
 		return TFTQueueModeDoubleUp
+	}
+	if gameMode != "TFT" {
+		return TFTQueueModeUnknown
 	}
 	name := strings.TrimSpace(metadata.Name)
 	description := strings.TrimSpace(metadata.Description)
