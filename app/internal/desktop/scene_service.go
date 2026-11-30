@@ -346,9 +346,14 @@ func (s *SceneService) handleTFTOverlay(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "读取 TFT 展示数据失败："+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	accountID := ""
+	if identityProvider, ok := provider.(interface { GetAccountIdentity() (string, error) }); ok {
+		accountID, _ = identityProvider.GetAccountIdentity()
+	}
 	writeSceneJSON(w, map[string]any{
 		"mode": cfg.RankedMode,
 		"max_games": cfg.MaxGames,
+		"account_id": accountID,
 		"history": snapshot,
 	})
 }
