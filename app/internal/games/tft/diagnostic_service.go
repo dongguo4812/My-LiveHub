@@ -696,8 +696,11 @@ func validateTFTRankedQueueDiagnostics(queues []TFTDiagnosticQueue) (string, str
 	}
 
 	doubleUp, doubleUpExists := byType["RANKED_TFT_DOUBLE_UP"]
-	if doubleUpExists && doubleUp.Tier != "" &&
-		containsString(doubleUp.Fields, "tier") && containsString(doubleUp.Fields, "leaguePoints") {
+	if !doubleUpExists {
+		return "warning", "标准单人排位段位已验证；排位接口未返回 RANKED_TFT_DOUBLE_UP，因此双人作战暂未验证"
+	}
+	if doubleUp.Tier != "" && containsString(doubleUp.Fields, "tier") &&
+		containsString(doubleUp.Fields, "leaguePoints") {
 		return "success", "标准单人排位与双人作战排位均已返回有效 tier/leaguePoints 字段"
 	}
 	// The ranked-stats endpoint may include an empty DOUBLE_UP placeholder
