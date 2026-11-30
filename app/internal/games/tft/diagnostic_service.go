@@ -73,6 +73,7 @@ type TFTDiagnosticHistory struct {
 
 type TFTDiagnosticQueueMetadata struct {
 	QueueID string `json:"queue_id"`
+	Mode string `json:"mode,omitempty"`
 	Status string `json:"status"`
 	HTTPStatus int `json:"http_status,omitempty"`
 	Name string `json:"name,omitempty"`
@@ -361,6 +362,7 @@ func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histor
 			if _, exists := object[key]; exists { item.Fields = append(item.Fields, key) }
 		}
 		item.Status = "available"
+		item.Mode = classifyTFTQueueMetadata(item)
 		results = append(results, item)
 	}
 	return results
