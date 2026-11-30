@@ -48,13 +48,13 @@ type tftStoredHistory struct {
  Ranked TFTDiagnosticQueue `json:"ranked"`
  Matches []TFTMatchRecord `json:"matches"`
 }
-type TFTHistoryService struct { lcu *lcu.Service; dataRoot string }
+type TFTHistoryService struct { lcu *lcu.Service; dataRoot string; refreshMu sync.Mutex }
 func NewTFTHistoryService(service *lcu.Service, dataRoot string) *TFTHistoryService { return &TFTHistoryService{lcu:service,dataRoot:dataRoot} }
 func validTFTMode(mode string) bool { return mode==config.TFTRankedModeSolo || mode==config.TFTRankedModeDoubleUp }
 func (s *TFTHistoryService) storagePath(puuid,mode string) string { hash:=sha256.Sum256([]byte(puuid)); return filepath.Join(s.dataRoot,hex.EncodeToString(hash[:]),mode+".json") }
 
 func (s *TFTHistoryService) Snapshot(puuid,mode string) (TFTHistorySnapshot,error) {
- if s==nil || s.dataRoot=="" { return TFTHistorySnapshot{},errors.New("TFT 历史存储不可用") }
+ if s==nil || s.dataRoot=="" { return TFTHistorySnapshot{},errors.New("TFT 历史存储不可用") }; if strings.TrimSpace(puuid)=="" { return TFTHistorySnapshot{},errors.New("PUUID 不可用") }
  if !validTFTMode(mode) { return TFTHistorySnapshot{},errors.New("无效的 TFT 排位模式") }
  raw,err:=os.ReadFile(s.storagePath(puuid,mode))
  if errors.Is(err,os.ErrNotExist) { return TFTHistorySnapshot{Mode:mode,Matches:[]TFTMatchRecord{}},nil }
@@ -72,7 +72,7 @@ func (s *TFTHistoryService) save(puuid string,v tftStoredHistory) error {
 
 func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistorySnapshot,error) {
  if s==nil||s.lcu==nil{return TFTHistorySnapshot{},errors.New("共享 LCU 服务不可用")}
- if ctx==nil||!validTFTMode(mode){return TFTHistorySnapshot{},errors.New("TFT 刷新参数无效")}
+ if ctx==nil||!validTFTMode(mode){return TFTHistorySnapshot{},errors.New("TFT 刷新参数无效")}; s.refreshMu.Lock(); defer s.refreshMu.Unlock()
  accountResult,err:=s.lcu.Get(ctx,"/lol-summoner/v1/current-summoner");if err!=nil{return TFTHistorySnapshot{},err}
  account,err:=decodeTFTJSON(accountResult.Body);if err!=nil{return TFTHistorySnapshot{},errors.New("当前账号响应格式无效")}
  puuid:=tftString(account,"puuid");if puuid==""{return TFTHistorySnapshot{},errors.New("当前账号缺少 PUUID")}
