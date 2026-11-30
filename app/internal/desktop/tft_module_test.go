@@ -2,44 +2,124 @@ package desktop
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 )
 
 func TestTFTModuleIsManuallyStarted(t *testing.T) {
-	service := NewTFTService(config.DefaultTFTConfig())
+	service := NewTFTService(config.DefaultTFTConfig(), filepath.Join(t.TempDir(), "tft"))
 	module := NewTFTModule(service)
 	if module.StartOnApplicationLaunch() {
 		t.Fatal("TFT must not start background work automatically")
 	}
-	if service.IsRunning() {
+	if service.GetHealth().Status != "stopped" {
 		t.Fatal("new TFT service must be stopped")
 	}
 }
 
-func TestTFTModuleStartAndStopAreIdempotent(t *testing.T) {
-	service := NewTFTService(config.DefaultTFTConfig())
+func TestTFTModuleStartCreatesIndependentStorageAndStopCancelsRuntime(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tft")
+	service := NewTFTService(config.DefaultTFTConfig(), root)
 	module := NewTFTModule(service)
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
 
 	if err := module.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !service.IsRunning() {
-		t.Fatal("TFT service should be running after Start")
+	runtimeCtx, ok := service.runtimeContext()
+	if !ok {
+		t.Fatal("TFT runtime context should be active after Start")
 	}
 	if err := module.Start(ctx); err != nil {
 		t.Fatalf("repeated Start should be safe: %v", err)
 	}
-	if err := module.Stop(ctx); err != nil {
+	if got, active := service.runtimeContext(); !active || got != runtimeCtx {
+		t.Fatal("repeated Start must not replace the active runtime")
+	}
+	for _, name := range []string{"data", "cache", "logs"} {
+		info, err := os.Stat(filepath.Join(root, name))
+		if err != nil {
+			t.Fatalf("TFT %s directory was not created: %v", name, err)
+		}
+		if !info.IsDir() {
+			t.Fatalf("TFT %s path is not a directory", name)
+		}
+	}
+	health := service.GetHealth()
+	if health.Status != "ready" || !health.DataDirectoryReady || !health.CacheDirectoryReady || !health.LogDirectoryReady {
+		t.Fatalf("unexpected TFT health after Start: %+v", health)
+	}
+	if health.RankedMode != config.TFTRankedModeSolo {
+		t.Fatalf("health ranked mode = %q", health.RankedMode)
+	}
+
+	// The RPC caller may return and cancel its own context; module resources
+	// remain alive until the explicit Stop operation.
+	cancel()
+	if runtimeCtx.Err() != nil {
+		t.Fatal("TFT runtime must not inherit the short-lived RPC context")
+	}
+	if err := module.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if service.IsRunning() {
-		t.Fatal("TFT service should be stopped after Stop")
+	if runtimeCtx.Err() == nil {
+		t.Fatal("Stop must cancel the module-owned runtime context")
 	}
-	if err := module.Stop(ctx); err != nil {
+	if service.GetHealth().Status != "stopped" {
+		t.Fatalf("health status after Stop = %q", service.GetHealth().Status)
+	}
+	if err := module.Stop(context.Background()); err != nil {
 		t.Fatalf("repeated Stop should be safe: %v", err)
+	}
+}
+
+func TestTFTModuleRejectsCancelledStartContext(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tft")
+	service := NewTFTService(config.DefaultTFTConfig(), root)
+	module := NewTFTModule(service)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := module.Start(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Start error = %v, want context cancellation", err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("cancelled startup should not create storage: stat error = %v", err)
+	}
+	if service.GetHealth().Status != "failed" {
+		t.Fatalf("health status = %q, want failed", service.GetHealth().Status)
+	}
+}
+
+func TestTFTModuleSerializesConcurrentStartAndStop(t *testing.T) {
+	service := NewTFTService(config.DefaultTFTConfig(), filepath.Join(t.TempDir(), "tft"))
+	module := NewTFTModule(service)
+	var wg sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if i%2 == 0 {
+				_ = module.Start(context.Background())
+			} else {
+				_ = module.Stop(context.Background())
+			}
+		}(i)
+	}
+	wg.Wait()
+	// A final pair establishes a deterministic terminal state after all races.
+	if err := module.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := module.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := service.GetHealth().Status; got != "stopped" {
+		t.Fatalf("final TFT health status = %q, want stopped", got)
 	}
 }
 

@@ -230,7 +230,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("load TFT configuration: %v", err)
 	}
-	tftService := desktop.NewTFTService(tftConfig)
+	tftService := desktop.NewTFTService(tftConfig, filepath.Join(dataDir, "tft"))
 	if err := coreApp.Modules().Register("tft", desktop.NewTFTModule(tftService)); err != nil {
 		log.Fatalf("register TFT module: %v", err)
 	}
@@ -338,6 +338,7 @@ func main() {
 			application.NewService(desktop.NewCoreService(coreApp)),
 			application.NewService(lolHexService),
 			application.NewService(tftDiagnosticService),
+			application.NewService(tftService),
 			application.NewService(updateService),
 			application.NewService(monitorService),
 			application.NewService(platformService),
