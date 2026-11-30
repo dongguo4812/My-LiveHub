@@ -23,6 +23,10 @@
 - 展示段位图标、段位名称、LP、区服等账号排位信息。
 - 展示平均排名（Avg. Place）。
 - 展示最近对局的名次方块；显示场数由配置决定，不固定为 9 场。
+- 战绩条配置参考现有 LOL Hex 战绩条，至少提供“显示局数”和“批次间隔（分钟）”两个选项；配置与批次状态完全独立保存，不读写 LOL Hex 的配置或缓存。
+- 提供“开启新批次”操作。点击后立即建立当前账号的新统计边界；新批次的 Avg. Place 与最近对局从边界之后重新统计，旧批次记录保留但不参与当前统计。
+- 批次间隔按相邻对局的时间差划分批次：后一场对局的开始时间与前一场对局的结束时间之差超过配置分钟数时，划分为新批次；手动开启新批次的边界优先生效。
+- 批次按账号 PUUID 隔离并持久化；重启后恢复当前批次和历史批次。不得因开启新批次而删除真实对局历史。
 - 每个名次方块显示 1～8 名对应排名。
 - 第 7 名与第 8 名使用同一种颜色；第 1～6 名分别使用不同颜色。
 - 不显示右侧翻页箭头或翻页按钮。
@@ -162,14 +166,23 @@ TFT 应有独立的 Go 服务入口、运行组件/业务包、配置、数据�
 8. 配置变更后刷新展示；名次数量变化时自动调整布局。
 9. 提供独立 TFT OBS 展示 URL，遵循主程序静态资源和页面托管约定。
 
-建议配置字段（最终字段命名遵循项目配置规范）：
+建议配置字段（最终字段命名遵循项目配置规范；显示局数与批次间隔参考当前 LOL Hex 的 `max_games`、`batch_gap_min` 行为）：
 
-| 配置项 | 说明 | 建议约束 |
+| 配置项 | 说明 | 建议约束/默认值 |
 |---|---|---|
-| `match_count` | 最近对局显示数量 | 1～20，默认 9 |
+| `max_games` | 最近对局显示数量 | 1～100，默认 5；不足时按实际有效场数展示 |
+| `batch_gap_min` | 相邻对局间隔超过该分钟数时划分新批次 | 1～100000，默认 100000 分钟 |
 | `show_rank` | 是否显示段位信息 | 默认开启 |
 | `show_average_place` | 是否显示平均排名 | 默认开启 |
 | `show_region` | 是否显示区服 | 默认开启 |
+
+批次统计规则：
+1. 按对局开始/结束时间排序，计算后一场开始时间减前一场结束时间。
+2. 间隔大于 `batch_gap_min` 时切分批次；边界条件需用真实对局时间戳测试。
+3. “开启新批次”记录当前时间作为当前账号的手动统计边界；边界之前的对局不参与当前批次 Avg. Place 和最近对局。
+4. 新批次的 Avg. Place 使用该批次内所有有效对局的名次计算；最近对局仅展示该批次内最新 `max_games` 场有效对局。
+5. 历史批次和真实对局数据保留，允许后续查看/追溯；当前 UI 首期可只显示当前批次。
+6. 配置、手动边界和批次历史均写入 TFT 独立数据文件/存储，按 PUUID 隔离。
 
 交付物：
 
@@ -278,7 +291,7 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 - TFT 排位响应字段解析。
 - TFT 对局筛选与名次提取。
 - Avg. Place 计算口径。
-- 最近 N 场数量限制与排序。
+- 最近 N 场数量限制与排序。\n- 批次间隔切分、手动开启新批次、重启恢复及 PUUID 隔离。
 - 名次颜色映射（尤其 7/8 同色）。
 - TFT 海克斯 ID、别名和图标索引。
 - OCR 候选排序、置信度阈值和歧义处理。
@@ -336,7 +349,7 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 只有同时满足以下条件，才可将 TFT 模块标记为完成：
 
 1. 国服 TFT 排位和对局数据经真实客户端验证。
-2. 战绩条布局符合用户参考图，显示场数可配置，1～6 名颜色各异、7/8 同色，无翻页箭头。
+2. 战绩条布局符合用户参考图，显示局数和批次间隔可配置；手动开启新批次后 Avg. Place 与最近对局从新边界重新统计；1～6 名颜色各异、7/8 同色，无翻页箭头。
 3. TFT 海克斯索引和图标来源明确、数据校验通过，且与 LOL Hex 大乱斗数据完全隔离。
 4. OCR 能可靠匹配 TFT 海克斯；不确定结果不会误显示图标。
 5. TFT 与 LOL Hex 可以独立启停并可同时稳定运行。
@@ -430,3 +443,53 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 - [ ] 尚未最终决定 LCU 连接能力抽取共享层还是由 TFT 使用独立适配器；需在真实调用验证后做最小化设计。
 
 **阶段 0 状态：部分完成，等待国服客户端响应验证。** 在完成第 11.4 节关键响应验证前，不进入阶段 2 的正式数据适配实现；可先进行不依赖具体字段的模块骨架设计，但不应猜测数据模型。
+
+
+## 12. TFT 战绩批次与配置补充（2026-11-30）
+
+### 12.1 对照 LOL Hex 的实现核验
+
+已检查当前 `feature/lol-tft` 分支的 `app/internal/desktop/lolhex/runtime/bar_integration.py`：
+
+- `max_games` 默认 5，合法范围 1～100。
+- `batch_gap_min` 默认 100000 分钟，合法范围 1～100000。
+- 自动批次按相邻对局的“后一场 startMs - 前一场 endMs”计算；差值大于配置分钟数时切分批次。
+- 手动“开启新批次”将当前时间写入账号缓存的 `manual_boundary_ms`，边界之前的对局不再参与当前批次展示。
+- Hex 当前实现是普通 LOL 战绩条的行为参考；TFT 将独立实现同等配置语义，不共享其配置文件、缓存、账号状态或批次数据。
+
+### 12.2 TFT 已确认配置和统计要求
+
+| 项目 | TFT 要求 |
+|---|---|
+| 显示局数 | 默认 5，范围 1～100 |
+| 批次间隔（分钟） | 默认 100000，范围 1～100000 |
+| 开启新批次 | 以当前时间建立手动边界 |
+| Avg. Place | 只按当前批次内全部有效对局重新计算 |
+| 最近对局 | 只显示当前批次内最新配置数量的有效对局 |
+| 历史保留 | 不删除旧对局及旧批次数据 |
+| 数据隔离 | 按 PUUID 隔离，TFT 独立持久化 |
+
+### 12.3 SGP 国服 TFT 数据来源研究（代码级证据）
+
+已检查开源项目 `WordlessMeteor/LoL-DIY-Programs` 的以下实现：
+
+- `src/utils/webRequest.py`：`SGPSession.init()` 从当前 LCU 获取 `GET /entitlements/v1/token` 的 `accessToken`，并读取 `GET /client-config/v2/namespace/lol.client_settings`；根据客户端配置中的 `lol.client_settings.league_edge.url` 或 `lol.client_settings.account_verification_edge.url` 解析 SGP 请求域名。请求遇到令牌过期/会话失效响应时会尝试更新令牌。
+- `src/core/dataframes/matchHistory.py`：`get_matchSummary_sgp()` 支持 `product="TFT"`，请求路径为 `/match-history-query/v1/products/tft/player/{puuid}/SUMMARY?startIndex={startIndex}&count={count}`；代码将单次批量大小限制为 200，并通过 startIndex 分批获取。
+- 同一文件的 `get_matchIds_sgp()` 使用 `/match-history-query/v1/products/tft/player/{puuid}` 获取 TFT 对局 ID 列表。
+- `get_game_summary_sgp()` 支持 TFT 单局概要，v1 路径为 `/match-history-query/v1/products/tft/{match_id}/SUMMARY`，v3 路径为 `/match-history-query/v3/product/tft/matchId/{match_id}/infoType/summary`。
+- `reconstruct_TFTHistory()` 会将 LCU 当前队伍信息中的 `platformId` 与对局 ID 组合为 `{platformId}_{matchId}`，读取单局 TFT summary，并在 participants 中按 PUUID 定位本人。其后续字段整理代码从对局 summary 中读取参与者数据，说明该路径不只是一个泛泛的 API 示例，而有实际 TFT 历史处理流程。
+
+**研究结论与限制：**
+
+1. SGP 是值得优先验证的国服 TFT 历史数据候选方案；它补充了 LCU TFT match-history 接口可能存在的缓存/分页限制问题。
+2. 该开源实现证明有人按上述方式编写了完整 TFT 查询流程，但不能证明用户当前国服客户端版本一定可用，也不能保证腾讯服务端当前仍接受所有这些路径。
+3. 代码依赖当前 LCU 提供的 Entitlements Token 与 client settings，并非独立的 Riot API Key，也不是无需客户端登录的公共接口。
+4. SGP 的 `SUMMARY` 返回结构仍需在用户本机国服客户端实测，特别是名次字段路径、对局时间字段、分页完整性、PUUID 匹配和错误响应。
+5. SGP 的平台路由/客户端配置必须从当前 LCU 动态读取；不得硬编码某个国服域名或平台代号。
+6. 该研究只确认数据接入候选路径，不代表 TFT 排位段位接口已经找到或验证；排位仍需独立核验 LCU ranked stats 或其他国服数据来源。
+
+参考代码：
+- https://github.com/WordlessMeteor/LoL-DIY-Programs/blob/main/src/utils/webRequest.py
+- https://github.com/WordlessMeteor/LoL-DIY-Programs/blob/main/src/core/dataframes/matchHistory.py
+
+**阶段 0 状态更新：** 增加了 SGP TFT 历史查询的代码级候选方案；国服运行时验证仍未完成。
