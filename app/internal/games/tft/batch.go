@@ -3,6 +3,7 @@ package tft
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -71,6 +72,23 @@ func (s *TFTHistoryService) StartNewBatch(puuid, mode string, at time.Time) (int
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return 0, err
+	}
+
+	// A manually started batch begins with no matches from the previous batch.
+	historyPath := s.storagePath(puuid, mode)
+	historyRaw, readErr := os.ReadFile(historyPath)
+	if readErr == nil {
+		var history tftStoredHistory
+		if err := json.Unmarshal(historyRaw, &history); err != nil {
+			return 0, fmt.Errorf("读取当前 TFT 战绩以重置批次失败: %w", err)
+		}
+		history.Matches = []TFTMatchRecord{}
+		history.UpdatedAt = at
+		if err := s.save(puuid, history); err != nil {
+			return 0, fmt.Errorf("清空上一批次战绩失败: %w", err)
+		}
+	} else if !errors.Is(readErr, os.ErrNotExist) {
+		return 0, readErr
 	}
 	return boundary, nil
 }

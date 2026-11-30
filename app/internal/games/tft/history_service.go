@@ -248,7 +248,7 @@ func (s *TFTHistoryService) filterQueue(ctx context.Context, matches []TFTMatchR
 		object, ok := value.(map[string]any)
 		if !ok { return TFTQueueMetadata{}, errors.New("TFT 队列元数据结构无效") }
 		return TFTQueueMetadata{
-			QueueID: queueID, Status: "available",
+			QueueID: queueID, QueueType: firstTFTString(object, "queueType", "queue_type"), Status: "available",
 			GameMode: firstTFTString(object, "gameMode", "game_mode"),
 			Name: firstTFTString(object, "name", "queueName"),
 			Description: firstTFTString(object, "description"),

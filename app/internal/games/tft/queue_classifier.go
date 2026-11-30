@@ -4,6 +4,7 @@ import "strings"
 
 type TFTQueueMetadata struct {
  QueueID string `json:"queue_id"`
+ QueueType string `json:"queue_type,omitempty"`
  Status string `json:"status"`
  Name string `json:"name,omitempty"`
  Description string `json:"description,omitempty"`
@@ -26,6 +27,10 @@ func classifyTFTQueueMetadata(metadata TFTQueueMetadata) string {
 		return TFTQueueModeUnknown
 	}
 
+	queueType := strings.ToUpper(strings.TrimSpace(metadata.QueueType))
+	if queueType == "NORMAL_TFT" || queueType == "RANKED_TFT" {
+		return TFTQueueModeSolo
+	}
 	name := strings.TrimSpace(metadata.Name)
 	description := strings.TrimSpace(metadata.Description)
 	if name == "云顶之弈（自然之力 匹配 BETA测试）" && description == "自然之力 匹配(BETA)" {

@@ -205,7 +205,6 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
     <div class="stats-grid">
       <el-card shadow="never" class="stat-card"><span>当前批次 Avg. Place</span><strong>{{ averagePlace }}</strong><small>基于当前批次 {{ history?.batch?.current_batch_count ?? 0 }} 场有效对局</small></el-card>
       <el-card shadow="never" class="stat-card"><span>当前批次对局</span><strong>{{ history?.batch?.current_batch_count ?? 0 }}</strong><small>自动间隔与手动边界共同决定</small></el-card>
-      <el-card shadow="never" class="stat-card"><span>历史有效对局</span><strong>{{ history?.batch?.total_match_count ?? history?.matches?.length ?? 0 }}</strong><small>开启新批次不会删除历史</small></el-card>
     </div>
 
 
