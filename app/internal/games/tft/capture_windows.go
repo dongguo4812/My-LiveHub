@@ -29,6 +29,9 @@ func startTFTF1Hotkey(ctx context.Context, trigger func()) {
 }
 
 var tftGetSystemMetrics = tftUser32.NewProc("GetSystemMetrics")
+var tftGetForegroundWindow = tftUser32.NewProc("GetForegroundWindow")
+var tftShowWindow = tftUser32.NewProc("ShowWindow")
+var tftSetForegroundWindow = tftUser32.NewProc("SetForegroundWindow")
 
 func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	widthValue, _, _ := tftGetSystemMetrics.Call(0)
@@ -36,6 +39,17 @@ func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	width, height := int(widthValue), int(heightValue)
 	if width < 80 || height < 80 || width > 16384 || height > 16384 {
 		return nil, 0, 0, errors.New("无法获取主显示器分辨率")
+	}
+	// Hide the active My-LiveHub window briefly so the preview contains the game
+	// behind it rather than the TFT settings page itself.
+	window, _, _ := tftGetForegroundWindow.Call()
+	if window != 0 {
+		tftShowWindow.Call(window, 0) // SW_HIDE
+		defer func() {
+			tftShowWindow.Call(window, 5) // SW_SHOW
+			tftSetForegroundWindow.Call(window)
+		}()
+		time.Sleep(350 * time.Millisecond)
 	}
 	temp, err := os.CreateTemp("", "my-livehub-tft-preview-*.png")
 	if err != nil { return nil, 0, 0, err }
