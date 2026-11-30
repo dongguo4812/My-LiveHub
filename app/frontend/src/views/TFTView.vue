@@ -20,6 +20,40 @@ type TFTBatch = { average_placement: number; current_batch_count: number; total_
 type TFTHistory = { mode: string; rank_status: string; source: string; updated_at: string; ranked: TFTRank; matches: TFTMatch[]; warning?: string; batch: TFTBatch }
 
 const health = ref<TFTHealth | null>(null)
+type TFTAugmentIndexResult = { set_number: number; set_names: string[]; augment_count: number; downloaded_icons: number; missing_icons: number; updated_at: string }
+type TFTAugmentIndex = { set_number: number; set_names: string[]; augment_count: number; missing_asset_count: number; updated_at: string; augments: Array<{ api_name: string; name: string; icon?: string }> }
+const augmentIndex = ref<TFTAugmentIndex | null>(null)
+const augmentBusy = ref(false)
+const augmentResetBusy = ref(false)
+const augmentUpdatedAt = computed(() => augmentIndex.value?.updated_at ? new Date(augmentIndex.value.updated_at).toLocaleString() : '尚未建立索引')
+
+async function loadAugmentIndex() {
+  try { augmentIndex.value = await TFTService.GetAugmentIndex() }
+  catch (error) { ElMessage.error('读取海克斯索引失败：' + String(error)) }
+}
+async function updateAugmentIndex() {
+  if (augmentBusy.value || augmentResetBusy.value) return
+  augmentBusy.value = true
+  try {
+    const result = await TFTService.UpdateAugmentIndex() as TFTAugmentIndexResult
+    await loadAugmentIndex()
+    ElMessage.success(`海克斯索引已更新：Set ${result.set_number}，${result.augment_count} 条记录，下载图标 ${result.downloaded_icons} 个，缺失 ${result.missing_icons} 个`)
+  } catch (error) { ElMessage.error('检查并更新海克斯索引失败：' + String(error)) }
+  finally { augmentBusy.value = false }
+}
+async function resetAugmentIndex() {
+  if (augmentBusy.value || augmentResetBusy.value) return
+  if (!window.confirm('确定重置海克斯索引？此操作会清空海克斯索引、卡片和截图，但不会删除 TFT 战绩、段位图标及设置。')) return
+  augmentResetBusy.value = true
+  try {
+    await TFTService.ResetAugmentIndex()
+    augmentIndex.value = null
+    await loadAugmentIndex()
+    ElMessage.success('海克斯索引、卡片和截图已清空')
+  } catch (error) { ElMessage.error('重置海克斯索引失败：' + String(error)) }
+  finally { augmentResetBusy.value = false }
+}
+
 const settings = ref<TFTSettings>({ ranked_mode: 'solo', max_games: 5, batch_gap_min: 100000 })
 const moduleStatus = ref('stopped')
 const history = ref<TFTHistory | null>(null)
@@ -272,7 +306,27 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <el-alert v-if="history?.warning" :title="history.warning" type="warning" :closable="false" show-icon />
     </el-card>
 
-    <div class="stats-grid">
+
+    <el-card shadow="never" class="augment-card">
+      <div class="section-heading">
+        <div>
+          <h3>海克斯数据资源</h3>
+          <p class="muted">从 CommunityDragon 获取当前 Set 的海克斯 ID、中文名称、别名、描述与图标，生成本地独立索引。</p>
+        </div>
+        <div class="rank-actions">
+          <el-button type="primary" :loading="augmentBusy" :disabled="augmentBusy || augmentResetBusy" @click="updateAugmentIndex">检查并更新海克斯索引</el-button>
+          <el-button type="danger" plain :loading="augmentResetBusy" :disabled="augmentBusy || augmentResetBusy" @click="resetAugmentIndex">重置海克斯索引</el-button>
+        </div>
+      </div>
+      <div class="augment-summary">
+        <div><span>当前 Set</span><strong>{{ augmentIndex?.set_names?.join(' / ') || (augmentIndex?.set_number ? 'Set ' + augmentIndex.set_number : '未获取') }}</strong></div>
+        <div><span>索引条目</span><strong>{{ augmentIndex?.augment_count ?? 0 }}</strong></div>
+        <div><span>缺失图标</span><strong>{{ augmentIndex?.missing_asset_count ?? 0 }}</strong></div>
+        <div><span>最后更新</span><strong>{{ augmentUpdatedAt }}</strong></div>
+      </div>
+      <div class="muted">重置操作会清空海克斯索引、卡片与截图缓存，不影响战绩历史、段位图标和模块设置。</div>
+    </el-card>
+\n    <div class="stats-grid">
       <el-card shadow="never" class="stat-card"><span>当前批次 Avg. Place</span><strong>{{ averagePlace }}</strong><small>基于当前批次 {{ history?.batch?.current_batch_count ?? 0 }} 场有效对局</small></el-card>
       <el-card shadow="never" class="stat-card"><span>当前批次对局</span><strong>{{ history?.batch?.current_batch_count ?? 0 }}</strong><small>自动间隔与手动边界共同决定</small></el-card>
     </div>
@@ -280,5 +334,5 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 </template>
 
 <style scoped>
-.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem{width:auto;height:auto;max-width:104px;max-height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;width:104px;height:104px;flex:none;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#422006;background:linear-gradient(135deg,#fde047,#eab308)}.placement-2{color:#172554;background:linear-gradient(135deg,#bfdbfe,#3b82f6)}.placement-3{color:#fff;background:linear-gradient(135deg,#a16207,#713f12)}.placement-4,.placement-5{color:#fff;background:linear-gradient(135deg,#d1d5db,#6b7280)}.placement-6{color:#fff;background:linear-gradient(135deg,#8b5cf6,#5b21b6)}.placement-last{color:rgba(255,255,255,.5);background:linear-gradient(135deg,#374151,#111827)}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
+.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem{width:auto;height:auto;max-width:104px;max-height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;width:104px;height:104px;flex:none;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#422006;background:linear-gradient(135deg,#fde047,#eab308)}.placement-2{color:#172554;background:linear-gradient(135deg,#bfdbfe,#3b82f6)}.placement-3{color:#fff;background:linear-gradient(135deg,#a16207,#713f12)}.placement-4,.placement-5{color:#fff;background:linear-gradient(135deg,#d1d5db,#6b7280)}.placement-6{color:#fff;background:linear-gradient(135deg,#8b5cf6,#5b21b6)}.placement-last{color:rgba(255,255,255,.5);background:linear-gradient(135deg,#374151,#111827)}.augment-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}.augment-summary>div{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.augment-summary span{font-size:12px;color:var(--el-text-color-secondary)}.augment-summary strong{font-size:14px;overflow-wrap:anywhere}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
 </style>
