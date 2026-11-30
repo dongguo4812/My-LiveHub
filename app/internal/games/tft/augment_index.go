@@ -66,19 +66,58 @@ func newTFTAugmentHTTPClient() *http.Client {
 
 
 
- // normalizeTFTAugmentLevel converts CommunityDragon tier metadata to the same
- // quality identifiers used by the LOL Hex cards. Unknown values stay unstyled.
- func normalizeTFTAugmentLevel(raw json.RawMessage) string {
- 	if len(raw) == 0 || string(raw) == "null" { return "" }
- 	var text string
- 	if err := json.Unmarshal(raw, &text); err != nil { text = strings.TrimSpace(string(raw)) }
- 	switch strings.ToLower(strings.TrimSpace(text)) {
- 	case "ksilver", "silver", "common", "1": return "kSilver"
- 	case "kgold", "gold", "rare", "2": return "kGold"
- 	case "kprismatic", "prismatic", "prism", "3": return "kPrismatic"
- 	default: return ""
- 	}
- }
+// normalizeTFTAugmentLevel converts explicit tier metadata to the quality identifiers
+// used by LOL Hex. Unknown values stay unstyled rather than guessing.
+func normalizeTFTAugmentLevel(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		text = strings.TrimSpace(string(raw))
+	}
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "ksilver", "silver", "common", "1":
+		return "kSilver"
+	case "kgold", "gold", "rare", "2":
+		return "kGold"
+	case "kprismatic", "prismatic", "prism", "3":
+		return "kPrismatic"
+	default:
+		return ""
+	}
+}
+
+// inferTFTAugmentLevel uses the tier marker embedded in the localized augment
+// name or CommunityDragon icon asset when the JSON has no explicit tier field.
+// TFT's I/II/III augment variants correspond to Silver/Gold/Prismatic.
+func inferTFTAugmentLevel(apiName, name, icon string) string {
+	values := []string{apiName, name, filepath.Base(strings.TrimSpace(icon))}
+	for _, value := range values {
+		lower := strings.ToLower(strings.TrimSpace(value))
+		switch {
+		case strings.Contains(lower, "prismatic"):
+			return "kPrismatic"
+		case strings.Contains(lower, "silver"):
+			return "kSilver"
+		case strings.Contains(lower, "gold"):
+			return "kGold"
+		}
+		for _, suffix := range []struct {
+			marker string
+			level  string
+		}{
+			{"iii", "kPrismatic"}, {"_3", "kPrismatic"}, {"-3", "kPrismatic"},
+			{"ii", "kGold"}, {"_2", "kGold"}, {"-2", "kGold"},
+			{"_i", "kSilver"}, {"-i", "kSilver"}, {"_1", "kSilver"}, {"-1", "kSilver"},
+		} {
+			if strings.HasSuffix(strings.TrimSuffix(lower, filepath.Ext(lower)), suffix.marker) {
+				return suffix.level
+			}
+		}
+	}
+	return ""
+}
 
 func (s *TFTService) augmentDataDir() string {
 	return filepath.Join(s.rootDir, "data", "augments")
@@ -265,6 +304,9 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		}
 		if level == "" {
 			level = normalizeTFTAugmentLevel(item.Rarity)
+		}
+		if level == "" {
+			level = inferTFTAugmentLevel(item.APIName, item.Name, item.Icon)
 		}
 		items[item.APIName] = itemInfo{item.Name, item.Description, item.Icon, level, item.Aliases}
 	}
