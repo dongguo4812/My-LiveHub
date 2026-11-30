@@ -30,11 +30,14 @@ func TestClassifyTFTQueueMetadata(t *testing.T) {
 }
 
 
-func TestClassifyTFTQueueMetadataRequiresExplicitAvailability(t *testing.T) {
-	base := TFTQueueMetadata{Status:"available",GameMode:"TFT",Name:"自然之力匹配（BETA）"}
-	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeUnknown { t.Fatalf("missing availability must be unknown, got %q", got) }
-	base.QueueAvailability = "Disabled"
-	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeUnknown { t.Fatalf("disabled queue must be unknown, got %q", got) }
-	base.QueueAvailability = "Available"
-	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeSolo { t.Fatalf("available queue should classify, got %q", got) }
+func TestClassifyTFTQueueMetadataIncludesHistoricalRankedQueuesEvenWhenDisabled(t *testing.T) {
+	base := TFTQueueMetadata{Status:"available",GameMode:"TFT",QueueType:"RANKED_TFT",QueueAvailability:"Disabled"}
+	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeSolo { t.Fatalf("disabled historical ranked queue should remain in solo history, got %q", got) }
+	base.QueueType = "RANKED_TFT_DOUBLE_UP"
+	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeDoubleUp { t.Fatalf("disabled historical double-up queue should remain in double-up history, got %q", got) }
+}
+
+func TestClassifyTFTQueueMetadataStillRequiresTFTGameMode(t *testing.T) {
+	base := TFTQueueMetadata{Status:"available",GameMode:"CLASSIC",QueueType:"RANKED_TFT"}
+	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeUnknown { t.Fatalf("non-TFT game mode must remain excluded, got %q", got) }
 }
