@@ -141,6 +141,13 @@ def build_rank_assets() -> dict[str, object]:
         if not isinstance(versions, list) or not versions:
             raise RuntimeError("Data Dragon version list is unavailable")
         version = str(versions[0])
+        major = version.split(".", 1)[0]
+        if not major.isdigit() or int(major) >= 19:
+            raise RuntimeError(
+                "Data Dragon versions.json is not a TFT patch index. "
+                "For TFT 19.1+ set MYLIVEHUB_TFT_DDRAGON_VERSION to the exact TFT patch "
+                "published by Riot; do not infer it from the League of Legends version list."
+            )
         legacy_source = f"https://ddragon.leagueoflegends.com/cdn/{version}/data/{RANK_LOCALE}/tft-regalia.json"
         try:
             payload = fetch_json(legacy_source)
@@ -253,28 +260,37 @@ def build_augment_assets(rank_manifest: dict[str, object] | None = None) -> dict
                 image = image if isinstance(image, dict) else {}
                 filename = str(image.get("full") or "").strip()
                 group = str(image.get("group") or "tft-augment").strip()
-                if not api_name or not name or not filename:
+                if not api_name or not name:
                     missing += 1
                     continue
-                member = _find_archive_member(archive, f"img/{group}/{filename}")
-                stream = archive.extractfile(member) if member else None
-                image_bytes = stream.read() if stream else b""
-                if not image_bytes.startswith(bytes.fromhex("89504e470d0a1a0a")):
+
+                icon_path = ""
+                if filename:
+                    member = _find_archive_member(archive, f"img/{group}/{filename}")
+                    stream = archive.extractfile(member) if member else None
+                    image_bytes = stream.read() if stream else b""
+                    if image_bytes.startswith(bytes.fromhex("89504e470d0a1a0a")):
+                        target = asset_dir / (safe_slug(api_name) + ".png")
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(image_bytes)
+                        icon_path = target.relative_to(PUBLIC).as_posix()
+                    else:
+                        missing += 1
+                else:
+                    # Riot documents empty image.full values for unavailable assets.
+                    # Keep the augment's real ID/name and let the UI render text only.
                     missing += 1
-                    continue
-                target = asset_dir / (safe_slug(api_name) + ".png")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(image_bytes)
+
                 output.append({
                     "api_name": api_name,
                     "name": name,
                     "description": str(raw_item.get("desc") or raw_item.get("description") or ""),
-                    "icon": target.relative_to(PUBLIC).as_posix(),
+                    "icon": icon_path,
                 })
             if not output:
                 raise RuntimeError("TFT 19.x tft-augments.json yielded no usable augment entries")
-            if missing:
-                raise RuntimeError(f"{missing} TFT 19.x augments have missing names or standalone images")
+            # Missing optional images are reported in the manifest, not treated as
+            # a schema failure: Riot explicitly allows empty image.full values.
             return {
                 "source": archive_url + "#" + member_name,
                 "data_dragon_version": version,
