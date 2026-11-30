@@ -491,8 +491,9 @@ func summarizeTFTMatches(value any, puuid string, salt []byte) TFTDiagnosticHist
 			GameVersion:firstTFTString(object,"game_version","gameVersion"),
 			SetName:firstTFTString(object,"tft_set_core_name","setCoreName","tftSetCoreName"),
 		}
-		history.Matches = append(history.Matches,match)
-		if len(history.Matches) >= tftDiagnosticMatchLimit { break }
+		if len(history.Matches) < tftDiagnosticMatchLimit {
+			history.Matches = append(history.Matches, match)
+		}
 	}
 	for key := range fields { history.Fields = append(history.Fields,key) }
 	sort.Strings(history.Fields)
