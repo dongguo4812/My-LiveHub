@@ -122,3 +122,14 @@ func TestFilterTFTMatchesUsesKnownQueueIDsWithoutMetadata(t *testing.T) {
 	}
 	if metadataCalls != 0 { t.Fatalf("known TFT queue IDs should not require metadata requests; got %d calls", metadataCalls) }
 }
+
+
+func TestTFTRankSnapshotPreservesZeroLeaguePoints(t *testing.T) {
+	ranked := TFTRankedQueue{QueueType: "RANKED_TFT", Tier: "CHALLENGER", LeaguePoints: 0, Fields: []string{"tier", "leaguePoints"}}
+	raw, err := json.Marshal(ranked)
+	if err != nil { t.Fatalf("marshal ranked queue: %v", err) }
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil { t.Fatalf("unmarshal ranked queue: %v", err) }
+	value, exists := payload["league_points"]
+	if !exists || value != float64(0) { t.Fatalf("zero league points must remain present in JSON, got %#v", payload) }
+}
