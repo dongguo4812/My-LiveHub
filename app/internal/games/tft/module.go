@@ -43,6 +43,7 @@ type TFTService struct {
 	runtimeCtx  context.Context
 	cancel      context.CancelFunc
 	monitorDone chan struct{}
+	captureMu sync.Mutex
 }
 
 func NewTFTService(cfg config.TFTConfig, dataRoot string) *TFTService {
@@ -269,6 +270,17 @@ func (s *TFTService) Start(ctx context.Context) error {
 		defer close(monitorDone)
 		s.watchGameflow(runtimeCtx)
 	}()
+	startTFTF1Hotkey(runtimeCtx, func() {
+		if !s.captureMu.TryLock() { return }
+		defer s.captureMu.Unlock()
+		captureCtx, captureCancel := context.WithTimeout(runtimeCtx, 45*time.Second)
+		defer captureCancel()
+		if _, captureErr := s.CaptureAndRecognize(captureCtx); captureErr != nil {
+			s.mu.Lock()
+			s.health.Error = "F1 海克斯截图识别失败：" + captureErr.Error()
+			s.mu.Unlock()
+		}
+	})
 	return nil
 }
 

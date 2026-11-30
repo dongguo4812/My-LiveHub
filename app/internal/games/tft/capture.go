@@ -1,0 +1,48 @@
+package tft
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+type TFTCaptureRegion struct { X int `json:"x"`; Y int `json:"y"`; Width int `json:"width"`; Height int `json:"height"` }
+type TFTRecognitionHistory struct { Items []TFTAugmentRecognition `json:"items"` }
+func (s *TFTService) captureRegionPath() string { return filepath.Join(s.rootDir,"data","capture","region.json") }
+func (s *TFTService) recognitionHistoryPath() string { return filepath.Join(s.rootDir,"data","augments","recognition-history.json") }
+func (s *TFTService) GetCaptureRegion() (TFTCaptureRegion,error) {
+	if s==nil || s.rootDir=="" { return TFTCaptureRegion{},errors.New("TFT 数据目录不可用") }
+	raw,err:=os.ReadFile(s.captureRegionPath()); if errors.Is(err,os.ErrNotExist) { return TFTCaptureRegion{},nil }; if err!=nil{return TFTCaptureRegion{},err}
+	var region TFTCaptureRegion; if err=json.Unmarshal(raw,&region);err!=nil{return TFTCaptureRegion{},err}; return region,nil
+}
+func (s *TFTService) UpdateCaptureRegion(region TFTCaptureRegion) (TFTCaptureRegion,error) {
+	if s==nil || s.rootDir=="" { return TFTCaptureRegion{},errors.New("TFT 数据目录不可用") }
+	if region.X<0 || region.Y<0 || region.Width<80 || region.Height<80 || region.Width>4096 || region.Height>4096 { return TFTCaptureRegion{},errors.New("截图选区无效：坐标不能为负，宽高必须在 80 到 4096 像素之间") }
+	path:=s.captureRegionPath(); if err:=os.MkdirAll(filepath.Dir(path),0700);err!=nil{return TFTCaptureRegion{},err}
+	raw,err:=json.MarshalIndent(region,"","  ");if err!=nil{return TFTCaptureRegion{},err}
+	tmp,err:=os.CreateTemp(filepath.Dir(path),"region-*.tmp");if err!=nil{return TFTCaptureRegion{},err};name:=tmp.Name()
+	if _,err=tmp.Write(raw);err==nil{err=tmp.Sync()};if closeErr:=tmp.Close();err==nil{err=closeErr};if err==nil{err=os.Rename(name,path)}
+	if err!=nil{_ = os.Remove(name);return TFTCaptureRegion{},err};return region,nil
+}
+func (s *TFTService) GetRecognitionHistory() ([]TFTAugmentRecognition,error) {
+	if s==nil || s.rootDir=="" { return nil,errors.New("TFT 数据目录不可用") }
+	raw,err:=os.ReadFile(s.recognitionHistoryPath());if errors.Is(err,os.ErrNotExist){return []TFTAugmentRecognition{},nil};if err!=nil{return nil,err}
+	var history TFTRecognitionHistory;if err=json.Unmarshal(raw,&history);err!=nil{return nil,err};if history.Items==nil{history.Items=[]TFTAugmentRecognition{}};return history.Items,nil
+}
+func (s *TFTService) saveRecognitionHistory(item TFTAugmentRecognition) error {
+	items,err:=s.GetRecognitionHistory();if err!=nil{return err};items=append([]TFTAugmentRecognition{item},items...);if len(items)>50{items=items[:50]}
+	path:=s.recognitionHistoryPath();if err=os.MkdirAll(filepath.Dir(path),0700);err!=nil{return err};raw,err:=json.MarshalIndent(TFTRecognitionHistory{Items:items},"","  ");if err!=nil{return err};return os.WriteFile(path,raw,0600)
+}
+func (s *TFTService) CaptureAndRecognize(ctx context.Context) (TFTAugmentRecognition,error) {
+	if s==nil || ctx==nil{return TFTAugmentRecognition{},errors.New("TFT 截图服务不可用")}
+	region,err:=s.GetCaptureRegion();if err!=nil{return TFTAugmentRecognition{},err};if region.Width==0 || region.Height==0{return TFTAugmentRecognition{},errors.New("请先设置 TFT 海克斯截图选区")}
+	dir:=filepath.Join(s.rootDir,"data","augments","screenshots");if err=os.MkdirAll(dir,0700);err!=nil{return TFTAugmentRecognition{},err}
+	path:=filepath.Join(dir,fmt.Sprintf("tft-%s.png",time.Now().Format("20060102-150405.000")))
+	if err=captureTFTScreen(ctx,region,path);err!=nil{return TFTAugmentRecognition{},err}
+	result,err:=s.RecognizeAugmentScreenshot(ctx,path);if err!=nil{return TFTAugmentRecognition{},err}
+	if err=s.saveRecognitionHistory(result);err!=nil{return TFTAugmentRecognition{},err};return result,nil
+}
