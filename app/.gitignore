@@ -44,3 +44,8 @@
 /internal/games/lolhex/runtime/dist/
 /internal/games/lolhex/runtime/*.spec
 /internal/games/lolhex/runtime/.venv/
+
+# Current built-in TFT module runtime data
+/internal/games/tft/data/
+/internal/games/tft/cache/
+/internal/games/tft/logs/
