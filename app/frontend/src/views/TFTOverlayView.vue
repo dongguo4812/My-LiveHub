@@ -129,7 +129,7 @@ html, body, #app {
   background: transparent;
 
 }
- .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 12px; width: 385px; height: 120px; min-height: 120px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
+ .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 0; width: 385px; height: 120px; min-height: 120px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
 .rank-content { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 0 4px; }
 .rank-emblem { display: block; width: auto; height: auto; max-width: 104px; max-height: 104px; flex: none; object-fit: contain; object-position: center; }
 .rank-placeholder { display: grid; place-items: center; width: 104px; height: 104px; flex: none; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; color: rgba(255,255,255,.5); font-size: 30px; }
@@ -138,7 +138,7 @@ html, body, #app {
 .rank-info strong { color: #fff; font-size: 22px; line-height: 1.2; white-space: nowrap; }
 .rank-lp { color: #facc15; font-size: 15px; font-weight: 700; }
 .rank-caption { color: #94a3b8; font-size: 12px; }
- .average-panel { display: flex; flex-direction: column; align-items: center; justify-content: center; justify-self: center; gap: 2px; min-width: 120px; padding: 0; text-align: center; }
+ .average-panel { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; justify-self: stretch; gap: 2px; min-width: 120px; padding: 0; text-align: right; }
 .metric-label { color: #94a3b8; font-size: 13px; white-space: nowrap; }
 .average-panel strong { color: #f8fafc; font-size: 38px; line-height: 1.05; font-variant-numeric: tabular-nums; }
 
