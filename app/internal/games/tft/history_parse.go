@@ -2,52 +2,12 @@ package tft
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-type tftHTTPStatusError struct { status int }
-
-func (e tftHTTPStatusError) Error() string {
-	return fmt.Sprintf("HTTP_STATUS_%d", e.status)
-}
-
-func tftHTTPStatus(err error) int {
-	var statusErr tftHTTPStatusError
-	if errors.As(err, &statusErr) {
-		return statusErr.status
-	}
-	return 0
-}
-
-func safeTFTRequestError(err error) string {
-	if err == nil { return "" }
-	message := err.Error()
-	if strings.HasPrefix(message, "HTTP_STATUS_") { return "接口返回 HTTP " + strings.TrimPrefix(message, "HTTP_STATUS_") }
-	return message
-}
-
-func tftDecodeString(raw []byte) string {
-	var value any
-	if json.Unmarshal(raw, &value) == nil {
-		if result, ok := value.(string); ok {
-			return strings.TrimSpace(result)
-		}
-		if object, ok := value.(map[string]any); ok {
-			for _, key := range []string{"token", "leagueSessionToken", "url"} {
-				if result := tftString(object, key); result != "" {
-					return strings.TrimSpace(result)
-				}
-			}
-		}
-	}
-	return strings.TrimSpace(string(raw))
-}
 
 func decodeTFTJSON(raw []byte) (any, error) {
 	var value any
@@ -78,36 +38,6 @@ func tftTopLevelFields(value any) []string {
 	return fields
 }
 
-func tftFindNestedString(value any, objectKey, valueKey string) string {
-	object, ok := value.(map[string]any)
-	if !ok { return "" }
-	for key, child := range object {
-		if strings.Contains(strings.ToLower(key), objectKey) {
-			if nested, ok := child.(map[string]any); ok {
-				if result, ok := nested[valueKey].(string); ok { return result }
-			}
-		}
-		if result := tftFindNestedString(child, objectKey, valueKey); result != "" { return result }
-	}
-	return ""
-}
-
-func validTFTSGPBase(raw string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return false
-	}
-	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
-	if host == "" || net.ParseIP(host) != nil {
-		return false
-	}
-	for _, suffix := range []string{"qq.com", "riotgames.com", "leagueoflegends.com"} {
-		if host == suffix || strings.HasSuffix(host, "."+suffix) {
-			return true
-		}
-	}
-	return false
-}
 
 
 // validateTFTRankedQueueDiagnostics verifies the two supported ranked queues
