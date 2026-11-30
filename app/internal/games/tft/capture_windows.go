@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 var tftUser32 = syscall.NewLazyDLL("user32.dll")
@@ -32,6 +33,7 @@ var tftGetSystemMetrics = tftUser32.NewProc("GetSystemMetrics")
 var tftGetForegroundWindow = tftUser32.NewProc("GetForegroundWindow")
 var tftShowWindow = tftUser32.NewProc("ShowWindow")
 var tftSetForegroundWindow = tftUser32.NewProc("SetForegroundWindow")
+var tftGetWindowThreadProcessID = tftUser32.NewProc("GetWindowThreadProcessId")
 
 func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	widthValue, _, _ := tftGetSystemMetrics.Call(0)
@@ -43,7 +45,11 @@ func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	// Hide the active My-LiveHub window briefly so the preview contains the game
 	// behind it rather than the TFT settings page itself.
 	window, _, _ := tftGetForegroundWindow.Call()
+	var foregroundPID uint32
 	if window != 0 {
+		tftGetWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&foregroundPID)))
+	}
+	if window != 0 && foregroundPID == uint32(os.Getpid()) {
 		tftShowWindow.Call(window, 0) // SW_HIDE
 		defer func() {
 			tftShowWindow.Call(window, 5) // SW_SHOW

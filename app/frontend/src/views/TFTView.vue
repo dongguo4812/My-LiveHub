@@ -416,7 +416,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       </div>
       <div class="capture-preview-tools">
         <el-button @click="loadScreenPreview">获取屏幕预览并框选</el-button>
-        <span v-if="screenPreview" class="muted">主显示器 {{ screenPreview.width }} × {{ screenPreview.height }} · 在预览图上按住鼠标拖动</span>
+        <span v-if="screenPreview" class="muted">主显示器 {{ screenPreview.width }} × {{ screenPreview.height }} · 预览时窗口会短暂隐藏，随后可在截图上拖动框选</span>
       </div>
       <div v-if="screenPreview" class="capture-preview" @pointerdown="beginCaptureSelection" @pointermove="updateCaptureSelection" @pointerup="finishCaptureSelection" @pointercancel="finishCaptureSelection">
         <img ref="previewImage" :src="screenPreview.data_url" alt="主显示器截图选区预览" draggable="false">
