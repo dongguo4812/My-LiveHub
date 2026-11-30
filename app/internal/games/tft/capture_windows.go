@@ -4,7 +4,8 @@ package tft
 
 import (
 	"fmt"
-	"image/png"
+	"image"
+	_ "image/png"
 	"sync/atomic"
 	"context"
 	"errors"
