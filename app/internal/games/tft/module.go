@@ -75,6 +75,27 @@ func (s *TFTService) recognizeImage(ctx context.Context, imagePath string) (ocr.
 	return s.ocrService.Recognize(ctx, imagePath)
 }
 
+
+func (s *TFTService) GetHistorySnapshot(mode string) (TFTHistorySnapshot, error) {
+	if s == nil || s.historyService == nil || s.lcuService == nil { return TFTHistorySnapshot{}, errors.New("TFT 历史服务不可用") }
+	result, err := s.lcuService.Get(context.Background(), "/lol-summoner/v1/current-summoner")
+	if err != nil { return TFTHistorySnapshot{}, err }
+	value, err := decodeTFTJSON(result.Body)
+	if err != nil { return TFTHistorySnapshot{}, err }
+	puuid := tftString(value, "puuid")
+	if puuid == "" { return TFTHistorySnapshot{}, errors.New("当前账号缺少 PUUID") }
+	return s.historyService.Snapshot(puuid, mode)
+}
+
+func (s *TFTService) RefreshHistory(mode string) (TFTHistorySnapshot, error) {
+	if s == nil || s.historyService == nil { return TFTHistorySnapshot{}, errors.New("TFT 历史服务不可用") }
+	ctx, running := s.runtimeContext()
+	if !running { return TFTHistorySnapshot{}, errors.New("请先启动 TFT 模块") }
+	requestCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	return s.historyService.Refresh(requestCtx, mode)
+}
+
 func (s *TFTService) Config() config.TFTConfig {
 	if s == nil {
 		return config.TFTConfig{}
