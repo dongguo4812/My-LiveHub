@@ -5,7 +5,7 @@ type TFTMatch = { match_id: string; placement: number; game_start_ms: number }
 type TFTRank = { tier?: string; division?: string; league_points?: number; fields?: string[] }
 type TFTBatch = { average_placement: number; current_batch_count: number; recent_matches: TFTMatch[] }
 type TFTHistory = { mode: string; rank_status: string; ranked: TFTRank; batch: TFTBatch }
-type TFTOverlayPayload = { mode: string; max_games: number; region: string; history: TFTHistory }
+type TFTOverlayPayload = { mode: string; max_games: number; history: TFTHistory }
 
 const payload = ref<TFTOverlayPayload | null>(null)
 const requestFailed = ref(false)
@@ -69,28 +69,23 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <img v-if="rankIcon && !iconFailed" class="rank-emblem" :src="rankIcon" :alt="rankTitle" @error="iconFailed = true" />
         <div v-else class="rank-emblem rank-emblem-placeholder">?</div>
         <div class="rank-copy">
-          <div class="eyebrow">{{ modeName }} · {{ payload.region }}</div>
+          <div class="eyebrow">{{ modeName }}</div>
           <strong>{{ rankTitle }}</strong>
-          <span v-if="history?.rank_status === 'ranked' && rank?.fields?.includes('leaguePoints')" class="rank-lp">{{ rank.league_points }} LP</span>
+          <span v-if="history?.rank_status === 'ranked' && rank?.fields?.includes('leaguePoints')" class="rank-lp">{{ rank.league_points ?? 0 }} 胜点</span>
           <span v-else class="rank-caption">{{ rankCaption }}</span>
         </div>
       </div>
 
       <div class="average-panel">
-        <span class="metric-label">当前批次 Avg. Place</span>
         <strong>{{ averagePlace }}</strong>
-        <small>{{ history?.batch?.current_batch_count ?? 0 }} 场对局</small>
+        <span class="metric-label">Avg. Place</span>
       </div>
 
       <div class="matches-panel">
-        <div class="matches-heading">
-          <span>最近战绩</span>
-          <small>{{ matches.length }} / {{ payload.max_games }}</small>
-        </div>
         <div v-if="matches.length" class="placement-list">
           <span v-for="(match, index) in matches" :key="match.match_id || index" class="placement" :class="placementClass(match.placement)">{{ match.placement }}</span>
         </div>
-        <div v-else class="empty-matches">暂无当前批次战绩</div>
+        <div v-else class="empty-matches">暂无战绩</div>
       </div>
     </section>
     <div v-else class="overlay-state">{{ requestFailed ? 'TFT 战绩数据暂时不可用' : '正在读取 TFT 战绩…' }}</div>
@@ -119,9 +114,11 @@ html, body, #app {
 .tft-bar {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(260px, auto) 140px minmax(0, auto);
+  grid-template-columns: minmax(260px, 1fr) 150px;
+  grid-template-areas: "rank average" "matches matches";
   align-items: center;
-  gap: 24px;
+  column-gap: 24px;
+  row-gap: 12px;
   width: max-content;
   max-width: calc(100vw - 16px);
   min-height: 126px;
@@ -132,7 +129,7 @@ html, body, #app {
   box-shadow: 0 8px 28px rgba(0, 0, 0, .34);
   backdrop-filter: blur(12px);
 }
-.rank-panel { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.rank-panel { grid-area: rank; display: flex; align-items: center; gap: 14px; min-width: 0; }
 .rank-emblem { width: 88px; height: 88px; object-fit: contain; flex: none; }
 .rank-emblem-placeholder { display: grid; place-items: center; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; color: rgba(255,255,255,.5); font-size: 30px; }
 .rank-copy { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -140,13 +137,13 @@ html, body, #app {
 .rank-copy strong { color: #fff; font-size: 22px; line-height: 1.2; white-space: nowrap; }
 .rank-lp { color: #facc15; font-size: 15px; font-weight: 700; }
 .rank-caption { color: #94a3b8; font-size: 12px; }
-.average-panel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 120px; padding: 0 18px; border-left: 1px solid rgba(148,163,184,.22); border-right: 1px solid rgba(148,163,184,.22); }
-.metric-label { color: #94a3b8; font-size: 11px; white-space: nowrap; }
-.average-panel strong { color: #f8fafc; font-size: 34px; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.average-panel small, .matches-heading small { color: #64748b; font-size: 11px; }
-.matches-panel { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
-.matches-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: #cbd5e1; font-size: 12px; }
-.placement-list { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; max-width: min(58vw, 900px); }
+.average-panel { grid-area: average; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; min-width: 120px; padding: 0; }
+.metric-label { color: #94a3b8; font-size: 13px; white-space: nowrap; }
+.average-panel strong { color: #f8fafc; font-size: 38px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+
+.matches-panel { grid-area: matches; display: flex; flex-direction: column; gap: 9px; min-width: 0; padding-top: 12px; border-top: 1px solid rgba(148,163,184,.22); }
+
+.placement-list { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; max-width: min(90vw, 1100px); }
 .placement { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .placement-1 { color: #422006; background: linear-gradient(135deg,#fde047,#eab308); }
 .placement-2 { color: #172554; background: linear-gradient(135deg,#bfdbfe,#3b82f6); }
@@ -157,8 +154,8 @@ html, body, #app {
 .empty-matches { color: #64748b; font-size: 12px; }
 .overlay-state { padding: 14px 18px; border: 1px solid rgba(148,163,184,.2); border-radius: 10px; background: rgba(15,23,42,.86); color: #94a3b8; font-size: 13px; }
 @media (max-width: 820px) {
-  .tft-bar { grid-template-columns: 1fr; gap: 12px; width: 100%; }
-  .average-panel { align-items: flex-start; border: 0; border-top: 1px solid rgba(148,163,184,.22); border-bottom: 1px solid rgba(148,163,184,.22); padding: 10px 0; }
+  .tft-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; width: 100%; }
+  .average-panel { align-items: flex-end; }
   .placement-list { flex-wrap: wrap; }
 }
 </style>
