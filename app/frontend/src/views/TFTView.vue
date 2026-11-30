@@ -425,7 +425,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <div class="capture-region-grid">
         <label>左上角 X<input v-model.number="captureRegion.x" type="number" min="0"></label>
         <label>左上角 Y<input v-model.number="captureRegion.y" type="number" min="0"></label>
-        <label>宽度<input v-model.number="captureRegion.width" type="number" min="80" max="16384"></label>
+        <label>宽度<input v-model.number="captureRegion.width" type="number" min="80" max="4096"></label>
         <label>高度<input v-model.number="captureRegion.height" type="number" min="80" max="16384"></label>
       </div>
       <p class="muted">选区坐标为主显示器像素坐标。拖动框选后可微调数值，再保存；截图识别只截取该区域。</p>
