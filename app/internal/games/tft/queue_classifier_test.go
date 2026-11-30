@@ -8,8 +8,8 @@ func TestClassifyTFTQueueMetadata(t *testing.T) {
 		metadata TFTQueueMetadata
 		want     string
 	}{
-		{"natural force matchmaking legacy exact name", TFTQueueMetadata{Status: "available", QueueAvailability: "Available", GameMode: "TFT", Name: "自然之力匹配（BETA）"}, TFTQueueModeSolo},
-		{"natural force matchmaking observed CN metadata", TFTQueueMetadata{Status: "available", QueueAvailability: "Available", GameMode: "TFT", Name: "云顶之弈（自然之力 匹配 BETA测试）", Description: "自然之力 匹配(BETA)"}, TFTQueueModeSolo},
+		{"natural force matchmaking legacy exact name", TFTQueueMetadata{Status: "available", QueueAvailability: "Available", GameMode: "TFT", Name: "自然之力匹配（BETA）"}, TFTQueueModeNormal},
+		{"natural force matchmaking observed CN metadata", TFTQueueMetadata{Status: "available", QueueAvailability: "Available", GameMode: "TFT", Name: "云顶之弈（自然之力 匹配 BETA测试）", Description: "自然之力 匹配(BETA)"}, TFTQueueModeNormal},
 		{"observed name with different description", TFTQueueMetadata{Status: "available", QueueAvailability: "Available", GameMode: "TFT", Name: "云顶之弈（自然之力 匹配 BETA测试）", Description: "其他模式"}, TFTQueueModeUnknown},
 		{"natural force ranked", TFTQueueMetadata{Status: "available", QueueAvailability: "Available", GameMode: "TFT", Name: "自然之力排位"}, TFTQueueModeSolo},
 		{"double up", TFTQueueMetadata{Status: "available", QueueAvailability: "Available", GameMode: "TFT", Name: "双人作战"}, TFTQueueModeDoubleUp},
@@ -37,7 +37,7 @@ func TestClassifyTFTQueueMetadataAcceptsKnownQueueTypeWithoutGameMode(t *testing
 		want string
 	}{
 		{"ranked solo", "RANKED_TFT", TFTQueueModeSolo},
-		{"normal matchmaking", "NORMAL_TFT", TFTQueueModeSolo},
+		{"normal matchmaking", "NORMAL_TFT", TFTQueueModeNormal},
 		{"ranked double up", "RANKED_TFT_DOUBLE_UP", TFTQueueModeDoubleUp},
 	}
 	for _, test := range tests {
@@ -53,7 +53,7 @@ func TestClassifyTFTQueueMetadataAcceptsKnownQueueTypeWithoutGameMode(t *testing
 func TestClassifyTFTQueueMetadataIncludesHistoricalRankedQueuesEvenWhenDisabled(t *testing.T) {
 	base := TFTQueueMetadata{Status:"available",GameMode:"TFT",QueueType:"RANKED_TFT",QueueAvailability:"Disabled"}
 	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeSolo { t.Fatalf("disabled historical ranked queue should remain in solo history, got %q", got) }
-	base.QueueType = "RANKED_TFT_DOUBLE_UP"
+	base.QueueType = "NORMAL_TFT"; if got := classifyTFTQueueMetadata(base); got != TFTQueueModeNormal { t.Fatalf("normal queue should remain in normal history, got %q", got) }; base.QueueType = "RANKED_TFT_DOUBLE_UP"
 	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeDoubleUp { t.Fatalf("disabled historical double-up queue should remain in double-up history, got %q", got) }
 }
 
