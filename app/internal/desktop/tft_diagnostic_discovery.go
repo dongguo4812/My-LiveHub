@@ -26,7 +26,7 @@ func discoverTFTLCUCredentials() (tftLCUCredentials, string, bool, error) {
 		}
 	}
 	processOutput, processErr := queryTFTLeagueClientProcess(context.Background())
-	processFound := processErr == nil && len(processOutput) > 0
+	processFound := processErr == nil && hasTFTProcessRecord(processOutput)
 	if processErr == nil {
 		if credentials, ok := parseTFTProcessCredentials(processOutput); ok && validateTFTLCUCredentials(credentials) {
 			return credentials, "process_command_line", true, nil
@@ -178,7 +178,7 @@ func readTFTLockfileCredentials(installDirs []string) (tftLCUCredentials,bool) {
 	return tftLCUCredentials{},false
 }
 
-func parseTFTProcessCredentials(raw []byte) (tftLCUCredentials,bool) {
+func hasTFTProcessRecord(raw []byte) bool {\n\tvar records []struct { ProcessID int `json:"ProcessId"` }\n\tif json.Unmarshal(raw, &records) == nil { for _, record := range records { if record.ProcessID > 0 { return true } }; return false }\n\tvar record struct { ProcessID int `json:"ProcessId"` }\n\treturn json.Unmarshal(raw, &record) == nil && record.ProcessID > 0\n}\n\nfunc parseTFTProcessCredentials(raw []byte) (tftLCUCredentials,bool) {
 	var records []struct {
 		CommandLine string `json:"CommandLine"`
 	}
