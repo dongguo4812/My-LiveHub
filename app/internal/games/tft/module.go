@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ type TFTService struct {
 	rootDir string
 	lcuService *lcu.Service
 	ocrService *ocr.Service
+	historyService *TFTHistoryService
 
 	lifecycleMu sync.Mutex
 	mu          sync.RWMutex
@@ -58,6 +60,7 @@ func NewTFTServiceWithSharedServices(cfg config.TFTConfig, dataRoot string, lcuS
 	service := NewTFTService(cfg, dataRoot)
 	service.lcuService = lcuService
 	service.ocrService = ocrService
+	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(dataRoot, "data", "history"))
 	return service
 }
 
