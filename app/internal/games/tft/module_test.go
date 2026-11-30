@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
 )
 
 func TestTFTModuleIsManuallyStarted(t *testing.T) {
@@ -131,4 +132,35 @@ func TestTFTModuleHandlesMissingService(t *testing.T) {
 	if err := module.Stop(context.Background()); err != nil {
 		t.Fatalf("stopping an unavailable module should be safe: %v", err)
 	}
+}
+
+type sharedServiceCounter struct { starts, stops int }
+func (s *sharedServiceCounter) Start(context.Context) error { s.starts++; return nil }
+func (s *sharedServiceCounter) Stop(context.Context) error { s.stops++; return nil }
+
+func TestTFTModuleKeepsSharedServicesWhileHexIsRunning(t *testing.T) {
+	lcuService, ocrService := &sharedServiceCounter{}, &sharedServiceCounter{}
+	manager, err := shared.NewManager(lcuService, ocrService)
+	if err != nil { t.Fatal(err) }
+	if err := manager.Acquire(context.Background(), "hex"); err != nil { t.Fatal(err) }
+
+	module := NewTFTModule(NewTFTService(config.DefaultTFTConfig(), filepath.Join(t.TempDir(), "tft")), manager)
+	if err := module.Start(context.Background()); err != nil { t.Fatal(err) }
+	if lcuService.starts != 1 || ocrService.starts != 1 { t.Fatalf("shared services started more than once: LCU=%d OCR=%d", lcuService.starts, ocrService.starts) }
+	if err := module.Stop(context.Background()); err != nil { t.Fatal(err) }
+	if lcuService.stops != 0 || ocrService.stops != 0 { t.Fatal("TFT shutdown stopped shared services while Hex is still running") }
+	if err := manager.Release(context.Background(), "hex"); err != nil { t.Fatal(err) }
+	if lcuService.stops != 1 || ocrService.stops != 1 { t.Fatalf("last consumer did not stop shared services: LCU=%d OCR=%d", lcuService.stops, ocrService.stops) }
+}
+
+func TestTFTStartupFailureReleasesSharedServices(t *testing.T) {
+	lcuService, ocrService := &sharedServiceCounter{}, &sharedServiceCounter{}
+	manager, err := shared.NewManager(lcuService, ocrService)
+	if err != nil { t.Fatal(err) }
+	module := NewTFTModule(NewTFTService(config.DefaultTFTConfig(), ""), manager)
+	if err := module.Start(context.Background()); err == nil { t.Fatal("expected TFT startup failure") }
+	if lcuService.starts != 1 || ocrService.starts != 1 || lcuService.stops != 1 || ocrService.stops != 1 {
+		t.Fatalf("shared services were not released after failed TFT startup: LCU=%+v OCR=%+v", lcuService, ocrService)
+	}
+	if manager.ConsumerCount() != 0 { t.Fatal("failed TFT startup retained a shared-service reference") }
 }

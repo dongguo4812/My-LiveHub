@@ -3,37 +3,66 @@ package lolhex
 import (
 	"context"
 	"errors"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
 )
 
 type LOLHexModule struct {
 	service *LOLHexService
+	shared  *shared.Manager
 }
 
-func NewLOLHexModule(service *LOLHexService) *LOLHexModule {
-	return &LOLHexModule{service: service}
+func NewLOLHexModule(service *LOLHexService, managers ...*shared.Manager) *LOLHexModule {
+	module := &LOLHexModule{service: service}
+	if len(managers) > 0 {
+		module.shared = managers[0]
+	}
+	return module
 }
 
 func (m *LOLHexModule) StartOnApplicationLaunch() bool { return false }
 
-func (m *LOLHexModule) Start(context.Context) error {
+func (m *LOLHexModule) Start(ctx context.Context) error {
 	if m == nil || m.service == nil {
 		return errors.New("LOL Hex 内置服务不可用，请检查程序资源文件是否完整")
 	}
+	if m.shared != nil {
+		if err := m.shared.Acquire(ctx, "hex"); err != nil {
+			return err
+		}
+	}
+	releaseOnFailure := func(startErr error) error {
+		if m.shared == nil {
+			return startErr
+		}
+		return errors.Join(startErr, m.shared.Release(context.WithoutCancel(ctx), "hex"))
+	}
 	status, err := m.service.Start()
 	if err != nil {
-		return err
+		// Startup may time out while the child is still initializing. Keep the
+		// shared reference until the owned process has completed its cleanup.
+		if m.service.GetStatus().Owned {
+			return err
+		}
+		return releaseOnFailure(err)
 	}
 	if status.External {
-		return errors.New("LOL Hex 当前由外部启动，My-LiveHub 不会接管该进程；请先关闭外部实例")
+		return releaseOnFailure(errors.New("LOL Hex 当前由外部启动，My-LiveHub 不会接管该进程；请先关闭外部实例"))
 	}
 	return nil
 }
 
-func (m *LOLHexModule) Stop(context.Context) error {
+func (m *LOLHexModule) Stop(ctx context.Context) error {
 	if m == nil || m.service == nil {
 		return nil
 	}
-	// Only stop a process launched and identity-verified by this service.
-	// An external instance is not a resource owned by this module.
-	return m.service.StopIfOwned()
+	// Release the shared dependencies only after the Hex process has completed
+	// its own shutdown. A failed Hex shutdown must retain its shared reference.
+	if err := m.service.StopIfOwned(); err != nil {
+		return err
+	}
+	if m.shared != nil {
+		return m.shared.Release(ctx, "hex")
+	}
+	return nil
 }

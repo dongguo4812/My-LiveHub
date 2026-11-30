@@ -55,12 +55,14 @@ def register_bar_routes(
     client_is_recognized: Callable[[], bool] | None = None,
     lcu_is_available: Callable[[], bool] | None = None,
     get_lobby_member_count: Callable[[], int | None] | None = None,
+    lcu_request: Callable | None = None,
+    lcu_request_bytes: Callable | None = None,
 ):
     """
     接入现有 Flask app。
 
-    get_lcu_credentials 必须是 main.py 中已有的函数，返回 (port, token)
-    或 None。base_dir 使用 main.py 中的 BASE_DIR。
+    get_lcu_credentials 返回共享 LCU 会话标识；实际请求必须通过应用级 IPC 回调完成。
+    base_dir 使用 main.py 中的 BASE_DIR。
     """
     bp = Blueprint(
         "lol_match_bar",
@@ -426,18 +428,9 @@ def register_bar_routes(
         if not credentials:
             raise RuntimeError("未发现正在运行的英雄联盟客户端")
 
-        port, token = credentials
-
-        response = requests.get(
-            f"https://127.0.0.1:{int(port)}{path}",
-            auth=("riot", str(token)),
-            verify=False,
-            timeout=timeout,
-            headers={"Accept": "application/json"},
-        )
-
-        response.raise_for_status()
-        return response.json()
+        if lcu_request is None:
+            raise RuntimeError("应用级共享 LCU 请求接口未注入")
+        return lcu_request(path, timeout=timeout, credentials=credentials)
 
     def refresh_matches():
         """从 LoL 客户端获取战绩，并更新当前账号自己的缓存。"""
@@ -1287,19 +1280,13 @@ def register_bar_routes(
                     or (lcu_is_available is not None and not lcu_is_available())
                 ):
                     raise RuntimeError("LCU 凭据已失效或客户端不可用")
-                port, token = credentials
-                response = requests.get(
-                    f"https://127.0.0.1:{int(port)}/lol-game-data/assets/v1/champion-icons/{champion_id}.png",
-                    auth=("riot", str(token)),
-                    verify=False,
+                if lcu_request_bytes is None:
+                    raise RuntimeError("应用级共享 LCU 二进制请求接口未注入")
+                image_bytes = lcu_request_bytes(
+                    f"/lol-game-data/assets/v1/champion-icons/{champion_id}.png",
                     timeout=(1.5, 3.0),
-                    headers={
-                        "Accept": "image/png,image/*;q=0.8,*/*;q=0.5",
-                        "User-Agent": "My-LiveHub LOL Hex",
-                    },
+                    credentials=credentials,
                 )
-                response.raise_for_status()
-                image_bytes = response.content
                 write_cached_champion_icon(champion_id, image_bytes, "LCU")
                 return True
             except Exception as exc:

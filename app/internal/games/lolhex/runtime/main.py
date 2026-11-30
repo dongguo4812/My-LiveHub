@@ -657,413 +657,54 @@ def update_assets(force=False):
     with _asset_update_mutex:
         return _update_assets_impl(force, cancel_event=stop_event)
 
-def find_game_version():
-    """使用已缓存的 LCU 凭据读取游戏版本，并丢弃账号切换期间的旧响应。"""
-    credentials = get_lcu_credentials()
-    if not credentials:
-        return ''
-
-    port, token = credentials
-
-    try:
-        response = requests.get(
-            f'https://127.0.0.1:{port}/lol-patch/v1/game-version',
-            auth=('riot', token),
-            verify=False,
-            timeout=3
-        )
-
-        # 请求期间可能发生客户端断开或账号切换；旧凭据的响应不得作为当前版本。
-        with _lcu_lock:
-            if _lcu_credentials != credentials:
-                return ''
-
-        if response.ok:
-            return str(response.json())
-
-        log.debug(
-            '[LCU调试] 读取游戏版本失败，HTTP=%s',
-            response.status_code
-        )
-
-    except Exception as e:
-        log.debug('[LCU调试] 读取游戏版本异常：%s', e)
-
-    return ''
-
-
-
-# LCU 凭据缓存：只有识别线程负责扫描进程/日志，其他模块只读取缓存。
+# LCU credentials and discovery are owned exclusively by the Go application service.
+# Hex receives only a short-lived authenticated loopback IPC endpoint.
 _lcu_lock = threading.RLock()
+_LCU_BRIDGE_URL = os.environ.get("MY_LIVEHUB_LCU_URL", "").strip()
+_LCU_BRIDGE_TOKEN = os.environ.get("MY_LIVEHUB_LCU_TOKEN", "").strip()
 _lcu_credentials = None
 _lcu_status = {
     "recognized": False, "available": False, "source": "",
-    "message": "正在识别英雄联盟客户端", "checked_at": 0, "account": "",
+    "message": "正在连接共享 LCU 服务", "checked_at": 0, "account": "",
 }
-_lcu_scan_interval_unrecognized = 5
-_lcu_scan_interval_recognized = 10
 _gameflow_phase = None
 _lobby_member_count = None
+_gameflow_last_error = None
 _notify_bar_lobby_member_count_changed = lambda count: None
 
 
-def _set_lobby_member_count(count):
-    """更新组队人数缓存；仅在有效显示值变化时通知战绩条页面。"""
-    global _lobby_member_count
-    with _lcu_lock:
-        previous = _lobby_member_count
-        if previous == count:
-            return
-        _lobby_member_count = count
-
-    try:
-        _notify_bar_lobby_member_count_changed(count)
-    except Exception:
-        log.exception("[组队人数] 通知战绩条更新失败")
-
-
-def _refresh_lobby_member_count(port, token):
-    """复用 LCU 识别线程读取人数；空闲时清除，临时读取失败时保留旧值。"""
-    with _lcu_lock:
-        phase = _gameflow_phase
-
-    # 只有明确返回 None 字符串的空闲阶段才清除人数；
-    # phase=None 表示阶段尚未知或读取失败，不能据此清空。
-    if phase == "None":
-        _set_lobby_member_count(None)
-        return
-
-    try:
-        response = requests.get(
-            f"https://127.0.0.1:{int(port)}/lol-lobby/v2/lobby",
-            auth=("riot", str(token)),
-            verify=False,
-            timeout=3,
-            headers={"Accept": "application/json"},
-        )
-        if response.status_code != 200:
-            log.debug("[组队人数] LCU 房间接口暂不可用：HTTP %s", response.status_code)
-            return
-
-        payload = response.json()
-        members = payload.get("members") if isinstance(payload, dict) else None
-        if isinstance(members, list) and members:
-            _set_lobby_member_count(len(members))
-    except Exception as exc:
-        log.debug("[组队人数] 读取 LCU 房间成员失败，保留上次有效人数：%s", exc)
-
-
-def get_bar_lobby_member_count():
-    """明确空闲时隐藏人数；阶段暂时未知时保留最近一次有效人数。"""
-    with _lcu_lock:
-        if _gameflow_phase == "None":
-            return None
-        return _lobby_member_count
-
-
-def _validate_lcu_credentials(port, token):
-    """通过当前账号接口验证端口和 Token；只有 HTTP 200 才视为可用。"""
-    try:
-        response = requests.get(
-            f"https://127.0.0.1:{int(port)}/lol-summoner/v1/current-summoner",
-            auth=("riot", str(token)), verify=False, timeout=3,
-            headers={"Accept": "application/json"},
-        )
-        if response.status_code != 200:
-            return False, None
-        payload = response.json()
-        return True, payload if isinstance(payload, dict) else {}
-    except Exception as exc:
-        log.debug("[LCU调试] 凭据验证失败：%s", exc)
-        return False, None
-
-
-def _extract_credentials(command):
-    port_match = re.search(r'--app-port(?:=|\s+)(\d+)', command or "")
-    token_match = re.search(r'--remoting-auth-token(?:=|\s+)([^\s"]+)', command or "")
-    if not port_match or not token_match:
-        return None
-    port, token = int(port_match.group(1)), token_match.group(1).rstrip("\\")
-    return (port, token) if port > 0 and token else None
-
-
-def _client_directories(client_path):
-    """兼容 lol_client_path 指向安装根目录或 LeagueClient 子目录。"""
-    root = Path(client_path)
-    candidates = (root,) if root.name.lower() == "leagueclient" else (root, root / "LeagueClient")
-    result = []
-    seen = set()
-    for candidate in candidates:
-        try:
-            resolved = candidate.resolve()
-        except OSError:
-            resolved = candidate.absolute()
-        key = os.path.normcase(str(resolved))
-        if key not in seen:
-            seen.add(key)
-            result.append(resolved)
-    return result
-
-
-_lcu_lockfile_cache_lock = threading.RLock()
-# 路径 -> (文件状态指纹, 解析结果)。文件状态未变化时不重复打开/读取 Lockfile。
-_lcu_lockfile_cache = {}
-_LCU_LOCKFILE_CACHE_MISS = object()
-
-
-def _read_lcu_lockfile(client_dirs):
-    """读取 LeagueClient lockfile；未变化的缺失/空/无效文件使用负缓存。"""
-    for directory in client_dirs:
-        lockfile = directory / "lockfile"
-        cache_key = os.path.normcase(str(lockfile))
-
-        try:
-            stat_result = lockfile.stat()
-        except FileNotFoundError:
-            signature = None
-            is_file = False
-        except OSError as exc:
-            log.debug("[LCU调试] 检查 Lockfile 状态失败：路径=%s，原因=%s", lockfile, exc)
-            continue
-        else:
-            signature = (
-                stat_result.st_size,
-                stat_result.st_mtime_ns,
-                stat_result.st_ctime_ns,
-                getattr(stat_result, "st_ino", 0),
-            )
-            is_file = stat.S_ISREG(stat_result.st_mode)
-
-        with _lcu_lockfile_cache_lock:
-            cached = _lcu_lockfile_cache.get(cache_key, _LCU_LOCKFILE_CACHE_MISS)
-
-        if cached is not _LCU_LOCKFILE_CACHE_MISS and cached[0] == signature:
-            # 缓存的 None 表示该文件状态下无法取得凭据；不再重复读取。
-            if cached[1] is not None:
-                return cached[1]
-            continue
-
-        if not is_file:
-            log.debug("[LCU调试] Lockfile 不存在或不是普通文件：%s", lockfile)
-            with _lcu_lockfile_cache_lock:
-                _lcu_lockfile_cache[cache_key] = (signature, None)
-            continue
-
-        if stat_result.st_size == 0:
-            log.debug("[LCU调试] Lockfile 文件为空，已缓存文件状态：%s", lockfile)
-            with _lcu_lockfile_cache_lock:
-                _lcu_lockfile_cache[cache_key] = (signature, None)
-            continue
-
-        log.debug("[LCU调试] Lockfile 文件存在，读取内容：%s", lockfile)
-        try:
-            file_content = lockfile.read_text(
-                encoding="utf-8", errors="replace"
-            ).strip("\x00\r\n ")
-        except (OSError, UnicodeError) as exc:
-            log.debug("[LCU调试] Lockfile 读取失败：路径=%s，原因=%s", lockfile, exc)
-            continue
-
-        credentials = None
-        parts = file_content.split(":")
-        if len(parts) < 5 or parts[0].lower() != "leagueclient":
-            log.debug("[LCU调试] Lockfile 解析失败：格式不符合预期，路径=%s", lockfile)
-        else:
-            pid, port, token, protocol = parts[1:5]
-            if not pid.isdigit() or not port.isdigit() or not token:
-                log.debug("[LCU调试] Lockfile 解析失败：PID、端口或 Token 字段无效，路径=%s", lockfile)
-            else:
-                port_number = int(port)
-                if not 1 <= port_number <= 65535 or protocol.lower() not in ("http", "https"):
-                    log.debug("[LCU调试] Lockfile 解析失败：端口或协议无效，路径=%s", lockfile)
-                else:
-                    credentials = (port_number, token)
-                    log.debug("[LCU调试] Lockfile 解析成功，端口=%s，路径=%s", port_number, lockfile)
-
-        with _lcu_lockfile_cache_lock:
-            _lcu_lockfile_cache[cache_key] = (signature, credentials)
-
-        if credentials is not None:
-            return credentials
-
-    return None
-
-
-def _scan_lcu_process_wmi(client_path):
-    """通过原生 WMI 查询客户端进程，返回凭据、进程存在标记和查询成功标记。"""
-    if os.name != "nt":
-        return None, False, False
-
-    pythoncom = None
-    locator = None
-    services = None
-    processes = None
-    item = None
-    initialized = False
-    process_found = False
-    query_succeeded = False
-    credentials_found = None
-    try:
-        import pythoncom
-        import win32com.client
-
-        pythoncom.CoInitialize()
-        initialized = True
-
-        locator = win32com.client.Dispatch("WbemScripting.SWbemLocator")
-        services = locator.ConnectServer(".", r"root\cimv2")
-        services.Security_.ImpersonationLevel = 3
-        processes = services.ExecQuery(
-            "SELECT ExecutablePath, CommandLine FROM Win32_Process "
-            "WHERE Name='LeagueClientUx.exe'",
-            "WQL",
-            0x30,
-        )
-        query_succeeded = True
-
-        for item in processes:
-            exe_path = str(item.ExecutablePath or "").strip()
-            command = str(item.CommandLine or "")
-            if not exe_path:
-                continue
-
-            actual = os.path.normcase(os.path.abspath(os.path.expandvars(exe_path)))
-            try:
-                if os.path.commonpath([client_path, actual]) != client_path:
-                    continue
-            except (ValueError, OSError):
-                continue
-
-            process_found = True
-            if not command:
-                continue
-
-            credentials = _extract_credentials(command)
-            if credentials:
-                credentials_found = credentials
-                log.debug("[LCU调试] 通过原生 WMI 从 LeagueClientUx.exe 读取到候选凭据")
-                break
-    except Exception as exc:
-        log.debug("[LCU调试] 原生 WMI 查询客户端进程失败：%s", exc)
-    finally:
-        item = None
-        processes = None
-        services = None
-        locator = None
-        if initialized:
-            pythoncom.CoUninitialize()
-
-    if query_succeeded and not process_found:
-        log.debug("[LCU调试] WMI 查询成功：配置安装目录下未发现 LeagueClientUx.exe")
-    elif query_succeeded and process_found and not credentials_found:
-        log.debug("[LCU调试] WMI 已发现 LeagueClientUx.exe，但未能从启动参数提取凭据")
-
-    return credentials_found, process_found, query_succeeded
-
-
-def _scan_lcu_credentials(configured_path=None):
-    """按 Lockfile、原生 WMI、客户端日志顺序查找并验证 LCU 凭据。"""
-    if os.name != "nt":
-        return None, "", None
-
-    if configured_path is None:
-        config = read_config()
-        configured_path = config.get("lol_client_path", "")
-    configured_path = str(configured_path).strip().strip('"')
-    if not configured_path:
-        log.debug("[LCU调试] 未配置 lol_client_path")
-        return None, "", None
-
-    client_path = os.path.normcase(
-        os.path.abspath(os.path.expandvars(os.path.expanduser(configured_path)))
+def _lcu_bridge_request(path, timeout=3, binary=False):
+    if not _LCU_BRIDGE_URL or not _LCU_BRIDGE_TOKEN:
+        raise RuntimeError("共享 LCU 服务尚未连接")
+    response = requests.get(
+        _LCU_BRIDGE_URL.rstrip('/') + '/request',
+        params={'path': path},
+        headers={'Authorization': 'Bearer ' + _LCU_BRIDGE_TOKEN,
+                 'Accept': 'application/json,image/png'},
+        timeout=timeout,
     )
-    client_dirs = _client_directories(client_path)
+    response.raise_for_status()
+    return response.content if binary else response.json()
 
-    def validate_candidate(credentials, source):
-        if not credentials:
-            return None
-        valid, account_data = _validate_lcu_credentials(*credentials)
-        if valid:
-            log.debug("[LCU调试] %s 候选凭据 HTTP 验证成功，端口=%s", source, credentials[0])
-            return credentials, source, account_data
-        log.debug(
-            "[LCU调试] %s 候选凭据 HTTP 验证失败，端口=%s；继续尝试下一来源",
-            source, credentials[0],
-        )
-        return None
 
-    result = validate_candidate(_read_lcu_lockfile(client_dirs), "Lockfile")
-    if result:
-        return result
+def lcu_request_json(path, timeout=3, credentials=None):
+    if stop_event.is_set():
+        raise RuntimeError("程序正在关闭，已取消新的 LCU 请求")
+    if credentials is not None and get_lcu_credentials() != credentials:
+        raise RuntimeError("LCU 会话已变化，已取消旧请求")
+    return _lcu_bridge_request(path, timeout=timeout)
 
-    process_credentials, process_found, wmi_query_succeeded = _scan_lcu_process_wmi(client_path)
-    result = validate_candidate(process_credentials, "WMI")
-    if result:
-        return result
 
-    if wmi_query_succeeded and not process_found:
-        log.debug("[LCU调试] 当前未运行英雄联盟客户端，跳过历史客户端日志扫描")
-        return None, "", None
-
-    max_log_candidates = 3
-    latest_log_files = []
-    log_file_count = 0
-    sequence = 0
-
-    # 遍历目录时只保留修改时间最新的 3 个候选，避免保存并完整排序全部日志路径。
-    for directory in client_dirs:
-        try:
-            with os.scandir(directory) as entries:
-                for entry in entries:
-                    if not entry.name.endswith("_LeagueClientUx.log"):
-                        continue
-                    log_file_count += 1
-                    try:
-                        modified_at = entry.stat().st_mtime
-                    except OSError as exc:
-                        log.debug("[LCU调试] 获取客户端日志修改时间失败 %s：%s", entry.path, exc)
-                        continue
-
-                    sequence += 1
-                    candidate = (modified_at, sequence, Path(entry.path))
-                    if len(latest_log_files) < max_log_candidates:
-                        heapq.heappush(latest_log_files, candidate)
-                    elif modified_at > latest_log_files[0][0]:
-                        heapq.heapreplace(latest_log_files, candidate)
-        except OSError as exc:
-            log.debug("[LCU调试] 枚举客户端日志失败 %s：%s", directory, exc)
-
-    if log_file_count > max_log_candidates:
-        log.debug(
-            "[LCU调试] 客户端日志共找到 %s 个，仅检查最新 %s 个",
-            log_file_count, max_log_candidates,
-        )
-
-    latest_log_files.sort(key=lambda item: item[0], reverse=True)
-    for _, _, log_file in latest_log_files:
-        try:
-            with log_file.open("r", encoding="utf-8", errors="replace") as stream:
-                content = stream.read(64 * 1024)
-            credentials = _extract_credentials(content)
-            if credentials:
-                log.debug(
-                    "[LCU调试] 从客户端日志读取到候选凭据：%s，端口=%s",
-                    log_file.name, credentials[0],
-                )
-                result = validate_candidate(credentials, "客户端日志")
-                if result:
-                    return result
-            else:
-                log.debug("[LCU调试] 客户端日志未解析出凭据：%s", log_file.name)
-        except OSError as exc:
-            log.debug("[LCU调试] 读取客户端日志失败 %s：%s", log_file, exc)
-
-    log.debug("[LCU调试] 当前可用凭据均未通过验证，或日志回退未找到有效凭据")
-    return None, "", None
+def lcu_request_bytes(path, timeout=3, credentials=None):
+    if stop_event.is_set():
+        raise RuntimeError("程序正在关闭，已取消新的 LCU 请求")
+    if credentials is not None and get_lcu_credentials() != credentials:
+        raise RuntimeError("LCU 会话已变化，已取消旧请求")
+    return _lcu_bridge_request(path, timeout=timeout, binary=True)
 
 
 def get_lcu_credentials():
-    """只返回识别线程已验证并缓存的凭据，不在调用处扫描进程或日志。"""
+    """返回共享桥接会话标识；绝不返回 LeagueClient 端口或原始凭据。"""
     with _lcu_lock:
         return _lcu_credentials
 
@@ -1078,147 +719,140 @@ def lcu_is_available():
         return bool(_lcu_status.get("recognized") and _lcu_status.get("available") and _lcu_credentials)
 
 
+def _set_lobby_member_count(count):
+    global _lobby_member_count
+    with _lcu_lock:
+        previous = _lobby_member_count
+        if previous == count:
+            return
+        _lobby_member_count = count
+    try:
+        _notify_bar_lobby_member_count_changed(count)
+    except Exception:
+        log.exception("[组队人数] 通知战绩条更新失败")
+
+
+def _refresh_lobby_member_count():
+    with _lcu_lock:
+        phase = _gameflow_phase
+    if phase == "None":
+        _set_lobby_member_count(None)
+        return
+    try:
+        payload = lcu_request_json("/lol-lobby/v2/lobby")
+        members = payload.get("members") if isinstance(payload, dict) else None
+        if isinstance(members, list) and members:
+            _set_lobby_member_count(len(members))
+    except Exception as exc:
+        log.debug("[组队人数] 读取共享 LCU 房间成员失败，保留上次有效人数：%s", exc)
+
+
+def get_bar_lobby_member_count():
+    with _lcu_lock:
+        if _gameflow_phase == "None":
+            return None
+        return _lobby_member_count
+
+
 def lcu_recognition_worker():
-    """优先验证缓存凭据；凭据失效或尚未识别时才扫描客户端进程/日志。"""
-    global _lcu_credentials, _lobby_member_count, _gameflow_phase
-    # 安装路径没有运行时编辑入口，进程启动后固定使用首次读取的配置。
-    lcu_config = read_config()
-    configured_client_path = lcu_config.get("lol_client_path", "")
-    log.info("客户端识别服务已启动")
+    """只读取应用级 LCU 管理器状态，不扫描进程、日志或 Lockfile。"""
+    global _lcu_credentials, _gameflow_phase
     last_logged_status = None
+    log.info("共享 LCU 状态订阅已启动")
     while not stop_event.is_set():
-        # 客户端运行期间端口和 Token 通常保持不变。
-        # 先验证缓存值，只有缓存失效时才重新读取 Lockfile、查询 WMI 或检查日志。
+        previous_available = False
         with _lcu_lock:
-            cached_credentials = _lcu_credentials
-            cached_source = _lcu_status.get("source") or "cache"
-
-        credentials = cached_credentials
-        source = cached_source
-        valid, account_data = (False, None)
-
-        if credentials:
-            valid, account_data = _validate_lcu_credentials(*credentials)
-
-        # 首次识别，或缓存凭据已失效时，才按 Lockfile、WMI、日志顺序重新发现凭据。
-        if not valid:
-            credentials, source, account_data = _scan_lcu_credentials(
-                configured_client_path
+            previous_available = bool(_lcu_status.get("available"))
+        try:
+            if not _LCU_BRIDGE_URL or not _LCU_BRIDGE_TOKEN:
+                raise RuntimeError("共享 LCU IPC 配置缺失")
+            response = requests.get(
+                _LCU_BRIDGE_URL.rstrip('/') + '/status',
+                headers={'Authorization': 'Bearer ' + _LCU_BRIDGE_TOKEN},
+                timeout=3,
             )
-            valid = credentials is not None
-
-        with _lcu_lock:
-            if valid:
-                _lcu_credentials = credentials
-                data = account_data or {}
-                game_name = str(data.get("gameName") or data.get("displayName") or "")
-                tag_line = str(data.get("tagLine") or "")
-                account = game_name + (f"#{tag_line}" if tag_line else "")
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict):
+                raise RuntimeError("共享 LCU 状态响应格式无效")
+            available = bool(payload.get("available"))
+            with _lcu_lock:
+                _lcu_credentials = (_LCU_BRIDGE_URL, _LCU_BRIDGE_TOKEN) if available else None
                 _lcu_status.update({
-                    "recognized": True, "available": True, "source": source,
-                    "message": "客户端已识别，LCU 连接可用",
-                    "checked_at": time.time(), "account": account,
+                    "recognized": available,
+                    "available": available,
+                    "source": str(payload.get("source") or ""),
+                    "message": str(payload.get("message") or ""),
+                    "checked_at": time.time(),
+                    "account": str(payload.get("account") or ""),
                 })
+                if not available:
+                    _gameflow_phase = None
+            if available:
+                if not previous_available:
+                    try:
+                        notify_bar_lcu_recognized()
+                    except Exception:
+                        log.exception("[战绩条] 共享 LCU 首次识别成功后唤醒刷新线程失败")
+                _refresh_lobby_member_count()
             else:
+                _set_lobby_member_count(None)
+            current = (available, str(payload.get("source") or ""), str(payload.get("account") or ""))
+            if current != last_logged_status:
+                log.info("共享 LCU 状态：available=%s，account=%s，source=%s", available, current[2] or "未知账号", current[1])
+                last_logged_status = current
+        except Exception as exc:
+            with _lcu_lock:
                 _lcu_credentials = None
-                account = ""
                 _lcu_status.update({
                     "recognized": False, "available": False, "source": "",
-                    "message": "未识别到可用的英雄联盟客户端凭据",
-                    "checked_at": time.time(), "account": "",
+                    "message": str(exc), "checked_at": time.time(), "account": "",
                 })
-
-        if valid:
-            _refresh_lobby_member_count(*credentials)
-        else:
-            with _lcu_lock:
                 _gameflow_phase = None
-            # LCU 凭据不可用时，不显示组队人数。
             _set_lobby_member_count(None)
-
-        current_status = (bool(valid), source if valid else "", account)
-        if valid and (last_logged_status is None or not last_logged_status[0]):
-            try:
-                notify_bar_lcu_recognized()
-                log.info("[战绩条] LCU 首次识别成功，已唤醒战绩刷新线程")
-            except Exception:
-                log.exception("[战绩条] LCU 识别成功后唤醒战绩刷新线程失败")
-
-        if current_status != last_logged_status:
-            if valid:
-                log.info(
-                    "客户端已识别，LCU 连接可用：账号=%s，来源=%s",
-                    account or "未知账号",
-                    source,
-                )
-            elif last_logged_status is None:
-                log.info("未检测到可用的英雄联盟客户端，等待客户端启动")
-            elif last_logged_status[0]:
-                log.warning("LCU 连接已断开，正在重新识别客户端")
-            last_logged_status = current_status
-
-        interval = (
-            _lcu_scan_interval_recognized
-            if valid else _lcu_scan_interval_unrecognized
-        )
-
-        if stop_event.wait(interval):
+            if last_logged_status != (False, "", ""):
+                log.warning("共享 LCU 暂不可用：%s", exc)
+                last_logged_status = (False, "", "")
+        if stop_event.wait(5):
             break
-    log.info("客户端识别服务已停止")
+    log.info("共享 LCU 状态订阅已停止")
 
 
-
-_gameflow_last_error = None
+def find_game_version():
+    try:
+        value = lcu_request_json("/lol-patch/v1/game-version")
+        return str(value) if value is not None else ''
+    except Exception as exc:
+        log.debug('[LCU调试] 读取游戏版本失败：%s', exc)
+        return ''
 
 
 def get_gameflow_phase():
-    """读取 LCU 当前对局阶段；丢弃账号切换期间旧凭据返回的结果。"""
     global _gameflow_last_error
     credentials = get_lcu_credentials()
     if not credentials:
         return None, None
-
-    port, token = credentials
-    url = f'https://127.0.0.1:{port}/lol-gameflow/v1/gameflow-phase'
-
     try:
-        response = requests.get(
-            url,
-            auth=('riot', token),
-            verify=False,
-            timeout=3,
-            headers={'Accept': 'application/json'}
-        )
-
-        # 请求期间可能发生客户端断开或账号切换；旧凭据的响应不得更新阶段。
-        with _lcu_lock:
-            if _lcu_credentials != credentials:
-                return None, credentials
-
-        # 正常轮询每10/30秒都会经过这里；完整响应仅保留在 DEBUG，
-        # 避免持续写入重复的成功诊断日志。
-        response.raise_for_status()
-        phase = response.json()
-
+        phase = lcu_request_json("/lol-gameflow/v1/gameflow-phase", credentials=credentials)
         if isinstance(phase, str):
             phase = phase.strip()
             if phase:
                 if _gameflow_last_error is not None:
-                    log.info("LCU 对局阶段接口已恢复")
+                    log.info("共享 LCU 对局阶段接口已恢复")
                     _gameflow_last_error = None
-                # LCU 返回字符串 "None" 表示当前没有对局流程，是有效状态。
+                with _lcu_lock:
+                    if _lcu_credentials != credentials:
+                        return None, credentials
                 return ('None' if phase.lower() == 'none' else phase), credentials
-
         error = f"无效阶段响应：{type(phase).__name__}"
         if error != _gameflow_last_error:
-            log.warning("LCU 对局阶段读取异常：%s", error)
+            log.warning("共享 LCU 对局阶段读取异常：%s", error)
         _gameflow_last_error = error
         return None, credentials
-
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         if error != _gameflow_last_error:
-            log.warning("LCU 对局阶段读取失败：%s", error)
+            log.warning("共享 LCU 对局阶段读取失败：%s", error)
         _gameflow_last_error = error
         return None, credentials
 
@@ -1473,54 +1107,107 @@ def asset_worker():
         if stop_event.wait(wait_seconds):
             break
 
-# OCR model is initialized lazily, so the UI can start even if OCR dependency/model is unavailable.
-_ocr=None; _ocr_lock=threading.Lock()
+# Hex is a client of the application-scoped OCR worker. It never creates a
+# RapidOCR engine; the shared worker process owns the single engine instance.
 def ocr_text(image_path):
-    global _ocr
+    base_url = os.environ.get("MY_LIVEHUB_OCR_URL", "").strip()
+    token = os.environ.get("MY_LIVEHUB_OCR_TOKEN", "").strip()
+    if not base_url or not token:
+        return '', '共享 OCR 服务尚未连接'
     try:
-        with _ocr_lock:
-            if _ocr is None:
-                from rapidocr_onnxruntime import RapidOCR
+        response = requests.post(
+            base_url.rstrip('/') + '/recognize',
+            json={'image_path': str(image_path)},
+            headers={'Authorization': 'Bearer ' + token},
+            timeout=30,
+        )
+        if response.status_code != 200:
+            return '', f'共享 OCR 服务返回 HTTP {response.status_code}'
+        payload = response.json()
+        if not isinstance(payload, dict):
+            return '', '共享 OCR 服务响应格式无效'
+        return str(payload.get('text') or ''), str(payload.get('error') or '')
+    except Exception as exc:
+        return '', f'共享 OCR 请求失败：{type(exc).__name__}: {exc}'
 
-                cfg = read_config()
-                cpu_count = os.cpu_count() or 1
 
+def run_ocr_worker():
+    """独立共享 OCR worker；RapidOCR 仅在此进程中初始化一次。"""
+    host = os.environ.get('MY_LIVEHUB_OCR_WORKER_HOST', '127.0.0.1')
+    port = int(os.environ.get('MY_LIVEHUB_OCR_WORKER_PORT', '0'))
+    token = os.environ.get('MY_LIVEHUB_OCR_WORKER_TOKEN', '')
+    if host != '127.0.0.1' or not 1 <= port <= 65535 or not token:
+        raise RuntimeError('共享 OCR worker 启动参数无效')
+
+    from rapidocr_onnxruntime import RapidOCR
+    cfg = read_config()
+    cpu_count = os.cpu_count() or 1
+    try:
+        intra_threads = min(cpu_count, max(1, int(cfg.get('ocr_intra_op_num_threads', 2))))
+    except (TypeError, ValueError):
+        intra_threads = min(2, cpu_count)
+    try:
+        inter_threads = min(cpu_count, max(1, int(cfg.get('ocr_inter_op_num_threads', 1))))
+    except (TypeError, ValueError):
+        inter_threads = 1
+
+    engine = RapidOCR(
+        intra_op_num_threads=intra_threads,
+        inter_op_num_threads=inter_threads,
+    )
+    worker_app = Flask('my_livehub_shared_ocr')
+    server_holder = {'server': None}
+
+    def authorized():
+        return request.headers.get('Authorization', '') == 'Bearer ' + token
+
+    @worker_app.get('/health')
+    def worker_health():
+        if not authorized():
+            return jsonify({'error': 'unauthorized'}), 401
+        return jsonify({'status': 'ready'})
+
+    @worker_app.post('/recognize')
+    def worker_recognize():
+        if not authorized():
+            return jsonify({'error': 'unauthorized'}), 401
+        payload = request.get_json(silent=True)
+        image_path = Path(str(payload.get('image_path') or '')).expanduser() if isinstance(payload, dict) else None
+        if image_path is None or not image_path.is_absolute() or not image_path.is_file():
+            return jsonify({'text': '', 'error': '图片文件不存在或路径无效'}), 400
+        try:
+            result, _ = engine(str(image_path))
+            if not result:
+                return jsonify({'text': '', 'error': '未识别到文字'})
+            texts = []
+            for row in result:
                 try:
-                    intra_threads = min(
-                        cpu_count,
-                        max(1, int(cfg.get('ocr_intra_op_num_threads', 2)))
-                    )
-                except (TypeError, ValueError):
-                    intra_threads = min(2, cpu_count)
+                    value = str(row[1]).strip()
+                    if value:
+                        texts.append(value)
+                except Exception:
+                    pass
+            return jsonify({'text': ''.join(texts), 'error': ''})
+        except Exception as exc:
+            log.exception('[OCR worker] 识别失败')
+            return jsonify({'text': '', 'error': f'{type(exc).__name__}: {exc}'}), 500
 
-                try:
-                    inter_threads = min(
-                        cpu_count,
-                        max(1, int(cfg.get('ocr_inter_op_num_threads', 1)))
-                    )
-                except (TypeError, ValueError):
-                    inter_threads = 1
+    @worker_app.post('/shutdown')
+    def worker_shutdown():
+        if not authorized():
+            return jsonify({'error': 'unauthorized'}), 401
+        server = server_holder.get('server')
+        if server is not None:
+            threading.Thread(target=server.shutdown, daemon=True).start()
+        return jsonify({'status': 'stopping'})
 
-                _ocr = RapidOCR(
-                    intra_op_num_threads=intra_threads,
-                    inter_op_num_threads=inter_threads,
-                )
-                log.info(
-                    '[OCR] ONNX Runtime 线程配置：intra_op=%s，inter_op=%s，CPU逻辑处理器=%s',
-                    intra_threads,
-                    inter_threads,
-                    cpu_count,
-                )
-        result,_=_ocr(str(image_path))
-        if not result: return '', '未识别到文字'
-        texts=[]
-        for row in result:
-            try:
-                text=str(row[1]).strip()
-                if text: texts.append(text)
-            except Exception: pass
-        return ''.join(texts), ''
-    except Exception as e: return '', f'OCR 初始化或识别失败：{type(e).__name__}: {e}'
+    from werkzeug.serving import make_server
+    server = make_server(host, port, worker_app, threaded=True)
+    server_holder['server'] = server
+    log.info('[OCR worker] 共享 RapidOCR 引擎已初始化，监听 127.0.0.1:%s', port)
+    server.serve_forever()
+    server.server_close()
+    return 0
 
 def norm_name(s): return re.sub(r'[\s\W_]+','',str(s or '').lower(),flags=re.UNICODE)
 
@@ -1938,6 +1625,8 @@ atexit.register(remove_pid_file)
     client_is_recognized=lambda: client_status()["recognized"],
     lcu_is_available=lcu_is_available,
     get_lobby_member_count=get_bar_lobby_member_count,
+    lcu_request=lcu_request_json,
+    lcu_request_bytes=lcu_request_bytes,
 )
 # 关闭 Flask/Werkzeug 的 HTTP 请求访问日志
 logging.getLogger('werkzeug').setLevel(logging.WARNING)

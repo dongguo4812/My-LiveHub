@@ -1,4 +1,4 @@
-package tft
+package lcu
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,50 +15,50 @@ import (
 	"time"
 )
 
-type tftProcessInfo struct {
+// ExtractCredentials parses LeagueClientUx remoting arguments without exposing or persisting the token.
+func ExtractCredentials(commandLine string) (Credentials, bool) { return extractCredentials(commandLine) }
+
+type processInfo struct {
 	ProcessID   int    `json:"ProcessId"`
 	CommandLine string `json:"CommandLine"`
 }
 
-func discoverTFTLCUCredentials() (tftLCUCredentials, string, bool, error) {
-	installDirs := findTFTInstallDirs()
+func discoverCredentials(client *http.Client, configuredPath string) (Credentials, string, bool, error) {
+	installDirs := findInstallDirs(configuredPath)
 
 	// 国服 ACE 通常会阻止 WMI 读取进程命令行；LeagueClientUx.log
 	// 中的 Cef CommandLine 是优先凭据来源。每个候选都要通过 LCU HTTP 验证。
-	for _, credentials := range readTFTClientLogCredentials(installDirs) {
-		if validateTFTLCUCredentials(credentials) {
+	for _, credentials := range readClientLogCredentials(installDirs) {
+		if validateCredentials(client, credentials) {
 			return credentials, "client_log", true, nil
 		}
 	}
-	if credentials, ok := readTFTLockfileCredentials(installDirs); ok {
-		if validateTFTLCUCredentials(credentials) {
+	if credentials, ok := readLockfileCredentials(installDirs); ok {
+		if validateCredentials(client, credentials) {
 			return credentials, "lockfile", true, nil
 		}
 	}
 
 	processContext, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	processOutput, processErr := queryTFTLeagueClientProcess(processContext)
-	processFound := processErr == nil && hasTFTProcessRecord(processOutput)
+	processOutput, processErr := queryLeagueClientProcess(processContext)
+	processFound := processErr == nil && hasProcessRecord(processOutput)
 	if processErr == nil {
-		if credentials, ok := parseTFTProcessCredentials(processOutput); ok && validateTFTLCUCredentials(credentials) {
+		if credentials, ok := parseProcessCredentials(processOutput); ok && validateCredentials(client, credentials) {
 			return credentials, "process_command_line", true, nil
 		}
 	}
 	if processFound {
-		return tftLCUCredentials{}, "", true, errors.New("已发现 LeagueClientUx.exe，但无法读取或验证 LCU 凭据；国服客户端可能限制进程命令行访问，请确认客户端已登录")
+		return Credentials{}, "", true, errors.New("已发现 LeagueClientUx.exe，但无法读取或验证 LCU 凭据；国服客户端可能限制进程命令行访问，请确认客户端已登录")
 	}
-	return tftLCUCredentials{}, "", false, errors.New("未找到可用的国服 LCU 凭据；请先启动并登录英雄联盟客户端，停留在大厅后重试")
+	return Credentials{}, "", false, errors.New("未找到可用的国服 LCU 凭据；请先启动并登录英雄联盟客户端，停留在大厅后重试")
 }
 
-func validateTFTLCUCredentials(credentials tftLCUCredentials) bool {
+func validateCredentials(client *http.Client, credentials Credentials) bool {
 	if credentials.Port < 1 || credentials.Port > 65535 || credentials.Token == "" {
 		return false
 	}
-	client := newTFTLCUHTTPClient()
-	defer client.CloseIdleConnections()
-
-	result, err := tftGetJSON(
+	result, err := lcuGetJSON(
 		client,
 		fmt.Sprintf("https://127.0.0.1:%d/lol-summoner/v1/current-summoner", credentials.Port),
 		"riot",
@@ -67,11 +68,11 @@ func validateTFTLCUCredentials(credentials tftLCUCredentials) bool {
 	if err != nil {
 		return false
 	}
-	value, err := decodeTFTJSON(result.Body)
-	return err == nil && tftString(value, "puuid") != ""
+	value, err := decodeJSON(result.Body)
+	return err == nil && stringField(value, "puuid") != ""
 }
 
-func findTFTInstallDirs() []string {
+func findInstallDirs(configuredPath string) []string {
 	seen := make(map[string]struct{})
 	var result []string
 
@@ -99,12 +100,14 @@ func findTFTInstallDirs() []string {
 		result = append(result, absolute)
 	}
 
+	add(configuredPath)
+
 	if programData := os.Getenv("PROGRAMDATA"); programData != "" {
 		file := filepath.Join(programData, "Riot Games", "RiotClientInstalls.json")
 		if raw, err := os.ReadFile(file); err == nil {
 			var value any
 			if json.Unmarshal(raw, &value) == nil {
-				collectTFTInstallPaths(value, add)
+				collectInstallPaths(value, add)
 			}
 		}
 	}
@@ -125,7 +128,7 @@ func findTFTInstallDirs() []string {
 	return result
 }
 
-func collectTFTInstallPaths(value any, add func(string)) {
+func collectInstallPaths(value any, add func(string)) {
 	switch typed := value.(type) {
 	case string:
 		lower := strings.ToLower(typed)
@@ -134,16 +137,16 @@ func collectTFTInstallPaths(value any, add func(string)) {
 		}
 	case []any:
 		for _, item := range typed {
-			collectTFTInstallPaths(item, add)
+			collectInstallPaths(item, add)
 		}
 	case map[string]any:
 		for _, item := range typed {
-			collectTFTInstallPaths(item, add)
+			collectInstallPaths(item, add)
 		}
 	}
 }
 
-func readTFTClientLogCredentials(installDirs []string) []tftLCUCredentials {
+func readClientLogCredentials(installDirs []string) []Credentials {
 	type logCandidate struct {
 		path    string
 		modTime time.Time
@@ -188,7 +191,7 @@ func readTFTClientLogCredentials(installDirs []string) []tftLCUCredentials {
 		files = files[:4]
 	}
 
-	var candidates []tftLCUCredentials
+	var candidates []Credentials
 	for _, file := range files {
 		stream, err := os.Open(file.path)
 		if err != nil {
@@ -203,7 +206,7 @@ func readTFTClientLogCredentials(installDirs []string) []tftLCUCredentials {
 			if !strings.Contains(line, "--remoting-auth-token=") {
 				continue
 			}
-			if credentials, ok := extractTFTCredentials(line); ok {
+			if credentials, ok := extractCredentials(line); ok {
 				candidates = append(candidates, credentials)
 				break
 			}
@@ -212,29 +215,31 @@ func readTFTClientLogCredentials(installDirs []string) []tftLCUCredentials {
 	return candidates
 }
 
-func readTFTLockfileCredentials(installDirs []string) (tftLCUCredentials, bool) {
+func readLockfileCredentials(installDirs []string) (Credentials, bool) {
 	for _, installDir := range installDirs {
-		for _, name := range []string{"lockfile", "lockfile_"} {
-			raw, err := os.ReadFile(filepath.Join(installDir, name))
-			if err != nil {
-				continue
+		for _, directory := range []string{installDir, filepath.Join(installDir, "LeagueClient")} {
+			for _, name := range []string{"lockfile", "lockfile_"} {
+				raw, err := os.ReadFile(filepath.Join(directory, name))
+				if err != nil {
+					continue
+				}
+				parts := strings.Split(strings.TrimSpace(string(raw)), ":")
+				if len(parts) < 5 || !strings.EqualFold(parts[0], "LeagueClient") {
+					continue
+				}
+				port, err := strconv.Atoi(parts[2])
+				if err != nil || port < 1 || port > 65535 || parts[3] == "" {
+					continue
+				}
+				return Credentials{Port: port, Token: parts[3], Source: "lockfile"}, true
 			}
-			parts := strings.Split(strings.TrimSpace(string(raw)), ":")
-			if len(parts) < 5 || !strings.EqualFold(parts[0], "LeagueClient") {
-				continue
-			}
-			port, err := strconv.Atoi(parts[2])
-			if err != nil || port < 1 || port > 65535 || parts[3] == "" {
-				continue
-			}
-			return tftLCUCredentials{Port: port, Token: parts[3], Source: "lockfile"}, true
 		}
 	}
-	return tftLCUCredentials{}, false
+	return Credentials{}, false
 }
 
-func hasTFTProcessRecord(raw []byte) bool {
-	var records []tftProcessInfo
+func hasProcessRecord(raw []byte) bool {
+	var records []processInfo
 	if err := json.Unmarshal(raw, &records); err == nil {
 		for _, record := range records {
 			if record.ProcessID > 0 {
@@ -243,38 +248,38 @@ func hasTFTProcessRecord(raw []byte) bool {
 		}
 		return false
 	}
-	var record tftProcessInfo
+	var record processInfo
 	return json.Unmarshal(raw, &record) == nil && record.ProcessID > 0
 }
 
-func parseTFTProcessCredentials(raw []byte) (tftLCUCredentials, bool) {
-	var records []tftProcessInfo
+func parseProcessCredentials(raw []byte) (Credentials, bool) {
+	var records []processInfo
 	if err := json.Unmarshal(raw, &records); err != nil {
-		var record tftProcessInfo
+		var record processInfo
 		if json.Unmarshal(raw, &record) != nil {
-			return tftLCUCredentials{}, false
+			return Credentials{}, false
 		}
-		records = []tftProcessInfo{record}
+		records = []processInfo{record}
 	}
 	for _, record := range records {
-		if credentials, ok := extractTFTCredentials(record.CommandLine); ok {
+		if credentials, ok := extractCredentials(record.CommandLine); ok {
 			return credentials, true
 		}
 	}
-	return tftLCUCredentials{}, false
+	return Credentials{}, false
 }
 
-func extractTFTCredentials(commandLine string) (tftLCUCredentials, bool) {
-	token := extractTFTArgument(commandLine, "--remoting-auth-token")
-	portText := extractTFTArgument(commandLine, "--app-port")
+func extractCredentials(commandLine string) (Credentials, bool) {
+	token := extractArgument(commandLine, "--remoting-auth-token")
+	portText := extractArgument(commandLine, "--app-port")
 	port, err := strconv.Atoi(portText)
 	if token == "" || err != nil || port < 1 || port > 65535 {
-		return tftLCUCredentials{}, false
+		return Credentials{}, false
 	}
-	return tftLCUCredentials{Port: port, Token: token}, true
+	return Credentials{Port: port, Token: token}, true
 }
 
-func extractTFTArgument(commandLine, name string) string {
+func extractArgument(commandLine, name string) string {
 	for _, part := range strings.Fields(commandLine) {
 		part = strings.Trim(part, "\"' ")
 		prefix := name + "="

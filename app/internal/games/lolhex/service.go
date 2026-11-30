@@ -45,6 +45,8 @@ type LOLHexService struct {
 	launch   *exec.Cmd
 	lastErr  string
 	token    string
+	lcuBridgeProvider func() (string, string, error)
+	ocrBridgeProvider func() (string, string, error)
 }
 
 func NewLOLHexService(runtimeDir, configPath string) (*LOLHexService, error) {
@@ -83,6 +85,13 @@ func NewLOLHexService(runtimeDir, configPath string) (*LOLHexService, error) {
 		port: cfg.Port,
 		client: &http.Client{Timeout: 2 * time.Second},
 	}, nil
+}
+
+func (s *LOLHexService) SetSharedBridgeProviders(lcuProvider, ocrProvider func() (string, string, error)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.lcuBridgeProvider, s.ocrBridgeProvider = lcuProvider, ocrProvider
+	s.mu.Unlock()
 }
 
 func (s *LOLHexService) baseURL() string {
@@ -209,7 +218,19 @@ func (s *LOLHexService) Start() (LOLHexStatus, error) {
 	// Explicit argv survives the ShellExecuteW UAC relaunch; retain the
 	// environment variable for compatibility with existing launch paths.
 	command.Args = append(command.Args, "--manager-token", s.token, "--startup-status", startupStatusPath)
-	command.Env = append(os.Environ(), "PYTHONUNBUFFERED=1", "LOL_HEX_MANAGED_BY_MY_LIVEHUB=1", "LOL_HEX_MANAGER_TOKEN="+s.token)
+	environment := append(os.Environ(), "PYTHONUNBUFFERED=1", "LOL_HEX_MANAGED_BY_MY_LIVEHUB=1", "LOL_HEX_MANAGER_TOKEN="+s.token)
+	lcuProvider, ocrProvider := s.lcuBridgeProvider, s.ocrBridgeProvider
+	if lcuProvider != nil {
+		bridgeURL, bridgeToken, bridgeErr := lcuProvider()
+		if bridgeErr != nil { s.owned, s.token = false, ""; return LOLHexStatus{}, fmt.Errorf("获取共享 LCU IPC 配置失败：%w", bridgeErr) }
+		environment = append(environment, "MY_LIVEHUB_LCU_URL="+bridgeURL, "MY_LIVEHUB_LCU_TOKEN="+bridgeToken)
+	}
+	if ocrProvider != nil {
+		bridgeURL, bridgeToken, bridgeErr := ocrProvider()
+		if bridgeErr != nil { s.owned, s.token = false, ""; return LOLHexStatus{}, fmt.Errorf("获取共享 OCR IPC 配置失败：%w", bridgeErr) }
+		environment = append(environment, "MY_LIVEHUB_OCR_URL="+bridgeURL, "MY_LIVEHUB_OCR_TOKEN="+bridgeToken)
+	}
+	command.Env = environment
 	// Keep early Python startup tracebacks in the main application log; the
 	// extension also retains its own structured daily log after initialization.
 	command.Stdout, command.Stderr = log.Writer(), log.Writer()

@@ -10,6 +10,9 @@ import (
 	"sync"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/ocr"
 )
 
 // TFTHealthSnapshot reports only module-owned runtime state. It deliberately
@@ -24,10 +27,12 @@ type TFTHealthSnapshot struct {
 }
 
 // TFTService owns TFT-only configuration, storage namespaces, and runtime
-// cancellation. It does not share LOL Hex files or process state.
+// cancellation. Shared LCU/OCR processes are owned by the shared manager.
 type TFTService struct {
 	config  config.TFTConfig
 	rootDir string
+	lcuService *lcu.Service
+	ocrService *ocr.Service
 
 	lifecycleMu sync.Mutex
 	mu          sync.RWMutex
@@ -47,6 +52,29 @@ func NewTFTService(cfg config.TFTConfig, dataRoot string) *TFTService {
 	}
 }
 
+// NewTFTServiceWithSharedServices injects the application's single LCU and OCR
+// instances; TFT never constructs private copies of either dependency.
+func NewTFTServiceWithSharedServices(cfg config.TFTConfig, dataRoot string, lcuService *lcu.Service, ocrService *ocr.Service) *TFTService {
+	service := NewTFTService(cfg, dataRoot)
+	service.lcuService = lcuService
+	service.ocrService = ocrService
+	return service
+}
+
+func (s *TFTService) RequestLCU(ctx context.Context, path string) (lcu.HTTPResult, error) {
+	if s == nil || s.lcuService == nil {
+		return lcu.HTTPResult{}, errors.New("共享 LCU 服务不可用")
+	}
+	return s.lcuService.Get(ctx, path)
+}
+
+func (s *TFTService) RecognizeImage(ctx context.Context, imagePath string) (ocr.Result, error) {
+	if s == nil || s.ocrService == nil {
+		return ocr.Result{}, errors.New("共享 OCR 服务不可用")
+	}
+	return s.ocrService.Recognize(ctx, imagePath)
+}
+
 func (s *TFTService) Config() config.TFTConfig {
 	if s == nil {
 		return config.TFTConfig{}
@@ -54,7 +82,6 @@ func (s *TFTService) Config() config.TFTConfig {
 	return s.config
 }
 
-// GetHealth is exposed to the frontend for a TFT-specific readiness view.
 func (s *TFTService) GetHealth() TFTHealthSnapshot {
 	if s == nil {
 		return TFTHealthSnapshot{Status: "unavailable"}
@@ -64,8 +91,6 @@ func (s *TFTService) GetHealth() TFTHealthSnapshot {
 	return s.health
 }
 
-// runtimeContext is reserved for later TFT workers. The context is detached
-// from the short-lived RPC timeout and is cancelled only by module Stop.
 func (s *TFTService) runtimeContext() (context.Context, bool) {
 	if s == nil {
 		return nil, false
@@ -128,8 +153,6 @@ func (s *TFTService) Start(ctx context.Context) error {
 		return err
 	}
 
-	// StartModule's RPC context is time-limited and cancelled when the call
-	// returns. Detach that deadline so module-owned workers can live until Stop.
 	runtimeCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.mu.Lock()
 	s.runtimeCtx = runtimeCtx
@@ -160,11 +183,9 @@ func (s *TFTService) Stop(context.Context) error {
 	cancel := s.cancel
 	s.health.Status = "stopping"
 	s.mu.Unlock()
-
 	if cancel != nil {
 		cancel()
 	}
-
 	s.mu.Lock()
 	s.runtimeCtx = nil
 	s.cancel = nil
@@ -176,25 +197,46 @@ func (s *TFTService) Stop(context.Context) error {
 
 type TFTModule struct {
 	service *TFTService
+	shared  *shared.Manager
 }
 
-func NewTFTModule(service *TFTService) *TFTModule {
-	return &TFTModule{service: service}
+func NewTFTModule(service *TFTService, managers ...*shared.Manager) *TFTModule {
+	module := &TFTModule{service: service}
+	if len(managers) > 0 {
+		module.shared = managers[0]
+	}
+	return module
 }
 
-// TFT remains explicitly controlled until the user starts it.
 func (m *TFTModule) StartOnApplicationLaunch() bool { return false }
 
 func (m *TFTModule) Start(ctx context.Context) error {
 	if m == nil || m.service == nil {
 		return errors.New("TFT 内置服务不可用")
 	}
-	return m.service.Start(ctx)
+	if m.shared != nil {
+		if err := m.shared.Acquire(ctx, "tft"); err != nil {
+			return err
+		}
+	}
+	if err := m.service.Start(ctx); err != nil {
+		if m.shared != nil {
+			return errors.Join(err, m.shared.Release(context.WithoutCancel(ctx), "tft"))
+		}
+		return err
+	}
+	return nil
 }
 
 func (m *TFTModule) Stop(ctx context.Context) error {
 	if m == nil || m.service == nil {
 		return nil
 	}
-	return m.service.Stop(ctx)
+	if err := m.service.Stop(ctx); err != nil {
+		return err
+	}
+	if m.shared != nil {
+		return m.shared.Release(ctx, "tft")
+	}
+	return nil
 }

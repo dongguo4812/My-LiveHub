@@ -4,8 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
-	"encoding/hex"
+		"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
 )
 
 const tftDiagnosticMatchLimit = 20
@@ -103,12 +104,6 @@ type TFTDiagnosticReport struct {
 	Comparison    TFTDiagnosticComparison `json:"comparison"`
 }
 
-type tftLCUCredentials struct {
-	Port   int
-	Token  string
-	Source string
-}
-
 type tftHTTPResult struct {
 	Status int
 	Body   []byte
@@ -124,10 +119,12 @@ type tftMatchInternal struct {
 	SetName     string
 }
 
-type TFTDiagnosticService struct{}
+type TFTDiagnosticService struct {
+	lcu *lcu.Service
+}
 
-func NewTFTDiagnosticService() *TFTDiagnosticService {
-	return &TFTDiagnosticService{}
+func NewTFTDiagnosticService(service *lcu.Service) *TFTDiagnosticService {
+	return &TFTDiagnosticService{lcu: service}
 }
 
 // RunTFTDiagnostic performs one bounded, read-only inspection. Credentials and
@@ -151,20 +148,27 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	}
 	report.AccountAlias = "local-" + hex.EncodeToString(accountAlias)
 
-	creds, discoverySource, _, discoveryErr := discoverTFTLCUCredentials()
-	if discoveryErr != nil {
-		addTFTStage(report, "lcu_credentials", "LCU 凭据发现", "failed", discoveryErr.Error(), 0, nil)
+	if s.lcu == nil {
+		addTFTStage(report, "lcu_credentials", "LCU 凭据发现", "failed", "共享 LCU 服务不可用", 0, nil)
 		report.Overall = "failed"
 		return report, nil
 	}
-	addTFTStage(report, "lcu_credentials", "LCU 凭据发现", "success", "已取得本机 LCU 会话凭据（凭据未返回或保存）", 0, nil)
-	report.Stages[len(report.Stages)-1].Fields = []string{"credential_source:" + discoverySource}
-
-	lcuClient := newTFTLCUHTTPClient()
-	defer lcuClient.CloseIdleConnections()
-	lcuBase := fmt.Sprintf("https://127.0.0.1:%d", creds.Port)
+	lcuState := s.lcu.Snapshot()
+	if !lcuState.Available {
+		message := lcuState.Message
+		if message == "" { message = "共享 LCU 服务尚未识别到客户端" }
+		addTFTStage(report, "lcu_credentials", "LCU 凭据发现", "failed", message, 0, nil)
+		report.Overall = "failed"
+		return report, nil
+	}
+	addTFTStage(report, "lcu_credentials", "LCU 凭据发现", "success", "已复用应用级 LCU 会话（凭据未返回或保存）", 0, nil)
+	report.Stages[len(report.Stages)-1].Fields = []string{"credential_source:" + lcuState.Source}
 	lcuRequest := func(path string) (tftHTTPResult, error) {
-		return tftGetJSON(lcuClient, lcuBase+path, "riot", creds.Token, 5*time.Second)
+		result, requestErr := s.lcu.Get(context.Background(), path)
+		if requestErr != nil && result.Status >= 400 {
+			requestErr = tftHTTPStatusError{status: result.Status}
+		}
+		return tftHTTPResult{Status: result.Status, Body: result.Body}, requestErr
 	}
 
 	summonerResult, err := lcuRequest("/lol-summoner/v1/current-summoner")
@@ -383,12 +387,6 @@ func addTFTStage(report *TFTDiagnosticReport, key, title, status, message string
 func boolField(value bool) string {
 	if value { return "present" }
 	return "missing"
-}
-
-func newTFTLCUHTTPClient() *http.Client {
-	// LCU is restricted to 127.0.0.1; only its self-signed local certificate is exempted.
-	transport := &http.Transport{Proxy:nil, TLSClientConfig:&tls.Config{InsecureSkipVerify:true, MinVersion:tls.VersionTLS12}} // #nosec G402
-	return &http.Client{Transport:transport, Timeout:5*time.Second}
 }
 
 func tftGetJSON(client *http.Client, target, username, password string, timeout time.Duration) (tftHTTPResult, error) {

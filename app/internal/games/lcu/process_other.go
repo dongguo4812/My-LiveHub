@@ -1,12 +1,12 @@
 //go:build !windows
 
-package tft
+package lcu
 
 import (
 	"context"
 	"errors"
 )
 
-func queryTFTLeagueClientProcess(context.Context) ([]byte, error) {
+func queryLeagueClientProcess(context.Context) ([]byte, error) {
 	return nil, errors.New("LCU 进程凭据发现仅支持 Windows")
 }

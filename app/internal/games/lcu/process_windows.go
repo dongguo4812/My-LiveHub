@@ -1,6 +1,6 @@
 //go:build windows
 
-package tft
+package lcu
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-func queryTFTLeagueClientProcess(ctx context.Context) ([]byte, error) {
+func queryLeagueClientProcess(ctx context.Context) ([]byte, error) {
 	script := "$ErrorActionPreference='Stop'; Get-CimInstance -ClassName Win32_Process -Filter \"Name='LeagueClientUx.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
 	command := exec.CommandContext(ctx, "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow:true, CreationFlags:0x08000000}

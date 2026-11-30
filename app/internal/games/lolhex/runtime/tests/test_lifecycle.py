@@ -1,5 +1,6 @@
 """Focused lifecycle regression tests for the LOL Hex runtime."""
 
+import os
 import sys
 import threading
 import unittest
@@ -36,6 +37,27 @@ class HexLifecycleTests(unittest.TestCase):
         for thread in threads:
             thread.join(timeout=2)
         hex_main.stop_event.clear()
+
+    def test_hex_uses_the_shared_ocr_worker_instead_of_creating_an_engine(self):
+        response = mock.Mock(status_code=200)
+        response.json.return_value = {"text": "识别结果", "error": ""}
+        with mock.patch.dict(os.environ, {
+            "MY_LIVEHUB_OCR_URL": "http://127.0.0.1:49123",
+            "MY_LIVEHUB_OCR_TOKEN": "test-token",
+        }), mock.patch.object(hex_main.requests, "post", return_value=response) as post:
+            text, error = hex_main.ocr_text("C:/screenshots/test.png")
+
+        self.assertEqual(text, "识别结果")
+        self.assertEqual(error, "")
+        post.assert_called_once()
+        self.assertEqual(post.call_args.args[0], "http://127.0.0.1:49123/recognize")
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer test-token")
+        self.assertFalse(hasattr(hex_main, "_ocr"))
+
+    def test_hex_has_no_private_lcu_discovery_implementation(self):
+        self.assertFalse(hasattr(hex_main, "_scan_lcu_credentials"))
+        self.assertFalse(hasattr(hex_main, "_validate_lcu_credentials"))
+        self.assertFalse(hasattr(hex_main, "_read_lcu_lockfile"))
 
     def test_health_endpoint_reports_ready_and_allows_composite_display_origin(self):
         with mock.patch.object(hex_main, 'HTTP_SERVER', object()):

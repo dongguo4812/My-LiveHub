@@ -29,6 +29,9 @@ def _write_startup_status(state: str, message: str = "") -> None:
 def main() -> int:
     import main as hex_main
 
+    if "--ocr-worker" in sys.argv:
+        return int(hex_main.run_ocr_worker() or 0)
+
     if not hex_main.check_admin_privileges():
         result = getattr(hex_main, "ADMIN_LAUNCH_RESULT", "failed")
         if result == "handoff":

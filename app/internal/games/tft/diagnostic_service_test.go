@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
 )
 
 func TestExtractTFTCredentialsUsesLeagueRemotingToken(t *testing.T) {
-	credentials, ok := extractTFTCredentials(`"LeagueClientUx.exe" --riotclient-auth-token=wrong --remoting-auth-token=real_token-123 --app-port=54321`)
+	credentials, ok := lcu.ExtractCredentials(`"LeagueClientUx.exe" --riotclient-auth-token=wrong --remoting-auth-token=real_token-123 --app-port=54321`)
 	if !ok {
 		t.Fatal("expected LCU credentials to be extracted")
 	}
@@ -17,7 +19,7 @@ func TestExtractTFTCredentialsUsesLeagueRemotingToken(t *testing.T) {
 }
 
 func TestExtractTFTCredentialsRejectsRiotClientTokenOnly(t *testing.T) {
-	if _, ok := extractTFTCredentials(`RiotClientServices.exe --riotclient-auth-token=not-lcu --app-port=1234`); ok {
+	if _, ok := lcu.ExtractCredentials(`RiotClientServices.exe --riotclient-auth-token=not-lcu --app-port=1234`); ok {
 		t.Fatal("Riot Client token must not be accepted as LCU credentials")
 	}
 }

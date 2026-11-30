@@ -17,6 +17,9 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/core"
 	"github.com/dongguo4812/My-LiveHub/app/internal/desktop"
 	lolhex "github.com/dongguo4812/My-LiveHub/app/internal/games/lolhex"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/ocr"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
 	tft "github.com/dongguo4812/My-LiveHub/app/internal/games/tft"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	applogging "github.com/dongguo4812/My-LiveHub/app/internal/logging"
@@ -232,11 +235,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("load TFT configuration: %v", err)
 	}
-	tftService := tft.NewTFTService(tftConfig, filepath.Join(dataDir, "tft"))
-	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService)); err != nil {
-		log.Fatalf("register TFT module: %v", err)
-	}
-
 	lolHexConfig, err := configManager.Load("lol_hex_display.json")
 	if err != nil {
 		log.Fatalf("load LOL Hex configuration: %v", err)
@@ -286,14 +284,35 @@ func main() {
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}
+	// LCU and OCR are application-scoped shared services. Their manager starts
+	// them on the first Hex/TFT acquire and stops them only after both release.
+	lcuService := lcu.NewService(filepath.Join(paths.LocalDir, "lol_hex_display.json"))
+	ocrService, err := ocr.NewService(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
+	if err != nil {
+		log.Fatalf("initialize shared OCR service: %v", err)
+	}
+	sharedServices, err := shared.NewManager(lcuService, ocrService)
+	if err != nil {
+		log.Fatalf("initialize shared game services: %v", err)
+	}
+	if err := sharedServices.SetServiceNames("LCU", "OCR"); err != nil {
+		log.Fatalf("configure shared game services: %v", err)
+	}
+	if lolHexService != nil {
+		lolHexService.SetSharedBridgeProviders(lcuService.BridgeConfig, ocrService.BridgeConfig)
+	}
+	tftService := tft.NewTFTServiceWithSharedServices(tftConfig, filepath.Join(dataDir, "tft"), lcuService, ocrService)
+	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
+		log.Fatalf("register TFT module: %v", err)
+	}
 	// Hex is a built-in, manually started module. Register it even when its
 	// runtime resources are missing so the module manager can report a clear
 	// startup error instead of silently hiding it from the module list.
-	if err := coreApp.Modules().Register("lol-hex-display", lolhex.NewLOLHexModule(lolHexService)); err != nil {
+	if err := coreApp.Modules().Register("lol-hex-display", lolhex.NewLOLHexModule(lolHexService, sharedServices)); err != nil {
 		log.Fatalf("register LOL Hex module: %v", err)
 	}
 	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)
-	tftDiagnosticService := tft.NewTFTDiagnosticService()
+	tftDiagnosticService := tft.NewTFTDiagnosticService(lcuService)
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
 	if cacheErr != nil { log.Printf("initialize local media image cache: %v", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
