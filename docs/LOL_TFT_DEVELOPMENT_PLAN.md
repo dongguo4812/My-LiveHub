@@ -346,3 +346,87 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 ---
 
 **维护要求：** 本文是开发计划。每完成一个阶段，更新“当前进度”、实际实现路径、接口验证结果和测试证据；如果实际代码结构与建议不同，以代码为准并同步修订文档。
+
+
+## 11. 阶段 0 审计记录（2026-11-30）
+
+> 状态：代码结构审计已完成第一轮；国服客户端运行时接口响应验证尚未完成。以下将“代码已确认”“公开接口文档可见”和“需用户本机实测”明确区分。
+
+### 11.1 代码中已确认的现状
+
+1. **主程序集成方式**
+   - `app/main.go` 在启动时通过统一配置管理器加载 `lol_hex_display.json`，并将缺省配置写回本机配置。
+   - LOL Hex 作为内置手动启动模块注册到 `coreApp.Modules()`，并通过 Wails Service 暴露服务。
+   - 开发环境运行组件目录指向 `app/internal/desktop/lolhex/runtime`；正式环境指向应用目录下的 `modules/lol_hex_display`。
+   - 当前尚无 TFT 服务注册、TFT 默认配置或 TFT 前端路由。
+
+2. **LOL Hex Go 服务**
+   - 文件：`app/internal/desktop/lol_hex_service.go`。
+   - 服务负责运行组件启动/停止、健康检查、PID 与 manager token 归属核验、启动失败状态和有序退出。
+   - 当前端口来自配置，默认回退为 8767；HTTP 健康检查访问 `/api/client-status`。
+   - TFT 若采用独立 Python/HTTP 运行组件，应设计独立端口、PID 文件、身份令牌、健康检查和数据目录，不能与 LOL Hex 共用进程身份文件或端口。
+
+3. **LOL Hex Python 运行组件**
+   - 入口：`app/internal/desktop/lolhex/runtime/main.py`。
+   - 使用 Flask 托管管理与展示页面；`BASE_DIR` 在源码模式和打包模式下分别定位运行组件目录。
+   - 当前运行组件包含 LCU 凭据识别、截图监控、OCR 和数据目录管理。
+   - `requirements.txt` 包含 Flask、requests、Pillow、RapidOCR ONNX Runtime、mss、keyboard 等依赖。
+   - `main.py` 当前从 `bar_integration.py` 注册普通 LOL 战绩条路由；普通 LOL 战绩集成有自己的数据刷新线程、账号缓存和展示逻辑。
+
+4. **LCU 复用边界**
+   - LOL Hex 的 `get_lcu_credentials()` 返回识别线程已验证并缓存的端口和 Token；不会在每次调用时重新扫描进程。
+   - 现有凭据扫描包含 Lockfile、Windows WMI 进程命令行和日志等路径，并通过 `/lol-summoner/v1/current-summoner` 验证凭据。
+   - 该能力目前属于 LOL Hex Python 运行组件内部实现，不是 My-LiveHub 主程序层已抽象的通用 LCU 服务。
+   - 因此“可复用”目前只能作为候选方案：需要先确定是否抽取到共享层，或由 TFT 独立实现受控连接；不得直接跨进程读取 LOL Hex 的 Python 内存状态，也不得复制一份长期运行的凭据扫描器而不评估重复开销。
+
+5. **前端**
+   - `app/frontend/src/router.ts` 当前有 `/lol-hex` 管理页入口，没有 TFT 页面。
+   - LOL Hex 的 OBS/展示 URL 由 Python Flask 运行组件托管；主程序另有 Vue 路由和静态资源托管机制。TFT 管理页和 OBS 页面应区分清楚，避免将 OBS URL 误当作 Vue Router 路由。
+
+### 11.2 LCU 接口文档核验结果
+
+截至本次审计，公开 LCU 接口索引（社区维护的 LCU Swagger）可检索到：
+
+| 用途 | 文档列出的接口 | 当前结论 |
+|---|---|---|
+| 当前账号排位 | `GET /lol-ranked/v1/current-ranked-stats` | 路径存在；需在国服客户端验证响应中 TFT 队列字段 |
+| 指定 PUUID 排位 | `GET /lol-ranked/v1/ranked-stats/{puuid}` | 路径存在；需验证国服可用性和响应结构 |
+| TFT 历史对局 | `GET /lol-match-history/v1/products/tft/{puuid}/matches` | 路径存在；文档参数为 `begin`、`count`、`tags` |
+| 当前召唤师身份 | `GET /lol-summoner/v1/current-summoner` | 现有 LOL Hex 已用于 LCU 凭据验证 |
+| 客户端版本 | LCU Swagger 显示 26.20 | 仅代表本次查阅的公开文档快照，不代表用户本机客户端版本 |
+
+公开文档证明上述路径属于已知 LCU API 定义，但不能证明用户当前国服客户端的具体返回字段、TFT 排位队列值、区服名称映射或历史数据完整性。实际响应必须在用户运行国服客户端时采集验证。
+
+### 11.3 国服数据来源判断
+
+- Riot 官方公开 TFT API 文档列出的平台路由包含 BR1、EUN1、EUW1、JP1、KR、NA1、OC1、TR1、RU、PH2、SG2、TH2、TW2、VN2 等，没有中国大陆腾讯国服平台路由。
+- 因此本项目国服战绩首选本机 LCU 的 TFT 专用历史对局接口与客户端排位接口。
+- 不使用外服 OP.GG 数据或 Riot 公共 TFT API 结果伪装国服战绩。
+- LCU 公开 Swagger 为社区维护资料，作为接口路径线索使用；国服实测结果才是本项目接口适配依据。
+
+### 11.4 阶段 0 尚未完成的验证项
+
+以下内容需要在用户本机启动国服客户端后进行；当前 GitHub 代码审计无法代替真实客户端请求：
+
+1. 当前国服客户端版本、LCU Lockfile 发现与凭据验证。
+2. `/lol-ranked/v1/current-ranked-stats` 的完整脱敏 JSON，确认是否包含 `RANKED_TFT` 或其他 TFT 队列记录。
+3. `/lol-ranked/v1/ranked-stats/{puuid}` 的返回结构及是否需要优先使用当前账号接口。
+4. `/lol-match-history/v1/products/tft/{puuid}/matches?begin=0&count=N` 的完整脱敏 JSON。
+5. 对局名次字段的准确路径、排序规则、分页边界、无历史时的响应。
+6. 排位段位图标所需的 tier/division/LP 字段，以及当前赛季/队列识别方式。
+7. 区服字段能否从当前 LCU 身份、平台信息或其他客户端数据可靠取得；不可可靠取得时 UI 应显示“国服”而不是猜测具体大区。
+8. Avg. Place 应基于最近显示的有效对局计算，还是基于另一统计窗口；需根据接口可用字段和产品定义确定。
+
+**需要用户配合的最小数据：** 国服 LOL 客户端保持登录状态时，提供上述两个 GET 接口的脱敏响应 JSON（删除 PUUID、召唤师名称、账号标识等个人信息，但保留字段结构、队列类型、段位字段和对局名次字段）。不需要提供 LCU Token、Lockfile 原文、密码或 Cookie。
+
+### 11.5 阶段 0 当前结论
+
+- [x] 已确认 LOL Hex 的 Go 模块管理、Python Flask 运行组件、配置、目录和展示集成方式。
+- [x] 已确认 LOL Hex 的 LCU 凭据能力目前封装在 Python 运行组件内部，并非主程序共享服务。
+- [x] 已确认公开 LCU Swagger 列出 TFT 历史对局和排位相关接口路径。
+- [x] 已确认普通 LOL 战绩条独立使用 LOL 产品历史接口，不能直接作为 TFT 数据实现。
+- [x] 已确认 Riot 官方公共 TFT API 的平台路由不包含中国大陆国服。
+- [ ] 尚未取得用户国服客户端的真实接口响应，队列值、字段映射和数据正确性尚未通过实测。
+- [ ] 尚未最终决定 LCU 连接能力抽取共享层还是由 TFT 使用独立适配器；需在真实调用验证后做最小化设计。
+
+**阶段 0 状态：部分完成，等待国服客户端响应验证。** 在完成第 11.4 节关键响应验证前，不进入阶段 2 的正式数据适配实现；可先进行不依赖具体字段的模块骨架设计，但不应猜测数据模型。
