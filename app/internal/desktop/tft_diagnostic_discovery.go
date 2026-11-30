@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"errors"
 	"fmt"
 	"os"
@@ -25,7 +26,9 @@ func discoverTFTLCUCredentials() (tftLCUCredentials, string, bool, error) {
 			return credentials, "lockfile", true, nil
 		}
 	}
-	processOutput, processErr := queryTFTLeagueClientProcess(context.Background())
+	processContext, cancelProcessQuery := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancelProcessQuery()
+	processOutput, processErr := queryTFTLeagueClientProcess(processContext)
 	processFound := processErr == nil && hasTFTProcessRecord(processOutput)
 	if processErr == nil {
 		if credentials, ok := parseTFTProcessCredentials(processOutput); ok && validateTFTLCUCredentials(credentials) {
@@ -152,9 +155,11 @@ func readTFTClientLogCredentials(installDirs []string) (tftLCUCredentials, bool)
 	sort.Slice(files,func(i,j int)bool{return files[i].mod.After(files[j].mod)})
 	if len(files)>3 { files=files[:3] }
 	for _, file := range files {
-		if file.size > 8<<20 { continue }
-		raw, err := os.ReadFile(file.path)
+		stream, err := os.Open(file.path)
 		if err != nil { continue }
+		raw, readErr := io.ReadAll(io.LimitReader(stream, 8<<20))
+		_ = stream.Close()
+		if readErr != nil { continue }
 		for _, line := range strings.Split(string(raw),"\n") {
 			if !strings.Contains(line,"--remoting-auth-token=") { continue }
 			if credentials,ok:=extractTFTCredentials(line);ok { return credentials,true }
