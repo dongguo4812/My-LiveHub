@@ -42,7 +42,7 @@ func TestTFTConfigValidatesDisplayCountAndBatchGap(t *testing.T) {
 }
 
 func TestTFTConfigAcceptsBothRankedModes(t *testing.T) {
-	for _, mode := range []string{TFTRankedModeSolo, TFTRankedModeDoubleUp} {
+	for _, mode := range []string{TFTRankedModeSolo, TFTModeNormal, TFTRankedModeDoubleUp} {
 		cfg := DefaultTFTConfig()
 		cfg.RankedMode = mode
 		if err := cfg.Validate(); err != nil {
