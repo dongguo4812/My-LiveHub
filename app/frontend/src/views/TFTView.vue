@@ -13,7 +13,7 @@ type TFTHealth = {
   error?: string
 }
 type TFTSettings = { ranked_mode: string; max_games: number; batch_gap_min: number }
-type TFTRank = { queue_type: string; tier: string; division: string; league_points: number; wins: number; losses: number; fields?: string[] }
+type TFTRank = { queue_type?: string; tier?: string; division?: string; league_points?: number; wins?: number; losses?: number; fields?: string[] }
 type TFTMatch = { match_id: string; placement: number; game_start_ms: number; duration_ms: number; queue_id: string; game_version: string; set_name: string; augments?: string[] }
 type TFTBatch = { average_placement: number; current_batch_count: number; total_match_count: number; current_batch_started_at: number; manual_boundary_ms: number; recent_matches: TFTMatch[]; max_games: number; batch_gap_min: number }
 type TFTHistory = { mode: string; rank_status: string; source: string; updated_at: string; ranked: TFTRank; matches: TFTMatch[]; warning?: string; batch: TFTBatch }
@@ -92,7 +92,7 @@ async function loadHistory(refreshFirst = false) {
       ? await TFTService.RefreshHistory(settings.value.ranked_mode)
       : await TFTService.GetHistorySnapshot(settings.value.ranked_mode)
     rankImageFailed.value = false
-    if (history.value.warning) ElMessage.warning(history.value.warning)
+    if (history.value?.warning) ElMessage.warning(history.value.warning)
   } catch (error) {
     ElMessage.error((refreshFirst ? '刷新' : '读取') + ' TFT 战绩失败：' + String(error))
   } finally {
