@@ -39,6 +39,7 @@ type TFTMatchRecord struct {
  QueueID string `json:"queue_id"`
  GameVersion string `json:"game_version,omitempty"`
  SetName string `json:"set_name,omitempty"`
+ Augments []string `json:"augments,omitempty"`
 }
 type TFTHistorySnapshot struct {
  Mode string `json:"mode"`
@@ -156,6 +157,24 @@ func classifyTFTRankStatus(queue TFTDiagnosticQueue) string {
  }
 }
 
+
+func tftStringArray(object map[string]any, keys ...string) []string {
+	for _, key := range keys {
+		raw, exists := object[key]
+		if !exists { continue }
+		values, ok := raw.([]any)
+		if !ok { continue }
+		out := make([]string, 0, len(values))
+		for _, value := range values {
+			if text, ok := value.(string); ok && strings.TrimSpace(text) != "" {
+				out = append(out, strings.TrimSpace(text))
+			}
+		}
+		return out
+	}
+	return nil
+}
+
 func parseTFTMatchRecords(value any,puuid string)[]TFTMatchRecord {
  games:=findTFTGames(value);out:=make([]TFTMatchRecord,0,len(games));seen:=map[string]bool{}
  for _,raw:=range games {
@@ -164,9 +183,9 @@ func parseTFTMatchRecords(value any,puuid string)[]TFTMatchRecord {
   id:=firstTFTString(object,"gameId","game_id","matchId","match_id");if id==""||seen[id]{continue};seen[id]=true
   rawParticipants:=object["participants"];if rawParticipants==nil{rawParticipants=object["participant"]}
   participants,_:=rawParticipants.([]any);if p,ok:=rawParticipants.(map[string]any);ok{participants=[]any{p}}
-  placement:=0;for _,rawP:=range participants{p,ok:=rawP.(map[string]any);if ok&&tftString(p,"puuid")==puuid{placement=tftInt(p,"placement");break}}
+  placement:=0;augments:=[]string{};for _,rawP:=range participants{p,ok:=rawP.(map[string]any);if ok&&tftString(p,"puuid")==puuid{placement=tftInt(p,"placement");augments=tftStringArray(p,"augments","augmentIds","augment_ids");break}}
   if placement<1||placement>8{continue}
-  out=append(out,TFTMatchRecord{MatchID:id,Placement:placement,GameStartMS:firstTFTTimestamp(object,"game_datetime","gameCreation","game_creation","game_start_ms"),DurationMS:firstTFTDuration(object,"game_length","gameLength","game_length_ms"),QueueID:firstTFTString(object,"queueId","queue_id"),GameVersion:firstTFTString(object,"game_version","gameVersion"),SetName:firstTFTString(object,"tft_set_core_name","setCoreName","tftSetCoreName")})
+  out=append(out,TFTMatchRecord{MatchID:id,Placement:placement,GameStartMS:firstTFTTimestamp(object,"game_datetime","gameCreation","game_creation","game_start_ms"),DurationMS:firstTFTDuration(object,"game_length","gameLength","game_length_ms"),QueueID:firstTFTString(object,"queueId","queue_id"),GameVersion:firstTFTString(object,"game_version","gameVersion"),SetName:firstTFTString(object,"tft_set_core_name","setCoreName","tftSetCoreName"),Augments:augments})
  }
  sort.Slice(out,func(i,j int)bool{return out[i].GameStartMS>out[j].GameStartMS});return out
 }
