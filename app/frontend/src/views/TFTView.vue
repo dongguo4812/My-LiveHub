@@ -29,7 +29,7 @@ const settingsLoaded = ref(false)
 const rankImageFailed = ref(false)
 const statusLabels: Record<string, string> = { registered: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' }
 const healthLabels: Record<string, string> = { ready: '运行环境就绪', stopped: '已停止', starting: '初始化中', stopping: '停止中', failed: '初始化失败', unavailable: '不可用' }
-const modeLabel = (mode: string) => mode === 'double_up' ? '双人排位' : mode === 'solo' ? '单人排位' : '未配置'
+const modeLabel = (mode: string) => mode === 'double_up' ? '双人排位' : mode === 'normal' ? '普通匹配' : mode === 'solo' ? '单人排位' : '未配置'
 const healthType = (status: string) => status === 'ready' ? 'success' : status === 'failed' ? 'danger' : 'info'
 const tierNames: Record<string, string> = { IRON: '坚韧黑铁', BRONZE: '英勇黄铜', SILVER: '不屈白银', GOLD: '荣耀黄金', PLATINUM: '华贵铂金', EMERALD: '流光翡翠', DIAMOND: '璀璨钻石', MASTER: '超凡大师', GRANDMASTER: '傲世宗师', CHALLENGER: '最强王者' }
 const rankedQueue = computed(() => settings.value.ranked_mode === 'double_up' ? 'ranked_tft_double_up' : 'ranked_tft')
@@ -169,7 +169,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <div class="settings-grid">
         <label>统计模式
           <el-select v-model="settings.ranked_mode" :disabled="saving || historyBusy">
-            <el-option label="单人排位（自然之力匹配 + 排位）" value="solo" />
+            <el-option label="单人排位" value="solo" />\n            <el-option label="普通匹配" value="normal" />
             <el-option label="双人排位（双人作战）" value="double_up" />
           </el-select>
         </label>
