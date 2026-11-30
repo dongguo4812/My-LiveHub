@@ -12,14 +12,14 @@ type TFTHealth = {
   log_directory_ready: boolean
   error?: string
 }
-type TFTSettings = { ranked_mode: string; batch_gap_min: number }
+type TFTSettings = { ranked_mode: string; max_games: number; batch_gap_min: number }
 type TFTRank = { queue_type?: string; tier?: string; division?: string; league_points?: number; wins?: number; losses?: number; fields?: string[] }
 type TFTMatch = { match_id: string; placement: number; game_start_ms: number; duration_ms: number; queue_id: string; game_version?: string; set_name?: string; augments?: string[] }
 type TFTBatch = { average_placement: number; current_batch_count: number; total_match_count: number; current_batch_started_at: number; manual_boundary_ms: number; batch_gap_min: number; recent_matches: TFTMatch[] }
 type TFTHistory = { mode: string; rank_status: string; source: string; updated_at: string; ranked: TFTRank; matches: TFTMatch[]; warning?: string; batch: TFTBatch }
 
 const health = ref<TFTHealth | null>(null)
-const settings = ref<TFTSettings>({ ranked_mode: 'solo', batch_gap_min: 100000 })
+const settings = ref<TFTSettings>({ ranked_mode: 'solo', max_games: 5, batch_gap_min: 100000 })
 const moduleStatus = ref('stopped')
 const history = ref<TFTHistory | null>(null)
 const busy = ref(false)
@@ -61,7 +61,7 @@ async function refreshHealth() {
     health.value = snapshot
     if (!settingsLoaded.value) {
       const config = await TFTService.Config()
-      settings.value = { ranked_mode: config.ranked_mode, batch_gap_min: config.batch_gap_min }
+      settings.value = { ranked_mode: config.ranked_mode, max_games: config.max_games, batch_gap_min: config.batch_gap_min }
       settingsLoaded.value = true
     }
   } catch (error) {
@@ -106,8 +106,8 @@ async function saveSettings() {
   if (saving.value) return
   saving.value = true
   try {
-    const saved = await TFTService.UpdateSettings(settings.value.ranked_mode, 100, settings.value.batch_gap_min)
-    settings.value = { ranked_mode: saved.ranked_mode, batch_gap_min: saved.batch_gap_min }
+    const saved = await TFTService.UpdateSettings(settings.value.ranked_mode, settings.value.max_games, settings.value.batch_gap_min)
+    settings.value = { ranked_mode: saved.ranked_mode, max_games: saved.max_games, batch_gap_min: saved.batch_gap_min }
     await loadHistory(moduleStatus.value === 'running')
     ElMessage.success('TFT 战绩设置已保存')
   } catch (error) {
@@ -174,7 +174,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
             <el-option label="双人排位（双人作战）" value="double_up" />
           </el-select>
         </label>
-        <label>自动批次间隔（分钟）
+        <label>战绩条显示局数\n          <el-input-number v-model="settings.max_games" :min="1" :max="100" :disabled="saving" />\n        </label>\n        <label>自动批次间隔（分钟）
           <el-input-number v-model="settings.batch_gap_min" :min="1" :max="100000" :disabled="saving" />
         </label>
       </div>
