@@ -54,6 +54,7 @@ const info: Record<string, { title: string; description: string; controllable: b
   video: { title: '视频点播', description: '控制视频点播事件监听与待播队列。停止时清空待播队列，重新启动后可继续点播。', controllable: true },
   live2d: { title: 'Live2D', description: '控制 Live2D 模型资源服务及场景展示。', controllable: true },
   'lol-hex-display': { title: 'LOL Hex', description: '控制内置 LOL Hex 服务。启动后提供海克斯识别、战绩条和综合展示图层；应用启动时不会自动启动。', controllable: true },
+  tft: { title: '云顶之弈', description: '独立 TFT 模块骨架。当前仅提供独立配置与生命周期控制，尚未启动 LCU 数据轮询、战绩条或海克斯 OCR。', controllable: true },
 }
 const modules = computed(() => coreModules.value.filter(item => info[item.name]?.controllable).map(item => ({ ...item, ...info[item.name] })))
 const statusText = (s: string) => ({ registered: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' } as Record<string,string>)[s] ?? s
