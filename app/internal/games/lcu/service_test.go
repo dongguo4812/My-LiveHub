@@ -1,6 +1,17 @@
 package lcu
 
-import ("testing"; "encoding/binary"; "os"; "path/filepath"; "time")
+import (
+	"context"
+	"encoding/binary"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+)
 
 func TestExtractCredentialsUsesLeagueRemotingToken(t *testing.T) {
 	credentials, ok := ExtractCredentials(`"LeagueClientUx.exe" --riotclient-auth-token=wrong --remoting-auth-token=real_token-123 --app-port=54321`)
@@ -87,7 +98,9 @@ func TestReadClientLogCredentialsUsesNewestLogAndLatestLine(t *testing.T) {
 	if err := os.MkdirAll(nestedDir, 0o755); err != nil { t.Fatal(err) }
 	old := filepath.Join(dir, "LeagueClientUx-old.log")
 	newest := filepath.Join(nestedDir, "LeagueClientUx-new.log")
-	unrelated := filepath.Join(root, "TFTTencentClient.log")
+	logsDir := filepath.Join(root, "Logs")
+	if err := os.MkdirAll(logsDir, 0o755); err != nil { t.Fatal(err) }
+	unrelated := filepath.Join(logsDir, "TFTTencentClient.log")
 	if err := os.WriteFile(old, []byte("--remoting-auth-token=old-token --app-port=4001\n"), 0o600); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(newest, []byte("--remoting-auth-token=older-in-session --app-port=4002\n--remoting-auth-token=current-token --app-port=4908\n"), 0o600); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(unrelated, []byte("--remoting-auth-token=wrong-token --app-port=4999\n"), 0o600); err != nil { t.Fatal(err) }
@@ -108,4 +121,44 @@ func TestRiotClientAndLeagueCredentialsStaySeparate(t *testing.T) {
 	league, ok := ExtractCredentials(line)
 	if !ok || league.Port != 4908 || league.Token != "lcu-token" { t.Fatalf("unexpected League LCU credentials: %+v", league) }
 	if parsed, ok := parseProcessRiotClientCredentials([]byte(`{"ProcessId":1,"CommandLine":"RiotClientServices.exe --riotclient-auth-token=riot-token --riotclient-app-port=4810"}`)); !ok || parsed.Token != "riot-token" { t.Fatalf("Riot process command line not parsed: %+v", parsed) }
+}
+
+func TestServiceSeparatesRiotClientAndLeagueLCUAuthentication(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		username, password, ok := r.BasicAuth()
+		if !ok || username != "riot" {
+			t.Errorf("missing expected Basic authentication for %s", r.URL.Path)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/riotclient/region-locale":
+			if password != "riot-client-secret" { t.Errorf("Riot Client endpoint received the wrong session token") }
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"region":"TENCENT","locale":"zh_CN"}`))
+		case "/lol-summoner/v1/current-summoner":
+			if password != "league-lcu-secret" { t.Errorf("League LCU endpoint received the wrong session token") }
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"puuid":"test-puuid"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	parsed, err := url.Parse(server.URL)
+	if err != nil { t.Fatal(err) }
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil { t.Fatal(err) }
+	service := &Service{
+		client: server.Client(),
+		credentials: Credentials{Port: port, Token: "league-lcu-secret"},
+		riotClientCredentials: RiotClientCredentials{Port: port, Token: "riot-client-secret"},
+	}
+	riotResult, err := service.GetRiotClient(context.Background(), "/riotclient/region-locale")
+	if err != nil || riotResult.Status != http.StatusOK { t.Fatalf("Riot Client request failed: status=%d err=%v", riotResult.Status, err) }
+	lcuResult, err := service.Get(context.Background(), "/lol-summoner/v1/current-summoner")
+	if err != nil || lcuResult.Status != http.StatusOK { t.Fatalf("League LCU request failed: status=%d err=%v", lcuResult.Status, err) }
+	if _, err := service.Get(context.Background(), "/riotclient/region-locale"); err == nil {
+		t.Fatal("League LCU connection must not be allowed to call Riot Client API")
+	}
 }

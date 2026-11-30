@@ -328,7 +328,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	report.SGPHistory.UniqueRecordCount = report.SGPHistory.RecordCount
 	if report.SGPHistory.RecordCount == tftDiagnosticMatchLimit {
 		nextPath := "/match-history-query/v1/products/tft/player/" + url.PathEscape(puuid) + "/SUMMARY?startIndex=" + strconv.Itoa(tftDiagnosticMatchLimit) + "&count=" + strconv.Itoa(tftDiagnosticMatchLimit)
-		nextResult, nextErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+nextPath, "", accessToken, 9*time.Second)
+		nextResult, nextErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+nextPath, "", sessionToken, 9*time.Second)
 		report.SGPHistory.PaginationChecked = true
 		if nextErr != nil {
 			report.SGPHistory.PaginationMessage = safeTFTRequestError(nextErr)

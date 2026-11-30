@@ -931,3 +931,15 @@ app/frontend/public/assets/tft/
 - [x] 保存统计模式时，若 TFT 模块正在运行则立即刷新所选模式数据；模块未运行时读取该模式本地快照。
 - [x] 诊断状态在界面使用中文显示，并将 partial 明确显示为警告/部分成功。
 - [ ] 本轮完整 CI 全部成功后，才开放本地国服客户端测试。
+
+
+### 17.8 独立 TFT 客户端会话发现与 SGP 鉴权（2026-11-30）
+
+- [x] 确认独立 Unreal TFT 客户端不走传统 `/lol-lobby` 匹配流程，但仍通过伴随的 League LCU 会话读取当前账号、排位、队列目录及 LCU 历史；TFT SGP 历史查询使用独立的 League Edge 服务。
+- [x] Riot Client API 与 League LCU 使用独立凭据：`--riotclient-auth-token` + `--riotclient-app-port` 仅用于 Riot Client API；`--remoting-auth-token` + `--app-port` 仅用于 League LCU。禁止跨端口、跨 Token 或用 Riot Client Token 验证 `/lol-summoner`。
+- [x] 国服客户端日志解析支持 UTF-16 LE/BE（含 BOM 与无 BOM 检测）、NUL 清理、最新日志优先和日志内最新凭据优先；扫描 LeagueClientUx 嵌套日志目录，并过滤无关 TFT 日志，避免无关新日志挤占候选。
+- [x] Windows 进程辅助发现覆盖 `LeagueClientUx.exe`、`RiotClientServices.exe` 和 `TFTTencentClient.exe`；日志/lockfile 仍优先，进程命令行仅作为后备来源。
+- [x] TFT SGP 历史请求改用 LCU `/lol-league-session/v1/league-session-token` 返回的短期 League Session Token；League Edge URL 优先从 `/lol-client-config/v3/client-config/lol.client_settings.league_edge.url` 动态读取，旧 namespace 配置仅作为兼容回退。
+- [x] 第一页和第二页 SGP 分页请求共用本次新获取的 League Session Token；Token 只在内存中使用，不写入诊断报告或日志。
+- [x] 新增日志编码/会话优先级、Riot/League 凭据隔离和 SGP 字符串响应解析测试。
+- [ ] 尚未在用户的国服独立 TFT 客户端上完成真实连接验收；需运行诊断并确认账号、双排段位、队列目录、League Session Token、League Edge 路由及 SGP 历史各阶段的真实 HTTP 状态。
