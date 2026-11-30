@@ -548,7 +548,7 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 
 1. 用户自行启动并登录腾讯国服 LOL 客户端，停留在客户端大厅。
 2. 打开 My-LiveHub 的 TFT 诊断页面，点击“开始检测”。
-3. 程序本机读取 `LeagueClientUx.exe` 命令行中的 `--app-port` 与 `--remoting-auth-token`；不依赖空的 Lockfile，也不读取 Riot Client Data 下其他客户端的 lockfile。
+3. 程序优先从国服 `LeagueClientUx.log` 的 `Cef CommandLine` 行提取 `--app-port` 与 `--remoting-auth-token`，逐个通过 LCU 当前账号接口验证；再尝试 LeagueClient 自身的 lockfile，最后才用 WMI 读取 `LeagueClientUx.exe` 命令行（国服 ACE 可能阻止 WMI）。不读取 Riot Client Data 下其他客户端的 lockfile。
 4. 通过本机 LCU 获取当前召唤师 PUUID、TFT 排位数据、LCU TFT 历史；再读取 Entitlements Token 与客户端路由配置，尝试查询 SGP TFT 历史。
 5. 页面显示每项接口的成功/失败状态、HTTP 状态码、记录数量、分页结果与字段结构。
 6. 用户主动点击“导出脱敏报告”，保存 JSON 并上传到仓库 `docs` 供分析。
@@ -559,7 +559,7 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 - PUUID 仅在本机内存中用于接口请求及匹配；报告中用本次运行生成的短随机别名替代。
 - SGP 响应只保留验证所需字段：队列类型、名次、时间戳、对局时长、版本、字段路径、分页元数据；剔除参与者身份、棋子装备、羁绊等与本阶段无关的数据。
 - 原始响应只在内存处理，不落盘；导出前执行字段白名单映射，不以简单字符串替换作为唯一脱敏措施。
-- TLS 证书处理只允许对本机 LCU 自签名证书采用专用客户端配置；SGP 公网请求必须正常验证 TLS 证书。
+- TLS 证书处理只允许对本机 LCU 自签名证书采用专用客户端配置；SGP 公网请求必须正常验证 TLS 证书，并限制目标域名为腾讯/拳头官方域（`*.qq.com`、`*.riotgames.com`、`*.leagueoflegends.com`），避免把 Bearer Token 发送到任意主机。
 - 报告导出必须由用户显式触发；不得自动上传或写入仓库。
 - 诊断工具不保存 Token、不缓存可重放会话，也不持续轮询；一次点击执行一次有界请求。
 
@@ -585,3 +585,14 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 - 首轮只验证当前账号、TFT 排位、LCU 历史与 SGP 历史，不实现正式战绩条、批次统计、海克斯 OCR。
 - 验收必须包含 Go 测试/编译、前端类型检查/构建、脱敏单元测试；本机国服接口验证由用户登录客户端后执行。
 - 如果当前开发环境无法执行 Windows 专属验证，必须明确标注未验证，不得宣称诊断工具已可供用户测试。
+
+
+### 13.5 已实现的诊断范围
+
+- Windows 本机凭据发现：最近的 LeagueClientUx 日志 → LeagueClient lockfile → WMI 进程命令行兜底；每个候选凭据都先调用当前账号接口验证。
+- LCU 只读请求：当前账号、TFT 排位、TFT 历史、Entitlements Token、客户端路由配置。
+- SGP：从客户端设置动态选择 account-verification / league-edge 路由，查询 TFT SUMMARY 最近 20 场；首批正好 20 场时再请求第二页验证分页。
+- 脱敏样本：对局 ID 使用本次随机盐哈希；仅保留名次、开始时间、时长、队列、版本、赛季；PUUID 只在本机内存用于参与者匹配。
+- 双源对照：以脱敏对局引用对齐最近样本，统计重合、来源独有、名次差异和时间差异；未匹配记录不猜测关联。
+- SGP Bearer Token 不发送到非官方域名；SGP HTTP 客户端禁用环境代理并保持 TLS 证书校验。
+- 导出由页面按钮触发，报告以 JSON 下载；诊断不写入配置、缓存、日志或数据库。
