@@ -588,10 +588,3 @@ func extractTFTGameID(raw any) string {
 	object,ok:=game.(map[string]any);if !ok{return ""}
 	return firstTFTString(object,"gameId","game_id","matchId","match_id")
 }
-
-// Keep this import used in builds where the platform-specific process helper
-// is replaced by a no-op implementation.
-var _ = runtime.GOOS
-var _ = os.ErrNotExist
-var _ = exec.ErrNotFound
-var _ = filepath.Separator
