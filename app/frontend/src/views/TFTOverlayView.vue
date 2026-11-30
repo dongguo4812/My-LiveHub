@@ -38,7 +38,7 @@ const rankIcon = computed(() => {
   return '/api/tft/rank-icon?tier=' + encodeURIComponent(rank.value.tier.toLowerCase())
 })
 const rankCaption = computed(() => mode.value === 'normal' ? '单人排位段位参考' : '当前段位')
-const averagePlace = computed(() => history.value?.batch?.current_batch_count ? history.value.batch.average_placement.toFixed(2) : '--')
+const averagePlace = computed(() => history.value?.batch?.current_batch_count ? history.value.batch.average_placement.toFixed(1) : '--')
 const matches = computed(() => history.value?.batch?.recent_matches ?? [])
 const placementClass = (placement: number) => placement >= 1 && placement <= 6 ? 'placement-' + placement : 'placement-last'
 
@@ -138,7 +138,7 @@ html, body, #app {
 .rank-copy strong { color: #fff; font-size: 22px; line-height: 1.2; white-space: nowrap; }
 .rank-lp { color: #facc15; font-size: 15px; font-weight: 700; }
 .rank-caption { color: #94a3b8; font-size: 12px; }
- .average-panel { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; min-width: 120px; padding: 0; }
+ .average-panel { display: flex; flex-direction: column; align-items: center; justify-content: center; justify-self: center; gap: 2px; min-width: 120px; padding: 0; text-align: center; }
 .metric-label { color: #94a3b8; font-size: 13px; white-space: nowrap; }
 .average-panel strong { color: #f8fafc; font-size: 38px; line-height: 1.05; font-variant-numeric: tabular-nums; }
 
@@ -158,7 +158,7 @@ html, body, #app {
 @media (max-width: 820px) {
   .tft-bar { width: 100%; gap: 12px; }
   .top-panel { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 14px; }
-  .average-panel { align-items: flex-end; }
+  .average-panel { align-items: center; justify-self: center; }
   .mode-badge { top: 6px; right: 8px; }
   .placement-list { flex-wrap: wrap; }
 }
