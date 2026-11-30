@@ -18,7 +18,7 @@ func TestClassifyTFTRankStatus(t *testing.T) {
  }
  for _, test := range tests {
   t.Run(test.name, func(t *testing.T) {
-   got := classifyTFTRankStatus(TFTDiagnosticQueue{Tier: test.tier})
+   got := classifyTFTRankStatus(TFTRankedQueue{Tier: test.tier})
    if got != test.want { t.Fatalf("classifyTFTRankStatus(%q) = %q, want %q", test.tier, got, test.want) }
   })
  }
@@ -26,8 +26,8 @@ func TestClassifyTFTRankStatus(t *testing.T) {
 
 func TestTFTRankStatusPersistsPerMode(t *testing.T) {
  service := NewTFTHistoryService(nil, t.TempDir())
- ranked := tftStoredHistory{Version:1, Mode:"solo", RankStatus:TFTRankStatusRanked, Ranked:TFTDiagnosticQueue{QueueType:"RANKED_TFT", Tier:"GOLD"}}
- unranked := tftStoredHistory{Version:1, Mode:"double_up", RankStatus:TFTRankStatusUnranked, Ranked:TFTDiagnosticQueue{QueueType:"RANKED_TFT_DOUBLE_UP", Tier:"NONE"}}
+ ranked := tftStoredHistory{Version:1, Mode:"solo", RankStatus:TFTRankStatusRanked, Ranked:TFTRankedQueue{QueueType:"RANKED_TFT", Tier:"GOLD"}}
+ unranked := tftStoredHistory{Version:1, Mode:"double_up", RankStatus:TFTRankStatusUnranked, Ranked:TFTRankedQueue{QueueType:"RANKED_TFT_DOUBLE_UP", Tier:"NONE"}}
  if err := service.save("same-account", ranked); err != nil { t.Fatal(err) }
  if err := service.save("same-account", unranked); err != nil { t.Fatal(err) }
  solo, err := service.Snapshot("same-account", "solo")
