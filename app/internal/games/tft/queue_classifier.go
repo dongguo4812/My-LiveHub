@@ -19,6 +19,22 @@ const (
 	TFTQueueModeDoubleUp = "double_up"
 )
 
+// classifyTFTQueueID uses the stable queue IDs carried by each LCU match record.
+// This avoids dropping valid history when the client's queue-metadata endpoint
+// is unavailable or returns a localized/incomplete response.
+func classifyTFTQueueID(queueID string) string {
+	switch strings.TrimSpace(queueID) {
+	case "1090":
+		return TFTQueueModeNormal
+	case "1100":
+		return TFTQueueModeSolo
+	case "1150", "1160":
+		return TFTQueueModeDoubleUp
+	default:
+		return TFTQueueModeUnknown
+	}
+}
+
 // classifyTFTQueueMetadata identifies the historical game mode. QueueAvailability
 // describes whether a queue can be entered now; it must not exclude completed
 // games from a queue that has since been disabled or rotated out.
