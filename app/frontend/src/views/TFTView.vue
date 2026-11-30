@@ -21,7 +21,7 @@ type TFTHistory = { mode: string; rank_status: string; source: string; updated_a
 
 const health = ref<TFTHealth | null>(null)
 type TFTAugmentIndexResult = { set_number: number; set_names: string[]; augment_count: number; downloaded_icons: number; missing_icons: number; updated_at: string }
-type TFTAugmentIndex = { set_number: number; set_names: string[]; augment_count: number; missing_asset_count: number; updated_at: string; augments: Array<{ api_name: string; name: string; icon?: string }> }
+type TFTAugmentIndex = { set_number: number; set_names?: string[]; augment_count: number; missing_asset_count: number; updated_at: string; augments: Array<{ api_name: string; name: string; icon?: string }> }
 const augmentIndex = ref<TFTAugmentIndex | null>(null)
 const augmentBusy = ref(false)
 const augmentResetBusy = ref(false)
