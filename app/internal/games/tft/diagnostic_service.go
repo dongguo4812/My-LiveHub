@@ -686,29 +686,36 @@ func validateTFTRankedQueueDiagnostics(queues []TFTDiagnosticQueue) (string, str
 	for _, queue := range queues {
 		byType[queue.QueueType] = queue
 	}
+	issues := make([]string, 0, 2)
+
 	standard, standardExists := byType["RANKED_TFT"]
 	if !standardExists {
-		return "warning", "排位接口未返回 RANKED_TFT；不能确认标准单人排位的段位数据"
-	}
-	if standard.Tier == "" || !containsString(standard.Fields, "tier") ||
+		issues = append(issues, "排位接口未返回 RANKED_TFT；不能确认标准单人排位的段位数据")
+	} else if standard.Tier == "" || !containsString(standard.Fields, "tier") ||
 		!containsString(standard.Fields, "leaguePoints") {
-		return "warning", "RANKED_TFT 的 tier 或 leaguePoints 字段不完整；不能宣称标准单人排位段位已验证"
+		issues = append(issues, "RANKED_TFT 的 tier 或 leaguePoints 字段不完整；不能宣称标准单人排位段位已验证")
 	}
 
 	doubleUp, doubleUpExists := byType["RANKED_TFT_DOUBLE_UP"]
 	if !doubleUpExists {
-		return "warning", "标准单人排位段位已验证；排位接口未返回 RANKED_TFT_DOUBLE_UP，因此双人作战暂未验证"
-	}
-	if doubleUp.Tier != "" && containsString(doubleUp.Fields, "tier") &&
+		issues = append(issues, "排位接口未返回 RANKED_TFT_DOUBLE_UP；双人作战暂未验证")
+	} else if doubleUp.Tier != "" || containsString(doubleUp.Fields, "tier") ||
 		containsString(doubleUp.Fields, "leaguePoints") {
-		return "success", "标准单人排位与双人作战排位均已返回有效 tier/leaguePoints 字段"
+		if doubleUp.Tier == "" || !containsString(doubleUp.Fields, "tier") ||
+			!containsString(doubleUp.Fields, "leaguePoints") {
+			issues = append(issues, "RANKED_TFT_DOUBLE_UP 的 tier 或 leaguePoints 字段不完整")
+		}
 	}
-	// The ranked-stats endpoint may include an empty DOUBLE_UP placeholder
-	// (for example division=NA with no tier/leaguePoints) when this account
-	// has no Double Up ranked data. This does not invalidate verified solo data.
-	return "success", "标准单人排位已返回有效 tier/leaguePoints 字段；双人作战当前没有可验证的段位样本，单独标记为未验证，不判定为接口故障"
+	if len(issues) > 0 {
+		return "warning", strings.Join(issues, "；")
+	}
+	if doubleUp.Tier == "" {
+		// An empty DOUBLE_UP placeholder (for example division=NA and no
+		// tier/leaguePoints) means this account has no sample to validate.
+		return "success", "标准单人排位已返回有效 tier/leaguePoints 字段；双人作战当前没有可验证的段位样本，单独标记为未验证，不判定为接口故障"
+	}
+	return "success", "标准单人排位与双人作战排位均已返回有效 tier/leaguePoints 字段"
 }
-
 func tftSafeDiagnosticLabel(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) > 32 { value = value[:32] }
