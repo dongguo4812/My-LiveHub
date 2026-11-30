@@ -186,19 +186,45 @@ func TestTFTPaginationStageWarnsWhenSecondPageFailed(t *testing.T) {
 	if status != "warning" { t.Fatalf("failed second page should warn, got %q", status) }
 }
 
-func TestInspectTFTQueueMetadataDeduplicatesQueueIDs(t *testing.T) {
+func TestInspectTFTQueueMetadataReadsCatalogWithoutHistoryMatches(t *testing.T) {
+	catalog := []byte("[{\"id\":1090,\"name\":\"云顶之弈（自然之力 匹配 BETA测试）\",\"description\":\"自然之力 匹配(BETA)\",\"queueType\":\"NORMAL_TFT\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"},{\"id\":1100,\"name\":\"自然之力排位\",\"description\":\"自然之力排位\",\"queueType\":\"RANKED_TFT\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"},{\"id\":1160,\"name\":\"双人作战\",\"description\":\"双人作战\",\"queueType\":\"RANKED_TFT_DOUBLE_UP\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"},{\"id\":9999,\"name\":\"恭喜发财\",\"description\":\"特殊玩法\",\"queueType\":\"NORMAL_TFT\",\"gameMode\":\"TFT\"}]")
+	request := func(path string) (tftHTTPResult, error) {
+		if path != "/lol-game-queues/v1/queues" {
+			t.Fatalf("unexpected request path: %s", path)
+		}
+		return tftHTTPResult{Status: 200, Body: catalog}, nil
+	}
+	items := inspectTFTQueueMetadata(request)
+	if len(items) != 3 {
+		t.Fatalf("catalog should return only the three exact supported queues, got %#v", items)
+	}
+	modes := map[string]string{}
+	for _, item := range items {
+		modes[item.QueueID] = item.Mode
+	}
+	if modes["1090"] != TFTQueueModeSolo || modes["1100"] != TFTQueueModeSolo || modes["1160"] != TFTQueueModeDoubleUp {
+		t.Fatalf("unexpected supported queue classification: %#v", modes)
+	}
+}
+
+func TestInspectTFTQueueMetadataFallsBackToHistoryQueueIDs(t *testing.T) {
 	calls := 0
 	request := func(path string) (tftHTTPResult, error) {
 		calls++
-		if path != "/lol-game-queues/v1/queues/1100" { t.Fatalf("unexpected queue path: %s", path) }
-		return tftHTTPResult{Status:200, Body:[]byte(`{"name":"Ranked TFT","queueType":"RANKED_TFT","gameMode":"TFT"}`)}, nil
+		if path == "/lol-game-queues/v1/queues" {
+			return tftHTTPResult{Status: 200, Body: []byte("[]")}, nil
+		}
+		if path != "/lol-game-queues/v1/queues/1100" {
+			t.Fatalf("unexpected queue path: %s", path)
+		}
+		return tftHTTPResult{Status: 200, Body: []byte("{\"name\":\"Ranked TFT\",\"queueType\":\"RANKED_TFT\",\"gameMode\":\"TFT\"}")}, nil
 	}
 	items := inspectTFTQueueMetadata(request,
-		TFTDiagnosticHistory{Matches:[]TFTDiagnosticMatch{{QueueID:"1100"},{QueueID:"1100"}}},
-		TFTDiagnosticHistory{NextPageMatches:[]TFTDiagnosticMatch{{QueueID:"1100"}}},
+		TFTDiagnosticHistory{Matches: []TFTDiagnosticMatch{{QueueID: "1100"}, {QueueID: "1100"}}},
+		TFTDiagnosticHistory{NextPageMatches: []TFTDiagnosticMatch{{QueueID: "1100"}}},
 	)
-	if calls != 1 || len(items) != 1 || items[0].Status != "available" || items[0].QueueType != "RANKED_TFT" {
-		t.Fatalf("queue metadata should be fetched once and parsed: calls=%d items=%#v", calls, items)
+	if calls != 2 || len(items) != 1 || items[0].Status != "available" || items[0].QueueType != "RANKED_TFT" {
+		t.Fatalf("history fallback should deduplicate and parse metadata: calls=%d items=%#v", calls, items)
 	}
 }
 

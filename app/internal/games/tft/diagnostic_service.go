@@ -320,45 +320,109 @@ func tftPaginationStage(history TFTDiagnosticHistory) (string, string) {
 }
 
 func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histories ...TFTDiagnosticHistory) []TFTDiagnosticQueueMetadata {
+	resultsByID := make(map[string]TFTDiagnosticQueueMetadata)
+	targetNames := map[string]bool{
+		"云顶之弈（自然之力 匹配 BETA测试）": true,
+		"自然之力匹配（BETA）": true,
+		"自然之力排位": true,
+		"双人作战": true,
+	}
+
+	// Read the complete queue catalog first. This finds supported queues even
+	// when the player has not recently played one of them.
+	catalog, catalogErr := request("/lol-game-queues/v1/queues")
+	if catalogErr == nil {
+		decoded, decodeErr := decodeTFTJSON(catalog.Body)
+		if queues, ok := decoded.([]any); decodeErr == nil && ok {
+			for _, raw := range queues {
+				object, ok := raw.(map[string]any)
+				if !ok {
+					continue
+				}
+				item := tftQueueMetadataFromObject(object, "")
+				if item.GameMode != "TFT" || !targetNames[item.Name] {
+					continue
+				}
+				if id := tftInt(object, "id"); id > 0 {
+					item.QueueID = strconv.Itoa(id)
+				} else if id := tftInt(object, "queueId"); id > 0 {
+					item.QueueID = strconv.Itoa(id)
+				}
+				if item.QueueID != "" {
+					resultsByID[item.QueueID] = item
+				}
+			}
+		}
+	}
+
 	ids := make(map[string]struct{})
 	for _, history := range histories {
-		for _, match := range append(append([]TFTDiagnosticMatch{}, history.Matches...), history.NextPageMatches...) {
-			if match.QueueID != "" { ids[match.QueueID] = struct{}{} }
+		matches := append(append([]TFTDiagnosticMatch{}, history.Matches...), history.NextPageMatches...)
+		for _, match := range matches {
+			if match.QueueID != "" {
+				ids[match.QueueID] = struct{}{}
+			}
 		}
 	}
 	ordered := make([]string, 0, len(ids))
-	for id := range ids { ordered = append(ordered, id) }
+	for id := range ids {
+		ordered = append(ordered, id)
+	}
 	sort.Strings(ordered)
-	if len(ordered) > tftDiagnosticMatchLimit { ordered = ordered[:tftDiagnosticMatchLimit] }
-	results := make([]TFTDiagnosticQueueMetadata, 0, len(ordered))
+	if len(ordered) > tftDiagnosticMatchLimit {
+		ordered = ordered[:tftDiagnosticMatchLimit]
+	}
 	for _, id := range ordered {
-		item := TFTDiagnosticQueueMetadata{QueueID:id, Status:"failed"}
+		if _, exists := resultsByID[id]; exists {
+			continue
+		}
+		item := TFTDiagnosticQueueMetadata{QueueID: id, Status: "failed"}
 		response, err := request("/lol-game-queues/v1/queues/" + url.PathEscape(id))
 		if err != nil {
 			item.HTTPStatus = tftHTTPStatus(err)
-			results = append(results, item)
+			resultsByID[id] = item
 			continue
 		}
-		item.HTTPStatus = response.Status
-		decoded, decodeErr := decodeTFTJSON(response.Body)
-		object, ok := decoded.(map[string]any)
-		if decodeErr != nil || !ok {
-			results = append(results, item)
-			continue
-		}
-		item.Name = firstTFTString(object, "name", "queueName")
-		item.Description = firstTFTString(object, "description")
-		item.QueueType = firstTFTString(object, "queueType", "queue_type")
-		item.GameMode = firstTFTString(object, "gameMode", "game_mode")
-		item.QueueAvailability = firstTFTString(object, "queueAvailability", "queue_availability")
-		for _, key := range []string{"name", "description", "queueType", "gameMode", "queueAvailability"} {
-			if _, exists := object[key]; exists { item.Fields = append(item.Fields, key) }
-		}
-		item.Status = "available"
-		item.Mode = classifyTFTQueueMetadata(item)
-		results = append(results, item)
+		item = tftQueueMetadataFromResponse(id, response)
+		resultsByID[id] = item
+	}
+
+	ordered = ordered[:0]
+	for id := range resultsByID {
+		ordered = append(ordered, id)
+	}
+	sort.Strings(ordered)
+	results := make([]TFTDiagnosticQueueMetadata, 0, len(ordered))
+	for _, id := range ordered {
+		results = append(results, resultsByID[id])
 	}
 	return results
+}
+
+func tftQueueMetadataFromResponse(id string, response tftHTTPResult) TFTDiagnosticQueueMetadata {
+	item := TFTDiagnosticQueueMetadata{QueueID: id, Status: "failed", HTTPStatus: response.Status}
+	decoded, decodeErr := decodeTFTJSON(response.Body)
+	object, ok := decoded.(map[string]any)
+	if decodeErr != nil || !ok {
+		return item
+	}
+	return tftQueueMetadataFromObject(object, id)
+}
+
+func tftQueueMetadataFromObject(object map[string]any, id string) TFTDiagnosticQueueMetadata {
+	item := TFTDiagnosticQueueMetadata{QueueID: id, Status: "available"}
+	item.Name = firstTFTString(object, "name", "queueName")
+	item.Description = firstTFTString(object, "description")
+	item.QueueType = firstTFTString(object, "queueType", "queue_type")
+	item.GameMode = firstTFTString(object, "gameMode", "game_mode")
+	item.QueueAvailability = firstTFTString(object, "queueAvailability", "queue_availability")
+	for _, key := range []string{"name", "description", "queueType", "gameMode", "queueAvailability"} {
+		if _, exists := object[key]; exists {
+			item.Fields = append(item.Fields, key)
+		}
+	}
+	item.Mode = classifyTFTQueueMetadata(item)
+	return item
 }
 
 func finalizeTFTReport(report *TFTDiagnosticReport) *TFTDiagnosticReport {
