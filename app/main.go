@@ -280,10 +280,16 @@ func main() {
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
-	// LCU and OCR are application-scoped shared services. Their manager starts
-	// them on the first Hex/TFT acquire and stops them only after both release.
+	// LCU and OCR are application-scoped shared services. Exactly one game module
+	// may own them at a time; the final release stops both services.
 	lcuService := lcu.NewService(filepath.Join(paths.LocalDir, "lol_hex_display.json"))
-	ocrService, err := ocr.NewService(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
+	ocrRuntimeRoot := filepath.Join(applicationRoot, "modules", "ocr")
+	if environment == config.EnvironmentDevelopment {
+		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
+			ocrRuntimeRoot = filepath.Join(workingDir, "internal", "games", "ocr", "runtime")
+		}
+	}
+	ocrService, err := ocr.NewService(ocrRuntimeRoot)
 	if err != nil {
 		log.Fatalf("initialize shared OCR service: %v", err)
 	}
