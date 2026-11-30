@@ -8,14 +8,7 @@ import (
  "os"
  "path/filepath"
  "testing"
- "github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
 )
-
-func TestShouldFallbackTFTToLCUWhenSGPReturnsNoMatches(t *testing.T) {
- if !shouldFallbackTFTToLCU(nil,nil) { t.Fatal("empty successful SGP response must try the LCU PUUID history endpoint") }
- if !shouldFallbackTFTToLCU(nil,errors.New("SGP unavailable")) { t.Fatal("SGP error must try LCU fallback") }
- if shouldFallbackTFTToLCU([]TFTMatchRecord{{MatchID:"sgp-match"}},nil) { t.Fatal("non-empty SGP history should remain the primary source") }
-}
 
 func TestParseTFTMatchRecordsUsesPUUIDAndValidPlacement(t *testing.T) {
  const puuid="current-account"
@@ -35,7 +28,7 @@ func TestParseTFTMatchRecordsUsesPUUIDAndValidPlacement(t *testing.T) {
 func TestTFTHistoryStorageSeparatesPUUIDAndMode(t *testing.T) {
  root:=t.TempDir()
  service:=NewTFTHistoryService(nil,root)
- first:=tftStoredHistory{Version:1,Mode:"solo",Source:"sgp",Matches:[]TFTMatchRecord{{MatchID:"solo-match",Placement:1}}}
+ first:=tftStoredHistory{Version:1,Mode:"solo",Source:"lcu",Matches:[]TFTMatchRecord{{MatchID:"solo-match",Placement:1}}}
  normal:=tftStoredHistory{Version:1,Mode:"normal",Source:"sgp",Matches:[]TFTMatchRecord{{MatchID:"normal-match",Placement:3}}}
  second:=tftStoredHistory{Version:1,Mode:"double_up",Source:"lcu",Matches:[]TFTMatchRecord{{MatchID:"double-match",Placement:2}}}
  if err:=service.save("account-a",first);err!=nil{t.Fatal(err)}
@@ -81,47 +74,6 @@ func TestFilterTFTMatchesSkipsUnknownQueueWithoutDroppingConfirmedMatches(t *tes
 		})
 	if err != nil { t.Fatalf("unknown queue must not fail the refresh: %v", err) }
 	if len(filtered) != 1 || filtered[0].MatchID != "confirmed" { t.Fatalf("only confirmed match should remain: %#v", filtered) }
-}
-
-func TestResolveTFTSGPConnectionUsesLeagueSessionAndLeagueEdge(t *testing.T) {
- calls:=[]string{}
- get:=func(_ context.Context,path string)(lcu.HTTPResult,error){
-  calls=append(calls,path)
-  switch path {
-  case "/lol-league-session/v1/league-session-token":
-   return lcu.HTTPResult{Status:200,Body:[]byte(`"league-session-token"`)},nil
-  case "/lol-client-config/v3/client-config/lol.client_settings.league_edge.url":
-   return lcu.HTTPResult{Status:200,Body:[]byte(`"https://sgp.example.qq.com"`)},nil
-  default:
-   t.Fatalf("unexpected legacy SGP request: %s",path)
-   return lcu.HTTPResult{},errors.New("unexpected request")
-  }
- }
- token,base,err:=resolveTFTSGPConnection(context.Background(),get)
- if err!=nil{t.Fatal(err)}
- if token!="league-session-token"||base!="https://sgp.example.qq.com"{t.Fatalf("unexpected SGP connection: token=%q base=%q",token,base)}
- if len(calls)!=2||calls[0]!="/lol-league-session/v1/league-session-token"||calls[1]!="/lol-client-config/v3/client-config/lol.client_settings.league_edge.url"{t.Fatalf("unexpected endpoint order: %#v",calls)}
-}
-func TestResolveTFTSGPConnectionFallsBackToLegacyRouteOnly(t *testing.T) {
- calls:=[]string{}
- get:=func(_ context.Context,path string)(lcu.HTTPResult,error){
-  calls=append(calls,path)
-  switch path {
-  case "/lol-league-session/v1/league-session-token":
-   return lcu.HTTPResult{Status:200,Body:[]byte(`"league-session-token"`)},nil
-  case "/lol-client-config/v3/client-config/lol.client_settings.league_edge.url":
-   return lcu.HTTPResult{Status:404},errors.New("not found")
-  case "/client-config/v2/namespace/lol.client_settings":
-   return lcu.HTTPResult{Status:200,Body:[]byte(`{"lol":{"client_settings":{"league_edge":{"url":"https://legacy-edge.example.qq.com"}}}}`)},nil
-  default:
-   t.Fatalf("unexpected SGP request: %s",path)
-   return lcu.HTTPResult{},errors.New("unexpected request")
-  }
- }
- token,base,err:=resolveTFTSGPConnection(context.Background(),get)
- if err!=nil{t.Fatal(err)}
- if token!="league-session-token"||base!="https://legacy-edge.example.qq.com"{t.Fatalf("unexpected fallback: token=%q base=%q",token,base)}
- if len(calls)!=3{t.Fatalf("expected only route fallback after new token endpoint: %#v",calls)}
 }
 
 func TestLimitTFTHistoryKeepsNewest100AndDeduplicates(t *testing.T) {
