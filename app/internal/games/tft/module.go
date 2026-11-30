@@ -87,8 +87,9 @@ func (s *TFTService) recognizeImage(ctx context.Context, imagePath string) (ocr.
 
 func (s *TFTService) GetHistorySnapshot(mode string) (TFTHistorySnapshot, error) {
 	if s == nil || s.historyService == nil || s.lcuService == nil { return TFTHistorySnapshot{}, errors.New("TFT 历史服务不可用") }
+	if !s.lcuService.Snapshot().Available { return TFTHistorySnapshot{Mode:mode,RankStatus:TFTRankStatusClientUnavailable,Matches:[]TFTMatchRecord{},Warning:"尚未连接游戏客户端"}, nil }
 	puuid, err := s.currentPUUID()
-	if err != nil { return TFTHistorySnapshot{}, err }
+	if err != nil { return TFTHistorySnapshot{Mode:mode,RankStatus:TFTRankStatusClientUnavailable,Matches:[]TFTMatchRecord{},Warning:"尚未连接或登录游戏客户端"}, nil }
 	snapshot, err := s.historyService.Snapshot(puuid, mode)
 	if err != nil { return TFTHistorySnapshot{}, err }
 	return s.decorateHistorySnapshot(puuid, snapshot), nil
@@ -142,7 +143,8 @@ func (s *TFTService) UpdateSettings(mode string, maxGames, batchGapMin int) (con
 }
 
 func (s *TFTService) RefreshHistory(mode string) (TFTHistorySnapshot, error) {
-	if s == nil || s.historyService == nil { return TFTHistorySnapshot{}, errors.New("TFT 历史服务不可用") }
+	if s == nil || s.historyService == nil || s.lcuService == nil { return TFTHistorySnapshot{}, errors.New("TFT 历史服务不可用") }
+	if !s.lcuService.Snapshot().Available { return TFTHistorySnapshot{Mode:mode,RankStatus:TFTRankStatusClientUnavailable,Matches:[]TFTMatchRecord{},Warning:"尚未连接游戏客户端"}, nil }
 	ctx, running := s.runtimeContext()
 	if !running { return TFTHistorySnapshot{}, errors.New("请先启动 TFT 模块") }
 	requestCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
