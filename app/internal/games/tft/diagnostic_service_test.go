@@ -24,6 +24,24 @@ func TestExtractTFTCredentialsRejectsRiotClientTokenOnly(t *testing.T) {
 	}
 }
 
+func TestValidateTFTRankedQueueDiagnostics(t *testing.T) {
+	complete := []TFTDiagnosticQueue{
+		{QueueType: "RANKED_TFT", Tier: "GOLD", Fields: []string{"tier", "leaguePoints"}},
+		{QueueType: "RANKED_TFT_DOUBLE_UP", Tier: "SILVER", Fields: []string{"tier", "leaguePoints"}},
+	}
+	if status, _ := validateTFTRankedQueueDiagnostics(complete); status != "success" {
+		t.Fatalf("complete queues status = %q, want success", status)
+	}
+	if status, message := validateTFTRankedQueueDiagnostics(complete[:1]); status != "warning" || !strings.Contains(message, "RANKED_TFT_DOUBLE_UP") {
+		t.Fatalf("missing double-up queue = (%q, %q), want warning mentioning double-up", status, message)
+	}
+	incomplete := append([]TFTDiagnosticQueue(nil), complete...)
+	incomplete[1].Fields = []string{"tier"}
+	if status, message := validateTFTRankedQueueDiagnostics(incomplete); status != "warning" || !strings.Contains(message, "RANKED_TFT_DOUBLE_UP") {
+		t.Fatalf("incomplete double-up fields = (%q, %q), want warning", status, message)
+	}
+}
+
 func TestParseTFTRankedQueuesSupportsQueueMapAndQueues(t *testing.T) {
 	value := map[string]any{
 		"queueMap": map[string]any{
