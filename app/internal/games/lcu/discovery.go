@@ -33,7 +33,7 @@ func extractRiotClientCredentials(commandLine string) (RiotClientCredentials, bo
 
 func cleanClientLog(raw []byte) string {
 	if len(raw) >= 2 {
-		order := binary.LittleEndian
+		var order binary.ByteOrder = binary.LittleEndian
 		start := 0
 		if raw[0] == 0xFF && raw[1] == 0xFE {
 			start = 2
