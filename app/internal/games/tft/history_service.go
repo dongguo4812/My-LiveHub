@@ -113,15 +113,31 @@ func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistoryS
  return TFTHistorySnapshot{Mode:mode,RankStatus:rankStatus,Source:source,UpdatedAt:now,Ranked:ranked,Matches:matches,Warning:warning},nil
 }
 
+
+func resolveTFTSGPConnection(ctx context.Context, get func(context.Context,string)(lcu.HTTPResult,error)) (string,string,error) {
+ sessionResult,err:=get(ctx,"/lol-league-session/v1/league-session-token")
+ if err!=nil{return "","",fmt.Errorf("获取 League Session Token 失败: %w",err)}
+ token:=tftDecodeString(sessionResult.Body)
+ if token==""{return "","",errors.New("LCU League Session Token 响应无效")}
+ edgeResult,edgeErr:=get(ctx,"/lol-client-config/v3/client-config/lol.client_settings.league_edge.url")
+ base:=""
+ if edgeErr==nil{base=tftDecodeString(edgeResult.Body)}
+ if !validTFTSGPBase(base) {
+  settingsResult,settingsErr:=get(ctx,"/client-config/v2/namespace/lol.client_settings")
+  if settingsErr!=nil{return "","",fmt.Errorf("读取 League Edge 路由配置失败: %w",settingsErr)}
+  settings,decodeErr:=decodeTFTJSON(settingsResult.Body)
+  if decodeErr!=nil{return "","",errors.New("League Edge 路由配置 JSON 无效")}
+  base=tftString(settings,"lol.client_settings.league_edge.url")
+  if base==""{base=tftFindNestedString(settings,"league_edge","url")}
+  if base==""{base=tftString(settings,"lol.client_settings.account_verification_edge.url")}
+  if base==""{base=tftFindNestedString(settings,"account_verification_edge","url")}
+ }
+ if !validTFTSGPBase(base){return "","",errors.New("未找到有效 HTTPS League Edge SGP 路由")}
+ return token,base,nil
+}
+
 func (s *TFTHistoryService) fetchSGP(ctx context.Context,puuid string)([]TFTMatchRecord,string,error) {
- tr,err:=s.lcu.Get(ctx,"/entitlements/v1/token");if err!=nil{return nil,"",err}
- tokenJSON,err:=decodeTFTJSON(tr.Body);if err!=nil{return nil,"",errors.New("SGP 令牌响应无效")}
- token:=tftString(tokenJSON,"accessToken");if token==""{return nil,"",errors.New("SGP 令牌缺失")}
- sr,err:=s.lcu.Get(ctx,"/client-config/v2/namespace/lol.client_settings");if err!=nil{return nil,"",err}
- settings,err:=decodeTFTJSON(sr.Body);if err!=nil{return nil,"",errors.New("SGP 路由配置无效")}
- base:=tftString(settings,"lol.client_settings.account_verification_edge.url");if base==""{base=tftString(settings,"lol.client_settings.league_edge.url")}
- if base==""{base=tftFindNestedString(settings,"league_edge","url")};if base==""{base=tftFindNestedString(settings,"account_verification_edge","url")}
- if !validTFTSGPBase(base){return nil,"",errors.New("未找到有效 SGP HTTPS 路由")}
+ token,base,err:=resolveTFTSGPConnection(ctx,s.lcu.Get);if err!=nil{return nil,"",err}
  client:=&http.Client{Transport:&http.Transport{Proxy:nil},Timeout:10*time.Second};defer client.CloseIdleConnections()
  all:=[]TFTMatchRecord{};seen:=map[string]bool{}
  for page:=0;page<tftSGPMaxPages;page++ {

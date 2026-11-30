@@ -307,9 +307,9 @@ func TestParseTFTRankedQueuesPreservesRawDivisionEvidence(t *testing.T) {
 
 func TestTFTQueueMetadataStageRequiresAllThreeAvailableCNQueues(t *testing.T) {
 	items := []TFTDiagnosticQueueMetadata{
-		{QueueID: "1090", Status: "available", HTTPStatus: 200, Name: "云顶之弈（自然之力 匹配 BETA测试）", Description: "自然之力 匹配(BETA)", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
-		{QueueID: "1100", Status: "available", HTTPStatus: 200, Name: "自然之力排位", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
-		{QueueID: "1160", Status: "available", HTTPStatus: 200, Name: "双人作战", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeDoubleUp},
+		{QueueID: "1090", Source: "catalog", Status: "available", HTTPStatus: 200, Name: "云顶之弈（自然之力 匹配 BETA测试）", Description: "自然之力 匹配(BETA)", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
+		{QueueID: "1100", Source: "catalog", Status: "available", HTTPStatus: 200, Name: "自然之力排位", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
+		{QueueID: "1160", Source: "catalog", Status: "available", HTTPStatus: 200, Name: "双人作战", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeDoubleUp},
 	}
 	status, _, httpStatus := tftQueueMetadataStage(items, TFTDiagnosticQueueCatalog{Status:"available",HTTPStatus:200})
 	if status != "success" || httpStatus != 200 {
@@ -323,9 +323,9 @@ func TestTFTQueueMetadataStageRequiresAllThreeAvailableCNQueues(t *testing.T) {
 
 func TestTFTQueueMetadataStageRejectsUnavailableOrUnconfirmedEntries(t *testing.T) {
 	items := []TFTDiagnosticQueueMetadata{
-		{QueueID: "1090", Status: "available", HTTPStatus: 200, Name: "自然之力匹配（BETA）", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
-		{QueueID: "1100", Status: "available", HTTPStatus: 200, Name: "自然之力排位", GameMode: "TFT", QueueAvailability: "Unavailable", Mode: TFTQueueModeSolo},
-		{QueueID: "1160", Status: "available", HTTPStatus: 200, Name: "双人作战", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeDoubleUp},
+		{QueueID: "1090", Source: "catalog", Status: "available", HTTPStatus: 200, Name: "自然之力匹配（BETA）", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
+		{QueueID: "1100", Source: "catalog", Status: "available", HTTPStatus: 200, Name: "自然之力排位", GameMode: "TFT", QueueAvailability: "Unavailable", Mode: TFTQueueModeSolo},
+		{QueueID: "1160", Source: "catalog", Status: "available", HTTPStatus: 200, Name: "双人作战", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeDoubleUp},
 	}
 	status, message, _ := tftQueueMetadataStage(items, TFTDiagnosticQueueCatalog{Status:"available",HTTPStatus:200})
 	if status != "warning" || !strings.Contains(message, "自然之力排位") {
@@ -392,4 +392,14 @@ func TestTFTDecodeStringAcceptsLeagueEdgeURL(t *testing.T) {
 	if got != endpoint || !validTFTSGPBase(got) {
 		t.Fatalf("unexpected League Edge URL: %q", got)
 	}
+}
+
+func TestTFTQueueMetadataStageDoesNotTreatHistoryFallbackAsCatalogCoverage(t *testing.T) {
+ items:=[]TFTDiagnosticQueueMetadata{
+  {QueueID:"1090",Source:"catalog",Status:"available",HTTPStatus:200,Name:"云顶之弈（自然之力 匹配 BETA测试）",Description:"自然之力 匹配(BETA)",GameMode:"TFT",QueueAvailability:"Available",Mode:TFTQueueModeSolo},
+  {QueueID:"1100",Source:"history",Status:"available",HTTPStatus:200,Name:"自然之力排位",GameMode:"TFT",QueueAvailability:"Available",Mode:TFTQueueModeSolo},
+  {QueueID:"1160",Source:"history",Status:"available",HTTPStatus:200,Name:"双人作战",GameMode:"TFT",QueueAvailability:"Available",Mode:TFTQueueModeDoubleUp},
+ }
+ status,message,_:=tftQueueMetadataStage(items,TFTDiagnosticQueueCatalog{Status:"available",HTTPStatus:200})
+ if status!="warning"||!strings.Contains(message,"自然之力排位")||!strings.Contains(message,"双人作战"){t.Fatalf("historical queue lookups must not fake complete catalog coverage: (%q,%q)",status,message)}
 }

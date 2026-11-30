@@ -83,6 +83,7 @@ type TFTDiagnosticQueueMetadata struct {
 	QueueType string `json:"queue_type,omitempty"`
 	GameMode string `json:"game_mode,omitempty"`
 	QueueAvailability string `json:"queue_availability,omitempty"`
+	Source string `json:"source,omitempty"`
 	Fields []string `json:"fields,omitempty"`
 }
 
@@ -152,7 +153,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	report := &TFTDiagnosticReport{
 		GeneratedAt: time.Now().Format(time.RFC3339),
 		Overall:     "partial",
-		Stages:      make([]TFTDiagnosticStage, 0, 8),
+		Stages:      make([]TFTDiagnosticStage, 0, 9),
 	}
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
@@ -186,6 +187,17 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		}
 		return tftHTTPResult{Status: result.Status, Body: result.Body}, requestErr
 	}
+
+	// Resolve metadata for the full current catalog and every observed queue ID
+	// only after SGP history is available. Historical lookups are labeled
+	// separately and can never satisfy full-catalog coverage.
+	defer func() {
+		report.QueueMetadata, report.QueueCatalog = inspectTFTQueueMetadata(lcuRequest, report.LCUHistory, report.SGPHistory)
+		status, message, httpStatus := tftQueueMetadataStage(report.QueueMetadata, report.QueueCatalog)
+		addTFTStage(report, "queue_metadata", "国服目标队列元数据核验", status, message, httpStatus, nil)
+		report.Stages[len(report.Stages)-1].RecordCount = len(report.QueueMetadata)
+		finalizeTFTReport(report)
+	}()
 
 	riotResult, riotErr := s.lcu.GetRiotClient(context.Background(), "/riotclient/region-locale")
 	regionResult := tftHTTPResult{Status: riotResult.Status, Body: riotResult.Body}
@@ -254,22 +266,15 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		report.Stages[len(report.Stages)-1].RecordCount = report.LCUHistory.RecordCount
 	}
 
-	// Queue metadata is an LCU-local diagnostic and must not depend on SGP
-	// entitlement or match-history availability.
-	report.QueueMetadata, report.QueueCatalog = inspectTFTQueueMetadata(lcuRequest, report.LCUHistory)
-	metadataStatus, metadataMessage, metadataHTTPStatus := tftQueueMetadataStage(report.QueueMetadata, report.QueueCatalog)
-	addTFTStage(report, "queue_metadata", "国服目标队列元数据核验", metadataStatus, metadataMessage, metadataHTTPStatus, nil)
-	report.Stages[len(report.Stages)-1].RecordCount = len(report.QueueMetadata)
-
 	sessionResult, sessionErr := lcuRequest("/lol-league-session/v1/league-session-token")
 	if sessionErr != nil {
 		addTFTStage(report, "sgp_session_token", "SGP 会话令牌", "failed", safeTFTRequestError(sessionErr), tftHTTPStatus(sessionErr), nil)
-		return finalizeTFTReport(report), nil
+		return report, nil
 	}
 	sessionToken := tftDecodeString(sessionResult.Body)
 	if sessionToken == "" {
 		addTFTStage(report, "sgp_session_token", "SGP 会话令牌", "failed", "LCU 响应中没有有效的 league-session-token", sessionResult.Status, nil)
-		return finalizeTFTReport(report), nil
+		return report, nil
 	}
 	addTFTStage(report, "sgp_session_token", "SGP 会话令牌", "success", "已从 LCU 获取短期 League Session Token（仅保留在内存中，不会导出）", sessionResult.Status, []string{"token:present"})
 
@@ -287,12 +292,12 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		settingsResult, settingsErr := lcuRequest("/client-config/v2/namespace/lol.client_settings")
 		if settingsErr != nil {
 			addTFTStage(report, "client_settings", "SGP 路由配置", "failed", safeTFTRequestError(settingsErr), tftHTTPStatus(settingsErr), nil)
-			return finalizeTFTReport(report), nil
+			return report, nil
 		}
 		settingsJSON, decodeErr := decodeTFTJSON(settingsResult.Body)
 		if decodeErr != nil {
 			addTFTStage(report, "client_settings", "SGP 路由配置", "failed", "响应不是有效 JSON", settingsResult.Status, nil)
-			return finalizeTFTReport(report), nil
+			return report, nil
 		}
 		leagueEdge := tftString(settingsJSON, "lol.client_settings.league_edge.url")
 		accountEdge := tftString(settingsJSON, "lol.client_settings.account_verification_edge.url")
@@ -305,7 +310,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	}
 	if !validTFTSGPBase(sgpBase) {
 		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", "LCU 客户端配置中未找到有效的 HTTPS League Edge SGP 路由", settingsHTTPStatus, nil)
-		return finalizeTFTReport(report), nil
+		return report, nil
 	}
 	addTFTStage(report, "client_settings", "SGP 路由配置", "success", "已从 LCU 客户端配置动态解析 League Edge SGP 路由域名", settingsHTTPStatus, []string{"source:" + settingsSource})
 
@@ -315,12 +320,12 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	sgpResult, sgpErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+sgpPath, "", sessionToken, 9*time.Second)
 	if sgpErr != nil {
 		addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "failed", safeTFTRequestError(sgpErr), tftHTTPStatus(sgpErr), nil)
-		return finalizeTFTReport(report), nil
+		return report, nil
 	}
 	sgpJSON, err := decodeTFTJSON(sgpResult.Body)
 	if err != nil {
 		addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "failed", "响应不是有效 JSON", sgpResult.Status, nil)
-		return finalizeTFTReport(report), nil
+		return report, nil
 	}
 	report.SGPHistory = summarizeTFTMatches(sgpJSON, puuid, salt)
 	report.SGPHistory.Available = true
@@ -355,7 +360,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	paginationStatus, paginationMessage := tftPaginationStage(report.SGPHistory)
 	addTFTStage(report, "sgp_history", "SGP TFT 对局历史", paginationStatus, paginationMessage, sgpResult.Status, report.SGPHistory.Fields)
 	report.Stages[len(report.Stages)-1].RecordCount = report.SGPHistory.UniqueRecordCount
-	return finalizeTFTReport(report), nil
+	return report, nil
 }
 
 func tftPaginationStage(history TFTDiagnosticHistory) (string, string) {
@@ -397,6 +402,7 @@ func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histor
 				}
 				item := tftQueueMetadataFromObject(object, "")
 				item.HTTPStatus = catalog.Status
+				item.Source = "catalog"
 				if item.GameMode != "TFT" || !targetNames[item.Name] {
 					continue
 				}
@@ -441,6 +447,7 @@ func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histor
 			continue
 		}
 		item = tftQueueMetadataFromResponse(id, response)
+		item.Source = "history"
 		resultsByID[id] = item
 	}
 
@@ -494,7 +501,7 @@ func tftQueueMetadataStage(items []TFTDiagnosticQueueMetadata, catalog TFTDiagno
 	catalogFailed := catalog.Status != "available" || catalog.HTTPStatus < 200 || catalog.HTTPStatus >= 300
 	for _, item := range items {
 		if httpStatus == 0 && item.HTTPStatus != 0 { httpStatus = item.HTTPStatus }
-		if item.Status != "available" || item.HTTPStatus < 200 || item.HTTPStatus >= 300 ||
+		if item.Source != "catalog" || item.Status != "available" || item.HTTPStatus < 200 || item.HTTPStatus >= 300 ||
 			!strings.EqualFold(strings.TrimSpace(item.GameMode), "TFT") ||
 			!strings.EqualFold(strings.TrimSpace(item.QueueAvailability), "available") {
 			continue

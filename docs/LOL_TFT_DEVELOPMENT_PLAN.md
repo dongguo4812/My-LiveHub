@@ -943,3 +943,13 @@ app/frontend/public/assets/tft/
 - [x] 第一页和第二页 SGP 分页请求共用本次新获取的 League Session Token；Token 只在内存中使用，不写入诊断报告或日志。
 - [x] 新增日志编码/会话优先级、Riot/League 凭据隔离和 SGP 字符串响应解析测试。
 - [ ] 尚未在用户的国服独立 TFT 客户端上完成真实连接验收；需运行诊断并确认账号、双排段位、队列目录、League Session Token、League Edge 路由及 SGP 历史各阶段的真实 HTTP 状态。
+
+
+### 17.9 根据国服独立客户端实测报告修正正式战绩刷新（2026-11-30）
+
+- [x] 将正式 TFT 战绩刷新从旧 `/entitlements/v1/token` + `account_verification_edge` 流程切换为与已实测诊断一致的 `/lol-league-session/v1/league-session-token` + League Edge 路由。
+- [x] 优先读取 `/lol-client-config/v3/client-config/lol.client_settings.league_edge.url`；仅在新路由不可用时回退旧 namespace 配置，且旧配置优先 league_edge。
+- [x] 新增正式战绩服务的 Token/路由选择测试，确保不再访问旧 Entitlements Token endpoint。
+- [x] 队列诊断改为在 SGP 历史读取后执行，并针对历史中实际出现的 queueId 查询精确元数据；历史查询结果明确标记为 history，不可冒充完整队列目录覆盖。
+- [x] 保留完整队列目录的严格验收：只有完整目录自身确认的三种目标队列才能满足队列覆盖验收；未知队列继续排除。
+- [ ] 当前实测报告中 LCU 历史 HTTP 503、双人排位缺少 tier/leaguePoints、目录缺少自然之力排位与双人作战，仍需后续定位；SGP 两页 40 条历史已实测成功。
