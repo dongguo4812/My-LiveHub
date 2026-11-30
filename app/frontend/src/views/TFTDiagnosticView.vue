@@ -23,15 +23,28 @@ interface TFTDiagnosticMatchExtra {
   game_version?: string
   set_name?: string
 }
-type TFTDiagnosticExtendedReport = TFTDiagnosticReport & {
-  queue_metadata?: TFTDiagnosticQueueMetadata[]
-  sgp_history: TFTDiagnosticReport['sgp_history'] & {
-    next_page_matches?: TFTDiagnosticMatchExtra[]
-    unique_record_count?: number
-  }
+interface TFTDiagnosticHistory {
+  available: boolean
+  http_status?: number
+  record_count: number
+  valid_placements: number
+  unknown_placements: number
+  matches?: TFTDiagnosticMatchExtra[]
+  fields?: string[]
+  next_page_count?: number
+  next_page_matches?: TFTDiagnosticMatchExtra[]
+  unique_record_count?: number
+  duplicate_ids?: number
+  pagination_checked?: boolean
+  pagination_message?: string
 }
-const report = ref<TFTDiagnosticReport | null>(null)
-const extendedReport = computed(() => report.value as TFTDiagnosticExtendedReport | null)
+type TFTDiagnosticExtendedReport = Omit<TFTDiagnosticReport, 'lcu_history' | 'sgp_history'> & {
+  lcu_history: TFTDiagnosticHistory
+  sgp_history: TFTDiagnosticHistory
+  queue_metadata?: TFTDiagnosticQueueMetadata[]
+}
+const report = ref<TFTDiagnosticExtendedReport | null>(null)
+const extendedReport = computed(() => report.value)
 const running = ref(false)
 const error = ref('')
 
@@ -58,8 +71,9 @@ async function startDiagnostic() {
   error.value = ''
   report.value = null
   try {
-    report.value = await runTFTDiagnostic()
-    if (report.value.overall === 'success') ElMessage.success('TFT 数据接口检测完成')
+    const result = await runTFTDiagnostic() as TFTDiagnosticExtendedReport
+    report.value = result
+    if (result.overall === 'success') ElMessage.success('TFT 数据接口检测完成')
     else ElMessage.warning('检测已结束，请查看各项接口状态')
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
