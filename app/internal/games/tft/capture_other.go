@@ -3,6 +3,7 @@
 package tft
 
 import ("context";"errors")
+func captureTFTScreenSelection(context.Context) (TFTCaptureRegion,error) { return TFTCaptureRegion{}, errors.New("TFT F1 框选截图目前仅支持 Windows") }
 func captureTFTScreen(context.Context,TFTCaptureRegion,string) error { return errors.New("TFT F1 截图目前仅支持 Windows") }
 func startTFTF1Hotkey(context.Context,func()) {}
 

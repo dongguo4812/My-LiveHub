@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"time"
@@ -42,13 +44,31 @@ func (s *TFTService) CaptureAndRecognize(ctx context.Context) (TFTAugmentRecogni
 	if s==nil || ctx==nil{return TFTAugmentRecognition{},errors.New("TFT 截图服务不可用")}
 	s.captureMu.Lock()
 	defer s.captureMu.Unlock()
-	region,err:=s.GetCaptureRegion();if err!=nil{return TFTAugmentRecognition{},err};if region.Width==0 || region.Height==0{return TFTAugmentRecognition{},errors.New("请先设置 TFT 海克斯截图选区")}
-	dir:=filepath.Join(s.rootDir,"data","augments","screenshots");if err=os.MkdirAll(dir,0700);err!=nil{return TFTAugmentRecognition{},err}
-	path:=filepath.Join(dir,fmt.Sprintf("tft-%s.png",time.Now().Format("20060102-150405.000")))
-	if err=captureTFTScreen(ctx,region,path);err!=nil{return TFTAugmentRecognition{},err}
-	result,err:=s.RecognizeAugmentScreenshot(ctx,path);if err!=nil{return TFTAugmentRecognition{},err}
-	if err=s.saveRecognitionHistory(result);err!=nil{return TFTAugmentRecognition{},err};return result,nil
+	region, err := captureTFTScreenSelection(ctx)
+	if err != nil { return TFTAugmentRecognition{}, err }
+	if region.Width < 5 || region.Height < 5 { return TFTAugmentRecognition{}, errors.New("截图选区太小，已取消识别") }
+	dir := filepath.Join(s.rootDir, "data", "augments", "screenshots")
+	if err = os.MkdirAll(dir, 0700); err != nil { return TFTAugmentRecognition{}, err }
+	path := filepath.Join(dir, fmt.Sprintf("tft-%s.png", time.Now().Format("20060102-150405.000")))
+	full, err := os.CreateTemp("", "my-livehub-tft-freeze-*.png"); if err != nil { return TFTAugmentRecognition{}, err }
+	fullPath := full.Name(); _ = full.Close(); defer os.Remove(fullPath)
+	if err = captureTFTScreen(ctx, TFTCaptureRegion{X:0,Y:0,Width:region.X+region.Width,Height:region.Y+region.Height}, fullPath); err != nil { return TFTAugmentRecognition{}, err }
+	file, err := os.Open(fullPath); if err != nil { return TFTAugmentRecognition{}, err }
+	img, _, decodeErr := image.Decode(file); _ = file.Close()
+	if decodeErr != nil { return TFTAugmentRecognition{}, fmt.Errorf("读取冻结屏幕截图失败: %w", decodeErr) }
+	bounds := img.Bounds()
+	if region.X < 0 || region.Y < 0 || region.X+region.Width > bounds.Dx() || region.Y+region.Height > bounds.Dy() { return TFTAugmentRecognition{}, errors.New("框选区域超出屏幕范围") }
+	crop := image.NewRGBA(image.Rect(0,0,region.Width,region.Height))
+	for y:=0;y<region.Height;y++ { for x:=0;x<region.Width;x++ { crop.Set(x,y,img.At(region.X+x,region.Y+y)) } }
+	out, err := os.Create(path); if err != nil { return TFTAugmentRecognition{}, err }
+	encodeErr := png.Encode(out,crop); closeErr := out.Close()
+	if encodeErr != nil { return TFTAugmentRecognition{}, encodeErr }; if closeErr != nil { return TFTAugmentRecognition{}, closeErr }
+	result, err := s.RecognizeAugmentScreenshot(ctx,path); if err != nil { return TFTAugmentRecognition{}, err }
+	if err = s.saveRecognitionHistory(result); err != nil { return TFTAugmentRecognition{}, err }
+	return result,nil
 }
+
+func captureTFTScreenSelection(ctx context.Context) (TFTCaptureRegion,error) { return captureTFTScreenSelectionWindows(ctx) }
 
 type TFTScreenPreview struct {
 	DataURL string `json:"data_url"`
