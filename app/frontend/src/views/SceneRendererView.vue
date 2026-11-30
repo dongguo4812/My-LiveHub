@@ -108,6 +108,7 @@ const musicColors = ['#FF5C5C', '#FF963B', '#FFE14A', '#78E65A', '#45E0C1', '#43
 let source: EventSource | undefined
 let clockTimer: ReturnType<typeof setInterval> | undefined
 let sceneRefreshTimer: ReturnType<typeof setInterval> | undefined
+let sceneRefreshing = false
 let musicRefreshTimer: ReturnType<typeof setInterval> | undefined
 let musicQueueRefreshTimer: ReturnType<typeof setInterval> | undefined
 let videoQueueRefreshTimer: ReturnType<typeof setInterval> | undefined
@@ -144,37 +145,52 @@ function handleMusicCoverError(event: Event) {
 }
 let mouthSyncChannel: BroadcastChannel | null = null
 let mouthSyncPollTimer: ReturnType<typeof setInterval> | undefined
+let mouthSyncRequest: AbortController | null = null
+let lastMouthSyncBroadcastAt = 0
 let currentMouthOpen = 0
+function applyMouthOpen(value: number) {
+  currentMouthOpen = value
+  document.querySelectorAll<HTMLIFrameElement>('.live2d-output-frame').forEach(frame => {
+    (frame.contentWindow as Live2DWindow | null)?.live2dSetMouthOpen?.(value)
+  })
+}
 async function pollMouthSync() {
   if (!live2DDisplay.value?.enabled) {
-    currentMouthOpen = 0
-    document.querySelectorAll<HTMLIFrameElement>('.live2d-output-frame').forEach(frame => {
-      (frame.contentWindow as Live2DWindow | null)?.live2dSetMouthOpen?.(0)
-    })
+    if (currentMouthOpen !== 0) applyMouthOpen(0)
     return
   }
+  // BroadcastChannel is the real-time path. Keep HTTP only as a compatibility
+  // fallback for browser sources that cannot receive the channel messages.
+  if (mouthSyncChannel && Date.now() - lastMouthSyncBroadcastAt < 1000) return
+  if (mouthSyncRequest) return
+  const controller = new AbortController()
+  const requestTimeout = window.setTimeout(() => controller.abort(), 1500)
+  const requestStartedAt = Date.now()
+  mouthSyncRequest = controller
   try {
-    const response = await fetch('/api/live2d/mouth', { cache: 'no-store' })
-    if (!response.ok) return
+    const response = await fetch('/api/live2d/mouth', { cache: 'no-store', signal: controller.signal })
+    if (!response.ok || controller.signal.aborted) return
     const data = await response.json() as { value?: number }
+    // Do not let a delayed HTTP response overwrite a newer BroadcastChannel value.
+    if (controller.signal.aborted || lastMouthSyncBroadcastAt > requestStartedAt) return
     const value = Math.max(0, Math.min(1, Number(data.value) || 0))
     if (Math.abs(value - currentMouthOpen) < 0.005) return
-    currentMouthOpen = value
-    document.querySelectorAll<HTMLIFrameElement>('.live2d-output-frame').forEach(frame => {
-      (frame.contentWindow as Live2DWindow | null)?.live2dSetMouthOpen?.(currentMouthOpen)
-    })
-  } catch { /* Keep the last received mouth value while the local relay reconnects. */ }
+    applyMouthOpen(value)
+  } catch {
+    // Keep the last received mouth value while the local relay reconnects.
+  } finally {
+    window.clearTimeout(requestTimeout)
+    if (mouthSyncRequest === controller) mouthSyncRequest = null
+  }
 }
 function handleMouthSyncMessage(event: MessageEvent) {
   if (event.data?.type !== 'live2d-mouth-open') return
+  lastMouthSyncBroadcastAt = Date.now()
   if (!live2DDisplay.value?.enabled) {
-    currentMouthOpen = 0
+    if (currentMouthOpen !== 0) applyMouthOpen(0)
     return
   }
-  currentMouthOpen = Math.max(0, Math.min(1, Number(event.data.value) || 0))
-  document.querySelectorAll<HTMLIFrameElement>('.live2d-output-frame').forEach(frame => {
-    (frame.contentWindow as Live2DWindow | null)?.live2dSetMouthOpen?.(currentMouthOpen)
-  })
+  applyMouthOpen(Math.max(0, Math.min(1, Number(event.data.value) || 0)))
 }
 
 const danmaku = computed(() => liveEvents.value.filter(item => item.type === 'danmaku').slice(-8).reverse())
@@ -341,19 +357,28 @@ async function loadRecentEvents() {
   } catch { /* The live stream remains available if history is unavailable. */ }
 }
 async function loadScene() {
+  if (sceneRefreshing) return
+  sceneRefreshing = true
   const id = encodeURIComponent(String(route.params.sceneID ?? ''))
   try {
     const response = await fetch('/api/scenes/' + id, { cache: 'no-store' })
     if (!response.ok) throw new Error('场景不存在或浏览器源服务不可用')
-    scene.value = await response.json() as Scene
-    prepareLolHexFrames(scene.value)
+    const nextScene = await response.json() as Scene
+    if (JSON.stringify(nextScene) !== JSON.stringify(scene.value)) {
+      scene.value = nextScene
+      prepareLolHexFrames(nextScene)
+      document.title = nextScene.name + ' - My-LiveHub'
+      document.documentElement.style.background = 'transparent'
+      document.body.style.background = 'transparent'
+      const root = document.getElementById('app')
+      if (root) root.style.background = 'transparent'
+    }
     error.value = ''
-    document.title = scene.value.name + ' - My-LiveHub'
-    document.documentElement.style.background = 'transparent'
-    document.body.style.background = 'transparent'
-    const root = document.getElementById('app')
-    if (root) root.style.background = 'transparent'
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : String(cause) }
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    sceneRefreshing = false
+  }
 }
 // The display queue contains every current/pending track, regardless of whether
 // it came from an audience command, the host's playlist, or manual playback.
@@ -507,7 +532,7 @@ onMounted(() => {
   void loadMusicDisplayConfig()
   void loadLive2DDisplay()
   live2DRefreshTimer = setInterval(() => { void loadLive2DDisplay() }, 3000)
-  mouthSyncPollTimer = setInterval(() => { void pollMouthSync() }, 33)
+  mouthSyncPollTimer = setInterval(() => { void pollMouthSync() }, 500)
   void pollMouthSync()
   window.addEventListener('message', handleLive2DMessage)
   sceneRefreshTimer = setInterval(() => { void loadScene() }, 1000)
@@ -537,6 +562,9 @@ onUnmounted(() => {
   mouthSyncChannel?.close()
   mouthSyncChannel = null
   if (mouthSyncPollTimer) clearInterval(mouthSyncPollTimer)
+  mouthSyncPollTimer = undefined
+  mouthSyncRequest?.abort()
+  mouthSyncRequest = null
   source?.close()
   requestNoticeSource?.close()
   if (clockTimer) clearInterval(clockTimer)
@@ -659,7 +687,6 @@ onUnmounted(() => {
       <section v-else-if="layer.type === 'music' && playback?.state === 'playing' && playback?.track" class="music-widget" :style="{ '--random-color': musicAccentColor, '--details-bg': playback.track.cover_url ? 'url(' + JSON.stringify(playback.track.cover_url) + ')' : 'none' }">
         <div class="music-main">
           <div class="music-cover-wrap">
-            <div class="music-cover-blur" :style="{ backgroundImage: playback.track.cover_url ? 'url(' + JSON.stringify(playback.track.cover_url) + ')' : 'none' }"></div>
             <div v-if="!musicCoverKey || musicCoverLoadedKey !== musicCoverKey" class="music-cover-fallback">♫</div>
             <img v-if="musicCoverKey" :key="musicCoverKey + ':' + musicCoverRetryCount" class="music-cover" :src="playback.track.cover_url" :data-cover-key="musicCoverKey" alt="" referrerpolicy="no-referrer" @load="handleMusicCoverLoad" @error="handleMusicCoverError" />
           </div>
@@ -778,7 +805,6 @@ body{color:#fff;font-family:Inter,"Segoe UI","Microsoft YaHei",sans-serif}
 .music-lyrics.is-empty .music-lyric-original{color:var(--random-color);font-size:.8em;font-weight:500}
 .music-main{width:min(405px,100%);height:112px;flex:none;display:flex;gap:8px;min-width:0;position:relative}
 .music-cover-wrap{height:112px;width:112px;flex:0 0 112px;position:relative;overflow:hidden;border-radius:5px;background:rgba(102,76,60,.35)}
-.music-cover-blur{position:absolute;inset:-20px;background-position:center;background-size:cover;filter:blur(20px) brightness(.8);opacity:.55;transform:scale(1.2)}
 .music-cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
 .music-cover-fallback{position:absolute;inset:0;display:grid;place-items:center;font-size:38px;color:rgba(231,200,157,.65);background:linear-gradient(145deg,#765c49,#34271f)}
 .music-details{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:center;gap:7px;overflow:hidden;position:relative;isolation:isolate;border-radius:5px;background:rgba(30,23,20,.25)}

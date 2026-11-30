@@ -56,9 +56,7 @@ onMounted(async () => {
   if (route.meta.standalone || route.path.startsWith('/scene/')) return
   console.info('main frontend mounted; heartbeat monitoring enabled')
   void RecordFrontendHeartbeat().catch(error => console.warn('initial frontend heartbeat failed:', error))
-  frontendHeartbeatTimer = setInterval(() => {
-    void RecordFrontendHeartbeat().catch(error => console.warn('frontend heartbeat failed:', error))
-  }, 10_000)
+  frontendHeartbeatTimer = setInterval(() => RecordFrontendHeartbeat().catch(error => console.warn('frontend heartbeat failed:', error)), 10_000)
   const voiceAudio = await import('./services/voiceAudio')
   voiceAudio.initializeVoiceAudio()
   voiceAudioInitialized = true
@@ -66,7 +64,7 @@ onMounted(async () => {
   // may reject this without a fresh gesture; the UI reflects the real state.
   void voiceAudio.restoreVoiceAudioPreference()
   void refreshCoreStatus()
-  refreshTimer = setInterval(() => void refreshCoreStatus(), 3000)
+  refreshTimer = setInterval(() => refreshCoreStatus(), 3000)
 })
 onUnmounted(() => {
   unsubscribeTrayUpdate?.()
