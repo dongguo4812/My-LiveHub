@@ -29,7 +29,7 @@ func TestTFTHistoryStorageSeparatesPUUIDAndMode(t *testing.T) {
  root:=t.TempDir()
  service:=NewTFTHistoryService(nil,root)
  first:=tftStoredHistory{Version:1,Mode:"solo",Source:"lcu",Matches:[]TFTMatchRecord{{MatchID:"solo-match",Placement:1}}}
- normal:=tftStoredHistory{Version:1,Mode:"normal",Source:"sgp",Matches:[]TFTMatchRecord{{MatchID:"normal-match",Placement:3}}}
+ normal:=tftStoredHistory{Version:1,Mode:"normal",Source:"lcu",Matches:[]TFTMatchRecord{{MatchID:"normal-match",Placement:3}}}
  second:=tftStoredHistory{Version:1,Mode:"double_up",Source:"lcu",Matches:[]TFTMatchRecord{{MatchID:"double-match",Placement:2}}}
  if err:=service.save("account-a",first);err!=nil{t.Fatal(err)}
  if err:=service.save("account-a",normal);err!=nil{t.Fatal(err)}
