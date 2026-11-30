@@ -368,6 +368,62 @@ def build_augment_assets(rank_manifest: dict[str, object] | None = None) -> dict
     }
 
 
+def validate_generated_assets(rank_manifest: dict[str, object], augment_manifest: dict[str, object]) -> dict[str, int]:
+    """Validate all generated manifest references against files bundled by the frontend."""
+    signature = bytes.fromhex("89504e470d0a1a0a")
+    checked = 0
+    missing = 0
+
+    def check(relative: str, required: bool, label: str) -> None:
+        nonlocal checked, missing
+        if not relative:
+            if required:
+                raise RuntimeError(f"{label}: required asset path is empty")
+            missing += 1
+            return
+        candidate = Path(relative)
+        if candidate.is_absolute() or ".." in candidate.parts or "\\" in relative:
+            raise RuntimeError(f"{label}: unsafe manifest path {relative!r}")
+        target = PUBLIC / candidate
+        if not target.is_file():
+            raise RuntimeError(f"{label}: manifest asset does not exist: {relative}")
+        checked += 1
+        if target.suffix.lower() == ".png" and not target.read_bytes().startswith(signature):
+            raise RuntimeError(f"{label}: invalid PNG file: {relative}")
+
+    tiers = rank_manifest.get("tiers")
+    if not isinstance(tiers, dict) or set(tiers) != set(TIERS):
+        raise RuntimeError("rank manifest must contain exactly all supported TFT tiers")
+    for tier, item in tiers.items():
+        if not isinstance(item, dict) or not item.get("name_zh"):
+            raise RuntimeError(f"rank manifest entry {tier} has no Chinese name")
+        check(str(item.get("solo") or ""), True, f"rank/{tier}/solo")
+        check(str(item.get("double_up") or ""), True, f"rank/{tier}/double_up")
+    check("rank/unranked.svg", True, "rank/unranked")
+
+    augments = augment_manifest.get("augments")
+    if not isinstance(augments, list) or not augments:
+        raise RuntimeError("augment manifest has no entries")
+    seen: set[str] = set()
+    for item in augments:
+        if not isinstance(item, dict):
+            raise RuntimeError("augment manifest contains a non-object entry")
+        api_name = str(item.get("api_name") or "").strip()
+        name = str(item.get("name") or "").strip()
+        if not api_name or not name or api_name in seen:
+            raise RuntimeError(f"augment manifest has empty or duplicate ID/name: {api_name!r}")
+        seen.add(api_name)
+        check(str(item.get("icon") or ""), False, f"augment/{api_name}")
+
+    if augment_manifest.get("augment_count") != len(augments):
+        raise RuntimeError("augment_count does not match actual manifest entry count")
+    if augment_manifest.get("missing_asset_count") != missing:
+        raise RuntimeError(
+            f"missing_asset_count mismatch: declared={augment_manifest.get('missing_asset_count')}, actual={missing}"
+        )
+    return {"checked_file_count": checked, "augment_count": len(augments), "missing_asset_count": missing}
+
+
 def main() -> int:
     PUBLIC.mkdir(parents=True, exist_ok=True)
     rank_manifest = build_rank_assets()
@@ -385,13 +441,19 @@ def main() -> int:
     (PUBLIC / "rank" / "manifest.json").write_text(
         json.dumps(rank_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    validation = validate_generated_assets(rank_manifest, augment_manifest)
+    rank_manifest["asset_validation"] = validation
+    augment_manifest["asset_validation"] = validation
+    (PUBLIC / "rank" / "manifest.json").write_text(
+        json.dumps(rank_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     (PUBLIC / "augments" / "manifest.json").write_text(
         json.dumps(augment_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     print(
         f"Generated TFT assets: set={augment_manifest['set_number']}, "
-        f"augments={augment_manifest['augment_count']}, "
-        f"missing_icons={augment_manifest['missing_asset_count']}"
+        f"rank_tiers={len(rank_manifest['tiers'])}, augments={validation['augment_count']}, "
+        f"checked_files={validation['checked_file_count']}, missing_icons={validation['missing_asset_count']}"
     )
     print("Review generated assets, then commit app/frontend/public/assets/tft/")
     return 0

@@ -143,5 +143,41 @@ class TFTAssetBuilderTests(unittest.TestCase):
         archive_bytes.close()
 
 
+    def test_validate_generated_assets_checks_paths_counts_and_pngs(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            with patch.object(BUILDER, "PUBLIC", root):
+                tiers = {}
+                for tier, chinese in BUILDER.TIERS.items():
+                    solo = f"rank/solo/{tier.lower()}.png"
+                    double = f"rank/double/{tier.lower()}.png"
+                    tiers[tier] = {"name_zh": chinese, "solo": solo, "double_up": double}
+                    for relative in (solo, double):
+                        target = root / relative
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(bytes.fromhex("89504e470d0a1a0a") + b"test")
+                (root / "rank").mkdir(exist_ok=True)
+                (root / "rank/unranked.svg").write_text("<svg/>", encoding="utf-8")
+                icon = root / "augments/set19/test.png"
+                icon.parent.mkdir(parents=True, exist_ok=True)
+                icon.write_bytes(bytes.fromhex("89504e470d0a1a0a") + b"test")
+                rank = {"tiers": tiers}
+                augments = {"augment_count": 2, "missing_asset_count": 1, "augments": [
+                    {"api_name": "A", "name": "测试", "icon": "augments/set19/test.png"},
+                    {"api_name": "B", "name": "无图标", "icon": ""},
+                ]}
+                self.assertEqual(BUILDER.validate_generated_assets(rank, augments),
+                    {"checked_file_count": 22, "augment_count": 2, "missing_asset_count": 1})
+
+    def test_validate_generated_assets_rejects_path_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(BUILDER, "PUBLIC", Path(temp_dir)):
+                tiers = {tier: {"name_zh": name, "solo": "../escape.png", "double_up": "missing.png"}
+                    for tier, name in BUILDER.TIERS.items()}
+                with self.assertRaisesRegex(RuntimeError, "unsafe manifest path"):
+                    BUILDER.validate_generated_assets({"tiers": tiers},
+                        {"augment_count": 1, "missing_asset_count": 0,
+                         "augments": [{"api_name": "A", "name": "测试", "icon": ""}]})
+
 if __name__ == "__main__":
     unittest.main()
