@@ -282,7 +282,8 @@ func main() {
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
 	// LCU and OCR are application-scoped shared services. Exactly one game module
 	// may own them at a time; the final release stops both services.
-	lcuService := lcu.NewService(filepath.Join(paths.LocalDir, "lol_hex_display.json"))
+	lolClientPath, _ := lolHexConfig["lol_client_path"].(string)
+	lcuService := lcu.NewService(lolClientPath)
 	ocrRuntimeRoot := filepath.Join(applicationRoot, "modules", "ocr")
 	if environment == config.EnvironmentDevelopment {
 		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
