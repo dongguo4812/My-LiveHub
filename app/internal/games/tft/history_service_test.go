@@ -103,3 +103,22 @@ func TestTFTHistorySnapshotTrimsLegacyRecordsTo100(t *testing.T) {
  if err:=json.Unmarshal(saved,&stored);err!=nil { t.Fatal(err) }
  if len(stored.Matches)!=100 { t.Fatalf("legacy file was not rewritten to 100 matches: %d",len(stored.Matches)) }
 }
+
+func TestFilterTFTMatchesUsesKnownQueueIDsWithoutMetadata(t *testing.T) {
+	matches := []TFTMatchRecord{
+		{MatchID: "ranked", QueueID: "1100", Placement: 8},
+		{MatchID: "normal", QueueID: "1090", Placement: 2},
+		{MatchID: "double-up", QueueID: "1160", Placement: 1},
+	}
+	metadataCalls := 0
+	filtered, err := filterTFTMatchesByQueueMode(context.Background(), matches, TFTQueueModeSolo,
+		func(_ context.Context, queueID string) (TFTQueueMetadata, error) {
+			metadataCalls++
+			return TFTQueueMetadata{}, errors.New("metadata endpoint unavailable")
+		})
+	if err != nil { t.Fatal(err) }
+	if len(filtered) != 1 || filtered[0].MatchID != "ranked" || filtered[0].Placement != 8 {
+		t.Fatalf("ranked queue id 1100 should remain in solo history: %#v", filtered)
+	}
+	if metadataCalls != 0 { t.Fatalf("known TFT queue IDs should not require metadata requests; got %d calls", metadataCalls) }
+}
