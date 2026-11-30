@@ -15,7 +15,7 @@ type TFTHealth = {
 type TFTSettings = { ranked_mode: string; batch_gap_min: number }
 type TFTRank = { queue_type?: string; tier?: string; division?: string; league_points?: number; wins?: number; losses?: number; fields?: string[] }
 type TFTMatch = { match_id: string; placement: number; game_start_ms: number; duration_ms: number; queue_id: string; game_version?: string; set_name?: string; augments?: string[] }
-type TFTBatch = { average_placement: number; current_batch_count: number; total_match_count: number; current_batch_started_at: number; manual_boundary_ms: number; batch_gap_min: number }
+type TFTBatch = { average_placement: number; current_batch_count: number; total_match_count: number; current_batch_started_at: number; manual_boundary_ms: number; batch_gap_min: number; recent_matches: TFTMatch[] }
 type TFTHistory = { mode: string; rank_status: string; source: string; updated_at: string; ranked: TFTRank; matches: TFTMatch[]; warning?: string; batch: TFTBatch }
 
 const health = ref<TFTHealth | null>(null)
@@ -50,6 +50,8 @@ const rankImage = computed(() => {
   return '/assets/tft/rank/' + rankedQueue.value + '/' + rank.value.tier.toLowerCase() + '.png'
 })
 const averagePlace = computed(() => history.value?.batch?.current_batch_count ? history.value.batch.average_placement.toFixed(2) : '--')
+const currentBatchPlacements = computed(() => history.value?.batch?.recent_matches ?? [])
+const placementClass = (placement: number) => placement >= 1 && placement <= 6 ? 'placement-' + placement : 'placement-last'
 const lastUpdated = computed(() => history.value?.updated_at ? new Date(history.value.updated_at).toLocaleString() : '尚无数据')
 
 async function refreshHealth() {
@@ -199,6 +201,9 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <span v-else>尚未取得可确认的段位字段</span>
         </div>
       </div>
+      <div v-if="currentBatchPlacements.length" class="batch-placement-list" aria-label="当前批次排名">
+        <span v-for="(match, index) in currentBatchPlacements" :key="match.match_id || index" class="batch-placement" :class="placementClass(match.placement)">{{ match.placement }}</span>
+      </div>
       <el-alert v-if="history?.warning" :title="history.warning" type="warning" :closable="false" show-icon />
     </el-card>
 
@@ -212,5 +217,5 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 </template>
 
 <style scoped>
-.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem,.rank-placeholder{width:104px;height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
+.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem,.rank-placeholder{width:104px;height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#2b2100;background:#f5c542}.placement-2{color:#17212b;background:#c5d0dc}.placement-3{color:#fff;background:#b87343}.placement-4{color:#fff;background:#3985d6}.placement-5{color:#fff;background:#299b70}.placement-6{color:#fff;background:#9560cf}.placement-last{color:#fff;background:#737b87}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
 </style>
