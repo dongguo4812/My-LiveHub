@@ -31,8 +31,8 @@ func TestNormalizeTFTAugmentLevel(t *testing.T) {
 }
 
 func TestTFTAugmentIconURLs(t *testing.T) {
-	got := tftAugmentIconURLs("ASSETS/UX/TFT/AUGMENTS/ICON.TEX", "18.7")
-	if len(got) != 1 || got[0] != "https://raw.communitydragon.org/18.7/game/assets/ux/tft/augments/icon.png" {
+	got := tftAugmentIconURLs("ASSETS/UX/TFT/AUGMENTS/ICON.TEX")
+	if len(got) != 1 || got[0] != "https://raw.communitydragon.org/latest/game/assets/ux/tft/augments/icon.png" {
 		t.Fatalf("unexpected icon URL: %#v", got)
 	}
 }
@@ -130,4 +130,12 @@ func TestTFTSetNumberFromVersion(t *testing.T) {
 		if err != nil || got != want { t.Errorf("tftSetNumberFromVersion(%q) = %d, %v; want %d", version, got, err, want) }
 	}
 	if _, err := tftSetNumberFromVersion("unknown"); err == nil { t.Fatal("expected invalid version to fail") }
+}
+func TestTFTAugmentIconURLsStripTextureExtensions(t *testing.T) {
+	for _, input := range []string{"ASSETS/UX/TFT/AUGMENTS/ICON.DDS", "ASSETS/UX/TFT/AUGMENTS/ICON.PNG"} {
+		got := tftAugmentIconURLs(input)
+		if len(got) != 1 || got[0] != "https://raw.communitydragon.org/latest/game/assets/ux/tft/augments/icon.png" {
+			t.Errorf("unexpected URL for %q: %#v", input, got)
+		}
+	}
 }
