@@ -40,6 +40,13 @@ func TestValidateTFTRankedQueueDiagnostics(t *testing.T) {
 	if status, message := validateTFTRankedQueueDiagnostics(incomplete); status != "warning" || !strings.Contains(message, "RANKED_TFT_DOUBLE_UP") {
 		t.Fatalf("incomplete double-up fields = (%q, %q), want warning", status, message)
 	}
+	emptyDoubleUp := []TFTDiagnosticQueue{
+		{QueueType: "RANKED_TFT", Tier: "IRON", Fields: []string{"tier", "leaguePoints"}},
+		{QueueType: "RANKED_TFT_DOUBLE_UP", DivisionRawType: "string", DivisionRawValue: "NA", Fields: []string{"wins", "losses"}},
+	}
+	if status, message := validateTFTRankedQueueDiagnostics(emptyDoubleUp); status != "success" || !strings.Contains(message, "未验证") {
+		t.Fatalf("empty double-up placeholder must not invalidate verified solo rank = (%q, %q)", status, message)
+	}
 }
 
 func TestParseTFTRankedQueuesSupportsQueueMapAndQueues(t *testing.T) {
