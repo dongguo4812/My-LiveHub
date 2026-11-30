@@ -23,6 +23,9 @@ func(m *Manager)Acquire(ctx context.Context,consumer string)error{
 	if m.closed{return errors.New("shared service manager is closed")}
 	if _,ok:=m.consumers[consumer];ok{return nil}
 	for active:=range m.consumers{return fmt.Errorf("游戏模块 %q 正在运行，请先停止该模块再启动 %q",active,consumer)}
+	// A previous Stop may have failed after its consumer released the lease.
+	// Never hand possibly-dead shared services to the next module.
+	if err:=m.stopRunning(ctx);err!=nil{return fmt.Errorf("上一个游戏模块的共享服务尚未完全停止: %w",err)}
 	if err:=ctx.Err();err!=nil{return err}
 	started:=[]int{}
 	for i:=range m.services{

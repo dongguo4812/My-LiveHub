@@ -46,6 +46,18 @@ func TestSharedReleaseRetriesFailedShutdown(t *testing.T) {
 	if err:=manager.Release(context.Background(),"hex");err!=nil{t.Fatal(err)}
 	if service.starts!=1||service.stops!=2{t.Fatalf("unexpected retry state: %+v",service)}
 }
+func TestNextConsumerRetriesIncompletePreviousShutdown(t *testing.T) {
+	service:=&fakeService{stopErr:errors.New("worker still stopping")}
+	manager,_:=NewManager(service)
+	if err:=manager.Acquire(context.Background(),"hex");err!=nil{t.Fatal(err)}
+	if err:=manager.Release(context.Background(),"hex");err==nil{t.Fatal("expected first shutdown to fail")}
+	if err:=manager.Acquire(context.Background(),"tft");err==nil{t.Fatal("new module must not acquire a service that failed to stop")}
+	service.stopErr=nil
+	if err:=manager.Acquire(context.Background(),"tft");err!=nil{t.Fatalf("new module should acquire after stale service is stopped: %v",err)}
+	if service.starts!=2||service.stops!=2{t.Fatalf("unexpected recovery lifecycle: %+v",service)}
+	if err:=manager.Release(context.Background(),"tft");err!=nil{t.Fatal(err)}
+}
+
 func TestSharedManagerCloseStopsActiveServices(t *testing.T) {
 	service:=&fakeService{};manager,_:=NewManager(service)
 	if err:=manager.Acquire(context.Background(),"tft");err!=nil{t.Fatal(err)}
