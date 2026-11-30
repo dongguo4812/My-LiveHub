@@ -29,6 +29,7 @@ const busy = ref(false)
 const historyBusy = ref(false)
 const saving = ref(false)
 const settingsLoaded = ref(false)
+const rankImageFailed = ref(false)
 const statusLabels: Record<string, string> = { registered: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' }
 const healthLabels: Record<string, string> = { ready: '运行环境就绪', stopped: '已停止', starting: '初始化中', stopping: '停止中', failed: '初始化失败', unavailable: '不可用' }
 const modeLabel = (mode: string) => mode === 'double_up' ? '双人排位' : mode === 'solo' ? '单人排位' : '未配置'
@@ -90,6 +91,7 @@ async function loadHistory(refreshFirst = false) {
     history.value = refreshFirst
       ? await TFTService.RefreshHistory(settings.value.ranked_mode)
       : await TFTService.GetHistorySnapshot(settings.value.ranked_mode)
+    rankImageFailed.value = false
     if (history.value.warning) ElMessage.warning(history.value.warning)
   } catch (error) {
     ElMessage.error((refreshFirst ? '刷新' : '读取') + ' TFT 战绩失败：' + String(error))
@@ -208,7 +210,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
     <el-card shadow="never" class="rank-card">
       <div class="section-heading"><h3>{{ modeLabel(settings.ranked_mode) }}段位</h3><span class="muted">{{ history?.source ? '历史来源：' + history.source.toUpperCase() : '等待段位数据' }}</span></div>
       <div class="rank-content">
-        <img v-if="rankImage" class="rank-emblem" :src="rankImage" :alt="rankTitle" />
+        <img v-if="rankImage && !rankImageFailed" class="rank-emblem" :src="rankImage" :alt="rankTitle" @error="rankImageFailed = true" />
         <div v-else class="rank-placeholder">?</div>
         <div class="rank-info">
           <strong>{{ rankTitle }}</strong>
