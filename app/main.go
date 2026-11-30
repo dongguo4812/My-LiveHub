@@ -221,6 +221,20 @@ func main() {
 		log.Fatalf("register Live2D module: %v", err)
 	}
 
+	// TFT has its own typed configuration and module lifecycle. It is registered
+	// independently from LOL Hex and remains manually started until later phases
+	// add the LCU/SGP data worker and overlay resources.
+	tftConfig, err := config.LoadTyped[config.TFTConfig](configManager, "tft.json", func(value config.TFTConfig) error {
+		return value.Validate()
+	})
+	if err != nil {
+		log.Fatalf("load TFT configuration: %v", err)
+	}
+	tftService := desktop.NewTFTService(tftConfig)
+	if err := coreApp.Modules().Register("tft", desktop.NewTFTModule(tftService)); err != nil {
+		log.Fatalf("register TFT module: %v", err)
+	}
+
 	lolHexConfig, err := configManager.Load("lol_hex_display.json")
 	if err != nil {
 		log.Fatalf("load LOL Hex configuration: %v", err)
