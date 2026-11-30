@@ -81,7 +81,7 @@ type TFTDiagnosticReport struct {
 	RankedQueues  []TFTDiagnosticQueue  `json:"ranked_queues,omitempty"`
 	LCUHistory    TFTDiagnosticHistory `json:"lcu_history"`
 	SGPHistory    TFTDiagnosticHistory `json:"sgp_history"`
-\tComparison    TFTDiagnosticComparison `json:"comparison"`
+	Comparison    TFTDiagnosticComparison `json:"comparison"`
 }
 
 type tftLCUCredentials struct {
@@ -132,7 +132,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	}
 	report.AccountAlias = "local-" + hex.EncodeToString(accountAlias)
 
-	creds, discoverySource, processFound, discoveryErr := discoverTFTLCUCredentials()
+	creds, discoverySource, _, discoveryErr := discoverTFTLCUCredentials()
 	if discoveryErr != nil {
 		addTFTStage(report, "lcu_credentials", "LCU 凭据发现", "failed", discoveryErr.Error(), 0, nil)
 		report.Overall = "failed"
