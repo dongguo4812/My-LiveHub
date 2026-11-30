@@ -44,15 +44,13 @@ func (s *TFTService) CaptureAndRecognize(ctx context.Context) (TFTAugmentRecogni
 	if s==nil || ctx==nil{return TFTAugmentRecognition{},errors.New("TFT 截图服务不可用")}
 	s.captureMu.Lock()
 	defer s.captureMu.Unlock()
-	region, err := captureTFTScreenSelection(ctx)
+	region, fullPath, err := captureTFTScreenSelection(ctx)
 	if err != nil { return TFTAugmentRecognition{}, err }
+	defer os.Remove(fullPath)
 	if region.Width < 5 || region.Height < 5 { return TFTAugmentRecognition{}, errors.New("截图选区太小，已取消识别") }
 	dir := filepath.Join(s.rootDir, "data", "augments", "screenshots")
 	if err = os.MkdirAll(dir, 0700); err != nil { return TFTAugmentRecognition{}, err }
 	path := filepath.Join(dir, fmt.Sprintf("tft-%s.png", time.Now().Format("20060102-150405.000")))
-	full, err := os.CreateTemp("", "my-livehub-tft-freeze-*.png"); if err != nil { return TFTAugmentRecognition{}, err }
-	fullPath := full.Name(); _ = full.Close(); defer os.Remove(fullPath)
-	if err = captureTFTScreen(ctx, TFTCaptureRegion{X:0,Y:0,Width:region.X+region.Width,Height:region.Y+region.Height}, fullPath); err != nil { return TFTAugmentRecognition{}, err }
 	file, err := os.Open(fullPath); if err != nil { return TFTAugmentRecognition{}, err }
 	img, _, decodeErr := image.Decode(file); _ = file.Close()
 	if decodeErr != nil { return TFTAugmentRecognition{}, fmt.Errorf("读取冻结屏幕截图失败: %w", decodeErr) }
@@ -68,7 +66,7 @@ func (s *TFTService) CaptureAndRecognize(ctx context.Context) (TFTAugmentRecogni
 	return result,nil
 }
 
-func captureTFTScreenSelection(ctx context.Context) (TFTCaptureRegion,error) { return captureTFTScreenSelectionWindows(ctx) }
+func captureTFTScreenSelection(ctx context.Context) (TFTCaptureRegion,string,error) { return captureTFTScreenSelectionWindows(ctx) }
 
 type TFTScreenPreview struct {
 	DataURL string `json:"data_url"`
