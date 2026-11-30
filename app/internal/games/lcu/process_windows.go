@@ -9,7 +9,7 @@ import (
 )
 
 func queryLeagueClientProcess(ctx context.Context) ([]byte, error) {
-	script := "$ErrorActionPreference='Stop'; Get-CimInstance -ClassName Win32_Process -Filter \"Name='LeagueClientUx.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
+	script := "$ErrorActionPreference='Stop'; Get-CimInstance -ClassName Win32_Process -Filter \"Name='LeagueClientUx.exe' OR Name='RiotClientServices.exe' OR Name='TFTTencentClient.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
 	command := exec.CommandContext(ctx, "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow:true, CreationFlags:0x08000000}
 	return command.Output()

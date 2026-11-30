@@ -2,6 +2,7 @@ package lcu
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 // ExtractCredentials parses LeagueClientUx remoting arguments without exposing or persisting the token.
@@ -29,7 +31,34 @@ func extractRiotClientCredentials(commandLine string) (RiotClientCredentials, bo
 	return RiotClientCredentials{Port: port, Token: token}, true
 }
 
-func cleanClientLog(raw []byte) string { return strings.ReplaceAll(string(raw), "\x00", "") }
+func cleanClientLog(raw []byte) string {
+	if len(raw) >= 2 {
+		order := binary.LittleEndian
+		start := 0
+		if raw[0] == 0xFF && raw[1] == 0xFE {
+			start = 2
+		} else if raw[0] == 0xFE && raw[1] == 0xFF {
+			order = binary.BigEndian
+			start = 2
+		} else {
+			sample := raw
+			if len(sample) > 256 { sample = sample[:256] }
+			evenZeros, oddZeros := 0, 0
+			for i, value := range sample {
+				if value == 0 { if i%2 == 0 { evenZeros++ } else { oddZeros++ } }
+			}
+			if oddZeros > len(sample)/8 { order = binary.LittleEndian
+			} else if evenZeros > len(sample)/8 { order = binary.BigEndian
+			} else { return strings.ReplaceAll(string(raw), "\x00", "") }
+		}
+		raw = raw[start:]
+		if len(raw)%2 != 0 { raw = raw[:len(raw)-1] }
+		units := make([]uint16, len(raw)/2)
+		for i := range units { units[i] = order.Uint16(raw[i*2:i*2+2]) }
+		return string(utf16.Decode(units))
+	}
+	return strings.ReplaceAll(string(raw), "\x00", "")
+}
 
 type processInfo struct {
 	ProcessID   int    `json:"ProcessId"`
@@ -37,8 +66,16 @@ type processInfo struct {
 }
 
 func discoverRiotClientCredentials(client *http.Client, configuredPath string) (RiotClientCredentials, string, bool) {
-	for _, credentials := range readClientLogRiotClientCredentials(findInstallDirs(configuredPath)) {
+	installDirs := findInstallDirs(configuredPath)
+	for _, credentials := range readClientLogRiotClientCredentials(installDirs) {
 		if validateRiotClientCredentials(client, credentials) { return credentials, "client_log", true }
+	}
+	processContext, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	if output, err := queryLeagueClientProcess(processContext); err == nil {
+		if credentials, ok := parseProcessRiotClientCredentials(output); ok && validateRiotClientCredentials(client, credentials) {
+			return credentials, "process_command_line", true
+		}
 	}
 	return RiotClientCredentials{}, "", false
 }
@@ -230,10 +267,10 @@ func readClientLogCredentials(installDirs []string) []Credentials {
 		if readErr != nil {
 			continue
 		}
-		for _, line := range strings.Split(cleanClientLog(raw), "\n") {
-			if !strings.Contains(line, "--remoting-auth-token=") {
-				continue
-			}
+		lines := strings.Split(cleanClientLog(raw), "\n")
+		for i := len(lines)-1; i >= 0; i-- {
+			line := lines[i]
+			if !strings.Contains(line, "--remoting-auth-token=") { continue }
 			if credentials, ok := extractCredentials(line); ok {
 				candidates = append(candidates, credentials)
 				break
@@ -269,7 +306,9 @@ func readClientLogRiotClientCredentials(installDirs []string) []RiotClientCreden
 		raw, readErr := io.ReadAll(io.LimitReader(stream, 8<<20))
 		_ = stream.Close()
 		if readErr != nil { continue }
-		for _, line := range strings.Split(cleanClientLog(raw), "\n") {
+		lines := strings.Split(cleanClientLog(raw), "\n")
+		for i := len(lines)-1; i >= 0; i-- {
+			line := lines[i]
 			if !strings.Contains(line, "--riotclient-auth-token=") { continue }
 			if credentials, ok := extractRiotClientCredentials(line); ok { candidates = append(candidates, credentials); break }
 		}
@@ -350,4 +389,17 @@ func extractArgument(commandLine, name string) string {
 		}
 	}
 	return ""
+}
+
+func parseProcessRiotClientCredentials(raw []byte) (RiotClientCredentials, bool) {
+	var records []processInfo
+	if err := json.Unmarshal(raw, &records); err != nil {
+		var record processInfo
+		if json.Unmarshal(raw, &record) != nil { return RiotClientCredentials{}, false }
+		records = []processInfo{record}
+	}
+	for _, record := range records {
+		if credentials, ok := extractRiotClientCredentials(record.CommandLine); ok { return credentials, true }
+	}
+	return RiotClientCredentials{}, false
 }

@@ -1,6 +1,6 @@
 package lcu
 
-import "testing"
+import ("testing"; "encoding/binary"; "os"; "path/filepath"; "time")
 
 func TestExtractCredentialsUsesLeagueRemotingToken(t *testing.T) {
 	credentials, ok := ExtractCredentials(`"LeagueClientUx.exe" --riotclient-auth-token=wrong --remoting-auth-token=real_token-123 --app-port=54321`)
@@ -68,4 +68,40 @@ func TestValidAPIPathRejectsTraversalAndAbsoluteURLs(t *testing.T) {
 			t.Errorf("unexpectedly accepted unsafe LCU API path: %s", path)
 		}
 	}
+}
+
+func TestCleanClientLogDecodesUTF16LEAndBE(t *testing.T) {
+	line := "--remoting-auth-token=token-123 --app-port=4908"
+	for name, order := range map[string]binary.ByteOrder{"little": binary.LittleEndian, "big": binary.BigEndian} {
+		raw := []byte{}
+		if name == "little" { raw = append(raw, 0xFF, 0xFE) } else { raw = append(raw, 0xFE, 0xFF) }
+		for _, r := range line { pair := make([]byte, 2); order.PutUint16(pair, uint16(r)); raw = append(raw, pair...) }
+		if got := cleanClientLog(raw); got != line { t.Fatalf("%s-endian decode = %q, want %q", name, got, line) }
+	}
+}
+
+func TestReadClientLogCredentialsUsesNewestLogAndLatestLine(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "LeagueClient")
+	if err := os.MkdirAll(dir, 0o755); err != nil { t.Fatal(err) }
+	old := filepath.Join(dir, "LeagueClientUx-old.log")
+	newest := filepath.Join(dir, "LeagueClientUx-new.log")
+	if err := os.WriteFile(old, []byte("--remoting-auth-token=old-token --app-port=4001\n"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(newest, []byte("--remoting-auth-token=older-in-session --app-port=4002\n--remoting-auth-token=current-token --app-port=4908\n"), 0o600); err != nil { t.Fatal(err) }
+	now := time.Now()
+	if err := os.Chtimes(old, now.Add(-time.Hour), now.Add(-time.Hour)); err != nil { t.Fatal(err) }
+	if err := os.Chtimes(newest, now, now); err != nil { t.Fatal(err) }
+	got := readClientLogCredentials([]string{root})
+	if len(got) != 2 { t.Fatalf("expected credentials from both logs, got %d", len(got)) }
+	if got[0].Token != "current-token" || got[0].Port != 4908 { t.Fatalf("newest session line not preferred: %+v", got[0]) }
+	if got[1].Token != "old-token" { t.Fatalf("older log order changed: %+v", got[1]) }
+}
+
+func TestRiotClientAndLeagueCredentialsStaySeparate(t *testing.T) {
+	line := "RiotClientServices.exe --riotclient-auth-token=riot-token --riotclient-app-port=4810 --remoting-auth-token=lcu-token --app-port=4908"
+	riot, ok := extractRiotClientCredentials(line)
+	if !ok || riot.Port != 4810 || riot.Token != "riot-token" { t.Fatalf("unexpected Riot Client credentials: %+v", riot) }
+	league, ok := ExtractCredentials(line)
+	if !ok || league.Port != 4908 || league.Token != "lcu-token" { t.Fatalf("unexpected League LCU credentials: %+v", league) }
+	if parsed, ok := parseProcessRiotClientCredentials([]byte(`{"ProcessId":1,"CommandLine":"RiotClientServices.exe --riotclient-auth-token=riot-token --riotclient-app-port=4810"}`)); !ok || parsed.Token != "riot-token" { t.Fatalf("Riot process command line not parsed: %+v", parsed) }
 }
