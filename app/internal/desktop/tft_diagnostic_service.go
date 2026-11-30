@@ -64,14 +64,24 @@ type TFTDiagnosticHistory struct {
 	PaginationMessage string               `json:"pagination_message,omitempty"`
 }
 
-type TFTDiagnosticComparison struct {\n\tCompared bool `json:"compared"`\n\tMatched int `json:"matched"`\n\tLCUOnly int `json:"lcu_only"`\n\tSGPOnly int `json:"sgp_only"`\n\tPlacementMismatch int `json:"placement_mismatch"`\n\tTimestampMismatch int `json:"timestamp_mismatch"`\n}\n\ntype TFTDiagnosticReport struct {
+type TFTDiagnosticComparison struct {
+	Compared bool `json:"compared"`
+	Matched int `json:"matched"`
+	LCUOnly int `json:"lcu_only"`
+	SGPOnly int `json:"sgp_only"`
+	PlacementMismatch int `json:"placement_mismatch"`
+	TimestampMismatch int `json:"timestamp_mismatch"`
+}
+
+type TFTDiagnosticReport struct {
 	GeneratedAt  string                `json:"generated_at"`
 	Overall      string                `json:"overall"`
 	AccountAlias string                `json:"account_alias,omitempty"`
 	Stages       []TFTDiagnosticStage  `json:"stages"`
 	RankedQueues  []TFTDiagnosticQueue  `json:"ranked_queues,omitempty"`
 	LCUHistory    TFTDiagnosticHistory `json:"lcu_history"`
-	SGPHistory    TFTDiagnosticHistory `json:"sgp_history"`\n\tComparison    TFTDiagnosticComparison `json:"comparison"`
+	SGPHistory    TFTDiagnosticHistory `json:"sgp_history"`
+\tComparison    TFTDiagnosticComparison `json:"comparison"`
 }
 
 type tftLCUCredentials struct {
@@ -129,7 +139,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		return report, nil
 	}
 	addTFTStage(report, "lcu_credentials", "LCU 凭据发现", "success", "已取得本机 LCU 会话凭据（凭据未返回或保存）", 0, nil)
-	report.Stages[len(report.Stages)-1].Fields = []string{"credential_source:" + discoverySource, fmt.Sprintf("league_client_process_found:%t", processFound)}
+	report.Stages[len(report.Stages)-1].Fields = []string{"credential_source:" + discoverySource}
 
 	lcuClient := newTFTLCUHTTPClient()
 	defer lcuClient.CloseIdleConnections()
@@ -238,6 +248,9 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	report.SGPHistory = summarizeTFTMatches(sgpJSON, puuid, salt)
 	report.SGPHistory.Available = true
 	report.SGPHistory.HTTPStatus = sgpResult.Status
+	if report.LCUHistory.Available {
+		report.Comparison = compareTFTMatchHistories(report.LCUHistory, report.SGPHistory)
+	}
 	if report.SGPHistory.RecordCount == tftDiagnosticMatchLimit {
 		nextPath := "/match-history-query/v1/products/tft/player/" + url.PathEscape(puuid) + "/SUMMARY?startIndex=" + strconv.Itoa(tftDiagnosticMatchLimit) + "&count=" + strconv.Itoa(tftDiagnosticMatchLimit)
 		nextResult, nextErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+nextPath, "", accessToken, 9*time.Second)
