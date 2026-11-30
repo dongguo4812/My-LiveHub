@@ -141,12 +141,27 @@ def build_rank_assets() -> dict[str, object]:
         if not isinstance(versions, list) or not versions:
             raise RuntimeError("Data Dragon version list is unavailable")
         version = str(versions[0])
-        source = f"https://ddragon.leagueoflegends.com/cdn/{version}/data/{RANK_LOCALE}/tft-regalia.json"
-        payload = fetch_json(source)
-        data = payload.get("data") if isinstance(payload, dict) else None
-        if not isinstance(data, dict):
-            raise RuntimeError("Data Dragon legacy tft-regalia schema is unavailable")
-        source_format = "legacy-versioned-json"
+        legacy_source = f"https://ddragon.leagueoflegends.com/cdn/{version}/data/{RANK_LOCALE}/tft-regalia.json"
+        try:
+            payload = fetch_json(legacy_source)
+            data = payload.get("data") if isinstance(payload, dict) else None
+            if not isinstance(data, dict):
+                raise RuntimeError("legacy tft-regalia schema is unavailable")
+            source = legacy_source
+            source_format = "legacy-versioned-json"
+        except Exception as legacy_error:
+            # From TFT 19.1 onward the patch cadence and package are TFT-owned.
+            # Keep the version-list candidate, but read its standalone archive
+            # when the old per-locale JSON endpoint no longer exists.
+            try:
+                data, archive, archive_bytes = _load_regalia_from_archive(version)
+                source = f"https://ddragon.leagueoflegends.com/cdn/dragontail-{quote(version)}.tgz"
+                source_format = "archive-fallback"
+            except Exception as archive_error:
+                raise RuntimeError(
+                    f"neither legacy regalia JSON nor the TFT archive could be read for {version}: "
+                    f"legacy={legacy_error}; archive={archive_error}"
+                ) from archive_error
 
     queues = ["RANKED_TFT", "RANKED_TFT_DOUBLE_UP"]
     rank_root = PUBLIC / "rank"
