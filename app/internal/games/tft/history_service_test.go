@@ -1,6 +1,7 @@
 package tft
 
 import (
+ "fmt"
  "context"
  "encoding/json"
  "errors"
@@ -60,12 +61,12 @@ func TestStoredHistoryIsValidJSON(t *testing.T) {
 func TestFilterTFTMatchesSkipsUnknownQueueWithoutDroppingConfirmedMatches(t *testing.T) {
 	matches := []TFTMatchRecord{{MatchID:"unknown",QueueID:"9001",Placement:1},{MatchID:"confirmed",QueueID:"1090",Placement:2},{MatchID:"special",QueueID:"9002",Placement:3}}
 	filtered, err := filterTFTMatchesByQueueMode(context.Background(), matches, TFTQueueModeSolo,
-		func(_ context.Context, queueID string) (TFTDiagnosticQueueMetadata, error) {
+		func(_ context.Context, queueID string) (TFTQueueMetadata, error) {
 			switch queueID {
-			case "9001": return TFTDiagnosticQueueMetadata{}, errors.New("metadata unavailable")
-			case "1090": return TFTDiagnosticQueueMetadata{Status:"available",QueueAvailability:"Available",GameMode:"TFT",Name:"自然之力匹配（BETA）"}, nil
-			case "9002": return TFTDiagnosticQueueMetadata{Status:"available",QueueAvailability:"Available",GameMode:"TFT",Name:"恭喜发财"}, nil
-			default: return TFTDiagnosticQueueMetadata{}, errors.New("unexpected queue")
+			case "9001": return TFTQueueMetadata{}, errors.New("metadata unavailable")
+			case "1090": return TFTQueueMetadata{Status:"available",QueueAvailability:"Available",GameMode:"TFT",Name:"自然之力匹配（BETA）"}, nil
+			case "9002": return TFTQueueMetadata{Status:"available",QueueAvailability:"Available",GameMode:"TFT",Name:"恭喜发财"}, nil
+			default: return TFTQueueMetadata{}, errors.New("unexpected queue")
 			}
 		})
 	if err != nil { t.Fatalf("unknown queue must not fail the refresh: %v", err) }
@@ -111,4 +112,32 @@ func TestResolveTFTSGPConnectionFallsBackToLegacyRouteOnly(t *testing.T) {
  if err!=nil{t.Fatal(err)}
  if token!="league-session-token"||base!="https://legacy-edge.example.qq.com"{t.Fatalf("unexpected fallback: token=%q base=%q",token,base)}
  if len(calls)!=3{t.Fatalf("expected only route fallback after new token endpoint: %#v",calls)}
+}
+
+func TestLimitTFTHistoryKeepsNewest100AndDeduplicates(t *testing.T) {
+ matches:=make([]TFTMatchRecord,0,121)
+ for i:=0;i<120;i++ { matches=append(matches,TFTMatchRecord{MatchID:fmt.Sprintf("match-%03d",i),GameStartMS:int64(i)}) }
+ matches=append(matches,TFTMatchRecord{MatchID:"match-119",GameStartMS:119})
+ got:=limitTFTHistory(matches)
+ if len(got)!=100 { t.Fatalf("expected 100 saved matches, got %d",len(got)) }
+ if got[0].MatchID!="match-119" || got[len(got)-1].MatchID!="match-020" { t.Fatalf("history is not newest-first: first=%q last=%q",got[0].MatchID,got[len(got)-1].MatchID) }
+}
+func TestTFTHistorySnapshotTrimsLegacyRecordsTo100(t *testing.T) {
+ root:=t.TempDir()
+ service:=NewTFTHistoryService(nil,root)
+ puuid:="legacy-account"
+ matches:=make([]TFTMatchRecord,0,125)
+ for i:=0;i<125;i++ { matches=append(matches,TFTMatchRecord{MatchID:fmt.Sprintf("legacy-%03d",i),GameStartMS:int64(i)}) }
+ raw,err:=json.Marshal(tftStoredHistory{Version:1,Mode:"solo",Matches:matches})
+ if err!=nil { t.Fatal(err) }
+ path:=service.storagePath(puuid,"solo")
+ if err:=os.MkdirAll(filepath.Dir(path),0700);err!=nil { t.Fatal(err) }
+ if err:=os.WriteFile(path,raw,0600);err!=nil { t.Fatal(err) }
+ snapshot,err:=service.Snapshot(puuid,"solo")
+ if err!=nil { t.Fatal(err) }
+ if len(snapshot.Matches)!=100 || snapshot.Matches[0].MatchID!="legacy-124" { t.Fatalf("unexpected trimmed snapshot: count=%d first=%v",len(snapshot.Matches),snapshot.Matches[0]) }
+ saved,err:=os.ReadFile(path);if err!=nil { t.Fatal(err) }
+ var stored tftStoredHistory
+ if err:=json.Unmarshal(saved,&stored);err!=nil { t.Fatal(err) }
+ if len(stored.Matches)!=100 { t.Fatalf("legacy file was not rewritten to 100 matches: %d",len(stored.Matches)) }
 }

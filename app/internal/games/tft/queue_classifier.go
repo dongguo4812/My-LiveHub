@@ -2,6 +2,15 @@ package tft
 
 import "strings"
 
+type TFTQueueMetadata struct {
+ QueueID string `json:"queue_id"`
+ Status string `json:"status"`
+ Name string `json:"name,omitempty"`
+ Description string `json:"description,omitempty"`
+ GameMode string `json:"game_mode,omitempty"`
+ QueueAvailability string `json:"queue_availability,omitempty"`
+}
+
 const (
 	TFTQueueModeUnknown  = "unknown"
 	TFTQueueModeSolo     = "solo"
@@ -11,7 +20,7 @@ const (
 // classifyTFTQueueMetadata uses an exact allowlist of observed queue labels.
 // Queue IDs, generic TFT gameMode values, and fuzzy text matches are not
 // sufficient evidence to include a match in ranked statistics.
-func classifyTFTQueueMetadata(metadata TFTDiagnosticQueueMetadata) string {
+func classifyTFTQueueMetadata(metadata TFTQueueMetadata) string {
 	if metadata.Status != "available" || !strings.EqualFold(strings.TrimSpace(metadata.QueueAvailability), "available") ||
 		strings.ToUpper(strings.TrimSpace(metadata.GameMode)) != "TFT" {
 		return TFTQueueModeUnknown

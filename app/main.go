@@ -309,7 +309,6 @@ func main() {
 		log.Fatalf("register LOL Hex module: %v", err)
 	}
 	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)
-	tftDiagnosticService := tft.NewTFTDiagnosticService(lcuService)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
@@ -356,7 +355,6 @@ func main() {
 		Services: []application.Service{
 			application.NewService(desktop.NewCoreService(coreApp)),
 			application.NewService(lolHexService),
-			application.NewService(tftDiagnosticService),
 			application.NewService(tftService),
 			application.NewService(updateService),
 			application.NewService(monitorService),
