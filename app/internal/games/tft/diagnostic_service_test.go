@@ -201,3 +201,46 @@ func TestInspectTFTQueueMetadataDeduplicatesQueueIDs(t *testing.T) {
 		t.Fatalf("queue metadata should be fetched once and parsed: calls=%d items=%#v", calls, items)
 	}
 }
+
+
+func TestParseTFTRankedQueuesIgnoresEmptyRankFields(t *testing.T) {
+	value := map[string]any{
+		"queueMap": map[string]any{
+			"RANKED_TFT": map[string]any{"tier": "", "division": "NA", "leaguePoints": nil},
+			"RANKED_TFT_DOUBLE_UP": map[string]any{"tier": nil, "leaguePoints": "not-a-number"},
+		},
+	}
+	queues := parseTFTRankedQueues(value)
+	if len(queues) != 2 {
+		t.Fatalf("expected both ranked queue records, got %#v", queues)
+	}
+	for _, queue := range queues {
+		if containsString(queue.Fields, "tier") || containsString(queue.Fields, "leaguePoints") {
+			t.Fatalf("empty values must not be reported as usable fields: %#v", queue)
+		}
+	}
+	if status, _ := validateTFTRankedQueueDiagnostics(queues); status != "warning" {
+		t.Fatalf("empty ranked values must keep diagnostic warning, got %q", status)
+	}
+}
+
+func TestParseTFTRankedQueuesAcceptsZeroLeaguePoints(t *testing.T) {
+	value := map[string]any{
+		"queueMap": map[string]any{
+			"RANKED_TFT": map[string]any{"tier": "GOLD", "leaguePoints": float64(0)},
+			"RANKED_TFT_DOUBLE_UP": map[string]any{"tier": "SILVER", "leaguePoints": "0"},
+		},
+	}
+	queues := parseTFTRankedQueues(value)
+	if len(queues) != 2 {
+		t.Fatalf("expected both ranked queue records, got %#v", queues)
+	}
+	for _, queue := range queues {
+		if !containsString(queue.Fields, "tier") || !containsString(queue.Fields, "leaguePoints") {
+			t.Fatalf("zero LP is a valid numeric value: %#v", queue)
+		}
+	}
+	if status, _ := validateTFTRankedQueueDiagnostics(queues); status != "success" {
+		t.Fatalf("valid tier and zero LP should pass field validation, got %q", status)
+	}
+}
