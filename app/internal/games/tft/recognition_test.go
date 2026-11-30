@@ -2,8 +2,12 @@ package tft
 
 import (
 	"testing"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/games/ocr"
+	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 )
 
 func TestMatchTFTAugmentsRequiresExactUnambiguousAliasAndGoodOCRConfidence(t *testing.T) {
@@ -29,4 +33,16 @@ func TestMatchTFTAugmentsMarksAmbiguousAliasesUnrecognized(t *testing.T) {
 	}}
 	got := matchTFTAugments(index, ocr.Result{Lines: []ocr.TextLine{{Text: "强化经济", Confidence: .99}}})
 	if len(got) != 1 || got[0].Recognized { t.Fatalf("ambiguous match must remain unrecognized: %+v", got) }
+}
+
+func TestTFTAugmentIconDataURLUsesOnlyTFTCache(t *testing.T) {
+	root := t.TempDir()
+	iconPath := filepath.Join(root, "cache", "augments", "sets", "set16", "icon.png")
+	if err := os.MkdirAll(filepath.Dir(iconPath), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(iconPath, []byte("png-data"), 0600); err != nil { t.Fatal(err) }
+	service := NewTFTService(config.TFTConfig{}, root)
+	got := service.augmentIconDataURL("augments/sets/set16/icon.png")
+	if !strings.HasPrefix(got, "data:image/png;base64,") { t.Fatalf("expected PNG data URL, got %q", got) }
+	if service.augmentIconDataURL("../../outside.png") != "" { t.Fatal("icon path traversal must be rejected") }
+	if service.augmentIconDataURL("augments/sets/set16/missing.png") != "" { t.Fatal("missing icon must remain empty") }
 }
