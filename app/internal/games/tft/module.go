@@ -31,6 +31,7 @@ type TFTHealthSnapshot struct {
 // cancellation. Shared LCU/OCR processes are owned by the shared manager.
 type TFTService struct {
 	config  config.TFTConfig
+	configManager *config.Manager
 	rootDir string
 	lcuService *lcu.Service
 	ocrService *ocr.Service
@@ -57,7 +58,12 @@ func NewTFTService(cfg config.TFTConfig, dataRoot string) *TFTService {
 // NewTFTServiceWithSharedServices injects the application's single LCU and OCR
 // instances; TFT never constructs private copies of either dependency.
 func NewTFTServiceWithSharedServices(cfg config.TFTConfig, dataRoot string, lcuService *lcu.Service, ocrService *ocr.Service) *TFTService {
+	return NewTFTServiceWithConfigManager(cfg, dataRoot, lcuService, ocrService, nil)
+}
+
+func NewTFTServiceWithConfigManager(cfg config.TFTConfig, dataRoot string, lcuService *lcu.Service, ocrService *ocr.Service, manager *config.Manager) *TFTService {
 	service := NewTFTService(cfg, dataRoot)
+	service.configManager = manager
 	service.lcuService = lcuService
 	service.ocrService = ocrService
 	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(dataRoot, "data", "history"))
@@ -81,13 +87,58 @@ func (s *TFTService) recognizeImage(ctx context.Context, imagePath string) (ocr.
 
 func (s *TFTService) GetHistorySnapshot(mode string) (TFTHistorySnapshot, error) {
 	if s == nil || s.historyService == nil || s.lcuService == nil { return TFTHistorySnapshot{}, errors.New("TFT 历史服务不可用") }
+	puuid, err := s.currentPUUID()
+	if err != nil { return TFTHistorySnapshot{}, err }
+	snapshot, err := s.historyService.Snapshot(puuid, mode)
+	if err != nil { return TFTHistorySnapshot{}, err }
+	return s.decorateHistorySnapshot(puuid, snapshot), nil
+}
+
+func (s *TFTService) currentPUUID() (string, error) {
 	result, err := s.lcuService.Get(context.Background(), "/lol-summoner/v1/current-summoner")
-	if err != nil { return TFTHistorySnapshot{}, err }
+	if err != nil { return "", err }
 	value, err := decodeTFTJSON(result.Body)
-	if err != nil { return TFTHistorySnapshot{}, err }
+	if err != nil { return "", err }
 	puuid := tftString(value, "puuid")
-	if puuid == "" { return TFTHistorySnapshot{}, errors.New("当前账号缺少 PUUID") }
-	return s.historyService.Snapshot(puuid, mode)
+	if puuid == "" { return "", errors.New("当前账号缺少 PUUID") }
+	return puuid, nil
+}
+
+func (s *TFTService) decorateHistorySnapshot(puuid string, snapshot TFTHistorySnapshot) TFTHistorySnapshot {
+	s.mu.RLock()
+	maxGames, batchGap := s.config.MaxGames, s.config.BatchGapMin
+	s.mu.RUnlock()
+	boundary, err := s.historyService.ManualBoundary(puuid, snapshot.Mode)
+	if err != nil { snapshot.Warning = "读取手动批次边界失败：" + err.Error(); return snapshot }
+	snapshot.Batch = BuildTFTBatchSummary(snapshot.Matches, boundary, maxGames, batchGap)
+	return snapshot
+}
+
+func (s *TFTService) StartNewBatch(mode string) (int64, error) {
+	if s == nil || s.historyService == nil || s.lcuService == nil { return 0, errors.New("TFT 批次服务不可用") }
+	if _, running := s.runtimeContext(); !running { return 0, errors.New("请先启动 TFT 模块") }
+	puuid, err := s.currentPUUID()
+	if err != nil { return 0, err }
+	return s.historyService.StartNewBatch(puuid, mode, time.Now())
+}
+
+func (s *TFTService) UpdateSettings(mode string, maxGames, batchGapMin int) (config.TFTConfig, error) {
+	if s == nil { return config.TFTConfig{}, errors.New("TFT 服务不可用") }
+	s.mu.RLock()
+	next := s.config
+	s.mu.RUnlock()
+	next.RankedMode, next.MaxGames, next.BatchGapMin = mode, maxGames, batchGapMin
+	if err := next.Validate(); err != nil { return config.TFTConfig{}, err }
+	if s.configManager != nil {
+		if err := s.configManager.Save("tft.json", map[string]any{"ranked_mode":next.RankedMode,"max_games":next.MaxGames,"batch_gap_min":next.BatchGapMin}); err != nil {
+			return config.TFTConfig{}, err
+		}
+	}
+	s.mu.Lock()
+	s.config = next
+	s.health.RankedMode = next.RankedMode
+	s.mu.Unlock()
+	return next, nil
 }
 
 func (s *TFTService) RefreshHistory(mode string) (TFTHistorySnapshot, error) {
@@ -96,13 +147,17 @@ func (s *TFTService) RefreshHistory(mode string) (TFTHistorySnapshot, error) {
 	if !running { return TFTHistorySnapshot{}, errors.New("请先启动 TFT 模块") }
 	requestCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	return s.historyService.Refresh(requestCtx, mode)
+	snapshot, err := s.historyService.Refresh(requestCtx, mode)
+	if err != nil { return snapshot, err }
+	puuid, err := s.currentPUUID()
+	if err != nil { return snapshot, err }
+	return s.decorateHistorySnapshot(puuid, snapshot), nil
 }
 
 func (s *TFTService) Config() config.TFTConfig {
-	if s == nil {
-		return config.TFTConfig{}
-	}
+	if s == nil { return config.TFTConfig{} }
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.config
 }
 
