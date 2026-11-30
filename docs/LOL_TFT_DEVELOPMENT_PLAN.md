@@ -846,7 +846,7 @@ app/frontend/public/assets/tft/
 - 段位徽章来源：Riot 官方 Data Dragon `tft-regalia` 数据及其图标资源。
 - 海克斯数据来源：CommunityDragon 的 `cdragon/tft/zh_cn.json`，该数据提供当前赛季 setData 和 items 的本地化名称、描述、图标路径。
 - Riot 官方已公告 TFT Data Dragon 自 19.1（2026-12-01）起切换到 Unreal 新管线：TFT 版本节奏独立、每个发布包只含当前赛季、移除 spritesheet 元数据、部分文件/标识符/locale/图片尺寸和文本标记变化。资源生成器必须以 TFT 补丁版本为准，不能继续把 LoL `versions.json` 当成 TFT 版本源。
-- 资源生成脚本现保留两条路径：旧版默认使用版本化 `tft-regalia.json`；新版通过 `MYLIVEHUB_TFT_DDRAGON_VERSION` 指定 TFT 版本，从 `dragontail-{version}.tgz` 中定位 `data/{locale}/tft-regalia.json` 和 `img/{image.group}/{image.full}` 独立图片，不依赖 spritesheet 字段。新版优先尝试 `zh_cn/zh-cn`，缺失时回退 `en_us/en-us`，段位中文名称仍由本地固定映射提供。
+- 资源生成脚本保留旧版和新版两条路径：默认先尝试版本化 `tft-regalia.json`；旧接口不可用时自动回退到同版本 `dragontail-{version}.tgz`。也可通过 `MYLIVEHUB_TFT_DDRAGON_VERSION` 显式指定 TFT 补丁版本，直接读取归档。归档模式按 `data/{locale}/tft-regalia.json` 的 `image.group` + `image.full` 定位独立图片，不依赖 `sprite/x/y/w/h` 字段；locale 优先 `zh_cn/zh-cn`，缺失回退 `en_us/en-us`，段位中文名称由本地固定映射提供。
 - 新版归档模式示例（仓库根目录 PowerShell）：`$env:MYLIVEHUB_TFT_DDRAGON_VERSION='19.1.0'; python scripts/tft-assets/update_assets.py`。版本号需使用 Riot 实际发布的 TFT Data Dragon 版本，不从 LoL 版本列表推断。
 - Riot 当前公开迁移说明未明确承诺新版 `tft-regalia.json` 的队列/段位层级结构；若归档中缺少该文件或结构不符，脚本会明确失败，不会伪造段位图标。必须等 19.1 实际归档发布后跑一次真实资源生成验收，才能标记新管线完全兼容。
 - TFT 海克斯名称/描述/ID/图标仍由 CommunityDragon 当前 Set 索引生成；它不是 Riot 官方 Data Dragon。新赛季资源需检查 CDragon 是否已同步到 19.1 Set，不能只因 Data Dragon 已更新就假定第三方索引也已更新。
@@ -857,7 +857,7 @@ app/frontend/public/assets/tft/
 - [x] Go 层批次算法和手动边界文件实现；自动/手动批次统计测试已新增。
 - [x] 前端战绩条和段位状态展示代码已接入 Wails 服务方法。
 - [x] 前端海克斯展示按本地 manifest 映射名称与图标；后端仅在响应有 augment IDs 时填充。
-- [ ] 尚待 Wails binding generation、前端构建、Go 全量测试和 Windows 构建 CI 验证本轮所有提交。
+- [ ] Wails binding generation、前端构建、Go 全量测试和 Windows 构建正在由最新 CI 统一验收；上一轮 CI 已暴露 TFT 前端段位字段可选性和 history null 检查问题，已修复并加入归档兼容单元测试。
 - [ ] 尚待运行 `python scripts/tft-assets/update_assets.py` 并将实际 PNG 与 manifest 纳入仓库。
 - [ ] 尚待国服真实账号验证当前排位响应中 `fields/tier/division/leaguePoints/wins/losses` 的准确性，以及单人/双人模式段位图片是否与游戏客户端一致。
 - [ ] 尚待真实 SGP/LCU 对局样本验证 augment IDs 是否存在；如不存在，海克斯历史回顾需独立的数据采集方案。
