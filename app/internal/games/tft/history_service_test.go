@@ -64,7 +64,7 @@ func TestStoredHistoryIsValidJSON(t *testing.T) {
 
 func TestFilterTFTMatchesSkipsUnknownQueueWithoutDroppingConfirmedMatches(t *testing.T) {
 	matches := []TFTMatchRecord{{MatchID:"unknown",QueueID:"9001",Placement:1},{MatchID:"confirmed",QueueID:"1090",Placement:2},{MatchID:"special",QueueID:"9002",Placement:3}}
-	filtered, err := filterTFTMatchesByQueueMode(context.Background(), matches, TFTQueueModeSolo,
+	filtered, err := filterTFTMatchesByQueueMode(context.Background(), matches, TFTQueueModeNormal,
 		func(_ context.Context, queueID string) (TFTQueueMetadata, error) {
 			switch queueID {
 			case "9001": return TFTQueueMetadata{}, errors.New("metadata unavailable")
