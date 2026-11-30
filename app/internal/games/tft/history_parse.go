@@ -2,6 +2,7 @@ package tft
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -9,6 +10,27 @@ import (
 	"strconv"
 	"strings"
 )
+
+type tftHTTPStatusError struct { status int }
+
+func (e tftHTTPStatusError) Error() string {
+	return fmt.Sprintf("HTTP_STATUS_%d", e.status)
+}
+
+func tftHTTPStatus(err error) int {
+	var statusErr tftHTTPStatusError
+	if errors.As(err, &statusErr) {
+		return statusErr.status
+	}
+	return 0
+}
+
+func safeTFTRequestError(err error) string {
+	if err == nil { return "" }
+	message := err.Error()
+	if strings.HasPrefix(message, "HTTP_STATUS_") { return "接口返回 HTTP " + strings.TrimPrefix(message, "HTTP_STATUS_") }
+	return message
+}
 
 func tftDecodeString(raw []byte) string {
 	var value any
