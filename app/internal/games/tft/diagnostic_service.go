@@ -86,6 +86,17 @@ type TFTDiagnosticQueueMetadata struct {
 	Fields []string `json:"fields,omitempty"`
 }
 
+type TFTDiagnosticQueueCatalog struct {
+	Status string `json:"status"`
+	HTTPStatus int `json:"http_status,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+type TFTDiagnosticClientRegion struct {
+	Region string `json:"region,omitempty"`
+	Locale string `json:"locale,omitempty"`
+}
+
 type TFTDiagnosticComparison struct {
 	Compared bool `json:"compared"`
 	Matched int `json:"matched"`
@@ -101,6 +112,8 @@ type TFTDiagnosticReport struct {
 	AccountAlias string                `json:"account_alias,omitempty"`
 	Stages       []TFTDiagnosticStage  `json:"stages"`
 	RankedQueues  []TFTDiagnosticQueue  `json:"ranked_queues,omitempty"`
+	ClientRegion *TFTDiagnosticClientRegion `json:"client_region,omitempty"`
+	QueueCatalog TFTDiagnosticQueueCatalog `json:"queue_catalog"`
 	QueueMetadata []TFTDiagnosticQueueMetadata `json:"queue_metadata,omitempty"`
 	LCUHistory    TFTDiagnosticHistory `json:"lcu_history"`
 	SGPHistory    TFTDiagnosticHistory `json:"sgp_history"`
@@ -174,6 +187,27 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		return tftHTTPResult{Status: result.Status, Body: result.Body}, requestErr
 	}
 
+	regionResult, regionErr := lcuRequest("/riotclient/region-locale")
+	if regionErr != nil {
+		addTFTStage(report, "client_region", "客户端区域与语言", "warning", safeTFTRequestError(regionErr), tftHTTPStatus(regionErr), nil)
+	} else if regionJSON, regionDecodeErr := decodeTFTJSON(regionResult.Body); regionDecodeErr != nil {
+		addTFTStage(report, "client_region", "客户端区域与语言", "warning", "区域响应不是有效 JSON", regionResult.Status, nil)
+	} else {
+		region := TFTDiagnosticClientRegion{
+			Region: tftSafeDiagnosticLabel(tftString(regionJSON, "region")),
+			Locale: tftSafeDiagnosticLabel(tftString(regionJSON, "locale")),
+		}
+		if region.Region != "" || region.Locale != "" {
+			report.ClientRegion = &region
+			fields := []string{}
+			if region.Region != "" { fields = append(fields, "region:"+region.Region) }
+			if region.Locale != "" { fields = append(fields, "locale:"+region.Locale) }
+			addTFTStage(report, "client_region", "客户端区域与语言", "success", "已读取 Riot Client 区域与语言标识；该信息独立于排位 division 字段", regionResult.Status, fields)
+		} else {
+			addTFTStage(report, "client_region", "客户端区域与语言", "warning", "区域响应未提供可识别的 region/locale", regionResult.Status, tftTopLevelFields(regionJSON))
+		}
+	}
+
 	summonerResult, err := lcuRequest("/lol-summoner/v1/current-summoner")
 	if err != nil {
 		addTFTStage(report, "current_summoner", "当前账号", "failed", safeTFTRequestError(err), tftHTTPStatus(err), nil)
@@ -219,8 +253,8 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 
 	// Queue metadata is an LCU-local diagnostic and must not depend on SGP
 	// entitlement or match-history availability.
-	report.QueueMetadata = inspectTFTQueueMetadata(lcuRequest, report.LCUHistory)
-	metadataStatus, metadataMessage, metadataHTTPStatus := tftQueueMetadataStage(report.QueueMetadata)
+	report.QueueMetadata, report.QueueCatalog = inspectTFTQueueMetadata(lcuRequest, report.LCUHistory)
+	metadataStatus, metadataMessage, metadataHTTPStatus := tftQueueMetadataStage(report.QueueMetadata, report.QueueCatalog)
 	addTFTStage(report, "queue_metadata", "国服目标队列元数据核验", metadataStatus, metadataMessage, metadataHTTPStatus, nil)
 	report.Stages[len(report.Stages)-1].RecordCount = len(report.QueueMetadata)
 
@@ -319,8 +353,9 @@ func tftPaginationStage(history TFTDiagnosticHistory) (string, string) {
 	return "success", "已读取 SUMMARY 并完成分页检查："+history.PaginationMessage
 }
 
-func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histories ...TFTDiagnosticHistory) []TFTDiagnosticQueueMetadata {
+func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histories ...TFTDiagnosticHistory) ([]TFTDiagnosticQueueMetadata, TFTDiagnosticQueueCatalog) {
 	resultsByID := make(map[string]TFTDiagnosticQueueMetadata)
+	catalogResult := TFTDiagnosticQueueCatalog{Status: "failed"}
 	targetNames := map[string]bool{
 		"云顶之弈（自然之力 匹配 BETA测试）": true,
 		"自然之力匹配（BETA）": true,
@@ -332,13 +367,17 @@ func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histor
 	// when the player has not recently played one of them.
 	catalog, catalogErr := request("/lol-game-queues/v1/queues")
 	if catalogErr != nil {
-		resultsByID["catalog"] = TFTDiagnosticQueueMetadata{QueueID: "catalog", Status: "failed", HTTPStatus: tftHTTPStatus(catalogErr)}
+		catalogResult.HTTPStatus = tftHTTPStatus(catalogErr)
+		catalogResult.Message = safeTFTRequestError(catalogErr)
 	} else {
+		catalogResult.HTTPStatus = catalog.Status
 		decoded, decodeErr := decodeTFTJSON(catalog.Body)
 		queues, ok := decoded.([]any)
 		if decodeErr != nil || !ok {
-			resultsByID["catalog"] = TFTDiagnosticQueueMetadata{QueueID: "catalog", Status: "failed", HTTPStatus: catalog.Status}
+			catalogResult.Message = "完整队列目录响应不是 JSON 数组"
 		} else {
+			catalogResult.Status = "available"
+			catalogResult.Message = "已成功读取 LCU 完整队列目录"
 			for _, raw := range queues {
 				object, ok := raw.(map[string]any)
 				if !ok {
@@ -402,7 +441,7 @@ func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histor
 	for _, id := range ordered {
 		results = append(results, resultsByID[id])
 	}
-	return results
+	return results, catalogResult
 }
 
 func tftQueueMetadataFromResponse(id string, response tftHTTPResult) TFTDiagnosticQueueMetadata {
@@ -434,17 +473,12 @@ func tftQueueMetadataFromObject(object map[string]any, id string) TFTDiagnosticQ
 // tftQueueMetadataStage requires all three supported CN queues to be
 // present in the complete LCU catalog and explicitly available. History
 // fallback records alone cannot satisfy catalog coverage.
-func tftQueueMetadataStage(items []TFTDiagnosticQueueMetadata) (string, string, int) {
+func tftQueueMetadataStage(items []TFTDiagnosticQueueMetadata, catalog TFTDiagnosticQueueCatalog) (string, string, int) {
 	found := map[string]bool{"match": false, "ranked": false, "double_up": false}
 	missing := make([]string, 0, 3)
-	httpStatus := 0
-	catalogFailed := false
+	httpStatus := catalog.HTTPStatus
+	catalogFailed := catalog.Status != "available" || catalog.HTTPStatus < 200 || catalog.HTTPStatus >= 300
 	for _, item := range items {
-		if item.QueueID == "catalog" {
-			catalogFailed = item.Status != "available"
-			if item.HTTPStatus != 0 { httpStatus = item.HTTPStatus }
-			continue
-		}
 		if httpStatus == 0 && item.HTTPStatus != 0 { httpStatus = item.HTTPStatus }
 		if item.Status != "available" || item.HTTPStatus < 200 || item.HTTPStatus >= 300 ||
 			!strings.EqualFold(strings.TrimSpace(item.GameMode), "TFT") ||
@@ -470,8 +504,9 @@ func tftQueueMetadataStage(items []TFTDiagnosticQueueMetadata) (string, string, 
 	}
 	if catalogFailed || len(missing) > 0 {
 		message := "国服 LCU 完整队列目录尚未完整确认"
+		if catalog.Message != "" { message += "；" + catalog.Message }
 		if len(missing) > 0 { message += "；缺少或不可用：" + strings.Join(missing, "、") }
-		if catalogFailed { message += "；完整目录请求失败或响应格式无效" }
+		if catalogFailed && catalog.Message == "" { message += "；完整目录请求失败或响应格式无效" }
 		return "warning", message + "；未确认的队列不得纳入战绩统计", httpStatus
 	}
 	return "success", "国服 LCU 完整队列目录已确认自然之力匹配、自然之力排位和双人作战均可用", httpStatus
@@ -631,6 +666,23 @@ func validateTFTRankedQueueDiagnostics(queues []TFTDiagnosticQueue) (string, str
 	return "success", "标准单人排位与双人作战排位均已返回有效 tier/leaguePoints 字段"
 }
 
+func tftSafeDiagnosticLabel(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 32 { value = value[:32] }
+	for _, r := range value {
+		if !(r >= 'A' && r <= 'Z') && !(r >= 'a' && r <= 'z') &&
+			!(r >= '0' && r <= '9') && r != '_' && r != '-' { return "" }
+	}
+	return value
+}
+
+func normalizeTFTDivision(value string) string {
+	switch strings.ToUpper(strings.TrimSpace(value)) {
+	case "I", "II", "III", "IV": return strings.ToUpper(strings.TrimSpace(value))
+	default: return ""
+	}
+}
+
 func tftSafeRankRawValue(value any) string {
 	raw, ok := value.(string)
 	if !ok {
@@ -655,7 +707,7 @@ func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
 		item, ok := raw.(map[string]any)
 		if !ok || !strings.HasPrefix(queueType, "RANKED_TFT") { return }
 		candidate := TFTDiagnosticQueue{
-			QueueType: queueType, Tier: tftString(item, "tier"), Division: tftString(item, "division"),
+			QueueType: queueType, Tier: tftString(item, "tier"), Division: normalizeTFTDivision(tftString(item, "division")),
 			DivisionRawType: fmt.Sprintf("%T", item["division"]), DivisionRawValue: tftSafeRankRawValue(item["division"]),
 			LeaguePoints: tftInt(item, "leaguePoints"), Wins: tftInt(item, "wins"), Losses: tftInt(item, "losses"),
 			Sources: []string{source},

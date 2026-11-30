@@ -1,7 +1,9 @@
 package tft
 
 import (
+ "context"
  "encoding/json"
+ "errors"
  "os"
  "path/filepath"
  "testing"
@@ -51,4 +53,20 @@ func TestStoredHistoryIsValidJSON(t *testing.T) {
  var decoded tftStoredHistory
  if err=json.Unmarshal(raw,&decoded);err!=nil{t.Fatal(err)}
  if decoded.Mode!="solo"{t.Fatalf("unexpected mode %q",decoded.Mode)}
+}
+
+
+func TestFilterTFTMatchesSkipsUnknownQueueWithoutDroppingConfirmedMatches(t *testing.T) {
+	matches := []TFTMatchRecord{{MatchID:"unknown",QueueID:"9001",Placement:1},{MatchID:"confirmed",QueueID:"1090",Placement:2},{MatchID:"special",QueueID:"9002",Placement:3}}
+	filtered, err := filterTFTMatchesByQueueMode(context.Background(), matches, TFTQueueModeSolo,
+		func(_ context.Context, queueID string) (TFTDiagnosticQueueMetadata, error) {
+			switch queueID {
+			case "9001": return TFTDiagnosticQueueMetadata{}, errors.New("metadata unavailable")
+			case "1090": return TFTDiagnosticQueueMetadata{Status:"available",QueueAvailability:"Available",GameMode:"TFT",Name:"自然之力匹配（BETA）"}, nil
+			case "9002": return TFTDiagnosticQueueMetadata{Status:"available",QueueAvailability:"Available",GameMode:"TFT",Name:"恭喜发财"}, nil
+			default: return TFTDiagnosticQueueMetadata{}, errors.New("unexpected queue")
+			}
+		})
+	if err != nil { t.Fatalf("unknown queue must not fail the refresh: %v", err) }
+	if len(filtered) != 1 || filtered[0].MatchID != "confirmed" { t.Fatalf("only confirmed match should remain: %#v", filtered) }
 }

@@ -12,7 +12,8 @@ const (
 // Queue IDs, generic TFT gameMode values, and fuzzy text matches are not
 // sufficient evidence to include a match in ranked statistics.
 func classifyTFTQueueMetadata(metadata TFTDiagnosticQueueMetadata) string {
-	if metadata.Status != "available" || strings.ToUpper(strings.TrimSpace(metadata.GameMode)) != "TFT" {
+	if metadata.Status != "available" || !strings.EqualFold(strings.TrimSpace(metadata.QueueAvailability), "available") ||
+		strings.ToUpper(strings.TrimSpace(metadata.GameMode)) != "TFT" {
 		return TFTQueueModeUnknown
 	}
 

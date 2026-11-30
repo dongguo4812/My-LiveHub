@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
 import * as TFTService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/tft/tftservice.js'
+import * as TFTDiagnosticService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/tft/tftdiagnosticservice.js'
 
 type TFTHealth = {
   status: string
@@ -19,6 +20,8 @@ type TFTBatch = { average_placement: number; current_batch_count: number; total_
 type TFTHistory = { mode: string; rank_status: string; source: string; updated_at: string; ranked: TFTRank; matches: TFTMatch[]; warning?: string; batch: TFTBatch }
 type TFTAugment = { api_name: string; name: string; description: string; icon: string }
 type TFTAugmentManifest = { set_number: number; set_names: string[]; augment_count: number; augments: TFTAugment[] }
+type TFTDiagnosticStage = { key: string; title: string; status: string; message: string; http_status?: number; record_count?: number }
+type TFTDiagnosticReport = { generated_at: string; overall: string; stages: TFTDiagnosticStage[]; client_region?: { region?: string; locale?: string }; queue_catalog?: { status: string; http_status?: number; message?: string } }
 
 const health = ref<TFTHealth | null>(null)
 const settings = ref<TFTSettings>({ ranked_mode: 'solo', max_games: 5, batch_gap_min: 100000 })
@@ -28,6 +31,8 @@ const augmentMap = ref<Record<string, TFTAugment>>({})
 const busy = ref(false)
 const historyBusy = ref(false)
 const saving = ref(false)
+const diagnosticBusy = ref(false)
+const diagnosticReport = ref<TFTDiagnosticReport | null>(null)
 const settingsLoaded = ref(false)
 const rankImageFailed = ref(false)
 const statusLabels: Record<string, string> = { registered: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' }
@@ -117,6 +122,32 @@ async function toggleModule() {
   }
 }
 
+const diagnosticStatusType = (status: string) => status === 'success' ? 'success' : status === 'warning' ? 'warning' : status === 'failed' ? 'danger' : 'info'
+
+async function runDiagnostic() {
+  if (diagnosticBusy.value) return
+  diagnosticBusy.value = true
+  try {
+    const report = await TFTDiagnosticService.RunTFTDiagnostic() as TFTDiagnosticReport
+    diagnosticReport.value = report
+    const timestamp = new Date(report.generated_at || Date.now()).toISOString().replace(/[:.]/g, '-')
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json;charset=utf-8' })
+    const objectURL = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = objectURL
+    link.download = 'tft-diagnostic-' + timestamp + '.json'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(objectURL), 1000)
+    ElMessage.success('诊断报告已导出；请检查报告后上传到仓库 docs 目录')
+  } catch (error) {
+    ElMessage.error('生成 TFT 诊断报告失败：' + String(error))
+  } finally {
+    diagnosticBusy.value = false
+  }
+}
+
 async function saveSettings() {
   if (saving.value) return
   saving.value = true
@@ -182,6 +213,27 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <div class="health-item"><span>日志目录</span><el-tag :type="health.log_directory_ready ? 'success' : 'info'" size="small">{{ health.log_directory_ready ? '就绪' : '未就绪' }}</el-tag></div>
       </div>
       <el-alert v-if="health?.error" :title="health.error" type="error" :closable="false" show-icon />
+    </el-card>
+
+    <el-card shadow="never" class="diagnostic-card">
+      <div class="section-heading">
+        <div><h3>国服数据诊断</h3><span class="muted">检查客户端区域、段位原始字段、目标队列和历史数据接口</span></div>
+        <el-button type="primary" :loading="diagnosticBusy" :disabled="moduleStatus !== 'running'" @click="runDiagnostic">运行诊断并导出 JSON</el-button>
+      </div>
+      <div v-if="diagnosticReport" class="diagnostic-result">
+        <div class="diagnostic-summary">
+          <el-tag :type="diagnosticStatusType(diagnosticReport.overall)">{{ diagnosticReport.overall === 'success' ? '诊断完整' : diagnosticReport.overall === 'partial' ? '部分成功' : '诊断失败' }}</el-tag>
+          <span v-if="diagnosticReport.client_region?.region || diagnosticReport.client_region?.locale" class="muted">客户端区域：{{ diagnosticReport.client_region?.region || '未知' }} · 语言：{{ diagnosticReport.client_region?.locale || '未知' }}</span>
+          <span v-if="diagnosticReport.queue_catalog" class="muted">队列目录：{{ diagnosticReport.queue_catalog.status }} · HTTP {{ diagnosticReport.queue_catalog.http_status ?? '--' }}</span>
+        </div>
+        <div class="diagnostic-stages">
+          <div v-for="stage in diagnosticReport.stages" :key="stage.key" class="diagnostic-stage">
+            <div><strong>{{ stage.title }}</strong><span>{{ stage.message }}</span></div>
+            <el-tag size="small" :type="diagnosticStatusType(stage.status)">{{ stage.status }}</el-tag>
+          </div>
+        </div>
+      </div>
+      <p v-else class="muted diagnostic-hint">启动 TFT 模块并登录国服客户端后，可生成脱敏诊断 JSON；账号标识、PUUID 和访问令牌不会导出。</p>
     </el-card>
 
     <el-card shadow="never" class="settings-card">
@@ -256,5 +308,5 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 </template>
 
 <style scoped>
-.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem,.rank-placeholder{width:104px;height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}.match-list{display:flex;flex-direction:column;gap:10px;margin-top:16px}.match-row{display:flex;align-items:flex-start;gap:14px;padding:14px;border:1px solid var(--el-border-color-lighter);border-radius:9px}.placement{min-width:76px;padding:8px 6px;text-align:center;border-radius:6px;background:var(--el-fill-color);font-weight:700}.place-1{color:#c99a26}.place-2,.place-3{color:#8794a8}.match-main{display:flex;flex-direction:column;gap:5px;min-width:0}.match-main strong{font-size:13px}.match-main>span{font-size:12px;color:var(--el-text-color-secondary)}.augment-list{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}.augment-item{display:flex;align-items:center;gap:5px;max-width:210px;padding:4px 7px;border-radius:6px;background:var(--el-fill-color-light);font-size:11px}.augment-item img{width:24px;height:24px;object-fit:cover;border-radius:4px}.augment-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.diagnostic-result{margin-top:16px}.diagnostic-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.diagnostic-stages{display:flex;flex-direction:column;gap:8px;margin-top:12px}.diagnostic-stage{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.diagnostic-stage>div{display:flex;flex-direction:column;gap:4px;min-width:0}.diagnostic-stage strong{font-size:13px}.diagnostic-stage span,.diagnostic-hint{font-size:12px;color:var(--el-text-color-secondary)}.diagnostic-hint{margin:12px 0 0}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem,.rank-placeholder{width:104px;height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}.match-list{display:flex;flex-direction:column;gap:10px;margin-top:16px}.match-row{display:flex;align-items:flex-start;gap:14px;padding:14px;border:1px solid var(--el-border-color-lighter);border-radius:9px}.placement{min-width:76px;padding:8px 6px;text-align:center;border-radius:6px;background:var(--el-fill-color);font-weight:700}.place-1{color:#c99a26}.place-2,.place-3{color:#8794a8}.match-main{display:flex;flex-direction:column;gap:5px;min-width:0}.match-main strong{font-size:13px}.match-main>span{font-size:12px;color:var(--el-text-color-secondary)}.augment-list{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}.augment-item{display:flex;align-items:center;gap:5px;max-width:210px;padding:4px 7px;border-radius:6px;background:var(--el-fill-color-light);font-size:11px}.augment-item img{width:24px;height:24px;object-fit:cover;border-radius:4px}.augment-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>

@@ -194,7 +194,8 @@ func TestInspectTFTQueueMetadataReadsCatalogWithoutHistoryMatches(t *testing.T) 
 		}
 		return tftHTTPResult{Status: 200, Body: catalog}, nil
 	}
-	items := inspectTFTQueueMetadata(request)
+	items, catalog := inspectTFTQueueMetadata(request)
+	if catalog.Status != "available" || catalog.HTTPStatus != 200 { t.Fatalf("catalog status not preserved: %#v", catalog) }
 	if len(items) != 3 {
 		t.Fatalf("catalog should return only the three exact supported queues, got %#v", items)
 	}
@@ -219,10 +220,11 @@ func TestInspectTFTQueueMetadataFallsBackToHistoryQueueIDs(t *testing.T) {
 		}
 		return tftHTTPResult{Status: 200, Body: []byte("{\"name\":\"Ranked TFT\",\"queueType\":\"RANKED_TFT\",\"gameMode\":\"TFT\"}")}, nil
 	}
-	items := inspectTFTQueueMetadata(request,
+	items, catalog := inspectTFTQueueMetadata(request,
 		TFTDiagnosticHistory{Matches: []TFTDiagnosticMatch{{QueueID: "1100"}, {QueueID: "1100"}}},
 		TFTDiagnosticHistory{NextPageMatches: []TFTDiagnosticMatch{{QueueID: "1100"}}},
 	)
+	if catalog.Status != "available" { t.Fatalf("catalog should be available: %#v", catalog) }
 	if calls != 2 || len(items) != 1 || items[0].Status != "available" || items[0].QueueType != "RANKED_TFT" {
 		t.Fatalf("history fallback should deduplicate and parse metadata: calls=%d items=%#v", calls, items)
 	}
@@ -309,7 +311,7 @@ func TestTFTQueueMetadataStageRequiresAllThreeAvailableCNQueues(t *testing.T) {
 		{QueueID: "1100", Status: "available", HTTPStatus: 200, Name: "自然之力排位", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeSolo},
 		{QueueID: "1160", Status: "available", HTTPStatus: 200, Name: "双人作战", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeDoubleUp},
 	}
-	status, _, httpStatus := tftQueueMetadataStage(items)
+	status, _, httpStatus := tftQueueMetadataStage(items, TFTDiagnosticQueueCatalog{Status:"available",HTTPStatus:200})
 	if status != "success" || httpStatus != 200 {
 		t.Fatalf("complete available catalog should pass, got status=%q HTTP=%d", status, httpStatus)
 	}
@@ -325,7 +327,7 @@ func TestTFTQueueMetadataStageRejectsUnavailableOrUnconfirmedEntries(t *testing.
 		{QueueID: "1100", Status: "available", HTTPStatus: 200, Name: "自然之力排位", GameMode: "TFT", QueueAvailability: "Unavailable", Mode: TFTQueueModeSolo},
 		{QueueID: "1160", Status: "available", HTTPStatus: 200, Name: "双人作战", GameMode: "TFT", QueueAvailability: "Available", Mode: TFTQueueModeDoubleUp},
 	}
-	status, message, _ := tftQueueMetadataStage(items)
+	status, message, _ := tftQueueMetadataStage(items, TFTDiagnosticQueueCatalog{Status:"available",HTTPStatus:200})
 	if status != "warning" || !strings.Contains(message, "自然之力排位") {
 		t.Fatalf("unavailable ranked queue must warn, got (%q, %q)", status, message)
 	}
@@ -333,14 +335,25 @@ func TestTFTQueueMetadataStageRejectsUnavailableOrUnconfirmedEntries(t *testing.
 
 func TestInspectTFTQueueMetadataReportsCatalogFailure(t *testing.T) {
 	request := func(path string) (tftHTTPResult, error) {
-		if path == "/lol-game-queues/v1/queues" {
-			return tftHTTPResult{Status: 503}, tftHTTPStatusError{status: 503}
-		}
+		if path == "/lol-game-queues/v1/queues" { return tftHTTPResult{Status: 503}, tftHTTPStatusError{status: 503} }
 		return tftHTTPResult{Status: 404}, tftHTTPStatusError{status: 404}
 	}
-	items := inspectTFTQueueMetadata(request)
-	status, message, httpStatus := tftQueueMetadataStage(items)
-	if status != "warning" || httpStatus != 503 || !strings.Contains(message, "完整目录请求失败") {
-		t.Fatalf("catalog failure should be explicit, got items=%#v status=%q HTTP=%d message=%q", items, status, httpStatus, message)
+	items, catalog := inspectTFTQueueMetadata(request)
+	status, message, httpStatus := tftQueueMetadataStage(items, catalog)
+	if status != "warning" || httpStatus != 503 || !strings.Contains(message, "HTTP 503") {
+		t.Fatalf("catalog failure should be explicit, got items=%#v catalog=%#v status=%q HTTP=%d message=%q", items, catalog, status, httpStatus, message)
 	}
+}
+
+
+func TestParseTFTRankedQueuesDoesNotExposeNADivision(t *testing.T) {
+	queues := parseTFTRankedQueues(map[string]any{"queueMap": map[string]any{"RANKED_TFT": map[string]any{"tier":"GOLD","division":"NA","leaguePoints":10.0}}})
+	if len(queues) != 1 { t.Fatalf("expected one ranked queue, got %#v", queues) }
+	if queues[0].Division != "" || containsString(queues[0].Fields, "division") { t.Fatalf("NA must not render as a division: %#v", queues[0]) }
+	if queues[0].DivisionRawValue != "NA" || queues[0].DivisionRawType != "string" { t.Fatalf("raw division evidence was lost: %#v", queues[0]) }
+}
+
+func TestParseTFTRankedQueuesKeepsValidRomanDivision(t *testing.T) {
+	queues := parseTFTRankedQueues(map[string]any{"queueMap": map[string]any{"RANKED_TFT": map[string]any{"tier":"GOLD","division":"III","leaguePoints":10.0}}})
+	if len(queues) != 1 || queues[0].Division != "III" || !containsString(queues[0].Fields, "division") { t.Fatalf("valid division should be retained: %#v", queues) }
 }

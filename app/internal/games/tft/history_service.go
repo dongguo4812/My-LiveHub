@@ -192,42 +192,41 @@ func parseTFTMatchRecords(value any,puuid string)[]TFTMatchRecord {
  sort.Slice(out,func(i,j int)bool{return out[i].GameStartMS>out[j].GameStartMS});return out
 }
 func (s *TFTHistoryService) filterQueue(ctx context.Context, matches []TFTMatchRecord, mode string) ([]TFTMatchRecord, error) {
+	return filterTFTMatchesByQueueMode(ctx, matches, mode, func(ctx context.Context, queueID string) (TFTDiagnosticQueueMetadata, error) {
+		result, err := s.lcu.Get(ctx, "/lol-game-queues/v1/queues/"+url.PathEscape(queueID))
+		if err != nil { return TFTDiagnosticQueueMetadata{}, err }
+		value, err := decodeTFTJSON(result.Body)
+		if err != nil { return TFTDiagnosticQueueMetadata{}, err }
+		object, ok := value.(map[string]any)
+		if !ok { return TFTDiagnosticQueueMetadata{}, errors.New("TFT 队列元数据结构无效") }
+		return TFTDiagnosticQueueMetadata{
+			QueueID: queueID, Status: "available", HTTPStatus: result.Status,
+			GameMode: firstTFTString(object, "gameMode", "game_mode"),
+			Name: firstTFTString(object, "name", "queueName"),
+			Description: firstTFTString(object, "description"),
+			QueueType: firstTFTString(object, "queueType", "queue_type"),
+			QueueAvailability: firstTFTString(object, "queueAvailability", "queue_availability"),
+		}, nil
+	})
+}
+
+// A single unresolvable/unknown queue is excluded without discarding other
+// confirmed matches. Only cancellation aborts the whole filtering operation.
+func filterTFTMatchesByQueueMode(ctx context.Context, matches []TFTMatchRecord, mode string, resolve func(context.Context, string) (TFTDiagnosticQueueMetadata, error)) ([]TFTMatchRecord, error) {
 	cache := make(map[string]string)
 	out := make([]TFTMatchRecord, 0, len(matches))
 	for _, match := range matches {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if match.QueueID == "" {
-			continue
-		}
+		if err := ctx.Err(); err != nil { return nil, err }
+		if match.QueueID == "" { continue }
 		classification, ok := cache[match.QueueID]
 		if !ok {
-			result, err := s.lcu.Get(ctx, "/lol-game-queues/v1/queues/"+url.PathEscape(match.QueueID))
-			if err != nil {
-				return nil, fmt.Errorf("读取 TFT 队列 %s 元数据失败，保留上次历史数据: %w", match.QueueID, err)
-			}
-			value, err := decodeTFTJSON(result.Body)
-			if err != nil {
-				return nil, fmt.Errorf("解析 TFT 队列 %s 元数据失败，保留上次历史数据: %w", match.QueueID, err)
-			}
-			object, ok := value.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("TFT 队列 %s 元数据结构无效，保留上次历史数据", match.QueueID)
-			}
-			metadata := TFTDiagnosticQueueMetadata{
-				Status: "available",
-				GameMode: firstTFTString(object, "gameMode", "game_mode"),
-				Name: firstTFTString(object, "name", "queueName"),
-				Description: firstTFTString(object, "description"),
-				QueueType: firstTFTString(object, "queueType", "queue_type"),
-			}
+			metadata, err := resolve(ctx, match.QueueID)
+			if ctx.Err() != nil { return nil, ctx.Err() }
+			if err != nil { cache[match.QueueID] = TFTQueueModeUnknown; continue }
 			classification = classifyTFTQueueMetadata(metadata)
 			cache[match.QueueID] = classification
 		}
-		if classification == mode {
-			out = append(out, match)
-		}
+		if classification == mode { out = append(out, match) }
 	}
 	return out, nil
 }
