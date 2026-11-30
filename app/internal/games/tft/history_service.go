@@ -191,20 +191,43 @@ func parseTFTMatchRecords(value any,puuid string)[]TFTMatchRecord {
  }
  sort.Slice(out,func(i,j int)bool{return out[i].GameStartMS>out[j].GameStartMS});return out
 }
-func (s *TFTHistoryService) filterQueue(ctx context.Context,matches []TFTMatchRecord,mode string)([]TFTMatchRecord,error) {
- cache:=map[string]string{};out:=make([]TFTMatchRecord,0,len(matches))
- for _,m:=range matches {
-  if err:=ctx.Err();err!=nil{return nil,err};if m.QueueID==""{continue}
-  classification,ok:=cache[m.QueueID]
-  if !ok {
-   result,err:=s.lcu.Get(ctx,"/lol-game-queues/v1/queues/"+url.PathEscape(m.QueueID))
-   if err==nil { if value,e:=decodeTFTJSON(result.Body);e==nil { if obj,yes:=value.(map[string]any);yes {
-    metadata:=TFTDiagnosticQueueMetadata{Status:"available",GameMode:firstTFTString(obj,"gameMode","game_mode"),Name:firstTFTString(obj,"name","queueName"),Description:firstTFTString(obj,"description"),QueueType:firstTFTString(obj,"queueType","queue_type")}
-    classification=classifyTFTQueueMetadata(metadata)
-   }}}
-   if classification==""{classification=TFTQueueModeUnknown};cache[m.QueueID]=classification
-  }
-  if classification==mode{out=append(out,m)}
- }
- return out,nil
+func (s *TFTHistoryService) filterQueue(ctx context.Context, matches []TFTMatchRecord, mode string) ([]TFTMatchRecord, error) {
+	cache := make(map[string]string)
+	out := make([]TFTMatchRecord, 0, len(matches))
+	for _, match := range matches {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if match.QueueID == "" {
+			continue
+		}
+		classification, ok := cache[match.QueueID]
+		if !ok {
+			result, err := s.lcu.Get(ctx, "/lol-game-queues/v1/queues/"+url.PathEscape(match.QueueID))
+			if err != nil {
+				return nil, fmt.Errorf("读取 TFT 队列 %s 元数据失败，保留上次历史数据: %w", match.QueueID, err)
+			}
+			value, err := decodeTFTJSON(result.Body)
+			if err != nil {
+				return nil, fmt.Errorf("解析 TFT 队列 %s 元数据失败，保留上次历史数据: %w", match.QueueID, err)
+			}
+			object, ok := value.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("TFT 队列 %s 元数据结构无效，保留上次历史数据", match.QueueID)
+			}
+			metadata := TFTDiagnosticQueueMetadata{
+				Status: "available",
+				GameMode: firstTFTString(object, "gameMode", "game_mode"),
+				Name: firstTFTString(object, "name", "queueName"),
+				Description: firstTFTString(object, "description"),
+				QueueType: firstTFTString(object, "queueType", "queue_type"),
+			}
+			classification = classifyTFTQueueMetadata(metadata)
+			cache[match.QueueID] = classification
+		}
+		if classification == mode {
+			out = append(out, match)
+		}
+	}
+	return out, nil
 }
