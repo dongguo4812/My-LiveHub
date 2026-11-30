@@ -98,10 +98,10 @@ func TestCountTFTDuplicateIDsAcrossPages(t *testing.T) {
 }
 
 func TestValidTFTSGPBaseRequiresHTTPS(t *testing.T) {
-	if !validTFTSGPBase("https://sgp.example.invalid/") {
+	if !validTFTSGPBase("https://sgp.example.qq.com/") {
 		t.Fatal("expected HTTPS SGP route to be accepted")
 	}
-	for _, raw := range []string{"http://sgp.example.invalid", "https://user:pass@sgp.example.invalid", "not-a-url"} {
+	for _, raw := range []string{"http://sgp.example.invalid", "https://user:pass@sgp.example.qq.com", "https://sgp.example.invalid", "http://sgp.example.qq.com", "not-a-url"} {
 		if validTFTSGPBase(raw) {
 			t.Fatalf("expected invalid SGP route to be rejected: %q", raw)
 		}
