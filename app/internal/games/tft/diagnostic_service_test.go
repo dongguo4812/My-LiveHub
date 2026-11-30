@@ -283,12 +283,12 @@ func TestParseTFTRankedQueuesAcceptsZeroLeaguePoints(t *testing.T) {
 
 func TestValidateTFTRankedQueueDiagnosticsReportsBothFailures(t *testing.T) {
 	queues := []TFTDiagnosticQueue{
-		{QueueType: "RANKED_TFT", Division: "NA"},
-		{QueueType: "RANKED_TFT_DOUBLE_UP", Division: "NA"},
+		{QueueType: "RANKED_TFT", Tier: "IRON", Fields: []string{"tier"}},
+		{QueueType: "RANKED_TFT_DOUBLE_UP", Tier: "BRONZE", Fields: []string{"tier"}},
 	}
 	status, message := validateTFTRankedQueueDiagnostics(queues)
 	if status != "warning" || !strings.Contains(message, "RANKED_TFT") || !strings.Contains(message, "RANKED_TFT_DOUBLE_UP") {
-		t.Fatalf("expected both ranked queue failures in warning, got (%q, %q)", status, message)
+		t.Fatalf("expected both partially populated ranked queues in warning, got (%q, %q)", status, message)
 	}
 }
 
