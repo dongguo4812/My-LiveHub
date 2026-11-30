@@ -44,15 +44,10 @@ type Service struct {
 	bridgeToken string
 	bridgeURL string
 }
-func NewService(configPaths ...string) *Service {
-	clientPath := ""
-	if len(configPaths) > 0 && strings.TrimSpace(configPaths[0]) != "" {
-		if raw, err := os.ReadFile(configPaths[0]); err == nil {
-			var cfg struct { ClientPath string `json:"lol_client_path"` }
-			if json.Unmarshal(raw, &cfg) == nil { clientPath = strings.TrimSpace(cfg.ClientPath) }
-		}
-	}
-	return &Service{clientPath:clientPath, snapshot:Snapshot{Message:"正在识别英雄联盟客户端"}}
+// NewService accepts the client installation path from the application host;
+// the shared LCU package does not read or depend on a Hex-specific config file.
+func NewService(clientPath string) *Service {
+	return &Service{clientPath:strings.TrimSpace(clientPath),snapshot:Snapshot{Message:"正在识别英雄联盟客户端"}}
 }
 func (s *Service) Start(parent context.Context) error {
 	if s==nil{return errors.New("LCU 共享服务不可用")};if parent==nil{return errors.New("LCU 启动上下文不可用")}
