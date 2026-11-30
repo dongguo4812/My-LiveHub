@@ -13,10 +13,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -142,7 +138,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 
 	summonerResult, err := lcuRequest("/lol-summoner/v1/current-summoner")
 	if err != nil {
-		addTFTStage(report, "current_summoner", "当前账号", "failed", safeTFTRequestError(err), 0, nil)
+		addTFTStage(report, "current_summoner", "当前账号", "failed", safeTFTRequestError(err), tftHTTPStatus(err), nil)
 		report.Overall = "partial"
 		return report, nil
 	}
@@ -159,7 +155,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 
 	rankedResult, rankedErr := lcuRequest("/lol-ranked/v1/current-ranked-stats")
 	if rankedErr != nil {
-		addTFTStage(report, "ranked", "TFT 排位数据", "failed", safeTFTRequestError(rankedErr), 0, nil)
+		addTFTStage(report, "ranked", "TFT 排位数据", "failed", safeTFTRequestError(rankedErr), tftHTTPStatus(rankedErr), nil)
 	} else if rankedJSON, decodeErr := decodeTFTJSON(rankedResult.Body); decodeErr != nil {
 		addTFTStage(report, "ranked", "TFT 排位数据", "failed", "响应不是有效 JSON", rankedResult.Status, nil)
 	} else {
@@ -174,7 +170,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 
 	lcuHistoryResult, historyErr := lcuRequest("/lol-match-history/v1/products/tft/" + url.PathEscape(puuid) + "/matches")
 	if historyErr != nil {
-		addTFTStage(report, "lcu_history", "LCU TFT 对局历史", "failed", safeTFTRequestError(historyErr), 0, nil)
+		addTFTStage(report, "lcu_history", "LCU TFT 对局历史", "failed", safeTFTRequestError(historyErr), tftHTTPStatus(historyErr), nil)
 	} else if historyJSON, decodeErr := decodeTFTJSON(lcuHistoryResult.Body); decodeErr != nil {
 		addTFTStage(report, "lcu_history", "LCU TFT 对局历史", "failed", "响应不是有效 JSON", lcuHistoryResult.Status, nil)
 	} else {
@@ -187,7 +183,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 
 	entitlementsResult, entitlementsErr := lcuRequest("/entitlements/v1/token")
 	if entitlementsErr != nil {
-		addTFTStage(report, "entitlements", "SGP 访问令牌", "failed", safeTFTRequestError(entitlementsErr), 0, nil)
+		addTFTStage(report, "entitlements", "SGP 访问令牌", "failed", safeTFTRequestError(entitlementsErr), tftHTTPStatus(entitlementsErr), nil)
 		return finalizeTFTReport(report), nil
 	}
 	entitlementsJSON, err := decodeTFTJSON(entitlementsResult.Body)
@@ -204,7 +200,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 
 	settingsResult, settingsErr := lcuRequest("/client-config/v2/namespace/lol.client_settings")
 	if settingsErr != nil {
-		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", safeTFTRequestError(settingsErr), 0, nil)
+		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", safeTFTRequestError(settingsErr), tftHTTPStatus(settingsErr), nil)
 		return finalizeTFTReport(report), nil
 	}
 	settingsJSON, err := decodeTFTJSON(settingsResult.Body)
@@ -229,7 +225,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	sgpPath := "/match-history-query/v1/products/tft/player/" + url.PathEscape(puuid) + "/SUMMARY?startIndex=0&count=" + strconv.Itoa(tftDiagnosticMatchLimit)
 	sgpResult, sgpErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+sgpPath, "", accessToken, 9*time.Second)
 	if sgpErr != nil {
-		addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "failed", safeTFTRequestError(sgpErr), 0, nil)
+		addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "failed", safeTFTRequestError(sgpErr), tftHTTPStatus(sgpErr), nil)
 		return finalizeTFTReport(report), nil
 	}
 	sgpJSON, err := decodeTFTJSON(sgpResult.Body)
@@ -302,12 +298,12 @@ func tftGetJSON(client *http.Client, target, username, password string, timeout 
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, 8<<20))
 	if readErr != nil { return tftHTTPResult{Status:response.StatusCode}, errors.New("读取响应失败") }
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return tftHTTPResult{Status:response.StatusCode}, fmt.Errorf("HTTP_STATUS_%d", response.StatusCode)
+		return tftHTTPResult{Status:response.StatusCode}, tftHTTPStatusError{status:response.StatusCode}
 	}
 	return tftHTTPResult{Status:response.StatusCode, Body:body}, nil
 }
 
-func safeTFTRequestError(err error) string {
+type tftHTTPStatusError struct { status int }\nfunc (e tftHTTPStatusError) Error() string { return fmt.Sprintf("HTTP_STATUS_%d", e.status) }\nfunc tftHTTPStatus(err error) int { var statusErr tftHTTPStatusError; if errors.As(err, &statusErr) { return statusErr.status }; return 0 }\n\nfunc safeTFTRequestError(err error) string {
 	if err == nil { return "" }
 	message := err.Error()
 	if strings.HasPrefix(message, "HTTP_STATUS_") { return "接口返回 HTTP " + strings.TrimPrefix(message, "HTTP_STATUS_") }
