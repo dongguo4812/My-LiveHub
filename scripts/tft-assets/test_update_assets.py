@@ -75,6 +75,45 @@ class TFTAssetBuilderTests(unittest.TestCase):
             self.assertEqual(manifest["augments"][0]["api_name"], "DA_19_Augment_Test")
             self.assertTrue((Path(temp_dir) / "augments/set19/DA_19_Augment_Test.png").is_file())
 
+    def test_lol_versions_index_is_not_accepted_as_tft_19_patch_index(self) -> None:
+        with patch.object(BUILDER, "fetch_json", return_value=["19.1.0"]), patch.dict(
+            "os.environ", {"MYLIVEHUB_TFT_DDRAGON_VERSION": ""}
+        ):
+            with self.assertRaisesRegex(RuntimeError, "not a TFT patch index"):
+                BUILDER.build_rank_assets()
+
+    def test_tft_19_keeps_augments_when_official_image_full_is_empty(self) -> None:
+        augment_data = {
+            "type": "tft-augment",
+            "version": "19.1.0",
+            "data": {
+                "DA_19_Augment_WithIcon": {
+                    "id": "DA_19_Augment_WithIcon",
+                    "name": "有图标强化符文",
+                    "image": {"full": "WithIcon.png", "group": "tft-augment"},
+                },
+                "DA_19_Augment_NoIcon": {
+                    "id": "DA_19_Augment_NoIcon",
+                    "name": "无图标强化符文",
+                    "image": {"full": "", "group": "tft-augment"},
+                },
+            },
+        }
+        archive_payload = make_archive({
+            "19.1.0/data/zh_cn/tft-augments.json": json.dumps(augment_data, ensure_ascii=False).encode("utf-8"),
+            "19.1.0/img/tft-augment/WithIcon.png": bytes.fromhex("89504e470d0a1a0a") + b"augment",
+        })
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(BUILDER, "PUBLIC", Path(temp_dir)), patch.object(
+                BUILDER, "fetch_bytes", return_value=archive_payload
+            ):
+                manifest = BUILDER.build_augment_assets({"data_dragon_version": "19.1.0"})
+            self.assertEqual(manifest["augment_count"], 2)
+            self.assertEqual(manifest["missing_asset_count"], 1)
+            entries = {item["api_name"]: item for item in manifest["augments"]}
+            self.assertTrue(entries["DA_19_Augment_WithIcon"]["icon"])
+            self.assertEqual(entries["DA_19_Augment_NoIcon"]["icon"], "")
+
     def test_rank_assets_use_standalone_group_full_without_spritesheets(self) -> None:
         files: dict[str, bytes] = {}
         queues: dict[str, dict[str, dict[str, object]]] = {}
