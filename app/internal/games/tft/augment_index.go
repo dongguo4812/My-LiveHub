@@ -8,17 +8,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-const tftAugmentSource = "https://raw.communitydragon.org/latest/cdragon/tft/zh_cn.json"
+const tftAugmentVersionURL = "https://explore.communitydragon.org/tft/latest/cdragon/export.json"
+const tftAugmentSourceTemplate = "https://raw.communitydragon.org/%s/cdragon/tft/zh_cn.json"
 
 type TFTAugmentRecord struct {
 	APIName     string   `json:"api_name"`
@@ -55,6 +58,37 @@ var tftAugmentUpdateMu sync.Mutex
 // newTFTAugmentHTTPClient prefers IPv4 for CommunityDragon. Some Windows networks
 // advertise IPv6 routes that reset long-lived Cloudflare connections; retries are
 // handled by UpdateAugmentIndex without changing the source or index format.
+type tftAugmentExportMetadata struct { Meta struct { Pin string `json:"pin"` } `json:"meta"` }
+
+func resolveTFTAugmentSource(ctx context.Context, client *http.Client) (string, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tftAugmentVersionURL, nil)
+	if err != nil { return "", "", err }
+	req.Header.Set("User-Agent", "My-LiveHub-TFT-AssetBuilder/1.0")
+	resp, err := client.Do(req)
+	if err != nil { return "", "", fmt.Errorf("读取 CommunityDragon TFT live 版本失败: %w", err) }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { return "", "", fmt.Errorf("读取 CommunityDragon TFT live 版本失败: HTTP %d", resp.StatusCode) }
+	var metadata tftAugmentExportMetadata
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&metadata); err != nil { return "", "", fmt.Errorf("解析 CommunityDragon TFT live 版本失败: %w", err) }
+	pin := strings.TrimSpace(metadata.Meta.Pin)
+	index := strings.Index(pin, "-rls-")
+	if index < 0 { return "", "", fmt.Errorf("CommunityDragon TFT live pin 格式无法识别: %q", pin) }
+	version := pin[index+len("-rls-"):]
+	if end := strings.IndexByte(version, '-'); end >= 0 { version = version[:end] }
+	parts := strings.Split(version, ".")
+	if len(parts) < 2 { return "", "", fmt.Errorf("CommunityDragon TFT live 版本无效: %q", version) }
+	patch := parts[0] + "." + parts[1]
+	return fmt.Sprintf(tftAugmentSourceTemplate, patch), version, nil
+}
+
+func tftSetNumberFromVersion(version string) (int, error) {
+	parts := strings.Split(strings.TrimSpace(version), ".")
+	if len(parts) < 2 { return 0, fmt.Errorf("TFT 游戏版本格式无效: %q", version) }
+	setNumber, err := strconv.Atoi(parts[0])
+	if err != nil || setNumber <= 0 { return 0, fmt.Errorf("无法从 TFT 游戏版本识别 Set 编号: %q", version) }
+	return setNumber, nil
+}
+
 func newTFTAugmentHTTPClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -190,9 +224,15 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 	tftAugmentUpdateMu.Lock()
 	defer tftAugmentUpdateMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	client := newTFTAugmentHTTPClient()
+	log.Printf("[TFT] 海克斯索引更新开始：解析 CommunityDragon TFT live 版本")
+	sourceURL, liveVersion, resolveErr := resolveTFTAugmentSource(ctx, client)
+	if resolveErr != nil { log.Printf("[TFT] 海克斯索引版本解析失败：%v", resolveErr); return TFTAugmentIndexResult{}, resolveErr }
+	targetSet, setErr := tftSetNumberFromVersion(liveVersion)
+	if setErr != nil { log.Printf("[TFT] TFT Set 识别失败：%v", setErr); return TFTAugmentIndexResult{}, setErr }
+	log.Printf("[TFT] TFT live 版本=%s，目标 Set=%d，数据源=%s", liveVersion, targetSet, sourceURL)
 	var raw []byte
 	var fetchErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -203,7 +243,7 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 			case <-time.After(time.Duration(attempt) * time.Second):
 			}
 		}
-		req, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, tftAugmentSource, nil)
+		req, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 		if requestErr != nil {
 			return TFTAugmentIndexResult{}, requestErr
 		}
@@ -230,8 +270,10 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		}
 	}
 	if fetchErr != nil {
-		return TFTAugmentIndexResult{}, fmt.Errorf("获取 CommunityDragon 海克斯数据失败（已尝试 IPv4 连接并重试 3 次）: %w", fetchErr)
+		log.Printf("[TFT] 获取海克斯数据失败：source=%s error=%v", sourceURL, fetchErr)
+		return TFTAugmentIndexResult{}, fmt.Errorf("获取 CommunityDragon TFT 海克斯数据失败（已尝试 IPv4 连接并重试 3 次）: %w", fetchErr)
 	}
+	log.Printf("[TFT] 海克斯数据下载完成：bytes=%d source=%s", len(raw), sourceURL)
 
 	var payload struct {
 		Version string `json:"version"`
@@ -255,7 +297,15 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		return TFTAugmentIndexResult{}, fmt.Errorf("解析 CommunityDragon 数据失败: %w", err)
 	}
 	if len(payload.SetData) == 0 || len(payload.Items) == 0 {
-		return TFTAugmentIndexResult{}, errors.New("CommunityDragon 数据缺少赛季或物品索引，未覆盖现有数据")
+		err := errors.New("CommunityDragon TFT 数据缺少赛季或物品索引，未覆盖现有数据")
+		log.Printf("[TFT] %v", err)
+		return TFTAugmentIndexResult{}, err
+	}
+	payloadSet, versionErr := tftSetNumberFromVersion(payload.Version)
+	if versionErr != nil || payloadSet != targetSet {
+		err := fmt.Errorf("TFT 数据版本与 live 客户端不匹配：live=%s payload=%s，拒绝使用旧索引", liveVersion, payload.Version)
+		log.Printf("[TFT] %v", err)
+		return TFTAugmentIndexResult{}, err
 	}
 
 	type setInfo struct {
@@ -286,8 +336,16 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		}
 	}
 	if maxSet == 0 {
-		return TFTAugmentIndexResult{}, errors.New("CommunityDragon 数据没有有效 Set 编号，未覆盖现有数据")
+		err := errors.New("CommunityDragon TFT 数据没有有效 Set 编号，未覆盖现有数据")
+		log.Printf("[TFT] %v", err)
+		return TFTAugmentIndexResult{}, err
 	}
+	if sets[targetSet] == nil || len(sets[targetSet].ids) == 0 {
+		err := fmt.Errorf("CommunityDragon TFT %s 数据中找不到当前 Set %d（返回 %d 个 Set），拒绝回退到旧 Set", liveVersion, targetSet, len(sets))
+		log.Printf("[TFT] %v", err)
+		return TFTAugmentIndexResult{}, err
+	}
+	log.Printf("[TFT] 数据版本=%s，Set 总数=%d，物品总数=%d，当前 Set=%d 条目=%d", payload.Version, len(sets), len(payload.Items), targetSet, len(sets[targetSet].ids))
 
 	type itemInfo struct {
 		name, description, icon, level string
@@ -331,7 +389,7 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 
 		index := TFTAugmentIndex{
 			Version: 1, SetNumber: setNumber, GameVersion: payload.Version,
-			Source: tftAugmentSource, UpdatedAt: time.Now().UTC(),
+			Source: sourceURL, UpdatedAt: time.Now().UTC(),
 			Augments: make([]TFTAugmentRecord, 0, len(ids)),
 		}
 		for name := range info.names {
@@ -343,7 +401,6 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		if err := os.MkdirAll(cacheDir, 0700); err != nil {
 			return TFTAugmentIndexResult{}, err
 		}
-		client := &http.Client{Timeout: 20 * time.Second}
 		downloaded, missing := 0, 0
 		valid := true
 		for _, id := range ids {
@@ -359,7 +416,7 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 				Level: item.level,
 			}
 			if strings.TrimSpace(item.icon) != "" {
-				for _, iconURL := range tftAugmentIconURLs(item.icon) {
+				for _, iconURL := range tftAugmentIconURLs(item.icon, strings.Join(strings.Split(liveVersion, ".")[:2], ".")) {
 					iconReq, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, iconURL, nil)
 					if reqErr != nil {
 						continue
@@ -391,8 +448,10 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		}
 		if !valid || len(index.Augments) != len(ids) {
 			// A partial historical Set in the upstream snapshot must never replace a good local index.
-			if setNumber == maxSet {
-				return TFTAugmentIndexResult{}, fmt.Errorf("当前 Set %d 的海克斯数据不完整，未覆盖已有索引", setNumber)
+			if setNumber == targetSet {
+				err := fmt.Errorf("当前 Set %d 的海克斯数据不完整，未覆盖已有索引", setNumber)
+				log.Printf("[TFT] %v", err)
+				return TFTAugmentIndexResult{}, err
 			}
 			continue
 		}
@@ -401,10 +460,15 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		if index.AugmentCount == 0 {
 			continue
 		}
+		if setNumber == targetSet && downloaded == 0 && missing > 0 {
+			err := fmt.Errorf("当前 Set %d 的海克斯图标全部下载失败（%d 条），拒绝覆盖索引", setNumber, missing)
+			log.Printf("[TFT] %v", err)
+			return TFTAugmentIndexResult{}, err
+		}
 		if err := writeTFTAugmentIndex(s.augmentSetIndexPath(setNumber), index); err != nil {
 			return TFTAugmentIndexResult{}, fmt.Errorf("保存 Set %d 海克斯索引失败: %w", setNumber, err)
 		}
-		if setNumber == maxSet {
+		if setNumber == targetSet {
 			latestResult = TFTAugmentIndexResult{
 				SetNumber: setNumber, SetNames: index.SetNames, AugmentCount: index.AugmentCount,
 				DownloadedIcons: downloaded, MissingIcons: missing, UpdatedAt: index.UpdatedAt,
@@ -412,8 +476,11 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		}
 	}
 	if latestResult.SetNumber == 0 {
-		return TFTAugmentIndexResult{}, errors.New("当前 Set 没有完整的海克斯索引，未覆盖现有数据")
+		err := fmt.Errorf("当前 TFT Set %d 没有完整的海克斯索引，未覆盖现有数据", targetSet)
+		log.Printf("[TFT] %v", err)
+		return TFTAugmentIndexResult{}, err
 	}
+	log.Printf("[TFT] 海克斯索引更新完成：Set=%d version=%s augments=%d icons_ok=%d icons_missing=%d", latestResult.SetNumber, liveVersion, latestResult.AugmentCount, latestResult.DownloadedIcons, latestResult.MissingIcons)
 	return latestResult, nil
 }
 
@@ -480,13 +547,13 @@ func uniqueTFTStrings(values []string) []string {
 	return out
 }
 
-func tftAugmentIconURLs(icon string) []string {
+func tftAugmentIconURLs(icon, version string) []string {
 	path := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(icon), "\\", "/"))
 	const marker = "/lol-game-data/assets/"
 	if index := strings.Index(path, marker); index >= 0 {
 		relative := strings.TrimPrefix(path[index+len(marker):], "/")
 		relative = strings.TrimSuffix(relative, ".tex")
-		return []string{"https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/" + relative + ".png"}
+		return []string{"https://raw.communitydragon.org/" + version + "/plugins/rcp-be-lol-game-data/global/default/" + relative + ".png"}
 	}
 	path = strings.TrimLeft(path, "/")
 	path = strings.TrimPrefix(path, "game/")
@@ -494,5 +561,5 @@ func tftAugmentIconURLs(icon string) []string {
 		path = "assets/" + path
 	}
 	path = strings.TrimSuffix(path, ".tex")
-	return []string{"https://raw.communitydragon.org/latest/game/" + path + ".png"}
+	return []string{"https://raw.communitydragon.org/" + version + "/game/" + path + ".png"}
 }

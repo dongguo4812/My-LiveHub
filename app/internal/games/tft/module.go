@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"time"
 	"path/filepath"
@@ -220,6 +221,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 	if alreadyRunning {
 		return nil
 	}
+	log.Printf("[TFT] 模块启动开始：data_root=%s", s.rootDir)
 	if err := ctx.Err(); err != nil {
 		s.setStartFailure(err)
 		return err
@@ -251,6 +253,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 		s.mu.Lock()
 		directory.mark(&s.health)
 		s.mu.Unlock()
+		log.Printf("[TFT] 模块目录已就绪：%s", directory.path)
 	}
 	if err := ctx.Err(); err != nil {
 		s.setStartFailure(err)
@@ -270,13 +273,17 @@ func (s *TFTService) Start(ctx context.Context) error {
 		defer close(monitorDone)
 		s.watchGameflow(runtimeCtx)
 	}()
+	log.Printf("[TFT] 模块启动完成；共享 LCU/OCR 服务由 Shared Manager 管理")
 	startTFTF1Hotkey(runtimeCtx, func() {
 				captureCtx, captureCancel := context.WithTimeout(runtimeCtx, 45*time.Second)
 		defer captureCancel()
-		if _, captureErr := s.CaptureAndRecognize(captureCtx); captureErr != nil {
+		if result, captureErr := s.CaptureAndRecognize(captureCtx); captureErr != nil {
+			log.Printf("[TFT] F1 截图识别失败：%v", captureErr)
 			s.mu.Lock()
 			s.health.Error = "F1 海克斯截图识别失败：" + captureErr.Error()
 			s.mu.Unlock()
+		} else {
+			log.Printf("[TFT] F1 截图识别完成：Set=%d status=%s items=%d", result.SetNumber, result.Status, len(result.Items))
 		}
 	})
 	return nil
@@ -315,6 +322,7 @@ func (s *TFTService) Stop(context.Context) error {
 	s.monitorDone = nil
 	s.health.Status = "stopped"
 	s.health.Error = ""
+	log.Printf("[TFT] 模块已停止")
 	s.mu.Unlock()
 	return nil
 }

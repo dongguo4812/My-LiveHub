@@ -31,8 +31,8 @@ func TestNormalizeTFTAugmentLevel(t *testing.T) {
 }
 
 func TestTFTAugmentIconURLs(t *testing.T) {
-	got := tftAugmentIconURLs("ASSETS/UX/TFT/AUGMENTS/ICON.TEX")
-	if len(got) != 1 || got[0] != "https://raw.communitydragon.org/latest/game/assets/ux/tft/augments/icon.png" {
+	got := tftAugmentIconURLs("ASSETS/UX/TFT/AUGMENTS/ICON.TEX", "18.7")
+	if len(got) != 1 || got[0] != "https://raw.communitydragon.org/18.7/game/assets/ux/tft/augments/icon.png" {
 		t.Fatalf("unexpected icon URL: %#v", got)
 	}
 }
@@ -123,4 +123,11 @@ func TestTFTCaptureRegionRejectsInvalidBounds(t *testing.T) {
 	for _, region := range []TFTCaptureRegion{{X:-1,Y:0,Width:100,Height:100},{X:0,Y:0,Width:79,Height:100},{X:0,Y:0,Width:4097,Height:100}} {
 		if _, err := service.UpdateCaptureRegion(region); err == nil { t.Fatalf("expected invalid region rejection: %+v", region) }
 	}
+}
+func TestTFTSetNumberFromVersion(t *testing.T) {
+	for version, want := range map[string]int{"18.7.0":18, "19.1.0":19, "16.12":16} {
+		got, err := tftSetNumberFromVersion(version)
+		if err != nil || got != want { t.Errorf("tftSetNumberFromVersion(%q) = %d, %v; want %d", version, got, err, want) }
+	}
+	if _, err := tftSetNumberFromVersion("unknown"); err == nil { t.Fatal("expected invalid version to fail") }
 }

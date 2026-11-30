@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"path/filepath"
 	"errors"
+	"log"
 	"os"
 	"strings"
 	"time"
@@ -83,8 +84,9 @@ func (s *TFTService) RecognizeAugmentScreenshot(ctx context.Context, imagePath s
 	index, err := s.GetAugmentIndex()
 	if err != nil { return TFTAugmentRecognition{}, err }
 	if index.SetNumber <= 0 || len(index.Augments) == 0 { return TFTAugmentRecognition{}, errors.New("请先更新当前 Set 的海克斯索引") }
+	log.Printf("[TFT] OCR 开始：Set=%d image=%s index_entries=%d", index.SetNumber, filepath.Base(imagePath), len(index.Augments))
 	ocrResult, err := s.recognizeImage(ctx, imagePath)
-	if err != nil { return TFTAugmentRecognition{}, err }
+	if err != nil { log.Printf("[TFT] 共享 OCR 调用失败：%v", err); return TFTAugmentRecognition{}, err }
 	if ocrResult.Error != "" && len(ocrResult.Lines) == 0 { return TFTAugmentRecognition{}, errors.New(ocrResult.Error) }
 	items := matchTFTAugments(index, ocrResult)
 	for i := range items {
@@ -92,6 +94,7 @@ func (s *TFTService) RecognizeAugmentScreenshot(ctx context.Context, imagePath s
 	}
 	status := "unrecognized"
 	for _, item := range items { if item.Recognized { status = "recognized"; break } }
+	log.Printf("[TFT] OCR 处理完成：Set=%d status=%s ocr_lines=%d matched=%d", index.SetNumber, status, len(ocrResult.Lines), countRecognizedTFTItems(items))
 	return TFTAugmentRecognition{ImagePath:imagePath, Status:status, SetNumber:index.SetNumber, RecognizedAt:time.Now().UTC().Format(time.RFC3339Nano), Items:items, OCRText:ocrResult.Text}, nil
 }
 
