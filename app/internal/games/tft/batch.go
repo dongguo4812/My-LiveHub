@@ -49,7 +49,7 @@ func (s *TFTHistoryService) ManualBoundary(puuid, mode string) (int64, error) {
 }
 
 func (s *TFTHistoryService) StartNewBatch(puuid, mode string, at time.Time) (int64, error) {
-	if s == nil || stringsTrim(puuid) == "" || !validTFTMode(mode) {
+	if s == nil || strings.TrimSpace(puuid) == "" || !validTFTMode(mode) {
 		return 0, errors.New("TFT 批次参数无效")
 	}
 	if at.IsZero() {
