@@ -187,7 +187,10 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		return tftHTTPResult{Status: result.Status, Body: result.Body}, requestErr
 	}
 
-	regionResult, regionErr := lcuRequest("/riotclient/region-locale")
+	riotResult, riotErr := s.lcu.GetRiotClient(context.Background(), "/riotclient/region-locale")
+	regionResult := tftHTTPResult{Status: riotResult.Status, Body: riotResult.Body}
+	regionErr := riotErr
+	if regionErr != nil && regionResult.Status >= 400 { regionErr = tftHTTPStatusError{status: regionResult.Status} }
 	if regionErr != nil {
 		addTFTStage(report, "client_region", "客户端区域与语言", "warning", safeTFTRequestError(regionErr), tftHTTPStatus(regionErr), nil)
 	} else if regionJSON, regionDecodeErr := decodeTFTJSON(regionResult.Body); regionDecodeErr != nil {
