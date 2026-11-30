@@ -20,6 +20,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-music-changes:
+    name: Detect music integration changes
+    runs-on: ubuntu-latest
+    outputs:
+      music: ${{ steps.filter.outputs.music }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed music files
+        id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "music=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="$(jq -r '.pull_request.base.sha' "$GITHUB_EVENT_PATH")"
+            HEAD="$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")"
+          else
+            BASE="$(jq -r '.before' "$GITHUB_EVENT_PATH")"
+            HEAD="$(jq -r '.after' "$GITHUB_EVENT_PATH")"
+          fi
+          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]]; then
+            CHANGED="$(git ls-tree -r --name-only "$HEAD")"
+          else
+            CHANGED="$(git diff --name-only "$BASE" "$HEAD")"
+          fi
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(app/internal/music/|app/internal/desktop/(lx|music|playback)|app/internal/config/music\.go$|app/frontend/src/(views/Music|components/music|stores/music)|\.github/scripts/music-)'; then
+            echo "music=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "music=false" >> "$GITHUB_OUTPUT"
+          fi
+
   formal-client:
     name: Formal client frontend and Go validation
     runs-on: windows-latest
@@ -188,6 +225,8 @@ jobs:
 
   real-provider-integration:
     name: Real provider and browser integration
+    needs: detect-music-changes
+    if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     defaults:
       run:
