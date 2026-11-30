@@ -13,7 +13,7 @@ type TFTHealth = {
   error?: string
 }
 type TFTSettings = { ranked_mode: string; max_games: number; batch_gap_min: number }
-type TFTRank = { queue_type: string; tier: string; division: string; league_points: number; wins: number; losses: number }
+type TFTRank = { queue_type: string; tier: string; division: string; league_points: number; wins: number; losses: number; fields?: string[] }
 type TFTMatch = { match_id: string; placement: number; game_start_ms: number; duration_ms: number; queue_id: string; game_version: string; set_name: string; augments?: string[] }
 type TFTBatch = { average_placement: number; current_batch_count: number; total_match_count: number; current_batch_started_at: number; manual_boundary_ms: number; recent_matches: TFTMatch[]; max_games: number; batch_gap_min: number }
 type TFTHistory = { mode: string; rank_status: string; source: string; updated_at: string; ranked: TFTRank; matches: TFTMatch[]; warning?: string; batch: TFTBatch }
@@ -32,7 +32,7 @@ const statusLabels: Record<string, string> = { registered: '待启动', starting
 const healthLabels: Record<string, string> = { ready: '运行环境就绪', stopped: '已停止', starting: '初始化中', stopping: '停止中', failed: '初始化失败', unavailable: '不可用' }
 const modeLabel = (mode: string) => mode === 'double_up' ? '双人排位' : mode === 'solo' ? '单人排位' : '未配置'
 const healthType = (status: string) => status === 'ready' ? 'success' : status === 'failed' ? 'danger' : 'info'
-const tierNames: Record<string, string> = { IRON: '铁', BRONZE: '铜', SILVER: '银', GOLD: '金', PLATINUM: '铂金', EMERALD: '翡翠', DIAMOND: '钻石', MASTER: '大师', GRANDMASTER: '宗师', CHALLENGER: '王者' }
+const tierNames: Record<string, string> = { IRON: '坚韧黑铁', BRONZE: '英勇黄铜', SILVER: '不屈白银', GOLD: '荣耀黄金', PLATINUM: '华贵铂金', EMERALD: '流光翡翠', DIAMOND: '璀璨钻石', MASTER: '超凡大师', GRANDMASTER: '傲世宗师', CHALLENGER: '最强王者' }
 const rankedQueue = computed(() => settings.value.ranked_mode === 'double_up' ? 'ranked_tft_double_up' : 'ranked_tft')
 const rank = computed(() => history.value?.ranked)
 const rankTitle = computed(() => {
@@ -142,11 +142,6 @@ function augmentIcon(id: string) {
 }
 function formatMatchTime(timestamp: number) { return timestamp > 0 ? new Date(timestamp).toLocaleString() : '时间未知' }
 function placementLabel(placement: number) { return placement > 0 ? '第 ' + placement + ' 名' : '名次未知' }
-function divisionRoman(value: string) {
-  const normalized = value.toUpperCase()
-  return ['I', 'II', 'III', 'IV'].includes(normalized) ? normalized : value
-}
-
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(async () => {
   await Promise.all([refreshHealth(), loadAugments()])
@@ -212,8 +207,8 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <div class="rank-info">
           <strong>{{ rankTitle }}</strong>
           <template v-if="history?.rank_status === 'ranked'">
-            <span>{{ rank?.league_points ?? 0 }} LP</span>
-            <span>胜 {{ rank?.wins ?? 0 }} · 负 {{ rank?.losses ?? 0 }}</span>
+            <span v-if="rank?.fields?.includes('leaguePoints')">{{ rank.league_points }} LP</span>
+            <span v-if="rank?.fields?.includes('wins') || rank?.fields?.includes('losses')">胜 {{ rank?.fields?.includes('wins') ? rank.wins : '--' }} · 负 {{ rank?.fields?.includes('losses') ? rank.losses : '--' }}</span>
           </template>
           <span v-else-if="history?.rank_status === 'unranked'">尚未完成本模式定级</span>
           <span v-else-if="history?.rank_status === 'unavailable'">无法连接段位接口，请确认国服客户端状态</span>
