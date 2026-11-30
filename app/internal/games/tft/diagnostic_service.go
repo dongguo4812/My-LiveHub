@@ -261,49 +261,58 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	addTFTStage(report, "queue_metadata", "国服目标队列元数据核验", metadataStatus, metadataMessage, metadataHTTPStatus, nil)
 	report.Stages[len(report.Stages)-1].RecordCount = len(report.QueueMetadata)
 
-	entitlementsResult, entitlementsErr := lcuRequest("/entitlements/v1/token")
-	if entitlementsErr != nil {
-		addTFTStage(report, "entitlements", "SGP 访问令牌", "failed", safeTFTRequestError(entitlementsErr), tftHTTPStatus(entitlementsErr), nil)
+	sessionResult, sessionErr := lcuRequest("/lol-league-session/v1/league-session-token")
+	if sessionErr != nil {
+		addTFTStage(report, "sgp_session_token", "SGP 会话令牌", "failed", safeTFTRequestError(sessionErr), tftHTTPStatus(sessionErr), nil)
 		return finalizeTFTReport(report), nil
 	}
-	entitlementsJSON, err := decodeTFTJSON(entitlementsResult.Body)
-	if err != nil {
-		addTFTStage(report, "entitlements", "SGP 访问令牌", "failed", "响应不是有效 JSON", entitlementsResult.Status, nil)
+	sessionToken := tftDecodeString(sessionResult.Body)
+	if sessionToken == "" {
+		addTFTStage(report, "sgp_session_token", "SGP 会话令牌", "failed", "LCU 响应中没有有效的 league-session-token", sessionResult.Status, nil)
 		return finalizeTFTReport(report), nil
 	}
-	accessToken := tftString(entitlementsJSON, "accessToken")
-	if accessToken == "" {
-		addTFTStage(report, "entitlements", "SGP 访问令牌", "failed", "响应中没有 accessToken", entitlementsResult.Status, tftTopLevelFields(entitlementsJSON))
-		return finalizeTFTReport(report), nil
-	}
-	addTFTStage(report, "entitlements", "SGP 访问令牌", "success", "已在内存中取得短期访问令牌（不会导出）", entitlementsResult.Status, tftTopLevelFields(entitlementsJSON))
+	addTFTStage(report, "sgp_session_token", "SGP 会话令牌", "success", "已从 LCU 获取短期 League Session Token（仅保留在内存中，不会导出）", sessionResult.Status, []string{"token:present"})
 
-	settingsResult, settingsErr := lcuRequest("/client-config/v2/namespace/lol.client_settings")
-	if settingsErr != nil {
-		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", safeTFTRequestError(settingsErr), tftHTTPStatus(settingsErr), nil)
-		return finalizeTFTReport(report), nil
+	// The Unreal TFT client uses the League Edge URL and League Session Token.
+	// Keep the namespace endpoint as a compatibility fallback for older clients.
+	edgeResult, edgeErr := lcuRequest("/lol-client-config/v3/client-config/lol.client_settings.league_edge.url")
+	sgpBase := ""
+	settingsHTTPStatus := 0
+	settingsSource := "league_edge_endpoint"
+	if edgeErr == nil {
+		sgpBase = tftDecodeString(edgeResult.Body)
+		settingsHTTPStatus = edgeResult.Status
 	}
-	settingsJSON, err := decodeTFTJSON(settingsResult.Body)
-	if err != nil {
-		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", "响应不是有效 JSON", settingsResult.Status, nil)
-		return finalizeTFTReport(report), nil
-	}
-	leagueEdge := tftString(settingsJSON, "lol.client_settings.league_edge.url")
-	accountEdge := tftString(settingsJSON, "lol.client_settings.account_verification_edge.url")
-	if leagueEdge == "" { leagueEdge = tftFindNestedString(settingsJSON, "league_edge", "url") }
-	if accountEdge == "" { accountEdge = tftFindNestedString(settingsJSON, "account_verification_edge", "url") }
-	sgpBase := accountEdge
-	if sgpBase == "" { sgpBase = leagueEdge }
 	if !validTFTSGPBase(sgpBase) {
-		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", "客户端配置中未找到有效的 HTTPS SGP 路由", settingsResult.Status, tftTopLevelFields(settingsJSON))
+		settingsResult, settingsErr := lcuRequest("/client-config/v2/namespace/lol.client_settings")
+		if settingsErr != nil {
+			addTFTStage(report, "client_settings", "SGP 路由配置", "failed", safeTFTRequestError(settingsErr), tftHTTPStatus(settingsErr), nil)
+			return finalizeTFTReport(report), nil
+		}
+		settingsJSON, decodeErr := decodeTFTJSON(settingsResult.Body)
+		if decodeErr != nil {
+			addTFTStage(report, "client_settings", "SGP 路由配置", "failed", "响应不是有效 JSON", settingsResult.Status, nil)
+			return finalizeTFTReport(report), nil
+		}
+		leagueEdge := tftString(settingsJSON, "lol.client_settings.league_edge.url")
+		accountEdge := tftString(settingsJSON, "lol.client_settings.account_verification_edge.url")
+		if leagueEdge == "" { leagueEdge = tftFindNestedString(settingsJSON, "league_edge", "url") }
+		if accountEdge == "" { accountEdge = tftFindNestedString(settingsJSON, "account_verification_edge", "url") }
+		sgpBase = leagueEdge
+		if sgpBase == "" { sgpBase = accountEdge }
+		settingsHTTPStatus = settingsResult.Status
+		settingsSource = "namespace_fallback"
+	}
+	if !validTFTSGPBase(sgpBase) {
+		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", "LCU 客户端配置中未找到有效的 HTTPS League Edge SGP 路由", settingsHTTPStatus, nil)
 		return finalizeTFTReport(report), nil
 	}
-	addTFTStage(report, "client_settings", "SGP 路由配置", "success", "已从客户端配置动态解析 SGP 路由域名", settingsResult.Status, []string{"league_edge_url:" + boolField(leagueEdge!=""), "account_verification_edge_url:" + boolField(accountEdge!="")})
+	addTFTStage(report, "client_settings", "SGP 路由配置", "success", "已从 LCU 客户端配置动态解析 League Edge SGP 路由域名", settingsHTTPStatus, []string{"source:" + settingsSource})
 
 	sgpClient := &http.Client{Transport:&http.Transport{Proxy:nil}, Timeout:9*time.Second}
 	defer sgpClient.CloseIdleConnections()
 	sgpPath := "/match-history-query/v1/products/tft/player/" + url.PathEscape(puuid) + "/SUMMARY?startIndex=0&count=" + strconv.Itoa(tftDiagnosticMatchLimit)
-	sgpResult, sgpErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+sgpPath, "", accessToken, 9*time.Second)
+	sgpResult, sgpErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+sgpPath, "", sessionToken, 9*time.Second)
 	if sgpErr != nil {
 		addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "failed", safeTFTRequestError(sgpErr), tftHTTPStatus(sgpErr), nil)
 		return finalizeTFTReport(report), nil
@@ -582,6 +591,23 @@ func safeTFTRequestError(err error) string {
 	message := err.Error()
 	if strings.HasPrefix(message, "HTTP_STATUS_") { return "接口返回 HTTP " + strings.TrimPrefix(message, "HTTP_STATUS_") }
 	return message
+}
+
+func tftDecodeString(raw []byte) string {
+	var value any
+	if json.Unmarshal(raw, &value) == nil {
+		if result, ok := value.(string); ok {
+			return strings.TrimSpace(result)
+		}
+		if object, ok := value.(map[string]any); ok {
+			for _, key := range []string{"token", "leagueSessionToken", "url"} {
+				if result := tftString(object, key); result != "" {
+					return strings.TrimSpace(result)
+				}
+			}
+		}
+	}
+	return strings.TrimSpace(string(raw))
 }
 
 func decodeTFTJSON(raw []byte) (any, error) {

@@ -377,3 +377,19 @@ func TestTFTQueueMetadataFromResponsePreservesHTTPStatus(t *testing.T) {
 		t.Fatalf("queue metadata response evidence was not preserved: %#v", item)
 	}
 }
+
+func TestTFTDecodeStringAcceptsLCUStringResponses(t *testing.T) {
+	for _, raw := range []string{`"session-token-value"`, "session-token-value", `{"token":"session-token-value"}`} {
+		if got := tftDecodeString([]byte(raw)); got != "session-token-value" {
+			t.Fatalf("tftDecodeString(%q) = %q", raw, got)
+		}
+	}
+}
+
+func TestTFTDecodeStringAcceptsLeagueEdgeURL(t *testing.T) {
+	const endpoint = "https://hn1-k8s-sgp.lol.qq.com:21019"
+	got := tftDecodeString([]byte(`"https://hn1-k8s-sgp.lol.qq.com:21019"`))
+	if got != endpoint || !validTFTSGPBase(got) {
+		t.Fatalf("unexpected League Edge URL: %q", got)
+	}
+}

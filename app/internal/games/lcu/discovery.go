@@ -228,8 +228,6 @@ func readClientLogCredentials(installDirs []string) []Credentials {
 			"Logs",
 			filepath.Join("Game", "Logs"),
 			filepath.Join("Game", "Logs", "LeagueClient Logs"),
-			filepath.Join("TFT", "Logs"),
-			filepath.Join("TFT", "Saved", "Logs"),
 		} {
 			directory := filepath.Join(installDir, relative)
 			entries, err := os.ReadDir(directory)
@@ -240,7 +238,7 @@ func readClientLogCredentials(installDirs []string) []Credentials {
 				if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".log") {
 					continue
 				}
-				if strings.Contains(strings.ToLower(relative), "leagueclient") && !strings.Contains(strings.ToLower(entry.Name()), "leagueclientux") {
+				if !strings.Contains(strings.ToLower(entry.Name()), "leagueclientux") {
 					continue
 				}
 				info, err := entry.Info()
@@ -290,13 +288,14 @@ func readClientLogRiotClientCredentials(installDirs []string) []RiotClientCreden
 	type logCandidate struct { path string; modTime time.Time }
 	var files []logCandidate
 	for _, installDir := range installDirs {
-		for _, relative := range []string{"LeagueClient", "Logs", filepath.Join("Game", "Logs"), filepath.Join("Game", "Logs", "LeagueClient Logs")} {
+		for _, relative := range []string{"LeagueClient", filepath.Join("LeagueClient", "Logs"), filepath.Join("LeagueClient", "Logs", "LeagueClient Logs"), "Riot Client", filepath.Join("Riot Client", "Logs"), "Logs", filepath.Join("Game", "Logs"), filepath.Join("Game", "Logs", "LeagueClient Logs")} {
 			directory := filepath.Join(installDir, relative)
 			entries, err := os.ReadDir(directory)
 			if err != nil { continue }
 			for _, entry := range entries {
 				if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".log") { continue }
-				if strings.Contains(strings.ToLower(relative), "leagueclient") && !strings.Contains(strings.ToLower(entry.Name()), "leagueclientux") { continue }
+				name := strings.ToLower(entry.Name())
+				if !strings.Contains(name, "leagueclientux") && !strings.Contains(name, "riotclient") { continue }
 				info, err := entry.Info()
 				if err != nil || info.Size() == 0 { continue }
 				files = append(files, logCandidate{path: filepath.Join(directory, entry.Name()), modTime: info.ModTime()})

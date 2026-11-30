@@ -87,11 +87,14 @@ func TestReadClientLogCredentialsUsesNewestLogAndLatestLine(t *testing.T) {
 	if err := os.MkdirAll(nestedDir, 0o755); err != nil { t.Fatal(err) }
 	old := filepath.Join(dir, "LeagueClientUx-old.log")
 	newest := filepath.Join(nestedDir, "LeagueClientUx-new.log")
+	unrelated := filepath.Join(root, "TFTTencentClient.log")
 	if err := os.WriteFile(old, []byte("--remoting-auth-token=old-token --app-port=4001\n"), 0o600); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(newest, []byte("--remoting-auth-token=older-in-session --app-port=4002\n--remoting-auth-token=current-token --app-port=4908\n"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(unrelated, []byte("--remoting-auth-token=wrong-token --app-port=4999\n"), 0o600); err != nil { t.Fatal(err) }
 	now := time.Now()
 	if err := os.Chtimes(old, now.Add(-time.Hour), now.Add(-time.Hour)); err != nil { t.Fatal(err) }
 	if err := os.Chtimes(newest, now, now); err != nil { t.Fatal(err) }
+	if err := os.Chtimes(unrelated, now.Add(time.Minute), now.Add(time.Minute)); err != nil { t.Fatal(err) }
 	got := readClientLogCredentials([]string{root})
 	if len(got) != 2 { t.Fatalf("expected credentials from both logs, got %d", len(got)) }
 	if got[0].Token != "current-token" || got[0].Port != 4908 { t.Fatalf("newest session line not preferred: %+v", got[0]) }
