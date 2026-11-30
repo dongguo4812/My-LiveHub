@@ -64,14 +64,14 @@ type TFTDiagnosticHistory struct {
 	PaginationMessage string               `json:"pagination_message,omitempty"`
 }
 
-type TFTDiagnosticReport struct {
+type TFTDiagnosticComparison struct {\n\tCompared bool `json:"compared"`\n\tMatched int `json:"matched"`\n\tLCUOnly int `json:"lcu_only"`\n\tSGPOnly int `json:"sgp_only"`\n\tPlacementMismatch int `json:"placement_mismatch"`\n\tTimestampMismatch int `json:"timestamp_mismatch"`\n}\n\ntype TFTDiagnosticReport struct {
 	GeneratedAt  string                `json:"generated_at"`
 	Overall      string                `json:"overall"`
 	AccountAlias string                `json:"account_alias,omitempty"`
 	Stages       []TFTDiagnosticStage  `json:"stages"`
 	RankedQueues  []TFTDiagnosticQueue  `json:"ranked_queues,omitempty"`
 	LCUHistory    TFTDiagnosticHistory `json:"lcu_history"`
-	SGPHistory    TFTDiagnosticHistory `json:"sgp_history"`
+	SGPHistory    TFTDiagnosticHistory `json:"sgp_history"`\n\tComparison    TFTDiagnosticComparison `json:"comparison"`
 }
 
 type tftLCUCredentials struct {
@@ -422,6 +422,28 @@ func tftInt(value any, key string) int {
 	case string: n,_ := strconv.Atoi(v); return n
 	}
 	return 0
+}
+
+func compareTFTMatchHistories(lcu, sgp TFTDiagnosticHistory) TFTDiagnosticComparison {
+	result := TFTDiagnosticComparison{Compared:lcu.Available && sgp.Available}
+	if !result.Compared { return result }
+	lcuMatches := make(map[string]TFTDiagnosticMatch, len(lcu.Matches))
+	sgpMatches := make(map[string]TFTDiagnosticMatch, len(sgp.Matches))
+	for _, match := range lcu.Matches { if match.MatchRef != "" && match.MatchRef != "unknown" { lcuMatches[match.MatchRef] = match } }
+	for _, match := range sgp.Matches { if match.MatchRef != "" && match.MatchRef != "unknown" { sgpMatches[match.MatchRef] = match } }
+	for ref, lcuMatch := range lcuMatches {
+		sgpMatch, ok := sgpMatches[ref]
+		if !ok { result.LCUOnly++; continue }
+		result.Matched++
+		if lcuMatch.Placement > 0 && sgpMatch.Placement > 0 && lcuMatch.Placement != sgpMatch.Placement { result.PlacementMismatch++ }
+		if lcuMatch.GameStartMS > 0 && sgpMatch.GameStartMS > 0 {
+			delta := lcuMatch.GameStartMS - sgpMatch.GameStartMS
+			if delta < 0 { delta = -delta }
+			if delta > 60_000 { result.TimestampMismatch++ }
+		}
+	}
+	for ref := range sgpMatches { if _, ok := lcuMatches[ref]; !ok { result.SGPOnly++ } }
+	return result
 }
 
 func summarizeTFTMatches(value any, puuid string, salt []byte) TFTDiagnosticHistory {
