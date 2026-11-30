@@ -208,3 +208,20 @@ func lcuGetJSONContext(ctx context.Context,client *http.Client,target,username,p
 	if resp.StatusCode<200||resp.StatusCode>=300{return HTTPResult{Status:resp.StatusCode,Body:body,ContentType:resp.Header.Get("Content-Type")},fmt.Errorf("LCU 返回 HTTP %d",resp.StatusCode)}
 	return HTTPResult{Status:resp.StatusCode,Body:body,ContentType:resp.Header.Get("Content-Type")},nil
 }
+
+func decodeJSON(raw []byte) (any, error) {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
+func stringField(value any, key string) string {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return ""
+	}
+	text, _ := object[key].(string)
+	return text
+}
