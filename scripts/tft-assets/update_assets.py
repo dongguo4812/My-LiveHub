@@ -210,7 +210,85 @@ def build_rank_assets() -> dict[str, object]:
     return manifest
 
 
-def build_augment_assets() -> dict[str, object]:
+def _archive_json(archive: tarfile.TarFile, filename: str) -> tuple[dict[str, object], str] | None:
+    for locale in ("zh_cn", "zh-cn", "en_us", "en-us"):
+        member = _find_archive_member(archive, f"data/{locale}/{filename}")
+        if member is None:
+            continue
+        stream = archive.extractfile(member)
+        if stream is None:
+            continue
+        payload = json.loads(stream.read().decode("utf-8"))
+        if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+            return payload, member.name
+        raise RuntimeError(f"unsupported Data Dragon {filename} schema in {member.name}")
+    return None
+
+
+def build_augment_assets(rank_manifest: dict[str, object] | None = None) -> dict[str, object]:
+    version = str((rank_manifest or {}).get("data_dragon_version") or "")
+    version_major = int(version.split(".", 1)[0]) if version and version.split(".", 1)[0].isdigit() else 0
+    if version_major >= 19:
+        archive_url = f"https://ddragon.leagueoflegends.com/cdn/dragontail-{quote(version)}.tgz"
+        archive_bytes = io.BytesIO(fetch_bytes(archive_url))
+        archive = tarfile.open(fileobj=archive_bytes, mode="r:gz")
+        try:
+            result = _archive_json(archive, "tft-augments.json")
+            if result is None:
+                raise RuntimeError(
+                    "TFT 19.x archive does not contain data/<locale>/tft-augments.json; "
+                    "the new augment schema needs an explicit adapter"
+                )
+            payload, member_name = result
+            data = payload["data"]
+            output: list[dict[str, object]] = []
+            missing = 0
+            asset_dir = PUBLIC / "augments" / f"set{version_major}"
+            for key, raw_item in data.items():
+                if not isinstance(raw_item, dict):
+                    continue
+                api_name = str(raw_item.get("id") or key).strip()
+                name = str(raw_item.get("name") or "").strip()
+                image = raw_item.get("image")
+                image = image if isinstance(image, dict) else {}
+                filename = str(image.get("full") or "").strip()
+                group = str(image.get("group") or "tft-augment").strip()
+                if not api_name or not name or not filename:
+                    missing += 1
+                    continue
+                member = _find_archive_member(archive, f"img/{group}/{filename}")
+                stream = archive.extractfile(member) if member else None
+                image_bytes = stream.read() if stream else b""
+                if not image_bytes.startswith(bytes.fromhex("89504e470d0a1a0a")):
+                    missing += 1
+                    continue
+                target = asset_dir / (safe_slug(api_name) + ".png")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(image_bytes)
+                output.append({
+                    "api_name": api_name,
+                    "name": name,
+                    "description": str(raw_item.get("desc") or raw_item.get("description") or ""),
+                    "icon": target.relative_to(PUBLIC).as_posix(),
+                })
+            if not output:
+                raise RuntimeError("TFT 19.x tft-augments.json yielded no usable augment entries")
+            if missing:
+                raise RuntimeError(f"{missing} TFT 19.x augments have missing names or standalone images")
+            return {
+                "source": archive_url + "#" + member_name,
+                "data_dragon_version": version,
+                "set_number": version_major,
+                "set_names": [f"Set {version_major}"],
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "augment_count": len(output),
+                "missing_asset_count": missing,
+                "augments": sorted(output, key=lambda item: str(item["api_name"])),
+            }
+        finally:
+            archive.close()
+            archive_bytes.close()
+
     payload = fetch_json(AUGMENT_SOURCE)
     if not isinstance(payload, dict):
         raise RuntimeError("CommunityDragon TFT payload is not an object")
@@ -277,7 +355,7 @@ def build_augment_assets() -> dict[str, object]:
 def main() -> int:
     PUBLIC.mkdir(parents=True, exist_ok=True)
     rank_manifest = build_rank_assets()
-    augment_manifest = build_augment_assets()
+    augment_manifest = build_augment_assets(rank_manifest)
     unranked = PUBLIC / "rank" / "unranked.svg"
     unranked.parent.mkdir(parents=True, exist_ok=True)
     unranked.write_text(
