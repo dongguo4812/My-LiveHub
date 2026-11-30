@@ -223,10 +223,13 @@ func filterTFTMatchesByQueueMode(ctx context.Context, matches []TFTMatchRecord, 
 		if match.QueueID == "" { continue }
 		classification, ok := cache[match.QueueID]
 		if !ok {
-			metadata, err := resolve(ctx, match.QueueID)
-			if ctx.Err() != nil { return nil, ctx.Err() }
-			if err != nil { cache[match.QueueID] = TFTQueueModeUnknown; continue }
-			classification = classifyTFTQueueMetadata(metadata)
+			classification = classifyTFTQueueID(match.QueueID)
+			if classification == TFTQueueModeUnknown {
+				metadata, err := resolve(ctx, match.QueueID)
+				if ctx.Err() != nil { return nil, ctx.Err() }
+				if err != nil { cache[match.QueueID] = TFTQueueModeUnknown; continue }
+				classification = classifyTFTQueueMetadata(metadata)
+			}
 			cache[match.QueueID] = classification
 		}
 		if classification == mode { out = append(out, match) }
