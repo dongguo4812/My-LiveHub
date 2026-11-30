@@ -119,11 +119,11 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .tft-bar {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(270px, 1fr) 150px auto;
+  grid-template-columns: minmax(260px, auto) 140px minmax(0, auto);
   align-items: center;
   gap: 24px;
   width: max-content;
-  max-width: 100%;
+  max-width: calc(100vw - 16px);
   min-height: 126px;
   padding: 14px 20px;
   border: 1px solid rgba(226, 232, 240, .24);
@@ -146,7 +146,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .average-panel small, .matches-heading small { color: #64748b; font-size: 11px; }
 .matches-panel { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
 .matches-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: #cbd5e1; font-size: 12px; }
-.placement-list { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; }
+.placement-list { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; max-width: min(58vw, 900px); }
 .placement { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .placement-1 { color: #422006; background: linear-gradient(135deg,#fde047,#eab308); }
 .placement-2 { color: #172554; background: linear-gradient(135deg,#bfdbfe,#3b82f6); }

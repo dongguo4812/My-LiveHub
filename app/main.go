@@ -332,7 +332,7 @@ func main() {
 	sceneService, err := desktop.NewSceneService(configManager, bilibiliEvents, sceneAssets, musicService, videoQueueService, live2dService)
 	if err != nil { log.Fatalf("initialize scene browser source service: %v", err) }
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
-	sceneService.SetTFTProvider(tftService)
+	desktop.AttachTFTDisplayProvider(sceneService, tftService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
 	// Keep debug-level Wails runtime records as well as info/warnings/errors.
 	wailsLogLevel := slog.LevelInfo

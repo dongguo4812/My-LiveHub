@@ -275,7 +275,7 @@ func (p *testSceneTFTProvider) GetHistorySnapshot(mode string) (tft.TFTHistorySn
 	p.mode = mode
 	return p.snapshot, nil
 }
-func (p *testSceneTFTProvider) GetRankIcon(string) ([]byte, bool) { return p.icon, len(p.icon) > 0 }
+func (p *testSceneTFTProvider) GetRankIcon(tier string) ([]byte, bool) { if tier != "gold" { return nil, false }; return p.icon, len(p.icon) > 0 }
 
 func TestSceneTFTOverlayHandlers(t *testing.T) {
 	provider := &testSceneTFTProvider{

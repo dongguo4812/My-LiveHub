@@ -297,7 +297,7 @@ func (s *SceneService) findScene(id string) (LayoutScene, error) {
 
 
 // SetTFTProvider connects the TFT read-only browser overlay to the module service.
-func (s *SceneService) SetTFTProvider(provider sceneTFTProvider) {
+func AttachTFTDisplayProvider(s *SceneService, provider *tft.TFTService) {
 	if s == nil {
 		return
 	}
