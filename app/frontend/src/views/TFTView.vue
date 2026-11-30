@@ -334,6 +334,12 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
     </el-card>
 
 
+    <div class="stats-grid">
+      <el-card shadow="never" class="stat-card"><span>当前批次 Avg. Place</span><strong>{{ averagePlace }}</strong><small>基于当前批次 {{ history?.batch?.current_batch_count ?? 0 }} 场有效对局</small></el-card>
+      <el-card shadow="never" class="stat-card"><span>当前批次对局</span><strong>{{ history?.batch?.current_batch_count ?? 0 }}</strong><small>自动间隔与手动边界共同决定</small></el-card>
+    </div>
+
+
     <el-card shadow="never" class="augment-card">
       <div class="section-heading">
         <div>
@@ -353,11 +359,6 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       </div>
       <div class="muted">重置操作会清空海克斯索引、卡片与截图缓存，不影响战绩历史、段位图标和模块设置。</div>
     </el-card>
-
-    <div class="stats-grid">
-      <el-card shadow="never" class="stat-card"><span>当前批次 Avg. Place</span><strong>{{ averagePlace }}</strong><small>基于当前批次 {{ history?.batch?.current_batch_count ?? 0 }} 场有效对局</small></el-card>
-      <el-card shadow="never" class="stat-card"><span>当前批次对局</span><strong>{{ history?.batch?.current_batch_count ?? 0 }}</strong><small>自动间隔与手动边界共同决定</small></el-card>
-    </div>
 
     <el-card shadow="never" class="capture-card">
       <div class="section-heading">
