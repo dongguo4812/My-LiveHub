@@ -187,12 +187,12 @@ func TestTFTPaginationStageWarnsWhenSecondPageFailed(t *testing.T) {
 }
 
 func TestInspectTFTQueueMetadataReadsCatalogWithoutHistoryMatches(t *testing.T) {
-	catalog := []byte("[{\"id\":1090,\"name\":\"云顶之弈（自然之力 匹配 BETA测试）\",\"description\":\"自然之力 匹配(BETA)\",\"queueType\":\"NORMAL_TFT\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"},{\"id\":1100,\"name\":\"自然之力排位\",\"description\":\"自然之力排位\",\"queueType\":\"RANKED_TFT\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"},{\"id\":1160,\"name\":\"双人作战\",\"description\":\"双人作战\",\"queueType\":\"RANKED_TFT_DOUBLE_UP\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"},{\"id\":9999,\"name\":\"恭喜发财\",\"description\":\"特殊玩法\",\"queueType\":\"NORMAL_TFT\",\"gameMode\":\"TFT\"}]")
+	catalogBody := []byte("[{\"id\":1090,\"name\":\"云顶之弈（自然之力 匹配 BETA测试）\",\"description\":\"自然之力 匹配(BETA)\",\"queueType\":\"NORMAL_TFT\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"},{\"id\":1100,\"name\":\"自然之力排位\",\"description\":\"自然之力排位\",\"queueType\":\"RANKED_TFT\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"},{\"id\":1160,\"name\":\"双人作战\",\"description\":\"双人作战\",\"queueType\":\"RANKED_TFT_DOUBLE_UP\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"},{\"id\":9999,\"name\":\"恭喜发财\",\"description\":\"特殊玩法\",\"queueType\":\"NORMAL_TFT\",\"gameMode\":\"TFT\"}]")
 	request := func(path string) (tftHTTPResult, error) {
 		if path != "/lol-game-queues/v1/queues" {
 			t.Fatalf("unexpected request path: %s", path)
 		}
-		return tftHTTPResult{Status: 200, Body: catalog}, nil
+		return tftHTTPResult{Status: 200, Body: catalogBody}, nil
 	}
 	items, catalog := inspectTFTQueueMetadata(request)
 	if catalog.Status != "available" || catalog.HTTPStatus != 200 { t.Fatalf("catalog status not preserved: %#v", catalog) }
@@ -364,5 +364,16 @@ func TestTFTSafeDiagnosticLabelAcceptsCNRegionAndLocale(t *testing.T) {
 	if got := tftSafeDiagnosticLabel("zh_CN"); got != "zh_CN" { t.Fatalf("locale label changed: %q", got) }
 	for _, raw := range []string{"CN/NA", "https://example.com", "TENCENT\\n"} {
 		if got := tftSafeDiagnosticLabel(raw); got != "" { t.Fatalf("unsafe region label %q was retained as %q", raw, got) }
+	}
+}
+
+
+func TestTFTQueueMetadataFromResponsePreservesHTTPStatus(t *testing.T) {
+	item := tftQueueMetadataFromResponse("1100", tftHTTPResult{
+		Status: 200,
+		Body: []byte("{\"name\":\"自然之力排位\",\"gameMode\":\"TFT\",\"queueAvailability\":\"Available\"}"),
+	})
+	if item.Status != "available" || item.HTTPStatus != 200 || item.QueueAvailability != "Available" {
+		t.Fatalf("queue metadata response evidence was not preserved: %#v", item)
 	}
 }

@@ -451,7 +451,9 @@ func tftQueueMetadataFromResponse(id string, response tftHTTPResult) TFTDiagnost
 	if decodeErr != nil || !ok {
 		return item
 	}
-	return tftQueueMetadataFromObject(object, id)
+	item = tftQueueMetadataFromObject(object, id)
+	item.HTTPStatus = response.Status
+	return item
 }
 
 func tftQueueMetadataFromObject(object map[string]any, id string) TFTDiagnosticQueueMetadata {

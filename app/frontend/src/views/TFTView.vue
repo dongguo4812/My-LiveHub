@@ -122,7 +122,8 @@ async function toggleModule() {
   }
 }
 
-const diagnosticStatusType = (status: string) => status === 'success' ? 'success' : status === 'warning' ? 'warning' : status === 'failed' ? 'danger' : 'info'
+const diagnosticStatusType = (status: string) => status === 'success' ? 'success' : status === 'warning' || status === 'partial' ? 'warning' : status === 'failed' ? 'danger' : 'info'
+const diagnosticStatusLabel = (status: string) => status === 'success' ? '成功' : status === 'warning' ? '需核验' : status === 'failed' ? '失败' : status === 'partial' ? '部分成功' : status
 
 async function runDiagnostic() {
   if (diagnosticBusy.value) return
@@ -154,7 +155,7 @@ async function saveSettings() {
   try {
     const saved = await TFTService.UpdateSettings(settings.value.ranked_mode, settings.value.max_games, settings.value.batch_gap_min)
     settings.value = { ranked_mode: saved.ranked_mode, max_games: saved.max_games, batch_gap_min: saved.batch_gap_min }
-    await loadHistory()
+    await loadHistory(moduleStatus.value === 'running')
     ElMessage.success('TFT 战绩设置已保存')
   } catch (error) {
     ElMessage.error('保存 TFT 设置失败：' + String(error))
@@ -229,7 +230,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <div class="diagnostic-stages">
           <div v-for="stage in diagnosticReport.stages" :key="stage.key" class="diagnostic-stage">
             <div><strong>{{ stage.title }}</strong><span>{{ stage.message }}</span></div>
-            <el-tag size="small" :type="diagnosticStatusType(stage.status)">{{ stage.status }}</el-tag>
+            <el-tag size="small" :type="diagnosticStatusType(stage.status)">{{ diagnosticStatusLabel(stage.status) }}</el-tag>
           </div>
         </div>
       </div>
