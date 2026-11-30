@@ -133,10 +133,24 @@ func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistoryS
  matches,source,sgpErr:=s.fetchSGP(ctx,puuid)
  warning:=""
  if rankStatus==TFTRankStatusUnavailable { warning="段位接口获取失败；历史战绩仍可独立刷新" } else if rankStatus==TFTRankStatusUnknown { warning="段位字段缺失或队列未返回；不能据此判定为未定级" }
- if sgpErr!=nil {
-  matches,err=s.fetchLCU(ctx,puuid)
-  if err!=nil { if previous,re:=s.Snapshot(puuid,mode);re==nil&&len(previous.Matches)>0{previous.Warning="SGP 和 LCU 均刷新失败，保留上次成功数据";return previous,fmt.Errorf("%s: %w",previous.Warning,err)};return TFTHistorySnapshot{},fmt.Errorf("SGP 失败且 LCU 兜底失败: %w",err) }
-  source="lcu";if warning!="" { warning+="；" };warning+="SGP 不可用，当前使用 LCU 兜底数据；LCU 历史可能受默认返回窗口限制"
+ if shouldFallbackTFTToLCU(matches,sgpErr) {
+  lcuMatches,lcuErr:=s.fetchLCU(ctx,puuid)
+  if lcuErr!=nil {
+   if sgpErr!=nil {
+    if previous,re:=s.Snapshot(puuid,mode);re==nil&&len(previous.Matches)>0{previous.Warning="SGP 和 LCU 均刷新失败，保留上次成功数据";return previous,fmt.Errorf("%s: %w",previous.Warning,lcuErr)}
+    return TFTHistorySnapshot{},fmt.Errorf("SGP 失败且 LCU 兜底失败: %w",lcuErr)
+   }
+   if warning!="" { warning+="；" }
+   warning+="SGP 未返回可解析历史，且 LCU 兜底请求失败"
+  } else if len(lcuMatches)>0 || sgpErr!=nil {
+   matches=lcuMatches
+   source="lcu"
+   if warning!="" { warning+="；" }
+   warning+="当前使用 LCU PUUID 历史接口兜底；LCU 历史可能受默认返回窗口限制"
+  } else {
+   if warning!="" { warning+="；" }
+   warning+="SGP 与 LCU 均未返回可解析的 TFT 对局"
+  }
  }
  matches,err=s.filterQueue(ctx,matches,mode);if err!=nil{return TFTHistorySnapshot{},err}
  matches=limitTFTHistory(matches)
@@ -188,6 +202,12 @@ func (s *TFTHistoryService) fetchSGP(ctx context.Context,puuid string)([]TFTMatc
  }
  return nil,"",fmt.Errorf("SGP 历史超过安全分页上限 %d 场",tftSGPPageSize*tftSGPMaxPages)
 }
+// An empty successful SGP response is not proof that no TFT history exists:
+// the LCU PUUID endpoint can still return the account's match list.
+func shouldFallbackTFTToLCU(sgpMatches []TFTMatchRecord, sgpErr error) bool {
+ return sgpErr!=nil || len(sgpMatches)==0
+}
+
 func (s *TFTHistoryService) fetchLCU(ctx context.Context,puuid string)([]TFTMatchRecord,error) {
  result,err:=s.lcu.Get(ctx,"/lol-match-history/v1/products/tft/"+url.PathEscape(puuid)+"/matches");if err!=nil{return nil,err}
  value,err:=decodeTFTJSON(result.Body);if err!=nil{return nil,errors.New("LCU TFT 历史 JSON 无效")}
