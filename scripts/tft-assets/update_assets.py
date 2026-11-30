@@ -173,7 +173,7 @@ def build_rank_assets() -> dict[str, object]:
                     member = _find_archive_member(archive, f"img/{group}/{filename}")
                     stream = archive.extractfile(member) if member else None
                     image_bytes = stream.read() if stream else b""
-                    if not image_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+                    if not image_bytes.startswith(bytes.fromhex("89504e470d0a1a0a")):
                         raise RuntimeError(f"TFT Unreal archive is missing rank image img/{group}/{filename}")
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(image_bytes)
