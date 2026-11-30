@@ -147,3 +147,36 @@ func TestCompareTFTMatchHistories(t *testing.T) {
 		t.Fatalf("unexpected cross-source comparison: %#v",result)
 	}
 }
+
+
+func TestTFTPaginationStageAcceptsSuccessfulMessageWithDetails(t *testing.T) {
+	status, _ := tftPaginationStage(TFTDiagnosticHistory{
+		RecordCount: 20, PaginationChecked: true, PaginationSucceeded: true,
+		PaginationMessage: "已成功读取第二页；两页共 40 条，跨页重复 0 条",
+	})
+	if status != "success" { t.Fatalf("successful second page should pass, got %q", status) }
+}
+
+func TestTFTPaginationStageWarnsWhenSecondPageFailed(t *testing.T) {
+	status, _ := tftPaginationStage(TFTDiagnosticHistory{
+		RecordCount: 20, PaginationChecked: true, PaginationSucceeded: false,
+		PaginationMessage: "第二页请求超时",
+	})
+	if status != "warning" { t.Fatalf("failed second page should warn, got %q", status) }
+}
+
+func TestInspectTFTQueueMetadataDeduplicatesQueueIDs(t *testing.T) {
+	calls := 0
+	request := func(path string) (tftHTTPResult, error) {
+		calls++
+		if path != "/lol-game-queues/v1/queues/1100" { t.Fatalf("unexpected queue path: %s", path) }
+		return tftHTTPResult{Status:200, Body:[]byte(`{"name":"Ranked TFT","queueType":"RANKED_TFT","gameMode":"TFT"}`)}, nil
+	}
+	items := inspectTFTQueueMetadata(request,
+		TFTDiagnosticHistory{Matches:[]TFTDiagnosticMatch{{QueueID:"1100"},{QueueID:"1100"}}},
+		TFTDiagnosticHistory{NextPageMatches:[]TFTDiagnosticMatch{{QueueID:"1100"}}},
+	)
+	if calls != 1 || len(items) != 1 || items[0].Status != "available" || items[0].QueueType != "RANKED_TFT" {
+		t.Fatalf("queue metadata should be fetched once and parsed: calls=%d items=%#v", calls, items)
+	}
+}
