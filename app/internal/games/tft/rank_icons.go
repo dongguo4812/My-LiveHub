@@ -1,15 +1,11 @@
 package tft
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
-	"image"
-	"image/draw"
-	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -63,42 +59,6 @@ func (s *TFTService) GetRankIcon(tier string) ([]byte, bool) {
 		return nil, false
 	}
 	return data, true
-}
-
-// cropTransparentPNG removes fully transparent pixels around a PNG emblem.
-// Partially transparent anti-aliased edge pixels are retained.
-func cropTransparentPNG(data []byte) ([]byte, error) {
-	img, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, fmt.Errorf("解码段位图标失败：%w", err)
-	}
-	bounds := img.Bounds()
-	visible := image.Rectangle{}
-	found := false
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			_, _, _, alpha := img.At(x, y).RGBA()
-			if alpha == 0 { continue }
-			if !found {
-				visible = image.Rect(x, y, x+1, y+1)
-				found = true
-			} else {
-				if x < visible.Min.X { visible.Min.X = x }
-				if y < visible.Min.Y { visible.Min.Y = y }
-				if x+1 > visible.Max.X { visible.Max.X = x+1 }
-				if y+1 > visible.Max.Y { visible.Max.Y = y+1 }
-			}
-		}
-	}
-	if !found { return nil, errors.New("段位图标完全透明") }
-	if visible == bounds { return data, nil }
-	cropped := image.NewRGBA(image.Rect(0, 0, visible.Dx(), visible.Dy()))
-	draw.Draw(cropped, cropped.Bounds(), img, visible.Min, draw.Src)
-	var out bytes.Buffer
-	if err := png.Encode(&out, cropped); err != nil {
-		return nil, fmt.Errorf("编码裁剪后的段位图标失败：%w", err)
-	}
-	return out.Bytes(), nil
 }
 
 // UpdateRankIcons downloads the official TFT rank emblem assets and stores
@@ -165,11 +125,6 @@ func (s *TFTService) UpdateRankIcons() (map[string]string, error) {
 			}
 			if len(data) < 8 || len(data) > 2<<20 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
 				results <- downloadResult{tier: tier, err: errors.New("下载内容不是有效 PNG 图片")}
-				return
-			}
-			data, err = cropTransparentPNG(data)
-			if err != nil {
-				results <- downloadResult{tier: tier, err: err}
 				return
 			}
 			tmp, err := os.CreateTemp(cacheDir, tier+"-*.tmp")
