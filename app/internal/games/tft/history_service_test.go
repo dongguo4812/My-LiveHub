@@ -11,6 +11,12 @@ import (
  "github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
 )
 
+func TestShouldFallbackTFTToLCUWhenSGPReturnsNoMatches(t *testing.T) {
+ if !shouldFallbackTFTToLCU(nil,nil) { t.Fatal("empty successful SGP response must try the LCU PUUID history endpoint") }
+ if !shouldFallbackTFTToLCU(nil,errors.New("SGP unavailable")) { t.Fatal("SGP error must try LCU fallback") }
+ if shouldFallbackTFTToLCU([]TFTMatchRecord{{MatchID:"sgp-match"}},nil) { t.Fatal("non-empty SGP history should remain the primary source") }
+}
+
 func TestParseTFTMatchRecordsUsesPUUIDAndValidPlacement(t *testing.T) {
  const puuid="current-account"
  value:=map[string]any{"games":[]any{
