@@ -71,7 +71,7 @@
 
 ## 3. 架构与隔离原则
 
-采用“独立 TFT 业务模块 + 经过确认的通用基础设施复用”。
+采用 `app/internal/games/` 统一承载游戏模块与共享基础设施：`lolhex/`、`tft/` 为独立业务模块，`lcu/`、`ocr/` 为两者共享能力；共享服务由桌面宿主统一创建并注入，模块不得各自扫描客户端或启动 OCR 引擎。
 
 ### 3.1 独立的 TFT 业务边界
 
@@ -89,7 +89,15 @@ TFT 应有独立的 Go 服务入口、运行组件/业务包、配置、数据�
 | TFT OCR 识别层 | 截图处理、OCR、候选匹配、置信度与结果状态 |
 | TFT 海克斯展示 | 展示已确认匹配的图标和名称 |
 
-### 3.2 可复用能力（需先核实接口）
+### 3.2 游戏共享基础设施（迁移验收项）
+
+- `app/internal/games/lcu/`：统一管理国服客户端发现、凭据、LCU HTTP 会话及连接状态；Hex 与 TFT 只依赖共享接口。
+- `app/internal/games/ocr/`：统一管理 OCR 引擎实例、模型和识别调用；Hex 与 TFT 不得各自初始化引擎。
+- `desktop` 负责创建共享服务并注入两个业务模块；模块停止不得关闭仍被另一模块使用的共享服务。
+
+上述两个共享包必须完成真实实现迁移和双模块接入后，才可宣告共享能力完成。仅建立目录或接口占位不算完成。
+
+### 3.3 可复用能力（需先核实接口）
 
 - LOL 客户端/LCU 进程发现与连接管理。
 - 已有截图基础设施。
@@ -98,7 +106,7 @@ TFT 应有独立的 Go 服务入口、运行组件/业务包、配置、数据�
 
 复用前必须确认能力的调用接口、所有权、停止/释放行为和并发安全。不能因为两个模块当前都由 LOL Hex 使用，就直接共享其业务状态或数据文件。
 
-### 3.3 禁止混用
+### 3.4 禁止混用
 
 - 不读取或修改 LOL Hex 的大乱斗海克斯索引。
 - 不将普通 LOL 对局历史当作 TFT 历史。
@@ -152,7 +160,7 @@ TFT 应有独立的 Go 服务入口、运行组件/业务包、配置、数据�
 - TFT 独立健康状态/诊断信息。
 - 生命周期测试。
 
-**当前进度（2026-11-30）：阶段 1 实施项已全部落地，等待最新 CI 完整通过后结项。**
+**当前进度（2026-11-30）：TFT 骨架已落地；游戏模块目录统一迁移及 LCU/OCR 共享服务抽取仍在进行，未结项。**
 
 已完成：
 - 新增独立 `TFTConfig`，默认 `ranked_mode=solo`、`max_games=5`、`batch_gap_min=100000`，并校验双人模式及配置范围。
@@ -164,7 +172,7 @@ TFT 应有独立的 Go 服务入口、运行组件/业务包、配置、数据�
 - 增加配置、目录创建、健康状态、运行上下文取消、已取消启动、并发启停和重复启停测试。
 - 没有启动 LCU 轮询、OCR、子进程或监听端口；阶段 1 不引入无必要的常驻后台任务。
 
-阶段 1 实施项已完成；当前唯一结项条件是本轮最新 CI 的前端构建、全量 Go 测试、LOL Hex 生命周期验证及 Windows 构建全部成功。CI 通过后标记阶段 1 完成。
+阶段 1 的基础骨架已落地，但目录统一、共享 LCU/OCR 服务及双模块接入属于本轮架构收尾工作；全部完成并通过 CI 后才能结项。
 
 ### 阶段 2：国服 TFT 数据接入
 
@@ -410,7 +418,7 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 1. **主程序集成方式**
    - `app/main.go` 在启动时通过统一配置管理器加载 `lol_hex_display.json`，并将缺省配置写回本机配置。
    - LOL Hex 作为内置手动启动模块注册到 `coreApp.Modules()`，并通过 Wails Service 暴露服务。
-   - 开发环境运行组件目录指向 `app/internal/desktop/lolhex/runtime`；正式环境指向应用目录下的 `modules/lol_hex_display`。
+   - 开发环境运行组件目录指向 `app/internal/games/lolhex/runtime`；正式环境指向应用目录下的 `modules/lol_hex_display`。
    - 当前尚无 TFT 服务注册、TFT 默认配置或 TFT 前端路由。
 
 2. **LOL Hex Go 服务**
@@ -420,7 +428,7 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
    - TFT 若采用独立 Python/HTTP 运行组件，应设计独立端口、PID 文件、身份令牌、健康检查和数据目录，不能与 LOL Hex 共用进程身份文件或端口。
 
 3. **LOL Hex Python 运行组件**
-   - 入口：`app/internal/desktop/lolhex/runtime/main.py`。
+   - 入口：`app/internal/games/lolhex/runtime/main.py`。
    - 使用 Flask 托管管理与展示页面；`BASE_DIR` 在源码模式和打包模式下分别定位运行组件目录。
    - 当前运行组件包含 LCU 凭据识别、截图监控、OCR 和数据目录管理。
    - `requirements.txt` 包含 Flask、requests、Pillow、RapidOCR ONNX Runtime、mss、keyboard 等依赖。
@@ -489,7 +497,7 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 
 ### 12.1 对照 LOL Hex 的实现核验
 
-已检查当前 `feature/lol-tft` 分支的 `app/internal/desktop/lolhex/runtime/bar_integration.py`：
+已检查当前 `feature/lol-tft` 分支的 `app/internal/games/lolhex/runtime/bar_integration.py`：
 
 - `max_games` 默认 5，合法范围 1～100。
 - `batch_gap_min` 默认 100000 分钟，合法范围 1～100000。
