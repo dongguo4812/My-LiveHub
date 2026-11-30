@@ -107,3 +107,18 @@ func TestValidTFTSGPBaseRequiresHTTPS(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareTFTMatchHistories(t *testing.T) {
+	lcu := TFTDiagnosticHistory{Available:true, Matches:[]TFTDiagnosticMatch{
+		{MatchRef:"match-a",Placement:1,GameStartMS:100000},
+		{MatchRef:"match-b",Placement:4,GameStartMS:200000},
+	}}
+	sgp := TFTDiagnosticHistory{Available:true, Matches:[]TFTDiagnosticMatch{
+		{MatchRef:"match-a",Placement:2,GameStartMS:100000},
+		{MatchRef:"match-c",Placement:3,GameStartMS:300000},
+	}}
+	result := compareTFTMatchHistories(lcu,sgp)
+	if !result.Compared || result.Matched != 1 || result.LCUOnly != 1 || result.SGPOnly != 1 || result.PlacementMismatch != 1 {
+		t.Fatalf("unexpected cross-source comparison: %#v",result)
+	}
+}
