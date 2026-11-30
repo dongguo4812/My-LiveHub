@@ -93,7 +93,7 @@ async function toggleModule() {
     else await CoreService.StartModule('tft')
     await refreshHealth()
     ElMessage.success(moduleStatus.value === 'running' ? 'TFT 模块已启动' : 'TFT 模块已停止')
-    if (moduleStatus.value === 'running') await loadHistory()
+    if (moduleStatus.value === 'running') await loadHistory(true)
   } catch (error) {
     await refreshHealth()
     ElMessage.error('TFT 模块操作失败：' + String(error))
