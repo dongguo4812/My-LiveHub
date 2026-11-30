@@ -134,8 +134,8 @@ func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistoryS
   return TFTHistorySnapshot{},fmt.Errorf("获取 LCU TFT 历史失败: %w",err)
  }
  source:="lcu"
- warning:="LCU PUUID 历史接口可能受客户端默认返回窗口限制"
- if rankStatus==TFTRankStatusUnavailable { warning="段位接口获取失败；"+warning } else if rankStatus==TFTRankStatusUnknown { warning="段位字段缺失或队列未返回；不能据此判定为未定级；"+warning }
+ warning:=""
+ if rankStatus==TFTRankStatusUnavailable { warning="段位接口获取失败" } else if rankStatus==TFTRankStatusUnknown { warning="段位字段缺失或队列未返回；不能据此判定为未定级" }
  matches,err=s.filterQueue(ctx,matches,mode);if err!=nil{return TFTHistorySnapshot{},err}
  matches=limitTFTHistory(matches)
  now:=time.Now();stored:=tftStoredHistory{Version:1,Mode:mode,RankStatus:rankStatus,Source:source,UpdatedAt:now,Ranked:ranked,Matches:matches}
