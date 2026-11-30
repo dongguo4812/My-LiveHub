@@ -120,7 +120,7 @@ function exportReport() {
         <el-table-column prop="losses" label="负场" />
       </el-table>
 
-      <h3 class="section-title">LCU 与 SGP 对照</h3>
+      <h3 class="section-title">LCU 与 SGP 对照</h3>\n      <p class="comparison-note">按两种来源各自最近返回的最多 20 场样本进行匹配；没有共同对局 ID 的记录不会进行猜测匹配。</p>
       <el-alert v-if="!report.comparison?.compared" title="当前没有同时取得两种来源的对局记录，暂时无法交叉对照。" type="info" :closable="false" />
       <div v-else class="summary-grid comparison-grid">
         <div><span>相同对局</span><strong>{{ report.comparison.matched }}</strong></div>
@@ -183,7 +183,7 @@ function exportReport() {
 .summary-grid span{color:var(--el-text-color-secondary);font-size:12px}
 .summary-grid strong{font-size:23px;font-variant-numeric:tabular-nums}
 .section-title{margin:22px 0 12px;font-size:15px}
-.history-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.comparison-note{margin:-5px 0 10px;color:var(--el-text-color-secondary);font-size:12px}.history-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .history-panel{min-width:0;padding:14px;border:1px solid var(--el-border-color);border-radius:8px}
 .history-panel h4{margin:0 0 8px}
 .history-panel p{color:var(--el-text-color-secondary);font-size:12px;line-height:1.6}
