@@ -131,7 +131,7 @@ html, body, #app {
   background: transparent;
 
 }
- .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 12px; width: 358px; height: 120px; min-height: 120px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
+ .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 12px; width: 385px; height: 120px; min-height: 120px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
 .rank-panel { display: flex; align-items: center; justify-content: center; gap: 14px; min-width: 0; }
 .rank-emblem-container { display: flex; align-items: center; justify-content: center; width: 120px; height: 120px; min-width: 120px; flex: 0 0 120px; }
 .rank-emblem { display: block; width: 120px; height: 120px; object-fit: contain; object-position: center; }
@@ -148,7 +148,7 @@ html, body, #app {
  .mode-badge { position: absolute; top: 10px; right: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(148,163,184,.2); color: #e2e8f0; font-size: 12px; font-weight: 700; }
 .matches-panel { grid-area: matches; display: flex; flex-direction: column; min-width: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
 
-.placement-list { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; max-width: min(90vw, 1100px); }
+.placement-list { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; max-width: min(90vw, 1100px); }
 .placement { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .placement-1 { color: #422006; background: linear-gradient(135deg,#fde047,#eab308); }
 .placement-2 { color: #172554; background: linear-gradient(135deg,#bfdbfe,#3b82f6); }
