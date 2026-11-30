@@ -280,10 +280,6 @@ func main() {
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
-	lolHexService, err := lolhex.NewLOLHexService(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
-	if err != nil {
-		log.Printf("LOL Hex built-in module unavailable: %v", err)
-	}
 	// LCU and OCR are application-scoped shared services. Their manager starts
 	// them on the first Hex/TFT acquire and stops them only after both release.
 	lcuService := lcu.NewService(filepath.Join(paths.LocalDir, "lol_hex_display.json"))
@@ -298,8 +294,9 @@ func main() {
 	if err := sharedServices.SetServiceNames("LCU", "OCR"); err != nil {
 		log.Fatalf("configure shared game services: %v", err)
 	}
-	if lolHexService != nil {
-		lolHexService.SetSharedBridgeProviders(lcuService.BridgeConfig, ocrService.BridgeConfig)
+	lolHexService, err := lolhex.NewLOLHexServiceWithSharedServices(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService)
+	if err != nil {
+		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}
 	tftService := tft.NewTFTServiceWithSharedServices(tftConfig, filepath.Join(dataDir, "tft"), lcuService, ocrService)
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
