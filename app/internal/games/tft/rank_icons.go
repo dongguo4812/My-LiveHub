@@ -1,10 +1,14 @@
 package tft
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -19,6 +23,66 @@ const tftRankIconBaseURL = "https://raw.communitydragon.org/latest/game/assets/u
 var tftRankIconTiers = []string{
 	"iron", "bronze", "silver", "gold", "platinum",
 	"emerald", "diamond", "master", "grandmaster", "challenger",
+}
+
+// cropRankIconPNG removes fully transparent outer margins while keeping the
+// visible artwork undistorted. The cropped artwork is centered on a square
+// transparent canvas whose side is the larger cropped dimension.
+func cropRankIconPNG(data []byte) ([]byte, error) {
+	src, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("解析段位图标 PNG 失败：%w", err)
+	}
+
+	bounds := src.Bounds()
+	if bounds.Empty() {
+		return nil, errors.New("段位图标图片为空")
+	}
+
+	minX, minY := bounds.Max.X, bounds.Max.Y
+	maxX, maxY := bounds.Min.X, bounds.Min.Y
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			_, _, _, alpha := src.At(x, y).RGBA()
+			if alpha == 0 {
+				continue
+			}
+			if x < minX {
+				minX = x
+			}
+			if y < minY {
+				minY = y
+			}
+			if x+1 > maxX {
+				maxX = x + 1
+			}
+			if y+1 > maxY {
+				maxY = y + 1
+			}
+		}
+	}
+	if minX >= maxX || minY >= maxY {
+		return nil, errors.New("段位图标没有可见像素")
+	}
+
+	cropRect := image.Rect(minX, minY, maxX, maxY)
+	cropWidth, cropHeight := cropRect.Dx(), cropRect.Dy()
+	side := cropWidth
+	if cropHeight > side {
+		side = cropHeight
+	}
+
+	square := image.NewRGBA(image.Rect(0, 0, side, side))
+	dstX := (side - cropWidth) / 2
+	dstY := (side - cropHeight) / 2
+	dstRect := image.Rect(dstX, dstY, dstX+cropWidth, dstY+cropHeight)
+	draw.Draw(square, dstRect, src, cropRect.Min, draw.Src)
+
+	var output bytes.Buffer
+	if err := png.Encode(&output, square); err != nil {
+		return nil, fmt.Errorf("编码正方形段位图标失败：%w", err)
+	}
+	return output.Bytes(), nil
 }
 
 func tftRankIconURL(tier string) (string, bool) {
@@ -61,8 +125,8 @@ func (s *TFTService) GetRankIcon(tier string) ([]byte, bool) {
 	return data, true
 }
 
-// UpdateRankIcons downloads the official TFT rank emblem assets and stores
-// them in the TFT module's own cache directory.
+// UpdateRankIcons downloads, trims and square-pads the official TFT rank
+// emblem assets in the TFT module's own cache directory.
 func (s *TFTService) UpdateRankIcons() (map[string]string, error) {
 	if s == nil || strings.TrimSpace(s.rootDir) == "" {
 		return nil, errors.New("TFT 段位图标缓存目录不可用")
@@ -125,6 +189,11 @@ func (s *TFTService) UpdateRankIcons() (map[string]string, error) {
 			}
 			if len(data) < 8 || len(data) > 2<<20 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
 				results <- downloadResult{tier: tier, err: errors.New("下载内容不是有效 PNG 图片")}
+				return
+			}
+			data, err = cropRankIconPNG(data)
+			if err != nil {
+				results <- downloadResult{tier: tier, err: err}
 				return
 			}
 			tmp, err := os.CreateTemp(cacheDir, tier+"-*.tmp")
