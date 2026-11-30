@@ -131,7 +131,7 @@ html, body, #app {
   background: transparent;
 
 }
- .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(260px, 1fr) 150px; align-items: center; gap: 24px; height: 146px; min-height: 146px; box-sizing: border-box; padding: 14px 20px 14px 0; border: 1px solid rgba(226,232,240,.24); border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
+ .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(260px, 1fr) 150px; align-items: center; gap: 24px; height: 150px; min-height: 150px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
 .rank-panel { display: flex; align-items: center; justify-content: center; gap: 14px; min-width: 0; }
 .rank-emblem-container { display: flex; align-items: center; justify-content: center; width: 150px; height: 150px; min-width: 150px; flex: 0 0 150px; }
 .rank-emblem { display: block; width: 150px !important; height: 150px !important; object-fit: contain; }
@@ -160,7 +160,7 @@ html, body, #app {
 .overlay-state { padding: 14px 18px; border: 1px solid rgba(148,163,184,.2); border-radius: 10px; background: rgba(15,23,42,.86); color: #94a3b8; font-size: 13px; }
 @media (max-width: 820px) {
   .tft-bar { width: 100%; gap: 12px; }
-  .top-panel { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 14px; }
+  .top-panel { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 0 14px; }
   .average-panel { align-items: center; justify-self: center; }
   .mode-badge { top: 6px; right: 8px; }
   .placement-list { flex-wrap: wrap; }
