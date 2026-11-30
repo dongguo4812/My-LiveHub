@@ -32,3 +32,15 @@
 /internal/desktop/lolhex/runtime/dist/
 /internal/desktop/lolhex/runtime/*.spec
 /internal/desktop/lolhex/runtime/.venv/
+
+# Current built-in LOL Hex runtime's local data and generated Python artifacts
+/internal/games/lolhex/runtime/__pycache__/
+/internal/games/lolhex/runtime/data/
+/internal/games/lolhex/runtime/screenshots/
+/internal/games/lolhex/runtime/logs/
+/internal/games/lolhex/runtime/*.pid
+/internal/games/lolhex/runtime/*.pid.tmp
+/internal/games/lolhex/runtime/build/
+/internal/games/lolhex/runtime/dist/
+/internal/games/lolhex/runtime/*.spec
+/internal/games/lolhex/runtime/.venv/
