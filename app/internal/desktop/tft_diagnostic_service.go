@@ -232,7 +232,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	}
 	addTFTStage(report, "client_settings", "SGP 路由配置", "success", "已从客户端配置动态解析 SGP 路由域名", settingsResult.Status, []string{"league_edge_url:" + boolField(leagueEdge!=""), "account_verification_edge_url:" + boolField(accountEdge!="")})
 
-	sgpClient := &http.Client{Timeout: 9*time.Second}
+	sgpClient := &http.Client{Transport:&http.Transport{Proxy:nil}, Timeout:9*time.Second}
 	defer sgpClient.CloseIdleConnections()
 	sgpPath := "/match-history-query/v1/products/tft/player/" + url.PathEscape(puuid) + "/SUMMARY?startIndex=0&count=" + strconv.Itoa(tftDiagnosticMatchLimit)
 	sgpResult, sgpErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+sgpPath, "", accessToken, 9*time.Second)
@@ -396,8 +396,19 @@ func tftFindNestedString(value any, objectKey, valueKey string) string {
 
 func validTFTSGPBase(raw string) bool {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" { return false }
-	return true
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" || net.ParseIP(host) != nil {
+		return false
+	}
+	for _, suffix := range []string{"qq.com", "riotgames.com", "leagueoflegends.com"} {
+		if host == suffix || strings.HasSuffix(host, "."+suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
@@ -503,7 +514,10 @@ func summarizeTFTMatches(value any, puuid string, salt []byte) TFTDiagnosticHist
 
 func findTFTGames(value any) []any {
 	if object, ok := value.(map[string]any); ok {
-		if games, ok := object["games"].([]any); ok { return games }
+		if gamesValue, exists := object["games"]; exists {
+			if games, ok := gamesValue.([]any); ok { return games }
+			if nested := findTFTGames(gamesValue); len(nested) > 0 { return nested }
+		}
 		for _, key := range []string{"data","matchHistory","match_history"} {
 			if nested, exists := object[key]; exists { if games:=findTFTGames(nested); len(games)>0 { return games } }
 		}
