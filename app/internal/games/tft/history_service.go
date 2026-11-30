@@ -49,6 +49,7 @@ type TFTHistorySnapshot struct {
  Ranked TFTDiagnosticQueue `json:"ranked"`
  Matches []TFTMatchRecord `json:"matches"`
  Warning string `json:"warning,omitempty"`
+ Batch TFTBatchSummary `json:"batch"`
 }
 type tftStoredHistory struct {
  Version int `json:"version"`
