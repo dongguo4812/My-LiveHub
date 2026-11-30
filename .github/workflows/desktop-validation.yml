@@ -48,6 +48,12 @@ jobs:
           python -m unittest discover -s internal/games/lolhex/runtime/tests -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Validate TFT asset generator syntax
+        shell: pwsh
+        run: |
+          python -m py_compile ../scripts/tft-assets/update_assets.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
