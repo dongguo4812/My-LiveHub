@@ -12,12 +12,12 @@ func TestParseTFTMatchRecordsUsesPUUIDAndValidPlacement(t *testing.T) {
  value:=map[string]any{"games":[]any{
   map[string]any{"json":map[string]any{"gameId":"match-1","gameCreation":float64(1796000627125),"game_length":float64(1800),"queueId":float64(1090),"participants":[]any{
    map[string]any{"puuid":"other-account","placement":float64(1)},
-   map[string]any{"puuid":puuid,"placement":float64(3)},
+   map[string]any{"puuid":puuid,"placement":float64(3),"augments":[]any{"TFT16_Augment_TestOne","TFT16_Augment_TestTwo"}},
   }}},
   map[string]any{"json":map[string]any{"gameId":"match-2","participants":[]any{map[string]any{"puuid":puuid,"placement":float64(9)}}}},
  }}
  matches:=parseTFTMatchRecords(value,puuid)
- if len(matches)!=1 || matches[0].MatchID!="match-1" || matches[0].Placement!=3 || matches[0].QueueID!="1090" {
+ if len(matches)!=1 || matches[0].MatchID!="match-1" || matches[0].Placement!=3 || matches[0].QueueID!="1090" || len(matches[0].Augments)!=2 || matches[0].Augments[0]!="TFT16_Augment_TestOne" {
   t.Fatalf("unexpected parsed TFT matches: %#v",matches)
  }
 }
