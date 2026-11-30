@@ -298,7 +298,15 @@ func main() {
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}
-	tftDataRoot := filepath.Join(dataDir, "tft")
+	// Keep TFT runtime files inside its own module in development, matching
+	// the module-local data/cache/logs layout. Packaged builds keep writable
+	// runtime files beside the executable under modules/tft.
+	tftDataRoot := filepath.Join(applicationRoot, "modules", "tft")
+	if environment == config.EnvironmentDevelopment {
+		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
+			tftDataRoot = filepath.Join(workingDir, "internal", "games", "tft")
+		}
+	}
 	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftDataRoot, lcuService, ocrService, configManager)
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
 		log.Fatalf("register TFT module: %v", err)
