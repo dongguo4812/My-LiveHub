@@ -382,6 +382,7 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 			return TFTAugmentIndexResult{}, err
 		}
 		downloaded, missing := 0, 0
+		missingSamples := make([]string, 0, 20)
 		valid := true
 		for _, id := range ids {
 			item, ok := items[id]
@@ -395,25 +396,40 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 				Aliases: uniqueTFTStrings(append(append([]string(nil), item.aliases...), item.name)),
 				Level: item.level,
 			}
+			failure := "icon field is empty"
 			if strings.TrimSpace(item.icon) != "" {
+				failure = "all icon URLs failed"
 				for _, iconURL := range tftAugmentIconURLs(item.icon) {
 					iconReq, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, iconURL, nil)
 					if reqErr != nil {
+						failure = "invalid URL: " + reqErr.Error()
 						continue
 					}
 					iconReq.Header.Set("User-Agent", "My-LiveHub-TFT-AssetBuilder/1.0")
 					iconResp, fetchErr := client.Do(iconReq)
 					if fetchErr != nil {
+						failure = "request failed: " + fetchErr.Error()
 						continue
 					}
 					data, readErr := io.ReadAll(io.LimitReader(iconResp.Body, 8<<20))
+					statusCode := iconResp.StatusCode
 					_ = iconResp.Body.Close()
-					if readErr != nil || iconResp.StatusCode != http.StatusOK || len(data) < 8 || string(data[:8]) != string([]byte{137, 80, 78, 71, 13, 10, 26, 10}) {
+					if readErr != nil {
+						failure = "read failed: " + readErr.Error()
+						continue
+					}
+					if statusCode != http.StatusOK {
+						failure = fmt.Sprintf("HTTP %d", statusCode)
+						continue
+					}
+					if len(data) < 8 || string(data[:8]) != string([]byte{137, 80, 78, 71, 13, 10, 26, 10}) {
+						failure = fmt.Sprintf("not PNG (content-type/bytes, size=%d)", len(data))
 						continue
 					}
 					sum := sha256.Sum256([]byte(id))
 					fileName := hex.EncodeToString(sum[:8]) + ".png"
 					if writeErr := os.WriteFile(filepath.Join(cacheDir, fileName), data, 0600); writeErr != nil {
+						failure = "cache write failed: " + writeErr.Error()
 						continue
 					}
 					record.Icon = filepath.ToSlash(filepath.Join("augments", "sets", fmt.Sprintf("set%d", targetSet), fileName))
@@ -423,8 +439,18 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 			}
 			if record.Icon == "" {
 				missing++
+				if len(missingSamples) < 20 {
+					urls := tftAugmentIconURLs(item.icon)
+					missingSamples = append(missingSamples, fmt.Sprintf("id=%s name=%q source_icon=%q urls=%q reason=%s", id, item.name, item.icon, urls, failure))
+				}
 			}
 			index.Augments = append(index.Augments, record)
+		}
+		if missing > 0 {
+			log.Printf("[TFT] Set %d 图标缺失诊断：missing=%d，以下最多列出20项", targetSet, missing)
+			for _, sample := range missingSamples {
+				log.Printf("[TFT] 图标缺失：%s", sample)
+			}
 		}
 		if !valid || len(index.Augments) != len(ids) {
 			// A partial historical Set in the upstream snapshot must never replace a good local index.
