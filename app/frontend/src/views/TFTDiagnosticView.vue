@@ -7,18 +7,20 @@ const report = ref<TFTDiagnosticReport | null>(null)
 const running = ref(false)
 const error = ref('')
 
-const statusLabel = (status: string) => ({
+const statusLabels: Record<string, string> = {
   success: '成功',
   failed: '失败',
   warning: '警告',
   partial: '部分完成',
-}[status] ?? status)
-const statusType = (status: string): 'success' | 'danger' | 'warning' | 'info' => ({
+}
+const statusTypes: Record<string, 'success' | 'danger' | 'warning' | 'info'> = {
   success: 'success',
   failed: 'danger',
   warning: 'warning',
   partial: 'warning',
-}[status] ?? 'info')
+}
+const statusLabel = (status: string) => statusLabels[status] ?? status
+const statusType = (status: string) => statusTypes[status] ?? 'info'
 const overallLabel = computed(() => report.value ? statusLabel(report.value.overall) : '尚未检测')
 const totalMatches = computed(() => (report.value?.lcu_history.record_count ?? 0) + (report.value?.sgp_history.record_count ?? 0))
 
