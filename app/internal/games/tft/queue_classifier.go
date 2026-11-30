@@ -15,6 +15,7 @@ type TFTQueueMetadata struct {
 const (
 	TFTQueueModeUnknown  = "unknown"
 	TFTQueueModeSolo     = "solo"
+	TFTQueueModeNormal   = "normal"
 	TFTQueueModeDoubleUp = "double_up"
 )
 
@@ -35,7 +36,9 @@ func classifyTFTQueueMetadata(metadata TFTQueueMetadata) string {
 	}
 	queueType := strings.ToUpper(strings.TrimSpace(metadata.QueueType))
 	switch queueType {
-	case "NORMAL_TFT", "RANKED_TFT":
+	case "NORMAL_TFT":
+		return TFTQueueModeNormal
+	case "RANKED_TFT":
 		return TFTQueueModeSolo
 	case "RANKED_TFT_DOUBLE_UP":
 		return TFTQueueModeDoubleUp
@@ -46,11 +49,13 @@ func classifyTFTQueueMetadata(metadata TFTQueueMetadata) string {
 	name := strings.TrimSpace(metadata.Name)
 	description := strings.TrimSpace(metadata.Description)
 	if name == "云顶之弈（自然之力 匹配 BETA测试）" && description == "自然之力 匹配(BETA)" {
-		return TFTQueueModeSolo
+		return TFTQueueModeNormal
 	}
 
 	switch name {
-	case "自然之力匹配（BETA）", "自然之力排位":
+	case "自然之力匹配（BETA）":
+		return TFTQueueModeNormal
+	case "自然之力排位":
 		return TFTQueueModeSolo
 	case "双人作战":
 		return TFTQueueModeDoubleUp
