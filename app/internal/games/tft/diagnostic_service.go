@@ -36,6 +36,8 @@ type TFTDiagnosticQueue struct {
 	QueueType    string   `json:"queue_type"`
 	Tier         string   `json:"tier,omitempty"`
 	Division     string   `json:"division,omitempty"`
+	DivisionRawType string `json:"division_raw_type,omitempty"`
+	DivisionRawValue string `json:"division_raw_value,omitempty"`
 	LeaguePoints int      `json:"league_points,omitempty"`
 	Wins         int      `json:"wins,omitempty"`
 	Losses       int      `json:"losses,omitempty"`
@@ -513,6 +515,24 @@ func validateTFTRankedQueueDiagnostics(queues []TFTDiagnosticQueue) (string, str
 	return "success", "标准单人排位与双人作战排位均已返回有效 tier/leaguePoints 字段"
 }
 
+func tftSafeRankRawValue(value any) string {
+	raw, ok := value.(string)
+	if !ok {
+		return ""
+	}
+	raw = strings.TrimSpace(raw)
+	if len(raw) > 32 {
+		raw = raw[:32]
+	}
+	for _, r := range raw {
+		if !(r >= 'A' && r <= 'Z') && !(r >= 'a' && r <= 'z') &&
+			!(r >= '0' && r <= '9') && r != '_' && r != '-' {
+			return ""
+		}
+	}
+	return raw
+}
+
 func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
 	byType := make(map[string]TFTDiagnosticQueue)
 	appendQueue := func(queueType, source string, raw any) {
@@ -520,6 +540,7 @@ func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
 		if !ok || !strings.HasPrefix(queueType, "RANKED_TFT") { return }
 		candidate := TFTDiagnosticQueue{
 			QueueType: queueType, Tier: tftString(item, "tier"), Division: tftString(item, "division"),
+			DivisionRawType: fmt.Sprintf("%T", item["division"]), DivisionRawValue: tftSafeRankRawValue(item["division"]),
 			LeaguePoints: tftInt(item, "leaguePoints"), Wins: tftInt(item, "wins"), Losses: tftInt(item, "losses"),
 			Sources: []string{source},
 		}
@@ -531,6 +552,8 @@ func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
 		if existing, exists := byType[queueType]; exists {
 			if existing.Tier == "" { existing.Tier = candidate.Tier }
 			if existing.Division == "" { existing.Division = candidate.Division }
+			if existing.DivisionRawType == "<nil>" && candidate.DivisionRawType != "<nil>" { existing.DivisionRawType = candidate.DivisionRawType }
+			if existing.DivisionRawValue == "" { existing.DivisionRawValue = candidate.DivisionRawValue }
 			if !containsString(existing.Fields, "leaguePoints") && containsString(candidate.Fields, "leaguePoints") { existing.LeaguePoints = candidate.LeaguePoints }
 			if !containsString(existing.Fields, "wins") && containsString(candidate.Fields, "wins") { existing.Wins = candidate.Wins }
 			if !containsString(existing.Fields, "losses") && containsString(candidate.Fields, "losses") { existing.Losses = candidate.Losses }

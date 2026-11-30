@@ -256,3 +256,22 @@ func TestValidateTFTRankedQueueDiagnosticsReportsBothFailures(t *testing.T) {
 		t.Fatalf("expected both ranked queue failures in warning, got (%q, %q)", status, message)
 	}
 }
+
+
+func TestParseTFTRankedQueuesPreservesRawDivisionEvidence(t *testing.T) {
+	queues := parseTFTRankedQueues(map[string]any{
+		"queueMap": map[string]any{
+			"RANKED_TFT": map[string]any{"tier": "", "division": "NA"},
+			"RANKED_TFT_DOUBLE_UP": map[string]any{"division": float64(4)},
+		},
+	})
+	if len(queues) != 2 {
+		t.Fatalf("expected both ranked queue records, got %#v", queues)
+	}
+	if queues[0].DivisionRawType != "string" || queues[0].DivisionRawValue != "NA" {
+		t.Fatalf("expected raw string NA evidence, got %#v", queues[0])
+	}
+	if queues[1].DivisionRawType != "float64" || queues[1].DivisionRawValue != "" {
+		t.Fatalf("expected numeric type without exporting numeric division, got %#v", queues[1])
+	}
+}
