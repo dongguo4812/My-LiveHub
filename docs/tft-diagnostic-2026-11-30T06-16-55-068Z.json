@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-11-30T13:08:52+08:00",
+  "generated_at": "2026-11-30T14:16:44+08:00",
   "overall": "partial",
-  "account_alias": "local-a4edf9ad",
+  "account_alias": "local-d722102a",
   "stages": [
     {
       "key": "lcu_credentials",
@@ -41,7 +41,7 @@
       "key": "ranked",
       "title": "TFT 排位数据",
       "status": "warning",
-      "message": "已识别标准 TFT 队列，但 tier 或 leaguePoints 字段不完整；报告已保留安全字段清单",
+      "message": "RANKED_TFT 的 tier 或 leaguePoints 字段不完整；不能宣称该模式段位已验证",
       "http_status": 200,
       "record_count": 2,
       "fields": [
@@ -216,6 +216,7 @@
   "queue_metadata": [
     {
       "queue_id": "1090",
+      "mode": "unknown",
       "status": "available",
       "http_status": 200,
       "name": "云顶之弈（自然之力 匹配 BETA测试）",
@@ -231,6 +232,7 @@
     },
     {
       "queue_id": "1210",
+      "mode": "unknown",
       "status": "available",
       "http_status": 200,
       "name": "云顶之弈 (英雄联盟传奇 恭喜发财)",
@@ -246,6 +248,7 @@
     },
     {
       "queue_id": "1220",
+      "mode": "unknown",
       "status": "available",
       "http_status": 200,
       "name": "发条鸟的试炼 (BETA)",
@@ -261,6 +264,7 @@
     },
     {
       "queue_id": "6100",
+      "mode": "unknown",
       "status": "available",
       "http_status": 200,
       "name": "恭喜发财 天下无双格斗大赛",
@@ -276,6 +280,7 @@
     },
     {
       "queue_id": "6110",
+      "mode": "unknown",
       "status": "available",
       "http_status": 200,
       "name": "星神 匹配",
@@ -298,7 +303,7 @@
     "unknown_placements": 0,
     "matches": [
       {
-        "match_ref": "match-5d8541ff26",
+        "match_ref": "match-6b7a154f58",
         "placement": 2,
         "game_start_ms": 1796000627125,
         "duration_ms": 2309000,
@@ -308,7 +313,7 @@
         "set_name": "TFTSet18"
       },
       {
-        "match_ref": "match-18ccaa5db8",
+        "match_ref": "match-8088af8a0a",
         "placement": 8,
         "game_start_ms": 1781149888304,
         "duration_ms": 2078000,
@@ -318,7 +323,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-6c6e4a3805",
+        "match_ref": "match-b32229c11c",
         "placement": 7,
         "game_start_ms": 1781148636892,
         "duration_ms": 2138000,
@@ -328,7 +333,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-dfc1a66048",
+        "match_ref": "match-5f83899750",
         "placement": 6,
         "game_start_ms": 1781147099607,
         "duration_ms": 1904000,
@@ -338,7 +343,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-c31e845d56",
+        "match_ref": "match-e0fe88ffa2",
         "placement": 7,
         "game_start_ms": 1781145862060,
         "duration_ms": 2067000,
@@ -348,7 +353,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-2b21e99525",
+        "match_ref": "match-699e5d4a01",
         "placement": 5,
         "game_start_ms": 1780129055943,
         "duration_ms": 1803000,
@@ -358,7 +363,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-96b9ef1cde",
+        "match_ref": "match-47acef0ff9",
         "placement": 7,
         "game_start_ms": 1780124174669,
         "duration_ms": 2234000,
@@ -368,7 +373,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-ef06458bbd",
+        "match_ref": "match-c56d71c2ce",
         "placement": 8,
         "game_start_ms": 1780120798383,
         "duration_ms": 2085000,
@@ -378,7 +383,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-3658f3a01e",
+        "match_ref": "match-626efbafe1",
         "placement": 8,
         "game_start_ms": 1780118357307,
         "duration_ms": 2114000,
@@ -388,7 +393,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-1fc5bcc68e",
+        "match_ref": "match-df2e5249a4",
         "placement": 8,
         "game_start_ms": 1780116123384,
         "duration_ms": 2176000,
@@ -398,7 +403,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-b0629aeb8b",
+        "match_ref": "match-1567c14c6c",
         "placement": 1,
         "game_start_ms": 1776990002019,
         "duration_ms": 1911000,
@@ -408,7 +413,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-623fcffe25",
+        "match_ref": "match-21e6f72e78",
         "placement": 1,
         "game_start_ms": 1776988033158,
         "duration_ms": 2084000,
@@ -418,7 +423,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-314d33c06d",
+        "match_ref": "match-fa39227631",
         "placement": 1,
         "game_start_ms": 1776932872311,
         "duration_ms": 1886000,
@@ -428,7 +433,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-b4bbae3080",
+        "match_ref": "match-f8ded0ef21",
         "placement": 1,
         "game_start_ms": 1776930942845,
         "duration_ms": 1816000,
@@ -438,7 +443,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-1971f1f714",
+        "match_ref": "match-b449ca9c9a",
         "placement": 1,
         "game_start_ms": 1776320670767,
         "duration_ms": 2030000,
@@ -448,7 +453,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-4f087d555b",
+        "match_ref": "match-203564c291",
         "placement": 1,
         "game_start_ms": 1776318618649,
         "duration_ms": 1964000,
@@ -458,7 +463,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-b124543e33",
+        "match_ref": "match-525339e1ef",
         "placement": 1,
         "game_start_ms": 1776316598833,
         "duration_ms": 1877000,
@@ -468,7 +473,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-1455ceacd8",
+        "match_ref": "match-aab68a1a72",
         "placement": 1,
         "game_start_ms": 1776314699765,
         "duration_ms": 2346000,
@@ -478,7 +483,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-3702f41e1c",
+        "match_ref": "match-7593adeeca",
         "placement": 1,
         "game_start_ms": 1776312175265,
         "duration_ms": 2217000,
@@ -488,7 +493,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-280ebe0c7d",
+        "match_ref": "match-f4a60bde9a",
         "placement": 1,
         "game_start_ms": 1776309919140,
         "duration_ms": 1732000,
@@ -545,7 +550,7 @@
     "unknown_placements": 0,
     "matches": [
       {
-        "match_ref": "match-5d8541ff26",
+        "match_ref": "match-6b7a154f58",
         "placement": 2,
         "game_start_ms": 1796000627125,
         "duration_ms": 2309000,
@@ -555,7 +560,7 @@
         "set_name": "TFTSet18"
       },
       {
-        "match_ref": "match-18ccaa5db8",
+        "match_ref": "match-8088af8a0a",
         "placement": 8,
         "game_start_ms": 1781149888304,
         "duration_ms": 2078000,
@@ -565,7 +570,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-6c6e4a3805",
+        "match_ref": "match-b32229c11c",
         "placement": 7,
         "game_start_ms": 1781148636892,
         "duration_ms": 2138000,
@@ -575,7 +580,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-dfc1a66048",
+        "match_ref": "match-5f83899750",
         "placement": 6,
         "game_start_ms": 1781147099607,
         "duration_ms": 1904000,
@@ -585,7 +590,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-c31e845d56",
+        "match_ref": "match-e0fe88ffa2",
         "placement": 7,
         "game_start_ms": 1781145862060,
         "duration_ms": 2067000,
@@ -595,7 +600,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-2b21e99525",
+        "match_ref": "match-699e5d4a01",
         "placement": 5,
         "game_start_ms": 1780129055943,
         "duration_ms": 1803000,
@@ -605,7 +610,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-96b9ef1cde",
+        "match_ref": "match-47acef0ff9",
         "placement": 7,
         "game_start_ms": 1780124174669,
         "duration_ms": 2234000,
@@ -615,7 +620,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-ef06458bbd",
+        "match_ref": "match-c56d71c2ce",
         "placement": 8,
         "game_start_ms": 1780120798383,
         "duration_ms": 2085000,
@@ -625,7 +630,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-3658f3a01e",
+        "match_ref": "match-626efbafe1",
         "placement": 8,
         "game_start_ms": 1780118357307,
         "duration_ms": 2114000,
@@ -635,7 +640,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-1fc5bcc68e",
+        "match_ref": "match-df2e5249a4",
         "placement": 8,
         "game_start_ms": 1780116123384,
         "duration_ms": 2176000,
@@ -645,7 +650,7 @@
         "set_name": "TFTSet15"
       },
       {
-        "match_ref": "match-b0629aeb8b",
+        "match_ref": "match-1567c14c6c",
         "placement": 1,
         "game_start_ms": 1776990002019,
         "duration_ms": 1911000,
@@ -655,7 +660,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-623fcffe25",
+        "match_ref": "match-21e6f72e78",
         "placement": 1,
         "game_start_ms": 1776988033158,
         "duration_ms": 2084000,
@@ -665,7 +670,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-314d33c06d",
+        "match_ref": "match-fa39227631",
         "placement": 1,
         "game_start_ms": 1776932872311,
         "duration_ms": 1886000,
@@ -675,7 +680,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-b4bbae3080",
+        "match_ref": "match-f8ded0ef21",
         "placement": 1,
         "game_start_ms": 1776930942845,
         "duration_ms": 1816000,
@@ -685,7 +690,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-1971f1f714",
+        "match_ref": "match-b449ca9c9a",
         "placement": 1,
         "game_start_ms": 1776320670767,
         "duration_ms": 2030000,
@@ -695,7 +700,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-4f087d555b",
+        "match_ref": "match-203564c291",
         "placement": 1,
         "game_start_ms": 1776318618649,
         "duration_ms": 1964000,
@@ -705,7 +710,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-b124543e33",
+        "match_ref": "match-525339e1ef",
         "placement": 1,
         "game_start_ms": 1776316598833,
         "duration_ms": 1877000,
@@ -715,7 +720,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-1455ceacd8",
+        "match_ref": "match-aab68a1a72",
         "placement": 1,
         "game_start_ms": 1776314699765,
         "duration_ms": 2346000,
@@ -725,7 +730,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-3702f41e1c",
+        "match_ref": "match-7593adeeca",
         "placement": 1,
         "game_start_ms": 1776312175265,
         "duration_ms": 2217000,
@@ -735,7 +740,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-280ebe0c7d",
+        "match_ref": "match-f4a60bde9a",
         "placement": 1,
         "game_start_ms": 1776309919140,
         "duration_ms": 1732000,
@@ -784,7 +789,7 @@
     "next_page_count": 20,
     "next_page_matches": [
       {
-        "match_ref": "match-433891aeb5",
+        "match_ref": "match-2388244dcb",
         "placement": 1,
         "game_start_ms": 1776307931235,
         "duration_ms": 2060000,
@@ -794,7 +799,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-2cea59ef54",
+        "match_ref": "match-ba8a19bb15",
         "placement": 1,
         "game_start_ms": 1776305659048,
         "duration_ms": 2147000,
@@ -804,7 +809,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-c65f2bcc75",
+        "match_ref": "match-db4e47ad63",
         "placement": 1,
         "game_start_ms": 1776303381120,
         "duration_ms": 1380000,
@@ -814,7 +819,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-0d076bf381",
+        "match_ref": "match-5680bef4fc",
         "placement": 1,
         "game_start_ms": 1776301881816,
         "duration_ms": 1919000,
@@ -824,7 +829,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-e2a8110b0b",
+        "match_ref": "match-e7df299871",
         "placement": 1,
         "game_start_ms": 1776299880504,
         "duration_ms": 2102000,
@@ -834,7 +839,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-ee163c61f2",
+        "match_ref": "match-83d5340348",
         "placement": 1,
         "game_start_ms": 1776297106548,
         "duration_ms": 2001000,
@@ -844,7 +849,7 @@
         "set_name": "TFTSet17"
       },
       {
-        "match_ref": "match-db1bc6275c",
+        "match_ref": "match-a9b5ed49f8",
         "placement": 1,
         "game_start_ms": 1775085882549,
         "duration_ms": 1721000,
@@ -854,7 +859,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-1de5f17373",
+        "match_ref": "match-3a1b177d96",
         "placement": 4,
         "game_start_ms": 1775038274601,
         "duration_ms": 2222000,
@@ -864,7 +869,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-797f82b452",
+        "match_ref": "match-2f9ce854c3",
         "placement": 7,
         "game_start_ms": 1774497508133,
         "duration_ms": 2219000,
@@ -874,7 +879,7 @@
         "set_name": "TFTSet4_Act2"
       },
       {
-        "match_ref": "match-7dd4f2df06",
+        "match_ref": "match-3625c18e76",
         "placement": 1,
         "game_start_ms": 1774484965957,
         "duration_ms": 156000,
@@ -884,7 +889,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-a755184078",
+        "match_ref": "match-f651c6c9e7",
         "placement": 1,
         "game_start_ms": 1774484735202,
         "duration_ms": 2249000,
@@ -894,7 +899,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-bdacc33487",
+        "match_ref": "match-05dfc75161",
         "placement": 1,
         "game_start_ms": 1773892623915,
         "duration_ms": 1882000,
@@ -904,7 +909,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-ec979d0742",
+        "match_ref": "match-aa95d30638",
         "placement": 1,
         "game_start_ms": 1773890588887,
         "duration_ms": 1275000,
@@ -914,7 +919,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-d53a0f1cf8",
+        "match_ref": "match-572cef0e05",
         "placement": 1,
         "game_start_ms": 1773889276945,
         "duration_ms": 1637000,
@@ -924,7 +929,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-ef706ae15f",
+        "match_ref": "match-928db4d532",
         "placement": 1,
         "game_start_ms": 1773887604805,
         "duration_ms": 1729000,
@@ -934,7 +939,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-297f13dc8a",
+        "match_ref": "match-0813ddb49b",
         "placement": 1,
         "game_start_ms": 1773885839748,
         "duration_ms": 1810000,
@@ -944,7 +949,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-f56a7de8fe",
+        "match_ref": "match-d007c6aedc",
         "placement": 1,
         "game_start_ms": 1773281152813,
         "duration_ms": 1763000,
@@ -954,7 +959,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-6c2d272571",
+        "match_ref": "match-04301294a0",
         "placement": 1,
         "game_start_ms": 1773279347224,
         "duration_ms": 1790000,
@@ -964,7 +969,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-b53b2e7cd3",
+        "match_ref": "match-6765dd0c17",
         "placement": 1,
         "game_start_ms": 1773277496361,
         "duration_ms": 2344000,
@@ -974,7 +979,7 @@
         "set_name": "TFTSet16"
       },
       {
-        "match_ref": "match-dd6971e5c2",
+        "match_ref": "match-f33a077ef9",
         "placement": 1,
         "game_start_ms": 1773274980170,
         "duration_ms": 2337000,
