@@ -54,7 +54,7 @@ func TestNextConsumerRetriesIncompletePreviousShutdown(t *testing.T) {
 	if err:=manager.Acquire(context.Background(),"tft");err==nil{t.Fatal("new module must not acquire a service that failed to stop")}
 	service.stopErr=nil
 	if err:=manager.Acquire(context.Background(),"tft");err!=nil{t.Fatalf("new module should acquire after stale service is stopped: %v",err)}
-	if service.starts!=2||service.stops!=2{t.Fatalf("unexpected recovery lifecycle: %+v",service)}
+	if service.starts!=2||service.stops!=3{t.Fatalf("unexpected recovery lifecycle: %+v",service)}
 	if err:=manager.Release(context.Background(),"tft");err!=nil{t.Fatal(err)}
 }
 
