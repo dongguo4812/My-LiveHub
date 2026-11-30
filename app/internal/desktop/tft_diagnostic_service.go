@@ -240,23 +240,23 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	report.SGPHistory.HTTPStatus = sgpResult.Status
 	if report.SGPHistory.RecordCount == tftDiagnosticMatchLimit {
 		nextPath := "/match-history-query/v1/products/tft/player/" + url.PathEscape(puuid) + "/SUMMARY?startIndex=" + strconv.Itoa(tftDiagnosticMatchLimit) + "&count=" + strconv.Itoa(tftDiagnosticMatchLimit)
-		if nextResult, nextErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+nextPath, "", accessToken, 9*time.Second); nextErr == nil {
-			if nextJSON, nextDecodeErr := decodeTFTJSON(nextResult.Body); nextDecodeErr == nil {
-				nextMatches := summarizeTFTMatches(nextJSON, puuid, salt)
-				report.SGPHistory.NextPageCount = nextMatches.RecordCount
-				report.SGPHistory.DuplicateIDs = countTFTDuplicateIDs(sgpJSON, nextJSON)
-				report.SGPHistory.PaginationChecked = true
-				report.SGPHistory.PaginationMessage = "已成功读取第二页"
-			}
-		} else {
-			report.SGPHistory.PaginationChecked = true
+		nextResult, nextErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+nextPath, "", accessToken, 9*time.Second)
+		report.SGPHistory.PaginationChecked = true
+		if nextErr != nil {
 			report.SGPHistory.PaginationMessage = safeTFTRequestError(nextErr)
+		} else if nextJSON, nextDecodeErr := decodeTFTJSON(nextResult.Body); nextDecodeErr != nil {
+			report.SGPHistory.PaginationMessage = "第二页响应不是有效 JSON"
+		} else {
+			nextMatches := summarizeTFTMatches(nextJSON, puuid, salt)
+			report.SGPHistory.NextPageCount = nextMatches.RecordCount
+			report.SGPHistory.DuplicateIDs = countTFTDuplicateIDs(sgpJSON, nextJSON)
+			report.SGPHistory.PaginationMessage = "已成功读取第二页"
 		}
 	} else {
 		report.SGPHistory.PaginationChecked = true
 		report.SGPHistory.PaginationMessage = "第一页返回不足 20 场，未继续请求"
 	}
-	addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "success", "已读取 SUMMARY 并检查分页情况", sgpResult.Status, report.SGPHistory.Fields)
+	paginationStatus, paginationMessage := "success", "已读取 SUMMARY 并检查分页情况"\n\tif report.SGPHistory.RecordCount == tftDiagnosticMatchLimit && report.SGPHistory.PaginationMessage != "已成功读取第二页" { paginationStatus, paginationMessage = "warning", "第一页成功，但第二页验证未完成："+report.SGPHistory.PaginationMessage }\n\taddTFTStage(report, "sgp_history", "SGP TFT 对局历史", paginationStatus, paginationMessage, sgpResult.Status, report.SGPHistory.Fields)
 	report.Stages[len(report.Stages)-1].RecordCount = report.SGPHistory.RecordCount
 	return finalizeTFTReport(report), nil
 }
@@ -265,7 +265,7 @@ func finalizeTFTReport(report *TFTDiagnosticReport) *TFTDiagnosticReport {
 	success, failed := 0, 0
 	for _, stage := range report.Stages {
 		if stage.Status == "success" { success++ }
-		if stage.Status == "failed" { failed++ }
+		if stage.Status == "failed" || stage.Status == "warning" { failed++ }
 	}
 	switch {
 	case success == 0: report.Overall = "failed"
@@ -313,7 +313,7 @@ func tftGetJSON(client *http.Client, target, username, password string, timeout 
 	return tftHTTPResult{Status:response.StatusCode, Body:body}, nil
 }
 
-type tftHTTPStatusError struct { status int }\nfunc (e tftHTTPStatusError) Error() string { return fmt.Sprintf("HTTP_STATUS_%d", e.status) }\nfunc tftHTTPStatus(err error) int { var statusErr tftHTTPStatusError; if errors.As(err, &statusErr) { return statusErr.status }; return 0 }\n\nfunc safeTFTRequestError(err error) string {
+type tftHTTPStatusError struct { status int }\n\nfunc (e tftHTTPStatusError) Error() string { return fmt.Sprintf("HTTP_STATUS_%d", e.status) }\n\nfunc tftHTTPStatus(err error) int {\n\tvar statusErr tftHTTPStatusError\n\tif errors.As(err, &statusErr) { return statusErr.status }\n\treturn 0\n}\n\nfunc safeTFTRequestError(err error) string {
 	if err == nil { return "" }
 	message := err.Error()
 	if strings.HasPrefix(message, "HTTP_STATUS_") { return "接口返回 HTTP " + strings.TrimPrefix(message, "HTTP_STATUS_") }
