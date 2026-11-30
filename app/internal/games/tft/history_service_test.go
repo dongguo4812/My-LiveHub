@@ -30,12 +30,16 @@ func TestTFTHistoryStorageSeparatesPUUIDAndMode(t *testing.T) {
  root:=t.TempDir()
  service:=NewTFTHistoryService(nil,root)
  first:=tftStoredHistory{Version:1,Mode:"solo",Source:"sgp",Matches:[]TFTMatchRecord{{MatchID:"solo-match",Placement:1}}}
+ normal:=tftStoredHistory{Version:1,Mode:"normal",Source:"sgp",Matches:[]TFTMatchRecord{{MatchID:"normal-match",Placement:3}}}
  second:=tftStoredHistory{Version:1,Mode:"double_up",Source:"lcu",Matches:[]TFTMatchRecord{{MatchID:"double-match",Placement:2}}}
  if err:=service.save("account-a",first);err!=nil{t.Fatal(err)}
+ if err:=service.save("account-a",normal);err!=nil{t.Fatal(err)}
  if err:=service.save("account-a",second);err!=nil{t.Fatal(err)}
  if err:=service.save("account-b",first);err!=nil{t.Fatal(err)}
  got,err:=service.Snapshot("account-a","solo");if err!=nil{t.Fatal(err)}
  if len(got.Matches)!=1||got.Matches[0].MatchID!="solo-match"{t.Fatalf("solo history crossed modes: %#v",got)}
+ got,err=service.Snapshot("account-a","normal");if err!=nil{t.Fatal(err)}
+ if len(got.Matches)!=1||got.Matches[0].MatchID!="normal-match"{t.Fatalf("normal history crossed modes: %#v",got)}
  got,err=service.Snapshot("account-a","double_up");if err!=nil{t.Fatal(err)}
  if len(got.Matches)!=1||got.Matches[0].MatchID!="double-match"{t.Fatalf("double-up history missing: %#v",got)}
  got,err=service.Snapshot("account-b","solo");if err!=nil{t.Fatal(err)}
