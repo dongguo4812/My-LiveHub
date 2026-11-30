@@ -1,4 +1,4 @@
-"""Standalone application-scoped RapidOCR worker; no Hex business imports."""
+"""Standalone application-scoped RapidOCR worker; no game-specific imports."""
 from __future__ import annotations
 
 import hmac
@@ -53,23 +53,43 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 1024 * 1024:
-                self._json(413, {"text": "", "error": "invalid request size"})
+                self._json(413, {"text": "", "lines": [], "error": "invalid request size"})
                 return
             payload = json.loads(self.rfile.read(length))
             image_path = Path(str(payload.get("image_path") or "")).expanduser()
             if not image_path.is_absolute() or not image_path.is_file():
-                self._json(400, {"text": "", "error": "图片文件不存在或路径无效"})
+                self._json(400, {"text": "", "lines": [], "error": "图片文件不存在或路径无效"})
                 return
             with _ENGINE_LOCK:
                 rows, _ = _ENGINE(str(image_path))
-            if not rows:
-                self._json(200, {"text": "", "error": "未识别到文字"})
+            lines = []
+            for row in rows or []:
+                if len(row) < 3:
+                    continue
+                text = str(row[1]).strip()
+                if not text:
+                    continue
+                try:
+                    confidence = float(row[2])
+                    points = [{"x": float(point[0]), "y": float(point[1])} for point in row[0]]
+                except (TypeError, ValueError, IndexError):
+                    continue
+                lines.append({"text": text, "confidence": confidence, "box": points})
+            lines.sort(key=lambda item: (
+                round(sum(point["y"] for point in item["box"]) / max(1, len(item["box"])) / 12),
+                min(point["x"] for point in item["box"]),
+            ))
+            if not lines:
+                self._json(200, {"text": "", "lines": [], "error": "未识别到文字"})
                 return
-            text = "".join(str(row[1]).strip() for row in rows if len(row) > 1 and str(row[1]).strip())
-            self._json(200, {"text": text, "error": ""})
+            self._json(200, {
+                "text": "\n".join(item["text"] for item in lines),
+                "lines": lines,
+                "error": "",
+            })
         except Exception as exc:
             log.exception("OCR recognition failed")
-            self._json(500, {"text": "", "error": f"{type(exc).__name__}: {exc}"})
+            self._json(500, {"text": "", "lines": [], "error": f"{type(exc).__name__}: {exc}"})
 
     def log_message(self, fmt: str, *args) -> None:
         log.info("%s - %s", self.address_string(), fmt % args)

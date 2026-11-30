@@ -21,7 +21,17 @@ import (
 	"time"
 )
 
-type Result struct { Text string `json:"text"`; Error string `json:"error,omitempty"` }
+type Point struct { X float64 `json:"x"`; Y float64 `json:"y"` }
+type TextLine struct {
+	Text string `json:"text"`
+	Confidence float64 `json:"confidence"`
+	Box []Point `json:"box"`
+}
+type Result struct {
+	Text string `json:"text"`
+	Lines []TextLine `json:"lines,omitempty"`
+	Error string `json:"error,omitempty"`
+}
 type Service struct {
 	runtimeDir string
 	mu sync.Mutex
@@ -31,8 +41,6 @@ type Service struct {
 	baseURL, token string
 }
 
-// NewService creates the OCR engine from its own module runtime directory.
-// It deliberately has no dependency on the LOL Hex runtime or configuration.
 func NewService(runtimeDir string) (*Service, error) {
 	if strings.TrimSpace(runtimeDir)=="" { return nil, errors.New("OCR runtime directory is required") }
 	return &Service{runtimeDir:runtimeDir,client:&http.Client{Timeout:30*time.Second}},nil
