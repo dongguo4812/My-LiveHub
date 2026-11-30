@@ -54,6 +54,8 @@ def cdragon_icon_urls(icon: str) -> list[str]:
     marker = "/lol-game-data/assets/"
     if marker in path:
         relative = path.split(marker, 1)[1]
+        if relative.lower().endswith(".tex"):
+            relative = relative[:-4] + ".png"
         urls.append(
             "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/"
             + quote(relative.lower(), safe="/._-")
@@ -112,7 +114,7 @@ def build_rank_assets() -> dict[str, object]:
                     raise RuntimeError(f"failed to download rank asset: {url}")
                 filenames.append(target.relative_to(PUBLIC).as_posix())
             else:
-                filenames.append("")
+                raise RuntimeError(f"Data Dragon is missing {queue}/{tier} rank emblem")
         manifest["tiers"][tier] = {"name_zh": chinese_name, "solo": filenames[0], "double_up": filenames[1]}
     return manifest
 
@@ -168,6 +170,8 @@ def build_augment_assets() -> dict[str, object]:
         })
     if not output:
         raise RuntimeError("no current-set augments were resolved; refusing to write an empty catalogue")
+    if missing:
+        raise RuntimeError(f"{missing} current-set augments have missing names or local icons; refusing to publish an incomplete catalogue")
     return {
         "source": AUGMENT_SOURCE,
         "set_number": current_number,
