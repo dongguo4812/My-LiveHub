@@ -134,8 +134,8 @@ html, body, #app {
  .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(260px, 1fr) 150px; align-items: center; gap: 24px; height: 150px; min-height: 150px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
 .rank-panel { display: flex; align-items: center; justify-content: center; gap: 14px; min-width: 0; }
 .rank-emblem-container { display: flex; align-items: center; justify-content: center; width: 150px; height: 150px; min-width: 150px; flex: 0 0 150px; }
-.rank-emblem { display: block; width: 150px !important; height: 150px !important; object-fit: contain; }
-.rank-emblem-placeholder { display: grid; place-items: center; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; color: rgba(255,255,255,.5); font-size: 30px; }
+.rank-emblem { display: block; width: auto; height: auto; max-width: 150px; max-height: 150px; object-fit: contain; }
+.rank-emblem-placeholder { display: grid; place-items: center; width: 150px; height: 150px; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; color: rgba(255,255,255,.5); font-size: 30px; }
 .rank-copy { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .account-id { color: #cbd5e1; font-size: 13px; font-weight: 600; letter-spacing: .02em; }
 .rank-copy strong { color: #fff; font-size: 22px; line-height: 1.2; white-space: nowrap; }
