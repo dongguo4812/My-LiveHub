@@ -298,8 +298,8 @@ func main() {
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}
-	tftRuntimeRoot := filepath.Join(applicationRoot, "internal", "games", "tft")
-	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftRuntimeRoot, lcuService, ocrService, configManager)
+	tftDataRoot := filepath.Join(dataDir, "tft")
+	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftDataRoot, lcuService, ocrService, configManager)
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
 		log.Fatalf("register TFT module: %v", err)
 	}

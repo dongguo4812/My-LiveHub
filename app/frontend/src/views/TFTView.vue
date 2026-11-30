@@ -44,10 +44,12 @@ const rankTitle = computed(() => {
   const division = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND'].includes(tier) && rank.value.division ? ' ' + rank.value.division : ''
   return tierNames[tier] + division
 })
+const rankIcons = ref<Record<string, string>>({})
+const rankIconBusy = ref(false)
 const rankImage = computed(() => {
   if (history.value?.rank_status === 'unranked') return '/assets/tft/rank/unranked.svg'
   if (history.value?.rank_status !== 'ranked' || !rank.value?.tier) return ''
-  return '/assets/tft/rank/' + rankedQueue.value + '/' + rank.value.tier.toLowerCase() + '.png'
+  return rankIcons.value[rank.value.tier.toLowerCase()] ?? ''
 })
 const averagePlace = computed(() => history.value?.batch?.current_batch_count ? history.value.batch.average_placement.toFixed(2) : '--')
 const currentBatchPlacements = computed(() => history.value?.batch?.recent_matches ?? [])
@@ -66,6 +68,30 @@ async function refreshHealth() {
     }
   } catch (error) {
     ElMessage.error('读取 TFT 模块状态失败：' + String(error))
+  }
+}
+
+async function loadRankIcons() {
+  try {
+    rankIcons.value = await TFTService.GetRankIcons()
+    if (Object.keys(rankIcons.value).length === 0) await updateRankIcons(false)
+  } catch {
+    await updateRankIcons(false)
+  }
+}
+
+async function updateRankIcons(showMessage = true) {
+  if (rankIconBusy.value) return
+  rankIconBusy.value = true
+  try {
+    rankIcons.value = await TFTService.UpdateRankIcons()
+    rankImageFailed.value = false
+    if (showMessage) ElMessage.success('TFT 段位图标已更新')
+  } catch (error) {
+    try { rankIcons.value = await TFTService.GetRankIcons() } catch { /* 保留已有图标 */ }
+    if (showMessage) ElMessage.error('更新 TFT 段位图标失败：' + String(error))
+  } finally {
+    rankIconBusy.value = false
   }
 }
 
@@ -131,6 +157,7 @@ async function startNewBatch() {
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(async () => {
   await refreshHealth()
+  await loadRankIcons()
   if (moduleStatus.value === 'running') await loadHistory()
   timer = setInterval(() => void refreshHealth(), 5000)
 })
@@ -187,7 +214,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
     </el-card>
 
     <el-card shadow="never" class="rank-card">
-      <div class="section-heading"><h3>{{ settings.ranked_mode === 'normal' ? '单人排位段位（普通匹配参考）' : modeLabel(settings.ranked_mode) + '段位' }}</h3><span class="muted">{{ history?.source ? '历史来源：' + history.source.toUpperCase() : '等待段位数据' }}</span></div>
+      <div class="section-heading"><h3>{{ settings.ranked_mode === 'normal' ? '单人排位段位（普通匹配参考）' : modeLabel(settings.ranked_mode) + '段位' }}</h3><div class="rank-actions"><span class="muted">{{ history?.source ? '历史来源：' + history.source.toUpperCase() : '等待段位数据' }}</span><el-button size="small" :loading="rankIconBusy" :disabled="rankIconBusy" @click="updateRankIcons()">更新段位图标</el-button></div></div>
       <div class="rank-content">
         <img v-if="rankImage && !rankImageFailed" class="rank-emblem" :src="rankImage" :alt="rankTitle" @error="rankImageFailed = true" />
         <div v-else class="rank-placeholder">?</div>
@@ -216,5 +243,5 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 </template>
 
 <style scoped>
-.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem,.rank-placeholder{width:104px;height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#422006;background:linear-gradient(135deg,#fde047,#eab308)}.placement-2{color:#172554;background:linear-gradient(135deg,#bfdbfe,#3b82f6)}.placement-3{color:#fff;background:linear-gradient(135deg,#a16207,#713f12)}.placement-4,.placement-5{color:#fff;background:linear-gradient(135deg,#d1d5db,#6b7280)}.placement-6{color:#fff;background:linear-gradient(135deg,#8b5cf6,#5b21b6)}.placement-last{color:rgba(255,255,255,.5);background:linear-gradient(135deg,#374151,#111827)}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
+.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem,.rank-placeholder{width:104px;height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#422006;background:linear-gradient(135deg,#fde047,#eab308)}.placement-2{color:#172554;background:linear-gradient(135deg,#bfdbfe,#3b82f6)}.placement-3{color:#fff;background:linear-gradient(135deg,#a16207,#713f12)}.placement-4,.placement-5{color:#fff;background:linear-gradient(135deg,#d1d5db,#6b7280)}.placement-6{color:#fff;background:linear-gradient(135deg,#8b5cf6,#5b21b6)}.placement-last{color:rgba(255,255,255,.5);background:linear-gradient(135deg,#374151,#111827)}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
 </style>
