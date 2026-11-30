@@ -30,6 +30,26 @@ func TestClassifyTFTQueueMetadata(t *testing.T) {
 }
 
 
+func TestClassifyTFTQueueMetadataAcceptsKnownQueueTypeWithoutGameMode(t *testing.T) {
+	tests := []struct {
+		name string
+		queueType string
+		want string
+	}{
+		{"ranked solo", "RANKED_TFT", TFTQueueModeSolo},
+		{"normal matchmaking", "NORMAL_TFT", TFTQueueModeSolo},
+		{"ranked double up", "RANKED_TFT_DOUBLE_UP", TFTQueueModeDoubleUp},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := classifyTFTQueueMetadata(TFTQueueMetadata{Status:"available", QueueType:test.queueType})
+			if got != test.want {
+				t.Fatalf("known queue type without GameMode classified as %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestClassifyTFTQueueMetadataIncludesHistoricalRankedQueuesEvenWhenDisabled(t *testing.T) {
 	base := TFTQueueMetadata{Status:"available",GameMode:"TFT",QueueType:"RANKED_TFT",QueueAvailability:"Disabled"}
 	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeSolo { t.Fatalf("disabled historical ranked queue should remain in solo history, got %q", got) }
