@@ -7,6 +7,7 @@ import (
 
 const (
 	TFTRankedModeSolo     = "solo"
+	TFTModeNormal         = "normal"
 	TFTRankedModeDoubleUp = "double_up"
 )
 
@@ -26,8 +27,8 @@ func DefaultTFTConfig() TFTConfig {
 
 func (c TFTConfig) Validate() error {
 	mode := strings.TrimSpace(c.RankedMode)
-	if mode != TFTRankedModeSolo && mode != TFTRankedModeDoubleUp {
-		return fmt.Errorf("TFT 排位模式必须为 %q 或 %q", TFTRankedModeSolo, TFTRankedModeDoubleUp)
+	if mode != TFTRankedModeSolo && mode != TFTModeNormal && mode != TFTRankedModeDoubleUp {
+		return fmt.Errorf("TFT 模式必须为 %q、%q 或 %q", TFTRankedModeSolo, TFTModeNormal, TFTRankedModeDoubleUp)
 	}
 	if c.MaxGames < 1 || c.MaxGames > 100 {
 		return fmt.Errorf("TFT 最近对局显示数量必须在 1 到 100 之间")
