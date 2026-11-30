@@ -38,3 +38,18 @@ func TestBuildTFTBatchSummaryIgnoresInvalidAndUnknownTimeMatches(t *testing.T) {
 		t.Fatalf("unexpected summary with invalid matches: %#v", summary)
 	}
 }
+
+func TestManualBatchBoundaryPersistsPerAccountAndMode(t *testing.T) {
+	service := NewTFTHistoryService(nil, t.TempDir())
+	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	boundary, err := service.StartNewBatch("account-one", "solo", at)
+	if err != nil { t.Fatal(err) }
+	got, err := service.ManualBoundary("account-one", "solo")
+	if err != nil { t.Fatal(err) }
+	if got != boundary || got != at.UnixMilli() { t.Fatalf("manual boundary = %d, want %d", got, at.UnixMilli()) }
+	otherMode, err := service.ManualBoundary("account-one", "double_up")
+	if err != nil { t.Fatal(err) }
+	otherAccount, err := service.ManualBoundary("account-two", "solo")
+	if err != nil { t.Fatal(err) }
+	if otherMode != 0 || otherAccount != 0 { t.Fatalf("manual boundary leaked across namespace: mode=%d account=%d", otherMode, otherAccount) }
+}
