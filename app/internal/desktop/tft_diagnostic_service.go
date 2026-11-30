@@ -66,7 +66,20 @@ type TFTDiagnosticHistory struct {
 	UniqueRecordCount int                  `json:"unique_record_count,omitempty"`
 	DuplicateIDs      int                  `json:"duplicate_ids,omitempty"`
 	PaginationChecked bool                 `json:"pagination_checked"`
+	PaginationSucceeded bool               `json:"pagination_succeeded"`
 	PaginationMessage string               `json:"pagination_message,omitempty"`
+}
+
+type TFTDiagnosticQueueMetadata struct {
+	QueueID string `json:"queue_id"`
+	Status string `json:"status"`
+	HTTPStatus int `json:"http_status,omitempty"`
+	Name string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	QueueType string `json:"queue_type,omitempty"`
+	GameMode string `json:"game_mode,omitempty"`
+	QueueAvailability string `json:"queue_availability,omitempty"`
+	Fields []string `json:"fields,omitempty"`
 }
 
 type TFTDiagnosticComparison struct {
@@ -84,6 +97,7 @@ type TFTDiagnosticReport struct {
 	AccountAlias string                `json:"account_alias,omitempty"`
 	Stages       []TFTDiagnosticStage  `json:"stages"`
 	RankedQueues  []TFTDiagnosticQueue  `json:"ranked_queues,omitempty"`
+	QueueMetadata []TFTDiagnosticQueueMetadata `json:"queue_metadata,omitempty"`
 	LCUHistory    TFTDiagnosticHistory `json:"lcu_history"`
 	SGPHistory    TFTDiagnosticHistory `json:"sgp_history"`
 	Comparison    TFTDiagnosticComparison `json:"comparison"`
@@ -275,23 +289,77 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 			report.SGPHistory.NextPageMatches = nextMatches.Matches
 			report.SGPHistory.DuplicateIDs = countTFTDuplicateIDs(sgpJSON, nextJSON)
 			report.SGPHistory.UniqueRecordCount += nextMatches.RecordCount - report.SGPHistory.DuplicateIDs
+			report.SGPHistory.PaginationSucceeded = true
 			report.SGPHistory.PaginationMessage = fmt.Sprintf("已成功读取第二页；两页共 %d 条，跨页重复 %d 条", report.SGPHistory.RecordCount+nextMatches.RecordCount, report.SGPHistory.DuplicateIDs)
 		}
 	} else {
 		report.SGPHistory.PaginationChecked = true
+		report.SGPHistory.PaginationSucceeded = true
 		report.SGPHistory.UniqueRecordCount = report.SGPHistory.RecordCount
 		report.SGPHistory.PaginationMessage = "第一页返回不足 20 场，未继续请求"
 	}
+	report.QueueMetadata = inspectTFTQueueMetadata(lcuRequest, report.LCUHistory, report.SGPHistory)
+	metadataStatus, metadataMessage := "success", "已查询历史记录中出现的 LCU 队列元数据；具体模式仍以元数据字段为准"
+	metadataFailed := 0
+	for _, item := range report.QueueMetadata { if item.Status != "available" { metadataFailed++ } }
+	if metadataFailed > 0 { metadataStatus, metadataMessage = "warning", fmt.Sprintf("%d 个队列元数据未能完整读取，未知队列不得纳入排位统计", metadataFailed) }
+	addTFTStage(report, "queue_metadata", "历史队列类型核验", metadataStatus, metadataMessage, 0, nil)
+	report.Stages[len(report.Stages)-1].RecordCount = len(report.QueueMetadata)
 	if report.LCUHistory.Available {
 		report.Comparison = compareTFTMatchHistories(report.LCUHistory, report.SGPHistory)
 	}
-	paginationStatus, paginationMessage := "success", "已读取 SUMMARY 并检查分页情况"
-	if report.SGPHistory.RecordCount == tftDiagnosticMatchLimit && report.SGPHistory.PaginationMessage != "已成功读取第二页" {
-		paginationStatus, paginationMessage = "warning", "第一页成功，但第二页验证未完成："+report.SGPHistory.PaginationMessage
-	}
+	paginationStatus, paginationMessage := tftPaginationStage(report.SGPHistory)
 	addTFTStage(report, "sgp_history", "SGP TFT 对局历史", paginationStatus, paginationMessage, sgpResult.Status, report.SGPHistory.Fields)
 	report.Stages[len(report.Stages)-1].RecordCount = report.SGPHistory.UniqueRecordCount
 	return finalizeTFTReport(report), nil
+}
+
+func tftPaginationStage(history TFTDiagnosticHistory) (string, string) {
+	if !history.PaginationChecked || !history.PaginationSucceeded {
+		return "warning", "第一页成功，但分页验证未完整成功："+history.PaginationMessage
+	}
+	return "success", "已读取 SUMMARY 并完成分页检查："+history.PaginationMessage
+}
+
+func inspectTFTQueueMetadata(request func(string) (tftHTTPResult, error), histories ...TFTDiagnosticHistory) []TFTDiagnosticQueueMetadata {
+	ids := make(map[string]struct{})
+	for _, history := range histories {
+		for _, match := range append(append([]TFTDiagnosticMatch{}, history.Matches...), history.NextPageMatches...) {
+			if match.QueueID != "" { ids[match.QueueID] = struct{}{} }
+		}
+	}
+	ordered := make([]string, 0, len(ids))
+	for id := range ids { ordered = append(ordered, id) }
+	sort.Strings(ordered)
+	if len(ordered) > tftDiagnosticMatchLimit { ordered = ordered[:tftDiagnosticMatchLimit] }
+	results := make([]TFTDiagnosticQueueMetadata, 0, len(ordered))
+	for _, id := range ordered {
+		item := TFTDiagnosticQueueMetadata{QueueID:id, Status:"failed"}
+		response, err := request("/lol-game-queues/v1/queues/" + url.PathEscape(id))
+		if err != nil {
+			item.HTTPStatus = tftHTTPStatus(err)
+			results = append(results, item)
+			continue
+		}
+		item.HTTPStatus = response.Status
+		decoded, decodeErr := decodeTFTJSON(response.Body)
+		object, ok := decoded.(map[string]any)
+		if decodeErr != nil || !ok {
+			results = append(results, item)
+			continue
+		}
+		item.Name = firstTFTString(object, "name", "queueName")
+		item.Description = firstTFTString(object, "description")
+		item.QueueType = firstTFTString(object, "queueType", "queue_type")
+		item.GameMode = firstTFTString(object, "gameMode", "game_mode")
+		item.QueueAvailability = firstTFTString(object, "queueAvailability", "queue_availability")
+		for _, key := range []string{"name", "description", "queueType", "gameMode", "queueAvailability"} {
+			if _, exists := object[key]; exists { item.Fields = append(item.Fields, key) }
+		}
+		item.Status = "available"
+		results = append(results, item)
+	}
+	return results
 }
 
 func finalizeTFTReport(report *TFTDiagnosticReport) *TFTDiagnosticReport {
