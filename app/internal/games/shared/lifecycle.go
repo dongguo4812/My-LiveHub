@@ -4,7 +4,7 @@ import (
  "context"
  "errors"
  "fmt"
- "sync"\n "sort"
+ "sort"\n "sync"
 )
 
 type Service interface { Start(context.Context) error; Stop(context.Context) error }
