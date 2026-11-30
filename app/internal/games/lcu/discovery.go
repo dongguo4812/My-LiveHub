@@ -18,9 +18,37 @@ import (
 // ExtractCredentials parses LeagueClientUx remoting arguments without exposing or persisting the token.
 func ExtractCredentials(commandLine string) (Credentials, bool) { return extractCredentials(commandLine) }
 
+// RiotClientCredentials are intentionally separate from League LCU credentials.
+type RiotClientCredentials struct { Port int; Token string; Source string }
+
+func extractRiotClientCredentials(commandLine string) (RiotClientCredentials, bool) {
+	token := extractArgument(commandLine, "--riotclient-auth-token")
+	portText := extractArgument(commandLine, "--riotclient-app-port")
+	port, err := strconv.Atoi(portText)
+	if token == "" || err != nil || port < 1 || port > 65535 { return RiotClientCredentials{}, false }
+	return RiotClientCredentials{Port: port, Token: token}, true
+}
+
+func cleanClientLog(raw []byte) string { return strings.ReplaceAll(string(raw), "\x00", "") }
+
 type processInfo struct {
 	ProcessID   int    `json:"ProcessId"`
 	CommandLine string `json:"CommandLine"`
+}
+
+func discoverRiotClientCredentials(client *http.Client, configuredPath string) (RiotClientCredentials, string, bool) {
+	for _, credentials := range readClientLogRiotClientCredentials(findInstallDirs(configuredPath)) {
+		if validateRiotClientCredentials(client, credentials) { return credentials, "client_log", true }
+	}
+	return RiotClientCredentials{}, "", false
+}
+
+func validateRiotClientCredentials(client *http.Client, credentials RiotClientCredentials) bool {
+	if credentials.Port < 1 || credentials.Port > 65535 || credentials.Token == "" { return false }
+	result, err := lcuGetJSON(client, fmt.Sprintf("https://127.0.0.1:%d/riotclient/region-locale", credentials.Port), "riot", credentials.Token, 2*time.Second)
+	if err != nil { return false }
+	value, err := decodeJSON(result.Body)
+	return err == nil && (stringField(value, "region") != "" || stringField(value, "locale") != "")
 }
 
 func discoverCredentials(client *http.Client, configuredPath string) (Credentials, string, bool, error) {
@@ -202,7 +230,7 @@ func readClientLogCredentials(installDirs []string) []Credentials {
 		if readErr != nil {
 			continue
 		}
-		for _, line := range strings.Split(string(raw), "\n") {
+		for _, line := range strings.Split(cleanClientLog(raw), "\n") {
 			if !strings.Contains(line, "--remoting-auth-token=") {
 				continue
 			}
@@ -210,6 +238,40 @@ func readClientLogCredentials(installDirs []string) []Credentials {
 				candidates = append(candidates, credentials)
 				break
 			}
+		}
+	}
+	return candidates
+}
+
+func readClientLogRiotClientCredentials(installDirs []string) []RiotClientCredentials {
+	type logCandidate struct { path string; modTime time.Time }
+	var files []logCandidate
+	for _, installDir := range installDirs {
+		for _, relative := range []string{"LeagueClient", "Logs", filepath.Join("Game", "Logs"), filepath.Join("Game", "Logs", "LeagueClient Logs")} {
+			directory := filepath.Join(installDir, relative)
+			entries, err := os.ReadDir(directory)
+			if err != nil { continue }
+			for _, entry := range entries {
+				if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".log") { continue }
+				if relative == "LeagueClient" && !strings.Contains(strings.ToLower(entry.Name()), "leagueclientux") { continue }
+				info, err := entry.Info()
+				if err != nil || info.Size() == 0 { continue }
+				files = append(files, logCandidate{path: filepath.Join(directory, entry.Name()), modTime: info.ModTime()})
+			}
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].modTime.After(files[j].modTime) })
+	if len(files) > 4 { files = files[:4] }
+	var candidates []RiotClientCredentials
+	for _, file := range files {
+		stream, err := os.Open(file.path)
+		if err != nil { continue }
+		raw, readErr := io.ReadAll(io.LimitReader(stream, 8<<20))
+		_ = stream.Close()
+		if readErr != nil { continue }
+		for _, line := range strings.Split(cleanClientLog(raw), "\n") {
+			if !strings.Contains(line, "--riotclient-auth-token=") { continue }
+			if credentials, ok := extractRiotClientCredentials(line); ok { candidates = append(candidates, credentials); break }
 		}
 	}
 	return candidates
