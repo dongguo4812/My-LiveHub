@@ -61,3 +61,22 @@ func TestClassifyTFTQueueMetadataStillRequiresTFTGameMode(t *testing.T) {
 	base := TFTQueueMetadata{Status:"available",GameMode:"CLASSIC",QueueType:"RANKED_TFT"}
 	if got := classifyTFTQueueMetadata(base); got != TFTQueueModeUnknown { t.Fatalf("non-TFT game mode must remain excluded, got %q", got) }
 }
+
+func TestClassifyTFTQueueID(t *testing.T) {
+	tests := []struct { queueID, want string }{
+		{"1090", TFTQueueModeNormal},
+		{"1100", TFTQueueModeSolo},
+		{"1150", TFTQueueModeDoubleUp},
+		{"1160", TFTQueueModeDoubleUp},
+		{"1130", TFTQueueModeUnknown},
+		{"1220", TFTQueueModeUnknown},
+		{"9999", TFTQueueModeUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.queueID, func(t *testing.T) {
+			if got := classifyTFTQueueID(test.queueID); got != test.want {
+				t.Fatalf("classifyTFTQueueID(%q) = %q, want %q", test.queueID, got, test.want)
+			}
+		})
+	}
+}
