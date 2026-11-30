@@ -1,0 +1,523 @@
+package desktop
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const tftDiagnosticMatchLimit = 20
+
+type TFTDiagnosticStage struct {
+	Key         string   `json:"key"`
+	Title       string   `json:"title"`
+	Status      string   `json:"status"`
+	Message     string   `json:"message"`
+	HTTPStatus  int      `json:"http_status,omitempty"`
+	RecordCount int      `json:"record_count,omitempty"`
+	Fields      []string `json:"fields,omitempty"`
+}
+
+type TFTDiagnosticQueue struct {
+	QueueType    string `json:"queue_type"`
+	Tier         string `json:"tier,omitempty"`
+	Division     string `json:"division,omitempty"`
+	LeaguePoints int    `json:"league_points,omitempty"`
+	Wins         int    `json:"wins,omitempty"`
+	Losses       int    `json:"losses,omitempty"`
+}
+
+type TFTDiagnosticMatch struct {
+	MatchRef    string `json:"match_ref"`
+	Placement   int    `json:"placement,omitempty"`
+	GameStartMS int64  `json:"game_start_ms,omitempty"`
+	DurationMS  int64  `json:"duration_ms,omitempty"`
+	QueueID     string `json:"queue_id,omitempty"`
+	GameVersion string `json:"game_version,omitempty"`
+	SetName     string `json:"set_name,omitempty"`
+}
+
+type TFTDiagnosticHistory struct {
+	Available         bool                 `json:"available"`
+	HTTPStatus        int                  `json:"http_status,omitempty"`
+	RecordCount       int                  `json:"record_count"`
+	ValidPlacements   int                  `json:"valid_placements"`
+	UnknownPlacements int                  `json:"unknown_placements"`
+	Matches           []TFTDiagnosticMatch `json:"matches,omitempty"`
+	Fields            []string             `json:"fields,omitempty"`
+	NextPageCount     int                  `json:"next_page_count,omitempty"`
+	DuplicateIDs      int                  `json:"duplicate_ids,omitempty"`
+}
+
+type TFTDiagnosticReport struct {
+	GeneratedAt  string                `json:"generated_at"`
+	Overall      string                `json:"overall"`
+	AccountAlias string                `json:"account_alias,omitempty"`
+	Stages       []TFTDiagnosticStage  `json:"stages"`
+	RankedQueues  []TFTDiagnosticQueue  `json:"ranked_queues,omitempty"`
+	LCUHistory    TFTDiagnosticHistory `json:"lcu_history"`
+	SGPHistory    TFTDiagnosticHistory `json:"sgp_history"`
+}
+
+type tftLCUCredentials struct {
+	Port   int
+	Token  string
+	Source string
+}
+
+type tftHTTPResult struct {
+	Status int
+	Body   []byte
+}
+
+type tftMatchInternal struct {
+	ID          string
+	Placement   int
+	GameStartMS int64
+	DurationMS  int64
+	QueueID     string
+	GameVersion string
+	SetName     string
+}
+
+type TFTDiagnosticService struct{}
+
+func NewTFTDiagnosticService() *TFTDiagnosticService {
+	return &TFTDiagnosticService{}
+}
+
+// RunTFTDiagnostic performs one bounded, read-only inspection. Credentials and
+// raw account identifiers remain inside this call and are never returned.
+func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) {
+	if s == nil {
+		return nil, errors.New("TFT 诊断服务不可用")
+	}
+	report := &TFTDiagnosticReport{
+		GeneratedAt: time.Now().Format(time.RFC3339),
+		Overall:     "partial",
+		Stages:      make([]TFTDiagnosticStage, 0, 8),
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, errors.New("无法初始化本次诊断的脱敏标识")
+	}
+	accountAlias := make([]byte, 4)
+	if _, err := rand.Read(accountAlias); err != nil {
+		return nil, errors.New("无法初始化本次诊断的脱敏标识")
+	}
+	report.AccountAlias = "local-" + hex.EncodeToString(accountAlias)
+
+	creds, discoverySource, processFound, discoveryErr := discoverTFTLCUCredentials()
+	if discoveryErr != nil {
+		addTFTStage(report, "lcu_credentials", "LCU 凭据发现", "failed", discoveryErr.Error(), 0, nil)
+		report.Overall = "failed"
+		return report, nil
+	}
+	addTFTStage(report, "lcu_credentials", "LCU 凭据发现", "success", "已取得本机 LCU 会话凭据（凭据未返回或保存）", 0, nil)
+	report.Stages[len(report.Stages)-1].Fields = []string{"credential_source:" + discoverySource, fmt.Sprintf("league_client_process_found:%t", processFound)}
+
+	lcuClient := newTFTLCUHTTPClient()
+	defer lcuClient.CloseIdleConnections()
+	lcuBase := fmt.Sprintf("https://127.0.0.1:%d", creds.Port)
+	lcuRequest := func(path string) (tftHTTPResult, error) {
+		return tftGetJSON(lcuClient, lcuBase+path, "riot", creds.Token, 7*time.Second)
+	}
+
+	summonerResult, err := lcuRequest("/lol-summoner/v1/current-summoner")
+	if err != nil {
+		addTFTStage(report, "current_summoner", "当前账号", "failed", safeTFTRequestError(err), 0, nil)
+		report.Overall = "partial"
+		return report, nil
+	}
+	summonerJSON, err := decodeTFTJSON(summonerResult.Body)
+	if err != nil {
+		addTFTStage(report, "current_summoner", "当前账号", "failed", "响应不是有效 JSON", summonerResult.Status, nil)
+		return report, nil
+	}
+	puuid := tftString(summonerJSON, "puuid")
+	addTFTStage(report, "current_summoner", "当前账号", map[bool]string{true:"success",false:"failed"}[puuid!=""], map[bool]string{true:"已获取当前账号标识，原始标识仅用于本次内存匹配",false:"响应中没有 puuid 字段"}[puuid!=""], summonerResult.Status, tftTopLevelFields(summonerJSON))
+	if puuid == "" {
+		return report, nil
+	}
+
+	rankedResult, rankedErr := lcuRequest("/lol-ranked/v1/current-ranked-stats")
+	if rankedErr != nil {
+		addTFTStage(report, "ranked", "TFT 排位数据", "failed", safeTFTRequestError(rankedErr), 0, nil)
+	} else if rankedJSON, decodeErr := decodeTFTJSON(rankedResult.Body); decodeErr != nil {
+		addTFTStage(report, "ranked", "TFT 排位数据", "failed", "响应不是有效 JSON", rankedResult.Status, nil)
+	} else {
+		report.RankedQueues = parseTFTRankedQueues(rankedJSON)
+		state, message := "success", "已解析 TFT 排位队列"
+		if len(report.RankedQueues) == 0 {
+			state, message = "warning", "接口有响应，但未找到 RANKED_TFT / RANKED_TFT_TURBO 队列"
+		}
+		addTFTStage(report, "ranked", "TFT 排位数据", state, message, rankedResult.Status, tftTopLevelFields(rankedJSON))
+		report.Stages[len(report.Stages)-1].RecordCount = len(report.RankedQueues)
+	}
+
+	lcuHistoryResult, historyErr := lcuRequest("/lol-match-history/v1/products/tft/" + url.PathEscape(puuid) + "/matches")
+	if historyErr != nil {
+		addTFTStage(report, "lcu_history", "LCU TFT 对局历史", "failed", safeTFTRequestError(historyErr), 0, nil)
+	} else if historyJSON, decodeErr := decodeTFTJSON(lcuHistoryResult.Body); decodeErr != nil {
+		addTFTStage(report, "lcu_history", "LCU TFT 对局历史", "failed", "响应不是有效 JSON", lcuHistoryResult.Status, nil)
+	} else {
+		report.LCUHistory = summarizeTFTMatches(historyJSON, puuid, salt)
+		report.LCUHistory.Available = true
+		report.LCUHistory.HTTPStatus = lcuHistoryResult.Status
+		addTFTStage(report, "lcu_history", "LCU TFT 对局历史", "success", "已读取并脱敏提取对局字段", lcuHistoryResult.Status, report.LCUHistory.Fields)
+		report.Stages[len(report.Stages)-1].RecordCount = report.LCUHistory.RecordCount
+	}
+
+	entitlementsResult, entitlementsErr := lcuRequest("/entitlements/v1/token")
+	if entitlementsErr != nil {
+		addTFTStage(report, "entitlements", "SGP 访问令牌", "failed", safeTFTRequestError(entitlementsErr), 0, nil)
+		return finalizeTFTReport(report), nil
+	}
+	entitlementsJSON, err := decodeTFTJSON(entitlementsResult.Body)
+	if err != nil {
+		addTFTStage(report, "entitlements", "SGP 访问令牌", "failed", "响应不是有效 JSON", entitlementsResult.Status, nil)
+		return finalizeTFTReport(report), nil
+	}
+	accessToken := tftString(entitlementsJSON, "accessToken")
+	if accessToken == "" {
+		addTFTStage(report, "entitlements", "SGP 访问令牌", "failed", "响应中没有 accessToken", entitlementsResult.Status, tftTopLevelFields(entitlementsJSON))
+		return finalizeTFTReport(report), nil
+	}
+	addTFTStage(report, "entitlements", "SGP 访问令牌", "success", "已在内存中取得短期访问令牌（不会导出）", entitlementsResult.Status, tftTopLevelFields(entitlementsJSON))
+
+	settingsResult, settingsErr := lcuRequest("/client-config/v2/namespace/lol.client_settings")
+	if settingsErr != nil {
+		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", safeTFTRequestError(settingsErr), 0, nil)
+		return finalizeTFTReport(report), nil
+	}
+	settingsJSON, err := decodeTFTJSON(settingsResult.Body)
+	if err != nil {
+		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", "响应不是有效 JSON", settingsResult.Status, nil)
+		return finalizeTFTReport(report), nil
+	}
+	leagueEdge := tftString(settingsJSON, "lol.client_settings.league_edge.url")
+	accountEdge := tftString(settingsJSON, "lol.client_settings.account_verification_edge.url")
+	if leagueEdge == "" { leagueEdge = tftFindNestedString(settingsJSON, "league_edge", "url") }
+	if accountEdge == "" { accountEdge = tftFindNestedString(settingsJSON, "account_verification_edge", "url") }
+	sgpBase := accountEdge
+	if sgpBase == "" { sgpBase = leagueEdge }
+	if !validTFTSGPBase(sgpBase) {
+		addTFTStage(report, "client_settings", "SGP 路由配置", "failed", "客户端配置中未找到有效的 HTTPS SGP 路由", settingsResult.Status, tftTopLevelFields(settingsJSON))
+		return finalizeTFTReport(report), nil
+	}
+	addTFTStage(report, "client_settings", "SGP 路由配置", "success", "已从客户端配置动态解析 SGP 路由域名", settingsResult.Status, []string{"league_edge_url:" + boolField(leagueEdge!=""), "account_verification_edge_url:" + boolField(accountEdge!="")})
+
+	sgpClient := &http.Client{Timeout: 9*time.Second}
+	defer sgpClient.CloseIdleConnections()
+	sgpPath := "/match-history-query/v1/products/tft/player/" + url.PathEscape(puuid) + "/SUMMARY?startIndex=0&count=" + strconv.Itoa(tftDiagnosticMatchLimit)
+	sgpResult, sgpErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+sgpPath, "", accessToken, 9*time.Second)
+	if sgpErr != nil {
+		addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "failed", safeTFTRequestError(sgpErr), 0, nil)
+		return finalizeTFTReport(report), nil
+	}
+	sgpJSON, err := decodeTFTJSON(sgpResult.Body)
+	if err != nil {
+		addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "failed", "响应不是有效 JSON", sgpResult.Status, nil)
+		return finalizeTFTReport(report), nil
+	}
+	report.SGPHistory = summarizeTFTMatches(sgpJSON, puuid, salt)
+	report.SGPHistory.Available = true
+	report.SGPHistory.HTTPStatus = sgpResult.Status
+	if report.SGPHistory.RecordCount == tftDiagnosticMatchLimit {
+		nextPath := "/match-history-query/v1/products/tft/player/" + url.PathEscape(puuid) + "/SUMMARY?startIndex=" + strconv.Itoa(tftDiagnosticMatchLimit) + "&count=" + strconv.Itoa(tftDiagnosticMatchLimit)
+		if nextResult, nextErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+nextPath, "", accessToken, 9*time.Second); nextErr == nil {
+			if nextJSON, nextDecodeErr := decodeTFTJSON(nextResult.Body); nextDecodeErr == nil {
+				nextMatches := summarizeTFTMatches(nextJSON, puuid, salt)
+				report.SGPHistory.NextPageCount = nextMatches.RecordCount
+				report.SGPHistory.DuplicateIDs = countTFTDuplicateIDs(sgpJSON, nextJSON)
+			}
+		}
+	}
+	addTFTStage(report, "sgp_history", "SGP TFT 对局历史", "success", "已读取 SUMMARY 并检查第二页分页（如有）", sgpResult.Status, report.SGPHistory.Fields)
+	report.Stages[len(report.Stages)-1].RecordCount = report.SGPHistory.RecordCount
+	return finalizeTFTReport(report), nil
+}
+
+func finalizeTFTReport(report *TFTDiagnosticReport) *TFTDiagnosticReport {
+	success, failed := 0, 0
+	for _, stage := range report.Stages {
+		if stage.Status == "success" { success++ }
+		if stage.Status == "failed" { failed++ }
+	}
+	switch {
+	case success == 0: report.Overall = "failed"
+	case failed > 0: report.Overall = "partial"
+	default: report.Overall = "success"
+	}
+	return report
+}
+
+func addTFTStage(report *TFTDiagnosticReport, key, title, status, message string, httpStatus int, fields []string) {
+	report.Stages = append(report.Stages, TFTDiagnosticStage{Key:key, Title:title, Status:status, Message:message, HTTPStatus:httpStatus, Fields:fields})
+}
+
+func boolField(value bool) string {
+	if value { return "present" }
+	return "missing"
+}
+
+func newTFTLCUHTTPClient() *http.Client {
+	// LCU is restricted to 127.0.0.1; only its self-signed local certificate is exempted.
+	transport := &http.Transport{Proxy:nil, TLSClientConfig:&tls.Config{InsecureSkipVerify:true, MinVersion:tls.VersionTLS12}} // #nosec G402
+	return &http.Client{Transport:transport, Timeout:7*time.Second}
+}
+
+func tftGetJSON(client *http.Client, target, username, password string, timeout time.Duration) (tftHTTPResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil { return tftHTTPResult{}, errors.New("请求地址无效") }
+	req.Header.Set("Accept", "application/json")
+	if username != "" { req.SetBasicAuth(username, password) } else { req.Header.Set("Authorization", "Bearer "+password) }
+	response, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) { return tftHTTPResult{}, errors.New("请求超时") }
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() { return tftHTTPResult{}, errors.New("网络请求超时") }
+		return tftHTTPResult{}, errors.New("无法连接目标服务")
+	}
+	defer response.Body.Close()
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, 8<<20))
+	if readErr != nil { return tftHTTPResult{Status:response.StatusCode}, errors.New("读取响应失败") }
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return tftHTTPResult{Status:response.StatusCode}, fmt.Errorf("HTTP_STATUS_%d", response.StatusCode)
+	}
+	return tftHTTPResult{Status:response.StatusCode, Body:body}, nil
+}
+
+func safeTFTRequestError(err error) string {
+	if err == nil { return "" }
+	message := err.Error()
+	if strings.HasPrefix(message, "HTTP_STATUS_") { return "接口返回 HTTP " + strings.TrimPrefix(message, "HTTP_STATUS_") }
+	return message
+}
+
+func decodeTFTJSON(raw []byte) (any, error) {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil { return nil, err }
+	return value, nil
+}
+
+func tftString(value any, key string) string {
+	object, ok := value.(map[string]any)
+	if !ok { return "" }
+	if v, ok := object[key]; ok {
+		switch typed := v.(type) {
+		case string: return typed
+		case json.Number: return typed.String()
+		case float64: return strconv.FormatInt(int64(typed), 10)
+		}
+	}
+	return ""
+}
+
+func tftTopLevelFields(value any) []string {
+	object, ok := value.(map[string]any)
+	if !ok { return []string{"response_type:" + fmt.Sprintf("%T", value)} }
+	fields := make([]string, 0, len(object))
+	for key := range object { fields = append(fields, key) }
+	sort.Strings(fields)
+	if len(fields) > 40 { fields = fields[:40] }
+	return fields
+}
+
+func tftFindNestedString(value any, objectKey, valueKey string) string {
+	object, ok := value.(map[string]any)
+	if !ok { return "" }
+	for key, child := range object {
+		if strings.Contains(strings.ToLower(key), objectKey) {
+			if nested, ok := child.(map[string]any); ok {
+				if result, ok := nested[valueKey].(string); ok { return result }
+			}
+		}
+		if result := tftFindNestedString(child, objectKey, valueKey); result != "" { return result }
+	}
+	return ""
+}
+
+func validTFTSGPBase(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" { return false }
+	return true
+}
+
+func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
+	queues := make([]TFTDiagnosticQueue, 0, 2)
+	appendQueue := func(queueType string, raw any) {
+		item, ok := raw.(map[string]any)
+		if !ok { return }
+		queues = append(queues, TFTDiagnosticQueue{
+			QueueType:queueType, Tier:tftString(item,"tier"), Division:tftString(item,"division"),
+			LeaguePoints:tftInt(item,"leaguePoints"), Wins:tftInt(item,"wins"), Losses:tftInt(item,"losses"),
+		})
+	}
+	if object, ok := value.(map[string]any); ok {
+		if queueMap, ok := object["queueMap"].(map[string]any); ok {
+			for _, name := range []string{"RANKED_TFT","RANKED_TFT_TURBO","RANKED_TFT_DOUBLE_UP"} {
+				appendQueue(name, queueMap[name])
+			}
+		}
+		if list, ok := object["queues"].([]any); ok {
+			for _, raw := range list {
+				item, ok := raw.(map[string]any); if !ok { continue }
+				queueType := tftString(item,"queueType")
+				if strings.HasPrefix(queueType,"RANKED_TFT") { appendQueue(queueType,item) }
+			}
+		}
+	}
+	return queues
+}
+
+func tftInt(value any, key string) int {
+	object, ok := value.(map[string]any); if !ok { return 0 }
+	switch v := object[key].(type) {
+	case float64: return int(v)
+	case json.Number: n,_ := v.Int64(); return int(n)
+	case string: n,_ := strconv.Atoi(v); return n
+	}
+	return 0
+}
+
+func summarizeTFTMatches(value any, puuid string, salt []byte) TFTDiagnosticHistory {
+	history := TFTDiagnosticHistory{Matches:make([]TFTDiagnosticMatch,0,tftDiagnosticMatchLimit)}
+	games := findTFTGames(value)
+	history.RecordCount = len(games)
+	fields := make(map[string]struct{})
+	for _, rawGame := range games {
+		game := rawGame
+		if wrapped, ok := rawGame.(map[string]any); ok {
+			if inner, exists := wrapped["json"]; exists { if _, ok := inner.(map[string]any); ok { game = inner } }
+		}
+		object, ok := game.(map[string]any); if !ok { continue }
+		for key := range object { fields[key] = struct{}{} }
+		participants, _ := object["participants"].([]any)
+		placement := 0
+		for _, rawParticipant := range participants {
+			participant, ok := rawParticipant.(map[string]any); if !ok { continue }
+			if tftString(participant,"puuid") == puuid {
+				placement = tftInt(participant,"placement")
+				for key := range participant { fields["participant."+key] = struct{}{} }
+				break
+			}
+		}
+		if placement >= 1 && placement <= 8 { history.ValidPlacements++ } else { history.UnknownPlacements++ }
+		id := firstTFTString(object,"gameId","game_id","matchId","match_id")
+		match := TFTDiagnosticMatch{
+			MatchRef:hashedTFTMatchRef(id,salt), Placement:placement,
+			GameStartMS:firstTFTTimestamp(object,"game_datetime","gameCreation","game_creation","game_start_ms"),
+			DurationMS:firstTFTDuration(object,"game_length","gameLength","game_length_ms"),
+			QueueID:firstTFTString(object,"queueId","queue_id"),
+			GameVersion:firstTFTString(object,"game_version","gameVersion"),
+			SetName:firstTFTString(object,"tft_set_core_name","setCoreName","tftSetCoreName"),
+		}
+		history.Matches = append(history.Matches,match)
+		if len(history.Matches) >= tftDiagnosticMatchLimit { break }
+	}
+	for key := range fields { history.Fields = append(history.Fields,key) }
+	sort.Strings(history.Fields)
+	if len(history.Fields)>60 { history.Fields=history.Fields[:60] }
+	return history
+}
+
+func findTFTGames(value any) []any {
+	if object, ok := value.(map[string]any); ok {
+		if games, ok := object["games"].([]any); ok { return games }
+		for _, key := range []string{"data","matchHistory","match_history"} {
+			if nested, exists := object[key]; exists { if games:=findTFTGames(nested); len(games)>0 { return games } }
+		}
+	}
+	return nil
+}
+
+func firstTFTString(object map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := object[key]; ok {
+			switch v:=value.(type) {
+			case string: if v!="" { return v }
+			case float64: return strconv.FormatInt(int64(v),10)
+			case json.Number: return v.String()
+			}
+		}
+	}
+	return ""
+}
+
+func firstTFTTimestamp(object map[string]any, keys ...string) int64 {
+	for _, key := range keys {
+		if value, ok := object[key]; ok {
+			var number int64
+			switch v:=value.(type) {
+			case float64: number=int64(v)
+			case json.Number: number,_=v.Int64()
+			case string: number,_=strconv.ParseInt(v,10,64)
+			}
+			if number>0 { if number<100000000000 { number*=1000 }; return number }
+		}
+	}
+	return 0
+}
+
+func firstTFTDuration(object map[string]any, keys ...string) int64 {
+	for _, key := range keys {
+		if value, ok := object[key]; ok {
+			var number int64
+			switch v:=value.(type) {
+			case float64: number=int64(v)
+			case json.Number: number,_=v.Int64()
+			case string: number,_=strconv.ParseInt(v,10,64)
+			}
+			if number>0 { if number<1000000 { number*=1000 }; return number }
+		}
+	}
+	return 0
+}
+
+func hashedTFTMatchRef(id string, salt []byte) string {
+	if id=="" { return "unknown" }
+	hash:=sha256.Sum256(append(append([]byte(nil),salt...),[]byte(id)...))
+	return "match-"+hex.EncodeToString(hash[:5])
+}
+
+func countTFTDuplicateIDs(first, second any) int {
+	firstIDs:=make(map[string]struct{})
+	for _, game:=range findTFTGames(first) { if id:=extractTFTGameID(game); id!="" { firstIDs[id]=struct{}{} } }
+	duplicates:=0
+	for _, game:=range findTFTGames(second) { if id:=extractTFTGameID(game); id!="" { if _,ok:=firstIDs[id];ok {duplicates++} } }
+	return duplicates
+}
+
+func extractTFTGameID(raw any) string {
+	game:=raw
+	if object,ok:=raw.(map[string]any);ok { if inner,exists:=object["json"];exists {game=inner} }
+	object,ok:=game.(map[string]any);if !ok{return ""}
+	return firstTFTString(object,"gameId","game_id","matchId","match_id")
+}
+
+// Keep this import used in builds where the platform-specific process helper
+// is replaced by a no-op implementation.
+var _ = runtime.GOOS
+var _ = os.ErrNotExist
+var _ = exec.ErrNotFound
+var _ = filepath.Separator
