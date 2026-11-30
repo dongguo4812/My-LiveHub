@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -30,7 +31,7 @@ func (s *TFTHistoryService) batchBoundaryPath(puuid, mode string) string {
 }
 
 func (s *TFTHistoryService) ManualBoundary(puuid, mode string) (int64, error) {
-	if s == nil || stringsTrim(puuid) == "" || !validTFTMode(mode) {
+	if s == nil || strings.TrimSpace(puuid) == "" || !validTFTMode(mode) {
 		return 0, errors.New("TFT 批次参数无效")
 	}
 	raw, err := os.ReadFile(s.batchBoundaryPath(puuid, mode))
