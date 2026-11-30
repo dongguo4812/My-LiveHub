@@ -16,8 +16,6 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/core"
 	"github.com/dongguo4812/My-LiveHub/app/internal/desktop"
-	lolhex "github.com/dongguo4812/My-LiveHub/app/internal/lolhex"
-	tft "github.com/dongguo4812/My-LiveHub/app/internal/tft"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	applogging "github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/imagecache"
@@ -232,8 +230,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("load TFT configuration: %v", err)
 	}
-	tftService := tft.NewTFTService(tftConfig, filepath.Join(dataDir, "tft"))
-	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService)); err != nil {
+	tftService := desktop.NewTFTService(tftConfig, filepath.Join(dataDir, "tft"))
+	if err := coreApp.Modules().Register("tft", desktop.NewTFTModule(tftService)); err != nil {
 		log.Fatalf("register TFT module: %v", err)
 	}
 
@@ -257,7 +255,7 @@ func main() {
 	legacyRuntimeRoot := filepath.Join(applicationRoot, "extensions", "lol_hex_display")
 	if environment == config.EnvironmentDevelopment {
 		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			runtimeRoot = filepath.Join(workingDir, "internal", "lolhex", "runtime")
+			runtimeRoot = filepath.Join(workingDir, "internal", "desktop", "lolhex", "runtime")
 			legacyRuntimeRoot = filepath.Join(workingDir, "extensions", "lol_hex_display")
 		}
 	}
@@ -265,7 +263,7 @@ func main() {
 	// routine updates preserve it and intentionally deleted files are not restored.
 	migrationMarker := filepath.Join(paths.LocalDir, ".lol_hex_runtime_data_migrated")
 	if _, statErr := os.Stat(migrationMarker); os.IsNotExist(statErr) {
-		if err := lolhex.MigrateLOLHexRuntimeData(legacyRuntimeRoot, runtimeRoot); err != nil {
+		if err := desktop.MigrateLOLHexRuntimeData(legacyRuntimeRoot, runtimeRoot); err != nil {
 			log.Printf("migrate legacy LOL Hex runtime data: %v", err)
 		} else if err := os.WriteFile(migrationMarker, []byte("1"), 0o600); err != nil {
 			log.Printf("record LOL Hex data migration: %v", err)
@@ -282,18 +280,18 @@ func main() {
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
-	lolHexService, err := lolhex.NewLOLHexService(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
+	lolHexService, err := desktop.NewLOLHexService(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}
 	// Hex is a built-in, manually started module. Register it even when its
 	// runtime resources are missing so the module manager can report a clear
 	// startup error instead of silently hiding it from the module list.
-	if err := coreApp.Modules().Register("lol-hex-display", lolhex.NewLOLHexModule(lolHexService)); err != nil {
+	if err := coreApp.Modules().Register("lol-hex-display", desktop.NewLOLHexModule(lolHexService)); err != nil {
 		log.Fatalf("register LOL Hex module: %v", err)
 	}
 	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)
-	tftDiagnosticService := tft.NewTFTDiagnosticService()
+	tftDiagnosticService := desktop.NewTFTDiagnosticService()
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
 	if cacheErr != nil { log.Printf("initialize local media image cache: %v", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
