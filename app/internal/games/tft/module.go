@@ -61,14 +61,14 @@ func NewTFTServiceWithSharedServices(cfg config.TFTConfig, dataRoot string, lcuS
 	return service
 }
 
-func (s *TFTService) RequestLCU(ctx context.Context, path string) (lcu.HTTPResult, error) {
+func (s *TFTService) requestLCU(ctx context.Context, path string) (lcu.HTTPResult, error) {
 	if s == nil || s.lcuService == nil {
 		return lcu.HTTPResult{}, errors.New("共享 LCU 服务不可用")
 	}
 	return s.lcuService.Get(ctx, path)
 }
 
-func (s *TFTService) RecognizeImage(ctx context.Context, imagePath string) (ocr.Result, error) {
+func (s *TFTService) recognizeImage(ctx context.Context, imagePath string) (ocr.Result, error) {
 	if s == nil || s.ocrService == nil {
 		return ocr.Result{}, errors.New("共享 OCR 服务不可用")
 	}
