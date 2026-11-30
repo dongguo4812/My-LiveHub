@@ -322,7 +322,8 @@ func main() {
 		},
 		Services: []application.Service{
 			application.NewService(desktop.NewCoreService(coreApp)),
-			application.NewService(lolHexService),\n\t\t\tapplication.NewService(tftDiagnosticService),
+			application.NewService(lolHexService),
+			application.NewService(tftDiagnosticService),
 			application.NewService(updateService),
 			application.NewService(monitorService),
 			application.NewService(platformService),
