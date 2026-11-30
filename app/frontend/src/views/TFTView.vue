@@ -258,7 +258,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <div class="rank-info">
           <strong>{{ rankTitle }}</strong>
           <template v-if="history?.rank_status === 'ranked'">
-            <span v-if="rank?.fields?.includes('leaguePoints')">{{ rank.league_points }} LP</span>
+            <span v-if="rank?.fields?.includes('leaguePoints')">{{ rank.league_points ?? 0 }} 胜点</span>
           </template>
           <span v-else-if="history?.rank_status === 'unranked'">尚未完成本模式定级</span>
           <span v-else-if="history?.rank_status === 'unavailable'">段位接口请求失败，历史数据仍可独立刷新</span>
