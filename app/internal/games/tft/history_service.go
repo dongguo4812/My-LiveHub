@@ -7,13 +7,10 @@ import (
  "encoding/json"
  "errors"
  "fmt"
- "io"
- "net/http"
  "net/url"
  "os"
  "path/filepath"
  "sort"
- "strconv"
  "strings"
  "sync"
  "time"
@@ -23,8 +20,6 @@ import (
 )
 
 const (
- tftSGPPageSize = 200
- tftSGPMaxPages = 10
  TFTRankStatusRanked = "ranked"
  TFTRankStatusUnranked = "unranked"
  TFTRankStatusUnavailable = "unavailable"
@@ -130,28 +125,17 @@ func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistoryS
    for _,q:=range parseTFTRankedQueues(value){if q.QueueType==wanted{ranked=q;rankStatus=classifyTFTRankStatus(q);break}}
   }
  }
- matches,source,sgpErr:=s.fetchSGP(ctx,puuid)
- warning:=""
- if rankStatus==TFTRankStatusUnavailable { warning="段位接口获取失败；历史战绩仍可独立刷新" } else if rankStatus==TFTRankStatusUnknown { warning="段位字段缺失或队列未返回；不能据此判定为未定级" }
- if shouldFallbackTFTToLCU(matches,sgpErr) {
-  lcuMatches,lcuErr:=s.fetchLCU(ctx,puuid)
-  if lcuErr!=nil {
-   if sgpErr!=nil {
-    if previous,re:=s.Snapshot(puuid,mode);re==nil&&len(previous.Matches)>0{previous.Warning="SGP 和 LCU 均刷新失败，保留上次成功数据";return previous,fmt.Errorf("%s: %w",previous.Warning,lcuErr)}
-    return TFTHistorySnapshot{},fmt.Errorf("SGP 失败且 LCU 兜底失败: %w",lcuErr)
-   }
-   if warning!="" { warning+="；" }
-   warning+="SGP 未返回可解析历史，且 LCU 兜底请求失败"
-  } else if len(lcuMatches)>0 || sgpErr!=nil {
-   matches=lcuMatches
-   source="lcu"
-   if warning!="" { warning+="；" }
-   warning+="当前使用 LCU PUUID 历史接口兜底；LCU 历史可能受默认返回窗口限制"
-  } else {
-   if warning!="" { warning+="；" }
-   warning+="SGP 与 LCU 均未返回可解析的 TFT 对局"
+ matches,err:=s.fetchLCU(ctx,puuid)
+ if err!=nil {
+  if previous,re:=s.Snapshot(puuid,mode);re==nil&&len(previous.Matches)>0 {
+   previous.Warning="LCU 历史刷新失败，保留上次成功数据"
+   return previous,fmt.Errorf("%s: %w",previous.Warning,err)
   }
+  return TFTHistorySnapshot{},fmt.Errorf("获取 LCU TFT 历史失败: %w",err)
  }
+ source:="lcu"
+ warning:="LCU PUUID 历史接口可能受客户端默认返回窗口限制"
+ if rankStatus==TFTRankStatusUnavailable { warning="段位接口获取失败；"+warning } else if rankStatus==TFTRankStatusUnknown { warning="段位字段缺失或队列未返回；不能据此判定为未定级；"+warning }
  matches,err=s.filterQueue(ctx,matches,mode);if err!=nil{return TFTHistorySnapshot{},err}
  matches=limitTFTHistory(matches)
  now:=time.Now();stored:=tftStoredHistory{Version:1,Mode:mode,RankStatus:rankStatus,Source:source,UpdatedAt:now,Ranked:ranked,Matches:matches}
@@ -159,54 +143,6 @@ func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistoryS
  return TFTHistorySnapshot{Mode:mode,RankStatus:rankStatus,Source:source,UpdatedAt:now,Ranked:ranked,Matches:matches,Warning:warning},nil
 }
 
-
-func resolveTFTSGPConnection(ctx context.Context, get func(context.Context,string)(lcu.HTTPResult,error)) (string,string,error) {
- sessionResult,err:=get(ctx,"/lol-league-session/v1/league-session-token")
- if err!=nil{return "","",fmt.Errorf("获取 League Session Token 失败: %w",err)}
- token:=tftDecodeString(sessionResult.Body)
- if token==""{return "","",errors.New("LCU League Session Token 响应无效")}
- edgeResult,edgeErr:=get(ctx,"/lol-client-config/v3/client-config/lol.client_settings.league_edge.url")
- base:=""
- if edgeErr==nil{base=tftDecodeString(edgeResult.Body)}
- if !validTFTSGPBase(base) {
-  settingsResult,settingsErr:=get(ctx,"/client-config/v2/namespace/lol.client_settings")
-  if settingsErr!=nil{return "","",fmt.Errorf("读取 League Edge 路由配置失败: %w",settingsErr)}
-  settings,decodeErr:=decodeTFTJSON(settingsResult.Body)
-  if decodeErr!=nil{return "","",errors.New("League Edge 路由配置 JSON 无效")}
-  base=tftString(settings,"lol.client_settings.league_edge.url")
-  if base==""{base=tftFindNestedString(settings,"league_edge","url")}
-  if base==""{base=tftString(settings,"lol.client_settings.account_verification_edge.url")}
-  if base==""{base=tftFindNestedString(settings,"account_verification_edge","url")}
- }
- if !validTFTSGPBase(base){return "","",errors.New("未找到有效 HTTPS League Edge SGP 路由")}
- return token,base,nil
-}
-
-func (s *TFTHistoryService) fetchSGP(ctx context.Context,puuid string)([]TFTMatchRecord,string,error) {
- token,base,err:=resolveTFTSGPConnection(ctx,s.lcu.Get);if err!=nil{return nil,"",err}
- client:=&http.Client{Transport:&http.Transport{Proxy:nil},Timeout:10*time.Second};defer client.CloseIdleConnections()
- all:=[]TFTMatchRecord{};seen:=map[string]bool{}
- for page:=0;page<tftSGPMaxPages;page++ {
-  if err:=ctx.Err();err!=nil{return nil,"",err}
-  start:=page*tftSGPPageSize
-  target:=strings.TrimRight(base,"/")+"/match-history-query/v1/products/tft/player/"+url.PathEscape(puuid)+"/SUMMARY?startIndex="+strconv.Itoa(start)+"&count="+strconv.Itoa(tftSGPPageSize)
-  reqCtx,cancel:=context.WithTimeout(ctx,10*time.Second);req,e:=http.NewRequestWithContext(reqCtx,http.MethodGet,target,nil);if e!=nil{cancel();return nil,"",e}
-  req.Header.Set("Accept","application/json");req.Header.Set("Authorization","Bearer "+token)
-  response,e:=client.Do(req);if e!=nil{cancel();return nil,"",e}
-  body,readErr:=io.ReadAll(io.LimitReader(response.Body,16<<20));status:=response.StatusCode;_ = response.Body.Close();cancel()
-  if readErr!=nil{return nil,"",readErr};if status<200||status>=300{return nil,"",tftHTTPStatusError{status:status}}
-  value,e:=decodeTFTJSON(body);if e!=nil{return nil,"",errors.New("SGP 历史 JSON 无效")}
-  games:=findTFTGames(value)
-  for _,m:=range parseTFTMatchRecords(value,puuid){if !seen[m.MatchID]{seen[m.MatchID]=true;all=append(all,m)}}
-  if len(games)<tftSGPPageSize{return all,"sgp",nil}
- }
- return nil,"",fmt.Errorf("SGP 历史超过安全分页上限 %d 场",tftSGPPageSize*tftSGPMaxPages)
-}
-// An empty successful SGP response is not proof that no TFT history exists:
-// the LCU PUUID endpoint can still return the account's match list.
-func shouldFallbackTFTToLCU(sgpMatches []TFTMatchRecord, sgpErr error) bool {
- return sgpErr!=nil || len(sgpMatches)==0
-}
 
 func (s *TFTHistoryService) fetchLCU(ctx context.Context,puuid string)([]TFTMatchRecord,error) {
  result,err:=s.lcu.Get(ctx,"/lol-match-history/v1/products/tft/"+url.PathEscape(puuid)+"/matches");if err!=nil{return nil,err}
