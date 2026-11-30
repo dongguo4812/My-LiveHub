@@ -43,7 +43,7 @@ type TFTRankedQueue struct {
  Division string `json:"division,omitempty"`
  DivisionRawType string `json:"division_raw_type,omitempty"`
  DivisionRawValue string `json:"division_raw_value,omitempty"`
- LeaguePoints int `json:"league_points,omitempty"`
+ LeaguePoints int `json:"league_points"`
  Wins int `json:"wins,omitempty"`
  Losses int `json:"losses,omitempty"`
  Sources []string `json:"sources,omitempty"`
