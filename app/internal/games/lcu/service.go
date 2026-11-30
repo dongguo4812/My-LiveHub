@@ -32,6 +32,7 @@ type Service struct {
 	startMu sync.Mutex
 	client *http.Client
 	credentials Credentials
+	riotClientCredentials RiotClientCredentials
 	snapshot Snapshot
 	ctx context.Context
 	cancel context.CancelFunc
@@ -61,7 +62,7 @@ func (s *Service) Start(parent context.Context) error {
 	ctx,cancel:=context.WithCancel(context.WithoutCancel(parent))
 	client:=&http.Client{Transport:&http.Transport{Proxy:nil,TLSClientConfig:&tls.Config{InsecureSkipVerify:true,MinVersion:tls.VersionTLS12}},Timeout:8*time.Second} // #nosec G402 -- LCU is restricted to loopback.
 	srv:=&http.Server{Handler:http.HandlerFunc(s.handleBridge),ReadHeaderTimeout:3*time.Second}
-	s.mu.Lock();s.client,s.ctx,s.cancel,s.done=client,ctx,cancel,make(chan struct{});s.listener,s.server=listener,srv;s.bridgeToken=hex.EncodeToString(secret);s.bridgeURL="http://"+listener.Addr().String();s.credentials=Credentials{};s.snapshot=Snapshot{Message:"正在识别英雄联盟客户端"};done:=s.done;scanDone:=make(chan struct{});s.scanDone=scanDone;s.mu.Unlock()
+	s.mu.Lock();s.client,s.ctx,s.cancel,s.done=client,ctx,cancel,make(chan struct{});s.listener,s.server=listener,srv;s.bridgeToken=hex.EncodeToString(secret);s.bridgeURL="http://"+listener.Addr().String();s.credentials=Credentials{};s.riotClientCredentials=RiotClientCredentials{};s.snapshot=Snapshot{Message:"正在识别英雄联盟客户端"};done:=s.done;scanDone:=make(chan struct{});s.scanDone=scanDone;s.mu.Unlock()
 	go func(){defer close(done);_ = srv.Serve(listener)}()
 	go func(){defer close(scanDone);s.discoveryLoop(ctx)}()
 	return nil
@@ -72,7 +73,7 @@ func(s *Service)Stop(ctx context.Context)error{
 	var stopErr error;if srv!=nil{if err:=srv.Shutdown(ctx);err!=nil{stopErr=errors.Join(stopErr,err);_ = srv.Close()}}
 	select{case<-done:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
 	select{case<-scanDone:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
-	s.mu.Lock();if stopErr==nil{s.client,s.credentials,s.ctx,s.cancel,s.done,s.scanDone=nil,Credentials{},nil,nil,nil,nil;s.server,s.listener,s.bridgeToken,s.bridgeURL=nil,nil,"","";s.snapshot=Snapshot{Message:"LCU 共享服务已停止"}};s.mu.Unlock()
+	s.mu.Lock();if stopErr==nil{s.client,s.credentials,s.riotClientCredentials,s.ctx,s.cancel,s.done,s.scanDone=nil,Credentials{},RiotClientCredentials{},nil,nil,nil,nil;s.server,s.listener,s.bridgeToken,s.bridgeURL=nil,nil,"","";s.snapshot=Snapshot{Message:"LCU 共享服务已停止"}};s.mu.Unlock()
 	if client!=nil&&stopErr==nil{client.CloseIdleConnections()};return stopErr
 }
 func(s *Service)discoveryLoop(ctx context.Context){ticker:=time.NewTicker(5*time.Second);defer ticker.Stop();s.scanOnce();for{select{case<-ctx.Done():return;case<-ticker.C:s.scanOnce()}}}
@@ -83,6 +84,7 @@ func (s *Service) scanOnce() {
 	if client == nil || ctx == nil || ctx.Err() != nil {
 		return
 	}
+	s.refreshRiotClientCredentials(client, clientPath)
 	if previous.Port > 0 && validateCredentials(client, previous) {
 		s.mu.Lock()
 		if s.client == client {
@@ -137,14 +139,36 @@ func (s *Service) scanOnce() {
 	s.mu.Unlock()
 }
 
+func (s *Service) refreshRiotClientCredentials(client *http.Client, clientPath string) {
+	s.mu.RLock()
+	previous := s.riotClientCredentials
+	s.mu.RUnlock()
+	if previous.Port > 0 && validateRiotClientCredentials(client, previous) { return }
+	credentials, source, found := discoverRiotClientCredentials(client, clientPath)
+	if !found { return }
+	credentials.Source = source
+	s.mu.Lock()
+	if s.client == client { s.riotClientCredentials = credentials }
+	s.mu.Unlock()
+}
+
 func(s *Service)Snapshot()Snapshot{if s==nil{return Snapshot{Message:"LCU 共享服务不可用"}};s.mu.RLock();defer s.mu.RUnlock();return s.snapshot}
 func(s *Service)BridgeConfig()(string,string,error){if s==nil{return "","",errors.New("LCU 共享服务不可用")};s.mu.RLock();defer s.mu.RUnlock();if s.cancel==nil||s.bridgeURL==""||s.bridgeToken==""{return "","",errors.New("LCU 共享服务尚未启动")};return s.bridgeURL,s.bridgeToken,nil}
 func(s *Service)Get(ctx context.Context,path string)(HTTPResult,error){
 	if s==nil||ctx==nil{return HTTPResult{},errors.New("LCU 请求上下文不可用")};if !validAPIPath(path){return HTTPResult{},errors.New("LCU API 路径不在允许范围内")}
-	s.mu.RLock();client,credentials:=s.client,s.credentials;s.mu.RUnlock();if client==nil||credentials.Port==0||credentials.Token==""{return HTTPResult{},errors.New("尚未识别到可用的 LCU 会话")}
+	s.mu.RLock();client,credentials:=s.client,s.credentials;s.mu.RUnlock();if client==nil||credentials.Port==0||credentials.Token==""{return HTTPResult{},errors.New("尚未识别到可用的 LCU 会话")};if strings.HasPrefix(path, "/riotclient/") { return HTTPResult{}, errors.New("Riot Client API 必须使用独立的 Riot Client 会话") }
 	requestCtx,cancel:=context.WithTimeout(ctx,8*time.Second);defer cancel()
 	return lcuGetJSONContext(requestCtx,client,fmt.Sprintf("https://127.0.0.1:%d%s",credentials.Port,path),"riot",credentials.Token)
 }
+func (s *Service) GetRiotClient(ctx context.Context, path string) (HTTPResult, error) {
+	if s == nil || ctx == nil { return HTTPResult{}, errors.New("Riot Client 请求上下文不可用") }
+	if path != "/riotclient/region-locale" { return HTTPResult{}, errors.New("Riot Client API 路径不在允许范围内") }
+	s.mu.RLock(); client, credentials := s.client, s.riotClientCredentials; s.mu.RUnlock()
+	if client == nil || credentials.Port == 0 || credentials.Token == "" { return HTTPResult{}, errors.New("尚未识别到可用的 Riot Client 会话") }
+	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second); defer cancel()
+	return lcuGetJSONContext(requestCtx, client, fmt.Sprintf("https://127.0.0.1:%d%s", credentials.Port, path), "riot", credentials.Token)
+}
+
 func validAPIPath(path string)bool{if path==""||!strings.HasPrefix(path,"/")||strings.HasPrefix(path,"//")||strings.Contains(path,"\\"){return false};u,err:=url.ParseRequestURI(path);if err!=nil||u.IsAbs()||u.Host!=""{return false};p:=u.EscapedPath();if strings.Contains(p,"..")||strings.Contains(strings.ToLower(p),"%2e"){return false};for _,prefix:=range []string{"/lol-","/entitlements/","/client-config/","/riotclient/"}{if strings.HasPrefix(u.Path,prefix){return true}};return false}
 func bridgePathAllowed(raw string) bool {
 	parsed, err := url.ParseRequestURI(raw)
