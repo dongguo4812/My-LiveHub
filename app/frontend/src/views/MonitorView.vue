@@ -182,7 +182,7 @@ onUnmounted(() => {
         </el-table-column>
         <el-table-column prop="consumer_count" label="使用模块数" width="105" />
         <el-table-column label="当前使用模块" min-width="150">
-          <template #default="{ row }">{{ row.consumers?.length ? row.consumers.map(name => name === 'hex' ? 'LOL Hex' : name === 'tft' ? '云顶之弈' : name).join('、') : '无' }}</template>
+          <template #default="{ row }">{{ row.consumers?.length ? row.consumers.map((name: string) => name === 'hex' ? 'LOL Hex' : name === 'tft' ? '云顶之弈' : name).join('、') : '无' }}</template>
         </el-table-column>
         <el-table-column prop="start_count" label="累计启动" width="95" />
         <el-table-column prop="stop_count" label="累计停止" width="95" />
