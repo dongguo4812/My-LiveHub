@@ -934,7 +934,7 @@ app/frontend/public/assets/tft/
 ## 20.2 公共 LCU/OCR 实现审计与解耦（2026-11-30）
 
 审计结论：
-- 公共 LCU 已有 Go 实现：统一发现国服客户端凭据、维护 LCU 会话、提供受限 HTTP 请求和本地 IPC Bridge；TFT 已通过该服务读取账号与战绩。
+- 公共 LCU 已有 Go 实现：统一发现国服客户端凭据、维护 LCU 会话、提供受限 HTTP 请求和本地 IPC Bridge；TFT 已通过该服务读取账号与战绩。客户端安装路径由宿主注入，LCU 包不再自行读取 Hex 配置文件。
 - 原公共 OCR 虽有 Go 服务入口，但实际从 `lol_hex_display` 运行目录启动 Hex 的 Python Launcher，并调用其中的 `run_ocr_worker`；因此只是共享入口，运行资源仍耦合 Hex。
 - 原 `shared.Manager` 使用引用计数，允许 Hex 与 TFT 同时 Acquire，与当前产品规则不符。
 - TFT 当前只有对共享 OCR 的调用封装，尚未完成 TFT 截图采集、海克斯文字匹配及结果展示；不得把公共引擎就绪描述为 TFT OCR 已完成。
