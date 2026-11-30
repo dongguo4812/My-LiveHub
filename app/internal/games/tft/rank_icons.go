@@ -55,7 +55,7 @@ func (s *TFTService) GetRankIcon(tier string) ([]byte, bool) {
 		return nil, false
 	}
 	data, err := os.ReadFile(filepath.Join(s.rootDir, "cache", "rank-icons", tier+".png"))
-	if err != nil || len(data) < 8 || string(data[:8]) != "\\x89PNG\\r\\n\\x1a\\n" {
+	if err != nil || len(data) < 8 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
 		return nil, false
 	}
 	return data, true

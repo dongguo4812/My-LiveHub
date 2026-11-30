@@ -369,7 +369,7 @@ func (s *SceneService) handleTFTRankIcon(w http.ResponseWriter, r *http.Request)
 	}
 	tier := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tier")))
 	data, ok := provider.GetRankIcon(tier)
-	if !ok || len(data) < 8 || string(data[:8]) != "\\x89PNG\\r\\n\\x1a\\n" {
+	if !ok || len(data) < 8 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
 		http.NotFound(w, r)
 		return
 	}

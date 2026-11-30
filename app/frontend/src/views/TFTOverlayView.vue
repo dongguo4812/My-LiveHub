@@ -57,7 +57,7 @@ async function load() {
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   void load()
-  timer = setInterval(() => void load(), 2500)
+  timer = setInterval(() => void load(), 3000)
 })
 onUnmounted(() => { if (timer) clearInterval(timer) })
 </script>
@@ -98,7 +98,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 </template>
 
 <style>
-:global(html), :global(body), :global(#app) {
+html, body, #app {
   width: 100%;
   height: 100%;
   margin: 0;

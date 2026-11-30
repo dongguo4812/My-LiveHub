@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/games/tft"
+	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 )
 
 type testSceneMusicProvider struct {
