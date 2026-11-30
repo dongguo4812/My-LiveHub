@@ -164,3 +164,24 @@ func TestTFTStartupFailureReleasesSharedServices(t *testing.T) {
 	}
 	if manager.ConsumerCount() != 0 { t.Fatal("failed TFT startup retained a shared-service reference") }
 }
+
+
+func TestTFTUpdateSettingsAcceptsAllThreeModes(t *testing.T) {
+	service := NewTFTService(config.DefaultTFTConfig(), filepath.Join(t.TempDir(), "tft"))
+	for _, mode := range []string{
+		config.TFTRankedModeSolo,
+		config.TFTModeNormal,
+		config.TFTRankedModeDoubleUp,
+	} {
+		saved, err := service.UpdateSettings(mode, 5, 100000)
+		if err != nil {
+			t.Fatalf("UpdateSettings(%q) failed: %v", mode, err)
+		}
+		if saved.RankedMode != mode {
+			t.Fatalf("UpdateSettings(%q) saved mode %q", mode, saved.RankedMode)
+		}
+		if got := service.Config().RankedMode; got != mode {
+			t.Fatalf("service config mode = %q, want %q", got, mode)
+		}
+	}
+}
