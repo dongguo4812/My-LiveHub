@@ -83,6 +83,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 		return errors.New("TFT 启动上下文不可用")
 	}
 	if err := ctx.Err(); err != nil {
+		s.setStartFailure(err)
 		return err
 	}
 
