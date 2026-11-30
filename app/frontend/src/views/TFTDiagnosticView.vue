@@ -13,7 +13,7 @@ const statusLabel = (status: string) => ({
   warning: '警告',
   partial: '部分完成',
 }[status] ?? status)
-const statusType = (status: string) => ({
+const statusType = (status: string): 'success' | 'danger' | 'warning' | 'info' => ({
   success: 'success',
   failed: 'danger',
   warning: 'warning',
@@ -139,7 +139,7 @@ function exportReport() {
         <div class="history-panel">
           <h4>SGP 历史</h4>
           <p>HTTP {{ report.sgp_history.http_status || '—' }} · {{ report.sgp_history.record_count }} 场 · 有效名次 {{ report.sgp_history.valid_placements }} 场 · 未匹配/无效 {{ report.sgp_history.unknown_placements }} 场</p>
-          <small>第二页记录：{{ report.sgp_history.next_page_count }} 场 · 跨页重复 ID：{{ report.sgp_history.duplicate_ids }}</small>
+          <small>第二页检测：{{ report.sgp_history.pagination_message || (report.sgp_history.pagination_checked ? "已检查" : "未执行") }} · 第二页记录：{{ report.sgp_history.next_page_count }} 场 · 跨页重复 ID：{{ report.sgp_history.duplicate_ids }}</small>
           <small>字段：{{ report.sgp_history.fields?.join(', ') || '无' }}</small>
           <el-table v-if="report.sgp_history.matches?.length" :data="report.sgp_history.matches" size="small" max-height="250">
             <el-table-column prop="match_ref" label="脱敏对局" width="112" />
