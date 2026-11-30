@@ -33,7 +33,10 @@ func TestParseTFTRankedQueuesSupportsQueueMapAndQueues(t *testing.T) {
 	}
 	queues := parseTFTRankedQueues(value)
 	if len(queues) != 2 {
-		t.Fatalf("expected two TFT queues, got %d", len(queues))
+		t.Fatalf("expected two unique TFT queues, got %d", len(queues))
+	}
+	if len(queues[0].Sources) != 2 || !containsString(queues[0].Sources, "queueMap") || !containsString(queues[0].Sources, "queues") {
+		t.Fatalf("expected duplicate queue sources to be merged: %#v", queues[0])
 	}
 	if queues[0].QueueType != "RANKED_TFT" || queues[0].Tier != "DIAMOND" || queues[0].LeaguePoints != 77 {
 		t.Fatalf("unexpected standard queue: %#v", queues[0])
@@ -97,6 +100,27 @@ func TestCountTFTDuplicateIDsAcrossPages(t *testing.T) {
 	}
 }
 
+
+func TestParseTFTRankedQueuesMergesMissingFields(t *testing.T) {
+	value := map[string]any{
+		"queueMap": map[string]any{"RANKED_TFT": map[string]any{"division":"I"}},
+		"queues": []any{map[string]any{"queueType":"RANKED_TFT","tier":"DIAMOND","leaguePoints":42.0}},
+	}
+	queues := parseTFTRankedQueues(value)
+	if len(queues) != 1 || queues[0].Tier != "DIAMOND" || queues[0].Division != "I" || queues[0].LeaguePoints != 42 {
+		t.Fatalf("expected merged standard queue: %#v", queues)
+	}
+}
+
+func TestCompareTFTMatchHistoriesIncludesSecondPage(t *testing.T) {
+	lcu := TFTDiagnosticHistory{Available:true, Matches:[]TFTDiagnosticMatch{{MatchRef:"match-1",Placement:1}}}
+	sgp := TFTDiagnosticHistory{Available:true, Matches:[]TFTDiagnosticMatch{{MatchRef:"match-1",Placement:1}}, NextPageMatches:[]TFTDiagnosticMatch{{MatchRef:"match-2",Placement:2}}}
+	result := compareTFTMatchHistories(lcu, sgp)
+	if result.Matched != 1 || result.SGPOnly != 1 || result.LCUOnly != 0 {
+		t.Fatalf("second page was not included in comparison: %#v", result)
+	}
+}
+
 func TestValidTFTSGPBaseRequiresHTTPS(t *testing.T) {
 	if !validTFTSGPBase("https://sgp.example.qq.com/") {
 		t.Fatal("expected HTTPS SGP route to be accepted")
@@ -115,6 +139,7 @@ func TestCompareTFTMatchHistories(t *testing.T) {
 	}}
 	sgp := TFTDiagnosticHistory{Available:true, Matches:[]TFTDiagnosticMatch{
 		{MatchRef:"match-a",Placement:2,GameStartMS:100000},
+	}, NextPageMatches:[]TFTDiagnosticMatch{
 		{MatchRef:"match-c",Placement:3,GameStartMS:300000},
 	}}
 	result := compareTFTMatchHistories(lcu,sgp)

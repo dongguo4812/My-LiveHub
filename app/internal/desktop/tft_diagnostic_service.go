@@ -32,12 +32,14 @@ type TFTDiagnosticStage struct {
 }
 
 type TFTDiagnosticQueue struct {
-	QueueType    string `json:"queue_type"`
-	Tier         string `json:"tier,omitempty"`
-	Division     string `json:"division,omitempty"`
-	LeaguePoints int    `json:"league_points,omitempty"`
-	Wins         int    `json:"wins,omitempty"`
-	Losses       int    `json:"losses,omitempty"`
+	QueueType    string   `json:"queue_type"`
+	Tier         string   `json:"tier,omitempty"`
+	Division     string   `json:"division,omitempty"`
+	LeaguePoints int      `json:"league_points,omitempty"`
+	Wins         int      `json:"wins,omitempty"`
+	Losses       int      `json:"losses,omitempty"`
+	Sources      []string `json:"sources,omitempty"`
+	Fields       []string `json:"fields,omitempty"`
 }
 
 type TFTDiagnosticMatch struct {
@@ -46,6 +48,7 @@ type TFTDiagnosticMatch struct {
 	GameStartMS int64  `json:"game_start_ms,omitempty"`
 	DurationMS  int64  `json:"duration_ms,omitempty"`
 	QueueID     string `json:"queue_id,omitempty"`
+	GameType    string `json:"game_type,omitempty"`
 	GameVersion string `json:"game_version,omitempty"`
 	SetName     string `json:"set_name,omitempty"`
 }
@@ -59,6 +62,8 @@ type TFTDiagnosticHistory struct {
 	Matches           []TFTDiagnosticMatch `json:"matches,omitempty"`
 	Fields            []string             `json:"fields,omitempty"`
 	NextPageCount     int                  `json:"next_page_count,omitempty"`
+	NextPageMatches   []TFTDiagnosticMatch `json:"next_page_matches,omitempty"`
+	UniqueRecordCount int                  `json:"unique_record_count,omitempty"`
 	DuplicateIDs      int                  `json:"duplicate_ids,omitempty"`
 	PaginationChecked bool                 `json:"pagination_checked"`
 	PaginationMessage string               `json:"pagination_message,omitempty"`
@@ -172,9 +177,16 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		addTFTStage(report, "ranked", "TFT 排位数据", "failed", "响应不是有效 JSON", rankedResult.Status, nil)
 	} else {
 		report.RankedQueues = parseTFTRankedQueues(rankedJSON)
-		state, message := "success", "已解析 TFT 排位队列"
+		state, message := "success", "已解析并去重 TFT 排位队列"
 		if len(report.RankedQueues) == 0 {
 			state, message = "warning", "接口有响应，但未找到 RANKED_TFT / RANKED_TFT_TURBO 队列"
+		} else {
+			for _, queue := range report.RankedQueues {
+				if queue.QueueType == "RANKED_TFT" && (queue.Tier == "" || !containsString(queue.Fields, "leaguePoints")) {
+					state, message = "warning", "已识别标准 TFT 队列，但 tier 或 leaguePoints 字段不完整；报告已保留安全字段清单"
+					break
+				}
+			}
 		}
 		addTFTStage(report, "ranked", "TFT 排位数据", state, message, rankedResult.Status, tftTopLevelFields(rankedJSON))
 		report.Stages[len(report.Stages)-1].RecordCount = len(report.RankedQueues)
@@ -248,9 +260,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	report.SGPHistory = summarizeTFTMatches(sgpJSON, puuid, salt)
 	report.SGPHistory.Available = true
 	report.SGPHistory.HTTPStatus = sgpResult.Status
-	if report.LCUHistory.Available {
-		report.Comparison = compareTFTMatchHistories(report.LCUHistory, report.SGPHistory)
-	}
+	report.SGPHistory.UniqueRecordCount = report.SGPHistory.RecordCount
 	if report.SGPHistory.RecordCount == tftDiagnosticMatchLimit {
 		nextPath := "/match-history-query/v1/products/tft/player/" + url.PathEscape(puuid) + "/SUMMARY?startIndex=" + strconv.Itoa(tftDiagnosticMatchLimit) + "&count=" + strconv.Itoa(tftDiagnosticMatchLimit)
 		nextResult, nextErr := tftGetJSON(sgpClient, strings.TrimRight(sgpBase, "/")+nextPath, "", accessToken, 9*time.Second)
@@ -262,19 +272,25 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		} else {
 			nextMatches := summarizeTFTMatches(nextJSON, puuid, salt)
 			report.SGPHistory.NextPageCount = nextMatches.RecordCount
+			report.SGPHistory.NextPageMatches = nextMatches.Matches
 			report.SGPHistory.DuplicateIDs = countTFTDuplicateIDs(sgpJSON, nextJSON)
-			report.SGPHistory.PaginationMessage = "已成功读取第二页"
+			report.SGPHistory.UniqueRecordCount += nextMatches.RecordCount - report.SGPHistory.DuplicateIDs
+			report.SGPHistory.PaginationMessage = fmt.Sprintf("已成功读取第二页；两页共 %d 条，跨页重复 %d 条", report.SGPHistory.RecordCount+nextMatches.RecordCount, report.SGPHistory.DuplicateIDs)
 		}
 	} else {
 		report.SGPHistory.PaginationChecked = true
+		report.SGPHistory.UniqueRecordCount = report.SGPHistory.RecordCount
 		report.SGPHistory.PaginationMessage = "第一页返回不足 20 场，未继续请求"
+	}
+	if report.LCUHistory.Available {
+		report.Comparison = compareTFTMatchHistories(report.LCUHistory, report.SGPHistory)
 	}
 	paginationStatus, paginationMessage := "success", "已读取 SUMMARY 并检查分页情况"
 	if report.SGPHistory.RecordCount == tftDiagnosticMatchLimit && report.SGPHistory.PaginationMessage != "已成功读取第二页" {
 		paginationStatus, paginationMessage = "warning", "第一页成功，但第二页验证未完成："+report.SGPHistory.PaginationMessage
 	}
 	addTFTStage(report, "sgp_history", "SGP TFT 对局历史", paginationStatus, paginationMessage, sgpResult.Status, report.SGPHistory.Fields)
-	report.Stages[len(report.Stages)-1].RecordCount = report.SGPHistory.RecordCount
+	report.Stages[len(report.Stages)-1].RecordCount = report.SGPHistory.UniqueRecordCount
 	return finalizeTFTReport(report), nil
 }
 
@@ -412,30 +428,53 @@ func validTFTSGPBase(raw string) bool {
 }
 
 func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
-	queues := make([]TFTDiagnosticQueue, 0, 2)
-	appendQueue := func(queueType string, raw any) {
+	byType := make(map[string]TFTDiagnosticQueue)
+	appendQueue := func(queueType, source string, raw any) {
 		item, ok := raw.(map[string]any)
-		if !ok { return }
-		queues = append(queues, TFTDiagnosticQueue{
-			QueueType:queueType, Tier:tftString(item,"tier"), Division:tftString(item,"division"),
-			LeaguePoints:tftInt(item,"leaguePoints"), Wins:tftInt(item,"wins"), Losses:tftInt(item,"losses"),
-		})
+		if !ok || !strings.HasPrefix(queueType, "RANKED_TFT") { return }
+		candidate := TFTDiagnosticQueue{
+			QueueType: queueType, Tier: tftString(item, "tier"), Division: tftString(item, "division"),
+			LeaguePoints: tftInt(item, "leaguePoints"), Wins: tftInt(item, "wins"), Losses: tftInt(item, "losses"),
+			Sources: []string{source},
+		}
+		for _, key := range []string{"tier", "division", "leaguePoints", "wins", "losses"} {
+			if _, exists := item[key]; exists { candidate.Fields = append(candidate.Fields, key) }
+		}
+		if existing, exists := byType[queueType]; exists {
+			if existing.Tier == "" { existing.Tier = candidate.Tier }
+			if existing.Division == "" { existing.Division = candidate.Division }
+			if !containsString(existing.Fields, "leaguePoints") && containsString(candidate.Fields, "leaguePoints") { existing.LeaguePoints = candidate.LeaguePoints }
+			if !containsString(existing.Fields, "wins") && containsString(candidate.Fields, "wins") { existing.Wins = candidate.Wins }
+			if !containsString(existing.Fields, "losses") && containsString(candidate.Fields, "losses") { existing.Losses = candidate.Losses }
+			for _, field := range candidate.Fields { if !containsString(existing.Fields, field) { existing.Fields = append(existing.Fields, field) } }
+			if !containsString(existing.Sources, source) { existing.Sources = append(existing.Sources, source) }
+			byType[queueType] = existing
+			return
+		}
+		byType[queueType] = candidate
 	}
 	if object, ok := value.(map[string]any); ok {
 		if queueMap, ok := object["queueMap"].(map[string]any); ok {
-			for _, name := range []string{"RANKED_TFT","RANKED_TFT_TURBO","RANKED_TFT_DOUBLE_UP"} {
-				appendQueue(name, queueMap[name])
+			for _, name := range []string{"RANKED_TFT", "RANKED_TFT_TURBO", "RANKED_TFT_DOUBLE_UP"} {
+				appendQueue(name, "queueMap", queueMap[name])
 			}
 		}
 		if list, ok := object["queues"].([]any); ok {
 			for _, raw := range list {
 				item, ok := raw.(map[string]any); if !ok { continue }
-				queueType := tftString(item,"queueType")
-				if strings.HasPrefix(queueType,"RANKED_TFT") { appendQueue(queueType,item) }
+				appendQueue(tftString(item, "queueType"), "queues", item)
 			}
 		}
 	}
+	order := []string{"RANKED_TFT", "RANKED_TFT_TURBO", "RANKED_TFT_DOUBLE_UP"}
+	queues := make([]TFTDiagnosticQueue, 0, len(byType))
+	for _, name := range order { if queue, ok := byType[name]; ok { queues = append(queues, queue) } }
 	return queues
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values { if value == target { return true } }
+	return false
 }
 
 func tftInt(value any, key string) int {
@@ -454,7 +493,9 @@ func compareTFTMatchHistories(lcu, sgp TFTDiagnosticHistory) TFTDiagnosticCompar
 	lcuMatches := make(map[string]TFTDiagnosticMatch, len(lcu.Matches))
 	sgpMatches := make(map[string]TFTDiagnosticMatch, len(sgp.Matches))
 	for _, match := range lcu.Matches { if match.MatchRef != "" && match.MatchRef != "unknown" { lcuMatches[match.MatchRef] = match } }
-	for _, match := range sgp.Matches { if match.MatchRef != "" && match.MatchRef != "unknown" { sgpMatches[match.MatchRef] = match } }
+	for _, match := range append(append([]TFTDiagnosticMatch{}, sgp.Matches...), sgp.NextPageMatches...) {
+		if match.MatchRef != "" && match.MatchRef != "unknown" { sgpMatches[match.MatchRef] = match }
+	}
 	for ref, lcuMatch := range lcuMatches {
 		sgpMatch, ok := sgpMatches[ref]
 		if !ok { result.LCUOnly++; continue }
@@ -500,6 +541,7 @@ func summarizeTFTMatches(value any, puuid string, salt []byte) TFTDiagnosticHist
 			DurationMS:firstTFTDuration(object,"game_length","gameLength","game_length_ms"),
 			QueueID:firstTFTString(object,"queueId","queue_id"),
 			GameVersion:firstTFTString(object,"game_version","gameVersion"),
+			GameType:firstTFTString(object,"tft_game_type","tftGameType"),
 			SetName:firstTFTString(object,"tft_set_core_name","setCoreName","tftSetCoreName"),
 		}
 		if len(history.Matches) < tftDiagnosticMatchLimit {

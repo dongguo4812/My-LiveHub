@@ -3,7 +3,35 @@ import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { runTFTDiagnostic, type TFTDiagnosticReport } from '../services/tftDiagnostic'
 
+interface TFTDiagnosticQueueMetadata {
+  queue_id: string
+  available: boolean
+  http_status?: number
+  name?: string
+  description?: string
+  queue_type?: string
+  game_mode?: string
+  availability?: string
+}
+interface TFTDiagnosticMatchExtra {
+  match_ref: string
+  placement?: number
+  game_start_ms?: number
+  duration_ms?: number
+  queue_id?: string
+  game_type?: string
+  game_version?: string
+  set_name?: string
+}
+type TFTDiagnosticExtendedReport = TFTDiagnosticReport & {
+  queue_metadata?: TFTDiagnosticQueueMetadata[]
+  sgp_history: TFTDiagnosticReport['sgp_history'] & {
+    next_page_matches?: TFTDiagnosticMatchExtra[]
+    unique_record_count?: number
+  }
+}
 const report = ref<TFTDiagnosticReport | null>(null)
+const extendedReport = computed(() => report.value as TFTDiagnosticExtendedReport | null)
 const running = ref(false)
 const error = ref('')
 
@@ -120,10 +148,24 @@ function exportReport() {
         <el-table-column prop="league_points" label="LP" />
         <el-table-column prop="wins" label="胜场" />
         <el-table-column prop="losses" label="负场" />
+        <el-table-column label="来源" min-width="110"><template #default="{ row }">{{ row.sources?.join(', ') || '—' }}</template></el-table-column>
+        <el-table-column label="字段" min-width="140"><template #default="{ row }">{{ row.fields?.join(', ') || '—' }}</template></el-table-column>
+      </el-table>
+
+      <h3 class="section-title">历史队列类型核验</h3>
+      <el-empty v-if="!extendedReport?.queue_metadata?.length" description="未取得本机队列目录信息" :image-size="48" />
+      <el-table v-else :data="extendedReport.queue_metadata" size="small">
+        <el-table-column prop="queue_id" label="Queue ID" width="100" />
+        <el-table-column label="查询状态" width="100"><template #default="{ row }"><el-tag size="small" :type="row.available ? 'success' : 'warning'">{{ row.available ? '已识别' : '未知/旧队列' }}</el-tag></template></el-table-column>
+        <el-table-column prop="name" label="名称" min-width="140" />
+        <el-table-column prop="queue_type" label="Queue Type" min-width="150" />
+        <el-table-column prop="game_mode" label="Game Mode" min-width="110" />
+        <el-table-column prop="description" label="说明" min-width="180" />
+        <el-table-column prop="http_status" label="HTTP" width="76" />
       </el-table>
 
       <h3 class="section-title">LCU 与 SGP 对照</h3>
-      <p class="comparison-note">按两种来源各自最近返回的最多 20 场样本进行匹配；没有共同对局 ID 的记录不会进行猜测匹配。</p>
+      <p class="comparison-note">比较 LCU 最近返回的最多 20 场与 SGP 已检查的最多 40 场（包含第二页）；没有共同对局 ID 的记录不会进行猜测匹配。</p>
       <el-alert v-if="!report.comparison?.compared" title="当前没有同时取得两种来源的对局记录，暂时无法交叉对照。" type="info" :closable="false" />
       <div v-else class="summary-grid comparison-grid">
         <div><span>相同对局</span><strong>{{ report.comparison.matched }}</strong></div>
@@ -145,6 +187,7 @@ function exportReport() {
             <el-table-column prop="game_start_ms" label="开始时间戳(ms)" min-width="140" />
             <el-table-column prop="duration_ms" label="时长(ms)" width="100" />
             <el-table-column prop="queue_id" label="队列" width="80" />
+            <el-table-column prop="game_type" label="游戏类型" min-width="110" />
             <el-table-column prop="game_version" label="版本" min-width="100" />
             <el-table-column prop="set_name" label="赛季" min-width="100" />
           </el-table>
@@ -160,7 +203,17 @@ function exportReport() {
             <el-table-column prop="game_start_ms" label="开始时间戳(ms)" min-width="140" />
             <el-table-column prop="duration_ms" label="时长(ms)" width="100" />
             <el-table-column prop="queue_id" label="队列" width="80" />
+            <el-table-column prop="game_type" label="游戏类型" min-width="110" />
             <el-table-column prop="game_version" label="版本" min-width="100" />
+            <el-table-column prop="set_name" label="赛季" min-width="100" />
+          </el-table>
+          <h4 v-if="extendedReport?.sgp_history.next_page_matches?.length">SGP 第二页样本</h4>
+          <el-table v-if="extendedReport?.sgp_history.next_page_matches?.length" :data="extendedReport.sgp_history.next_page_matches" size="small" max-height="220">
+            <el-table-column prop="match_ref" label="脱敏对局" width="112" />
+            <el-table-column prop="placement" label="名次" width="60" />
+            <el-table-column prop="game_start_ms" label="开始时间戳(ms)" min-width="140" />
+            <el-table-column prop="queue_id" label="队列" width="80" />
+            <el-table-column prop="game_type" label="游戏类型" min-width="110" />
             <el-table-column prop="set_name" label="赛季" min-width="100" />
           </el-table>
         </div>
