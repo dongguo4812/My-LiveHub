@@ -1,4 +1,4 @@
-import * as TFTDiagnosticService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/tftdiagnosticservice.js'
+import * as TFTDiagnosticService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/tft/tftdiagnosticservice.js'
 
 export type TFTDiagnosticReport = Awaited<ReturnType<typeof TFTDiagnosticService.RunTFTDiagnostic>>
 

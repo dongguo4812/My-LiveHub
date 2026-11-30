@@ -4,7 +4,7 @@ import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/a
 import * as PlatformService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/platformservice.js'
 import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
 import * as VideoQueueService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/videoqueueservice.js'
-import * as LOLHexService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/lolhexservice.js'
+import * as LOLHexService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/lolhex/lolhexservice.js'
 import * as MonitorService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
 
 type CoreStatus = Awaited<ReturnType<typeof CoreService.GetStatus>>

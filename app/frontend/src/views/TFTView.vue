@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
-import * as TFTService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/tftservice.js'
+import * as TFTService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/tft/tftservice.js'
 
 type TFTHealth = {
   status: string
