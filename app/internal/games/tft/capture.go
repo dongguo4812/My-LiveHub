@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -46,8 +45,8 @@ func (s *TFTService) CaptureAndRecognize(ctx context.Context) (TFTAugmentRecogni
 	s.captureMu.Lock()
 	defer s.captureMu.Unlock()
 	region, fullPath, err := captureTFTScreenSelection(ctx)
-	if err != nil { log.Printf("[TFT] 截图框选失败或取消：%v", err); return TFTAugmentRecognition{}, err }
-	log.Printf("[TFT] 截图选区完成：x=%d y=%d width=%d height=%d", region.X, region.Y, region.Width, region.Height)
+	if err != nil { s.logf("[TFT] 截图框选失败或取消：%v", err); return TFTAugmentRecognition{}, err }
+	s.logf("[TFT] 截图选区完成：x=%d y=%d width=%d height=%d", region.X, region.Y, region.Width, region.Height)
 	defer os.Remove(fullPath)
 	if region.Width < 5 || region.Height < 5 { return TFTAugmentRecognition{}, errors.New("截图选区太小，已取消识别") }
 	dir := filepath.Join(s.rootDir, "data", "augments", "screenshots")
@@ -63,9 +62,9 @@ func (s *TFTService) CaptureAndRecognize(ctx context.Context) (TFTAugmentRecogni
 	out, err := os.Create(path); if err != nil { return TFTAugmentRecognition{}, err }
 	encodeErr := png.Encode(out,crop); closeErr := out.Close()
 	if encodeErr != nil { return TFTAugmentRecognition{}, encodeErr }; if closeErr != nil { return TFTAugmentRecognition{}, closeErr }
-	result, err := s.RecognizeAugmentScreenshot(ctx,path); if err != nil { log.Printf("[TFT] 截图 OCR 识别失败：%v", err); return TFTAugmentRecognition{}, err }
-	if err = s.saveRecognitionHistory(result); err != nil { log.Printf("[TFT] 保存识别历史失败：%v", err); return TFTAugmentRecognition{}, err }
-	log.Printf("[TFT] 截图识别已保存：Set=%d status=%s matched=%d lines=%d", result.SetNumber, result.Status, countRecognizedTFTItems(result.Items), len(result.Items))
+	result, err := s.RecognizeAugmentScreenshot(ctx,path); if err != nil { s.logf("[TFT] 截图 OCR 识别失败：%v", err); return TFTAugmentRecognition{}, err }
+	if err = s.saveRecognitionHistory(result); err != nil { s.logf("[TFT] 保存识别历史失败：%v", err); return TFTAugmentRecognition{}, err }
+	s.logf("[TFT] 截图识别已保存：Set=%d status=%s matched=%d lines=%d", result.SetNumber, result.Status, countRecognizedTFTItems(result.Items), len(result.Items))
 	return result,nil
 }
 

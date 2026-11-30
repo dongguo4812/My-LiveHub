@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -226,12 +225,12 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	client := newTFTAugmentHTTPClient()
-	log.Printf("[TFT] 海克斯索引更新开始：解析 CommunityDragon TFT live 版本")
+	s.logf("[TFT] 海克斯索引更新开始：解析 CommunityDragon TFT live 版本")
 	sourceURL, liveVersion, resolveErr := resolveTFTAugmentSource(ctx, client)
-	if resolveErr != nil { log.Printf("[TFT] 海克斯索引版本解析失败：%v", resolveErr); return TFTAugmentIndexResult{}, resolveErr }
+	if resolveErr != nil { s.logf("[TFT] 海克斯索引版本解析失败：%v", resolveErr); return TFTAugmentIndexResult{}, resolveErr }
 	targetSet, setErr := tftSetNumberFromVersion(liveVersion)
-	if setErr != nil { log.Printf("[TFT] TFT Set 识别失败：%v", setErr); return TFTAugmentIndexResult{}, setErr }
-	log.Printf("[TFT] TFT live 版本=%s，目标 Set=%d，数据源=%s", liveVersion, targetSet, sourceURL)
+	if setErr != nil { s.logf("[TFT] TFT Set 识别失败：%v", setErr); return TFTAugmentIndexResult{}, setErr }
+	s.logf("[TFT] TFT live 版本=%s，目标 Set=%d，数据源=%s", liveVersion, targetSet, sourceURL)
 	var raw []byte
 	var fetchErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -269,10 +268,10 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		}
 	}
 	if fetchErr != nil {
-		log.Printf("[TFT] 获取海克斯数据失败：source=%s error=%v", sourceURL, fetchErr)
+		s.logf("[TFT] 获取海克斯数据失败：source=%s error=%v", sourceURL, fetchErr)
 		return TFTAugmentIndexResult{}, fmt.Errorf("获取 CommunityDragon TFT 海克斯数据失败（已尝试 IPv4 连接并重试 3 次）: %w", fetchErr)
 	}
-	log.Printf("[TFT] 海克斯数据下载完成：bytes=%d source=%s", len(raw), sourceURL)
+	s.logf("[TFT] 海克斯数据下载完成：bytes=%d source=%s", len(raw), sourceURL)
 
 	var payload struct {
 		Version string `json:"version"`
@@ -297,7 +296,7 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 	}
 	if len(payload.SetData) == 0 || len(payload.Items) == 0 {
 		err := errors.New("CommunityDragon TFT 数据缺少赛季或物品索引，未覆盖现有数据")
-		log.Printf("[TFT] %v", err)
+		s.logf("[TFT] %v", err)
 		return TFTAugmentIndexResult{}, err
 	}
 
@@ -323,10 +322,10 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 	}
 	if sets[targetSet] == nil || len(sets[targetSet].ids) == 0 {
 		err := fmt.Errorf("CommunityDragon 数据中找不到当前基础赛季 %s（TFT live=%s），拒绝回退到旧 Set", targetMutator, liveVersion)
-		log.Printf("[TFT] %v", err)
+		s.logf("[TFT] %v", err)
 		return TFTAugmentIndexResult{}, err
 	}
-	log.Printf("[TFT] 数据版本：TFT live=%s / Data Dragon=%s；当前 mutator=%s，海克斯条目=%d，物品总数=%d", liveVersion, payload.Version, targetMutator, len(sets[targetSet].ids), len(payload.Items))
+	s.logf("[TFT] 数据版本：TFT live=%s / Data Dragon=%s；当前 mutator=%s，海克斯条目=%d，物品总数=%d", liveVersion, payload.Version, targetMutator, len(sets[targetSet].ids), len(payload.Items))
 
 	type itemInfo struct {
 		name, description, icon, level string
@@ -431,7 +430,7 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 			// A partial historical Set in the upstream snapshot must never replace a good local index.
 			if setNumber == targetSet {
 				err := fmt.Errorf("当前 Set %d 的海克斯数据不完整，未覆盖已有索引", setNumber)
-				log.Printf("[TFT] %v", err)
+				s.logf("[TFT] %v", err)
 				return TFTAugmentIndexResult{}, err
 			}
 			continue
@@ -443,7 +442,7 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 		}
 		if downloaded == 0 && missing > 0 {
 			err := fmt.Errorf("当前 Set %d 的海克斯图标全部下载失败（%d 条），拒绝覆盖索引", setNumber, missing)
-			log.Printf("[TFT] %v", err)
+			s.logf("[TFT] %v", err)
 			return TFTAugmentIndexResult{}, err
 		}
 		if err := writeTFTAugmentIndex(s.augmentSetIndexPath(setNumber), index); err != nil {
@@ -458,10 +457,10 @@ func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
 	}
 	if latestResult.SetNumber == 0 {
 		err := fmt.Errorf("当前 TFT Set %d 没有完整的海克斯索引，未覆盖现有数据", targetSet)
-		log.Printf("[TFT] %v", err)
+		s.logf("[TFT] %v", err)
 		return TFTAugmentIndexResult{}, err
 	}
-	log.Printf("[TFT] 海克斯索引更新完成：Set=%d version=%s augments=%d icons_ok=%d icons_missing=%d", latestResult.SetNumber, liveVersion, latestResult.AugmentCount, latestResult.DownloadedIcons, latestResult.MissingIcons)
+	s.logf("[TFT] 海克斯索引更新完成：Set=%d version=%s augments=%d icons_ok=%d icons_missing=%d", latestResult.SetNumber, liveVersion, latestResult.AugmentCount, latestResult.DownloadedIcons, latestResult.MissingIcons)
 	return latestResult, nil
 }
 

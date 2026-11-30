@@ -45,6 +45,7 @@ type TFTService struct {
 	cancel      context.CancelFunc
 	monitorDone chan struct{}
 	captureMu sync.Mutex
+	logger *log.Logger
 }
 
 func NewTFTService(cfg config.TFTConfig, dataRoot string) *TFTService {
@@ -71,6 +72,24 @@ func NewTFTServiceWithConfigManager(cfg config.TFTConfig, dataRoot string, lcuSe
 	service.ocrService = ocrService
 	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(dataRoot, "data", "history"))
 	return service
+}
+
+
+ // SetLogger routes TFT diagnostics to its dedicated daily log file.
+func (s *TFTService) SetLogger(logger *log.Logger) {
+	if s == nil || logger == nil { return }
+	s.mu.Lock()
+	s.logger = logger
+	s.mu.Unlock()
+}
+
+func (s *TFTService) logf(format string, args ...any) {
+	if s == nil { return }
+	s.mu.RLock()
+	logger := s.logger
+	s.mu.RUnlock()
+	if logger == nil { logger = log.Default() }
+	logger.Printf(format, args...)
 }
 
 func (s *TFTService) requestLCU(ctx context.Context, path string) (lcu.HTTPResult, error) {
@@ -221,7 +240,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 	if alreadyRunning {
 		return nil
 	}
-	log.Printf("[TFT] 模块启动开始：data_root=%s", s.rootDir)
+	s.logf("[TFT] 模块启动开始：data_root=%s", s.rootDir)
 	if err := ctx.Err(); err != nil {
 		s.setStartFailure(err)
 		return err

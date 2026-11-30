@@ -314,7 +314,17 @@ func main() {
 			tftDataRoot = filepath.Join(workingDir, "internal", "games", "tft")
 		}
 	}
+	tftLogRetentionDays := appConfig.Logging.RetentionDays
+	if tftLogRetentionDays == 0 { tftLogRetentionDays = config.DefaultLogRetentionDays }
+	tftLogger, tftLoggerErr := applogging.New(filepath.Join(tftDataRoot, "logs"), tftLogRetentionDays)
+	if tftLoggerErr != nil {
+		log.Printf("initialize TFT file logging: %v", tftLoggerErr)
+	} else {
+		defer func() { if closeErr := tftLogger.Close(); closeErr != nil { log.Printf("close TFT file logging: %v", closeErr) } }()
+		log.Printf("TFT logging initialized; file=%s", tftLogger.Path())
+	}
 	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftDataRoot, lcuService, ocrService, configManager)
+	if tftLogger != nil { tftService.SetLogger(log.New(tftLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile)) }
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
 		log.Fatalf("register TFT module: %v", err)
 	}
