@@ -89,6 +89,7 @@ func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistoryS
  ranked:=TFTDiagnosticQueue{}
  rankStatus:=TFTRankStatusUnavailable
  if rr,e:=s.lcu.Get(ctx,"/lol-ranked/v1/current-ranked-stats");e==nil{
+  rankStatus=TFTRankStatusUnknown
   if value,de:=decodeTFTJSON(rr.Body);de==nil{
    wanted:="RANKED_TFT";if mode==config.TFTRankedModeDoubleUp{wanted="RANKED_TFT_DOUBLE_UP"}
    rankStatus=TFTRankStatusUnknown
