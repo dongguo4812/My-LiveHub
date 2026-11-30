@@ -49,3 +49,8 @@
 /internal/games/tft/data/
 /internal/games/tft/cache/
 /internal/games/tft/logs/
+
+# Packaged TFT module runtime data (production)
+/modules/tft/data/
+/modules/tft/cache/
+/modules/tft/logs/
