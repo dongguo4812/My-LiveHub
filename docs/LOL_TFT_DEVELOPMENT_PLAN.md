@@ -919,3 +919,13 @@ app/frontend/public/assets/tft/
 - [x] 重置仅清理 TFT 海克斯索引、海克斯卡片/截图目录和海克斯图标缓存；保留战绩历史、段位图标及模块设置。
 - [x] 增加别名去重、图标 URL 规范化及重置隔离测试。
 - [ ] 需在 Windows 国服客户端环境实际点击更新，确认当前 Set 数据结构、资源下载数量及本地图片显示；未执行真实下载前不宣称资源已完整。
+
+### 20.1 海克斯索引按 Set 归档（2026-11-30）
+
+- [x] 索引改为按 Set 独立存储：`data/augments/sets/setN/index.json`。
+- [x] 图标缓存改为按 Set 独立存储：`cache/augments/sets/setN/`；索引内图标路径与新目录结构一致。
+- [x] 更新时遍历 CommunityDragon 当前快照中的全部 `setData`，使用各 Set 自己的 `augments` ID 集合关联全局 `items`；不同补丁版本更新同一 Set 时只替换该 Set 的索引。
+- [x] 当前快照未包含的历史 Set 不会被删除；上游某个历史 Set 数据不完整时跳过该 Set，不覆盖本地已有索引。当前最大 Set 数据不完整时整体报错，避免把不完整数据当作成功更新。
+- [x] 索引记录 CommunityDragon 数据版本（`game_version`）；版本只作来源元数据，不作为目录维度。
+- [x] 管理页现有摘要读取编号最大的已保存 Set；重置操作一次清理所有 Set 索引与海克斯图标缓存，不影响战绩、段位图标及设置。
+- [ ] 仍需 Windows 国服环境执行实际更新，确认当前 CommunityDragon 快照对历史 Set 的覆盖情况及图标下载完整度。
