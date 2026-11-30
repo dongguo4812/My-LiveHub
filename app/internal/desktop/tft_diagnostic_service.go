@@ -145,7 +145,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 	defer lcuClient.CloseIdleConnections()
 	lcuBase := fmt.Sprintf("https://127.0.0.1:%d", creds.Port)
 	lcuRequest := func(path string) (tftHTTPResult, error) {
-		return tftGetJSON(lcuClient, lcuBase+path, "riot", creds.Token, 7*time.Second)
+		return tftGetJSON(lcuClient, lcuBase+path, "riot", creds.Token, 5*time.Second)
 	}
 
 	summonerResult, err := lcuRequest("/lol-summoner/v1/current-summoner")
@@ -189,7 +189,7 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		report.LCUHistory = summarizeTFTMatches(historyJSON, puuid, salt)
 		report.LCUHistory.Available = true
 		report.LCUHistory.HTTPStatus = lcuHistoryResult.Status
-		addTFTStage(report, "lcu_history", "LCU TFT 对局历史", "success", "已读取并脱敏提取对局字段", lcuHistoryResult.Status, report.LCUHistory.Fields)
+		addTFTStage(report, "lcu_history", "LCU TFT 对局历史", "success", "已读取并脱敏提取对局字段；该 LCU 路径未暴露 startIndex/count，记录数为服务端默认返回窗口", lcuHistoryResult.Status, report.LCUHistory.Fields)
 		report.Stages[len(report.Stages)-1].RecordCount = report.LCUHistory.RecordCount
 	}
 
@@ -304,7 +304,7 @@ func boolField(value bool) string {
 func newTFTLCUHTTPClient() *http.Client {
 	// LCU is restricted to 127.0.0.1; only its self-signed local certificate is exempted.
 	transport := &http.Transport{Proxy:nil, TLSClientConfig:&tls.Config{InsecureSkipVerify:true, MinVersion:tls.VersionTLS12}} // #nosec G402
-	return &http.Client{Transport:transport, Timeout:7*time.Second}
+	return &http.Client{Transport:transport, Timeout:5*time.Second}
 }
 
 func tftGetJSON(client *http.Client, target, username, password string, timeout time.Duration) (tftHTTPResult, error) {
