@@ -353,7 +353,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         </div>
       </div>
       <div class="augment-summary">
-        <div><span>当前 Set</span><strong>{{ augmentIndex?.set_names?.join(' / ') || (augmentIndex?.set_number ? 'Set ' + augmentIndex.set_number : '未获取') }}</strong></div>
+        <div><span>当前 Set</span><strong>{{ augmentIndex?.set_number ? 'Set ' + augmentIndex.set_number : '未获取' }}</strong></div>
         <div><span>索引条目</span><strong>{{ augmentIndex?.augment_count ?? 0 }}</strong></div>
         <div><span>缺失图标</span><strong>{{ augmentIndex?.missing_asset_count ?? 0 }}</strong></div>
         <div><span>最后更新</span><strong>{{ augmentUpdatedAt }}</strong></div>
