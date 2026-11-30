@@ -104,11 +104,16 @@ func (s *TFTService) GetAccountIdentity() (string, error) {
 	if err != nil { return "", err }
 	value, err := decodeTFTJSON(result.Body)
 	if err != nil { return "", err }
-	gameName := strings.TrimSpace(tftString(value, "gameName", "game_name"))
-	tagLine := strings.TrimSpace(tftString(value, "tagLine", "tag_line"))
+	gameName := strings.TrimSpace(tftString(value, "gameName"))
+	if gameName == "" { gameName = strings.TrimSpace(tftString(value, "game_name")) }
+	tagLine := strings.TrimSpace(tftString(value, "tagLine"))
+	if tagLine == "" { tagLine = strings.TrimSpace(tftString(value, "tag_line")) }
 	if gameName != "" && tagLine != "" { return gameName + "#" + tagLine, nil }
 	if gameName != "" { return gameName, nil }
-	return strings.TrimSpace(tftString(value, "displayName", "summonerName", "name")), nil
+	displayName := strings.TrimSpace(tftString(value, "displayName"))
+	if displayName == "" { displayName = strings.TrimSpace(tftString(value, "summonerName")) }
+	if displayName == "" { displayName = strings.TrimSpace(tftString(value, "name")) }
+	return displayName, nil
 }
 
 func (s *TFTService) currentPUUID() (string, error) {
