@@ -227,8 +227,8 @@ func main() {
 	}
 
 	// TFT has its own typed configuration and module lifecycle. It is registered
-	// independently from LOL Hex and remains manually started until later phases
-	// add the LCU/SGP data worker and overlay resources.
+	// independently from LOL Hex while sharing the application's LCU and OCR
+	// services through the shared service manager.
 	tftConfig, err := config.LoadTyped[config.TFTConfig](configManager, "tft.json", func(value config.TFTConfig) error {
 		return value.Validate()
 	})
