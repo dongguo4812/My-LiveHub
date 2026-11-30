@@ -18,16 +18,16 @@ AUGMENT_SOURCE = "https://raw.communitydragon.org/latest/cdragon/tft/zh_cn.json"
 VERSIONS_SOURCE = "https://ddragon.leagueoflegends.com/api/versions.json"
 RANK_LOCALE = "zh_CN"
 TIERS = {
-    "IRON": "铁",
-    "BRONZE": "铜",
-    "SILVER": "银",
-    "GOLD": "金",
-    "PLATINUM": "铂金",
-    "EMERALD": "翡翠",
-    "DIAMOND": "钻石",
-    "MASTER": "大师",
-    "GRANDMASTER": "宗师",
-    "CHALLENGER": "王者",
+    "IRON": "坚韧黑铁",
+    "BRONZE": "英勇黄铜",
+    "SILVER": "不屈白银",
+    "GOLD": "荣耀黄金",
+    "PLATINUM": "华贵铂金",
+    "EMERALD": "流光翡翠",
+    "DIAMOND": "璀璨钻石",
+    "MASTER": "超凡大师",
+    "GRANDMASTER": "傲世宗师",
+    "CHALLENGER": "最强王者",
 }
 
 
