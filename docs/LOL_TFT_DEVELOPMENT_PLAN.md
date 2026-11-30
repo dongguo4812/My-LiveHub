@@ -860,9 +860,10 @@ app/frontend/public/assets/tft/
 - [ ] Wails binding generation、前端构建、Go 全量测试和 Windows 构建正在由最新 CI 统一验收；上一轮 CI 已暴露 TFT 前端段位字段可选性和 history null 检查问题，已修复并加入归档兼容单元测试。
 - [ ] 尚待运行 `python scripts/tft-assets/update_assets.py` 并将实际 PNG 与 manifest 纳入仓库。
 - [x] 诊断服务现已分别检查 `RANKED_TFT` 与 `RANKED_TFT_DOUBLE_UP` 是否存在，并独立核验两种模式的 `tier/leaguePoints` 字段；缺失队列或字段不完整会报告 warning，不会把未验证的模式标记为成功。
-- [ ] 尚待国服真实账号验证当前排位响应中 `fields/tier/division/leaguePoints/wins/losses` 的准确性，以及单人/双人模式段位图片是否与游戏客户端一致。
-- [ ] 尚待真实 SGP/LCU 对局样本验证 augment IDs 是否存在；如不存在，海克斯历史回顾需独立的数据采集方案。
-- [ ] 当前队列精确白名单中的自然之力匹配名称来自已上传诊断样本；自然之力排位、双人作战名称仍需新版诊断元数据实测确认，未确认时应保持 unknown 并排除。
+- [x] 最新国服诊断确认 LCU 20 场全部与 SGP 第一页匹配，名次/开始时间差异均为 0；SGP 第二页额外读取 20 场，跨页重复 0 场。该报告仍为 partial，因为段位字段值不完整。
+- [ ] 最新国服诊断（2026-11-30 14:16:44）已返回 `RANKED_TFT` 与 `RANKED_TFT_DOUBLE_UP` 两条记录，但两者均为 `division=NA`，没有可用的 tier/leaguePoints 值；不得据此判定未定级或显示虚假段位。诊断解析现仅把非空 tier、有效数值 LP 记为可用字段，并同时报告两个队列各自的缺失情况。仍需在国服真实账号上确认段位接口何时返回有效值，以及段位徽章是否与客户端一致。
+- [ ] 最新国服报告中 LCU/SGP 历史字段均未出现 `participant.augments` / `augmentIds`；当前样本无法提供海克斯 ID，因此前端不会凭空映射图标或名称。需后续取得包含真实 augment IDs 的响应，或单独评估可靠的赛后采集来源。
+- [x] 最新国服报告确认自然之力匹配元数据的精确名称/描述为 `云顶之弈（自然之力 匹配 BETA测试）` / `自然之力 匹配(BETA)`；已将这一完整组合加入精确白名单，映射到「单人排位」中的匹配记录。名称或描述不完全一致时仍保持 unknown。
 
 
 ### 16.6 客户端连接状态与仓库清洁
