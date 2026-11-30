@@ -520,3 +520,21 @@ TFT Python 运行组件是否独立打包、是否与 Go 处于同一服务进�
 5. **标准排位统计口径：** 默认只纳入标准 TFT 排位队列；双人作战、狂暴模式是否额外支持，作为单独模式配置或后续需求，不与标准模式混算。
 
 阶段 0 的下一项实际工作是获取用户本机国服客户端的脱敏接口样本，确认字段结构、数据分页与名次提取；在此之前不开始依赖假设字段的正式数据适配实现。
+
+### 12.6 TFT 对局名次字段与 LCU 响应结构线索
+
+继续检查 `Gollum-code/TFT-sidekick` 的 `src-tauri/src/lcu.rs`，其解析器注释记录了该项目对国服 LCU TFT 对局响应的结构判断：
+
+- 顶层结构示例：`{ "active_puuid": "...", "games": [ { "json": {...}, "metadata": {...} } ] }`。
+- 对局 JSON 包含 `gameId/game_id`、`gameCreation`、`game_datetime`、`game_length`、`game_version`、`queueId/queue_id`、`tft_set_core_name` 和 `participants`。
+- 玩家记录位于 `participants[]`，通过 `puuid` 匹配当前用户；名次字段为该玩家对象中的 `placement`。
+- 对局时间字段兼容 `game_datetime`、`gameCreation`、`game_creation`；代码将其按毫秒时间戳转换。
+- 解析器会兼容 `games[]` 内嵌套 `json` 与直接对局对象两种形式。
+- 该项目在代码注释中明确写明：国服 LCU 对局响应不提供海克斯强化数据，因此不能依赖这份历史记录来做海克斯识别。
+
+这为 TFT 战绩数据模型提供了更具体的候选字段映射：按 PUUID 定位参与者，读取 `placement` 作为名次，读取时间戳排序；但这仍是第三方项目的代码记录，必须拿用户当前客户端响应验证字段是否一致。解析器需要容忍缺字段、字符串/数字时间戳、用户 PUUID 未出现在 participants、重复 game ID 和无效 placement（不在 1～8）等情况。
+
+参考代码：
+- https://github.com/Gollum-code/TFT-sidekick/blob/a2474912fd058556cc53ea0c84a98fe83d98109a/src-tauri/src/lcu.rs
+
+**当前可形成的最小战绩字段草案：** `match_id`、`puuid`、`placement`、`game_start_ms`、`game_end_ms`（如真实响应有提供）、`queue_id`、`game_version`、`tft_set_core_name`。Avg. Place 只对 placement 为 1～8 的有效对局求算术平均；批次自动切分优先使用真实 start/end 时间字段，若响应只有单一时间戳，则必须明确降级规则，不能伪造对局结束时间。
