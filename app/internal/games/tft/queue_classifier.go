@@ -18,18 +18,20 @@ const (
 	TFTQueueModeDoubleUp = "double_up"
 )
 
-// classifyTFTQueueMetadata uses an exact allowlist of observed queue labels.
-// Queue IDs, generic TFT gameMode values, and fuzzy text matches are not
-// sufficient evidence to include a match in ranked statistics.
+// classifyTFTQueueMetadata identifies the historical game mode. QueueAvailability
+// describes whether a queue can be entered now; it must not exclude completed
+// games from a queue that has since been disabled or rotated out.
 func classifyTFTQueueMetadata(metadata TFTQueueMetadata) string {
-	if metadata.Status != "available" || !strings.EqualFold(strings.TrimSpace(metadata.QueueAvailability), "available") ||
-		strings.ToUpper(strings.TrimSpace(metadata.GameMode)) != "TFT" {
+	if metadata.Status != "available" || strings.ToUpper(strings.TrimSpace(metadata.GameMode)) != "TFT" {
 		return TFTQueueModeUnknown
 	}
 
 	queueType := strings.ToUpper(strings.TrimSpace(metadata.QueueType))
-	if queueType == "NORMAL_TFT" || queueType == "RANKED_TFT" {
+	switch queueType {
+	case "NORMAL_TFT", "RANKED_TFT":
 		return TFTQueueModeSolo
+	case "RANKED_TFT_DOUBLE_UP":
+		return TFTQueueModeDoubleUp
 	}
 	name := strings.TrimSpace(metadata.Name)
 	description := strings.TrimSpace(metadata.Description)
