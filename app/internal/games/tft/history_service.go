@@ -67,7 +67,7 @@ func (s *TFTHistoryService) Snapshot(puuid,mode string) (TFTHistorySnapshot,erro
  if s==nil || s.dataRoot=="" { return TFTHistorySnapshot{},errors.New("TFT 历史存储不可用") }; if strings.TrimSpace(puuid)=="" { return TFTHistorySnapshot{},errors.New("PUUID 不可用") }
  if !validTFTMode(mode) { return TFTHistorySnapshot{},errors.New("无效的 TFT 排位模式") }
  raw,err:=os.ReadFile(s.storagePath(puuid,mode))
- if errors.Is(err,os.ErrNotExist) { return TFTHistorySnapshot{Mode:mode,Matches:[]TFTMatchRecord{}},nil }
+ if errors.Is(err,os.ErrNotExist) { return TFTHistorySnapshot{Mode:mode,RankStatus:TFTRankStatusUnknown,Matches:[]TFTMatchRecord{}},nil }
  if err!=nil { return TFTHistorySnapshot{},err }
  var v tftStoredHistory
  if err=json.Unmarshal(raw,&v);err!=nil{return TFTHistorySnapshot{},fmt.Errorf("读取 TFT 历史失败: %w",err)}
@@ -97,10 +97,11 @@ func (s *TFTHistoryService) Refresh(ctx context.Context,mode string)(TFTHistoryS
  }
  matches,source,sgpErr:=s.fetchSGP(ctx,puuid)
  warning:=""
+ if rankStatus==TFTRankStatusUnavailable { warning="段位接口获取失败；历史战绩仍可独立刷新" } else if rankStatus==TFTRankStatusUnknown { warning="段位字段缺失或队列未返回；不能据此判定为未定级" }
  if sgpErr!=nil {
   matches,err=s.fetchLCU(ctx,puuid)
   if err!=nil { if previous,re:=s.Snapshot(puuid,mode);re==nil&&len(previous.Matches)>0{previous.Warning="SGP 和 LCU 均刷新失败，保留上次成功数据";return previous,fmt.Errorf("%s: %w",previous.Warning,err)};return TFTHistorySnapshot{},fmt.Errorf("SGP 失败且 LCU 兜底失败: %w",err) }
-  source="lcu";warning="SGP 不可用，当前使用 LCU 兜底数据；LCU 历史可能受默认返回窗口限制"
+  source="lcu";if warning!="" { warning+="；" };warning+="SGP 不可用，当前使用 LCU 兜底数据；LCU 历史可能受默认返回窗口限制"
  }
  matches,err=s.filterQueue(ctx,matches,mode);if err!=nil{return TFTHistorySnapshot{},err}
  now:=time.Now();stored:=tftStoredHistory{Version:1,Mode:mode,RankStatus:rankStatus,Source:source,UpdatedAt:now,Ranked:ranked,Matches:matches}
