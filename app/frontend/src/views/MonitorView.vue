@@ -72,6 +72,10 @@ const formatDuration = (seconds?: number) => {
 }
 const moduleLabel = (id: string) => ({ 'platform-connections': '直播平台连接', voice: '语音播报', music: '音乐播放', video: '视频点播', live2d: 'Live2D', 'lol-hex-display': 'LOL Hex', tft: '云顶之弈' } as Record<string, string>)[id] ?? id
 const statusType = (status: string) => status === 'running' || status === 'connected' ? 'success' : status === 'failed' ? 'danger' : status === 'starting' || status === 'connecting' ? 'warning' : 'info'
+const consumerLabels = (consumers: unknown[] | undefined) => (consumers ?? []).map((consumer) => {
+  const name = String(consumer)
+  return name === 'hex' ? 'LOL Hex' : name === 'tft' ? '云顶之弈' : name
+}).join('、') || '无'
 
 async function refreshAll() {
   if (refreshing.value) return
@@ -182,7 +186,7 @@ onUnmounted(() => {
         </el-table-column>
         <el-table-column prop="consumer_count" label="使用模块数" width="105" />
         <el-table-column label="当前使用模块" min-width="150">
-          <template #default="{ row }">{{ row.consumers?.length ? row.consumers.map((name: string) => name === 'hex' ? 'LOL Hex' : name === 'tft' ? '云顶之弈' : name).join('、') : '无' }}</template>
+          <template #default="{ row }">{{ consumerLabels(row.consumers) }}</template>
         </el-table-column>
         <el-table-column prop="start_count" label="累计启动" width="95" />
         <el-table-column prop="stop_count" label="累计停止" width="95" />
