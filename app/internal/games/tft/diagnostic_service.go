@@ -495,17 +495,22 @@ func validateTFTRankedQueueDiagnostics(queues []TFTDiagnosticQueue) (string, str
 	for _, queue := range queues {
 		byType[queue.QueueType] = queue
 	}
+	issues := make([]string, 0, 2)
 	for _, queueType := range []string{"RANKED_TFT", "RANKED_TFT_DOUBLE_UP"} {
 		queue, ok := byType[queueType]
 		if !ok {
-			return "warning", "排位接口未返回 " + queueType + "；不能确认该模式的段位数据"
+			issues = append(issues, "排位接口未返回 "+queueType+"；不能确认该模式的段位数据")
+			continue
 		}
 		if queue.Tier == "" || !containsString(queue.Fields, "tier") ||
 			!containsString(queue.Fields, "leaguePoints") {
-			return "warning", queueType + " 的 tier 或 leaguePoints 字段不完整；不能宣称该模式段位已验证"
+			issues = append(issues, queueType+" 的 tier 或 leaguePoints 字段不完整；不能宣称该模式段位已验证")
 		}
 	}
-	return "success", "标准单人排位与双人作战排位均已返回 tier/leaguePoints 字段"
+	if len(issues) > 0 {
+		return "warning", strings.Join(issues, "；")
+	}
+	return "success", "标准单人排位与双人作战排位均已返回有效 tier/leaguePoints 字段"
 }
 
 func parseTFTRankedQueues(value any) []TFTDiagnosticQueue {
