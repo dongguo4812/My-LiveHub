@@ -5,7 +5,7 @@ type TFTMatch = { match_id: string; placement: number; game_start_ms: number }
 type TFTRank = { tier?: string; division?: string; league_points?: number; fields?: string[] }
 type TFTBatch = { average_placement: number; current_batch_count: number; recent_matches: TFTMatch[] }
 type TFTHistory = { mode: string; rank_status: string; ranked: TFTRank; batch: TFTBatch }
-type TFTOverlayPayload = { mode: string; max_games: number; history: TFTHistory }
+type TFTOverlayPayload = { mode: string; max_games: number; account_id: string; history: TFTHistory }
 
 const payload = ref<TFTOverlayPayload | null>(null)
 const requestFailed = ref(false)
@@ -65,20 +65,23 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 <template>
   <main class="tft-overlay-root">
     <section v-if="payload" class="tft-bar">
-      <div class="rank-panel">
+      <div class="top-panel">
+        <div class="rank-panel">
         <img v-if="rankIcon && !iconFailed" class="rank-emblem" :src="rankIcon" :alt="rankTitle" @error="iconFailed = true" />
         <div v-else class="rank-emblem rank-emblem-placeholder">?</div>
         <div class="rank-copy">
-          <div class="eyebrow">{{ modeName }}</div>
+          <div v-if="payload.account_id" class="account-id">{{ payload.account_id }}</div>
           <strong>{{ rankTitle }}</strong>
           <span v-if="history?.rank_status === 'ranked' && rank?.fields?.includes('leaguePoints')" class="rank-lp">{{ rank.league_points ?? 0 }} 胜点</span>
           <span v-else class="rank-caption">{{ rankCaption }}</span>
         </div>
       </div>
 
-      <div class="average-panel">
-        <strong>{{ averagePlace }}</strong>
-        <span class="metric-label">Avg. Place</span>
+        <div class="average-panel">
+          <strong>{{ averagePlace }}</strong>
+          <span class="metric-label">Avg. Place</span>
+        </div>
+        <div class="mode-badge">{{ modeName }}</div>
       </div>
 
       <div class="matches-panel">
@@ -114,8 +117,8 @@ html, body, #app {
 .tft-bar {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) 150px;
-  grid-template-areas: "rank average" "matches matches";
+  grid-template-columns: minmax(260px, 1fr);
+  grid-template-areas: "top" "matches";
   align-items: center;
   column-gap: 24px;
   row-gap: 12px;
@@ -123,25 +126,24 @@ html, body, #app {
   max-width: calc(100vw - 16px);
   min-height: 126px;
   padding: 14px 20px;
-  border: 1px solid rgba(226, 232, 240, .24);
-  border-radius: 14px;
-  background: linear-gradient(110deg, rgba(10, 17, 31, .96), rgba(24, 31, 48, .92));
-  box-shadow: 0 8px 28px rgba(0, 0, 0, .34);
-  backdrop-filter: blur(12px);
+  background: transparent;
+
 }
-.rank-panel { grid-area: rank; display: flex; align-items: center; gap: 14px; min-width: 0; }
+ .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(260px, 1fr) 150px; align-items: center; gap: 24px; min-height: 126px; padding: 14px 20px; border: 1px solid rgba(226,232,240,.24); border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
+.rank-panel { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .rank-emblem { width: 88px; height: 88px; object-fit: contain; flex: none; }
 .rank-emblem-placeholder { display: grid; place-items: center; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; color: rgba(255,255,255,.5); font-size: 30px; }
 .rank-copy { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.eyebrow { color: #94a3b8; font-size: 12px; letter-spacing: .08em; }
+.account-id { color: #cbd5e1; font-size: 13px; font-weight: 600; letter-spacing: .02em; }
 .rank-copy strong { color: #fff; font-size: 22px; line-height: 1.2; white-space: nowrap; }
 .rank-lp { color: #facc15; font-size: 15px; font-weight: 700; }
 .rank-caption { color: #94a3b8; font-size: 12px; }
-.average-panel { grid-area: average; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; min-width: 120px; padding: 0; }
+ .average-panel { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; min-width: 120px; padding: 0; }
 .metric-label { color: #94a3b8; font-size: 13px; white-space: nowrap; }
 .average-panel strong { color: #f8fafc; font-size: 38px; line-height: 1.05; font-variant-numeric: tabular-nums; }
 
-.matches-panel { grid-area: matches; display: flex; flex-direction: column; gap: 9px; min-width: 0; padding-top: 12px; border-top: 1px solid rgba(148,163,184,.22); }
+ .mode-badge { position: absolute; top: 10px; right: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(148,163,184,.2); color: #e2e8f0; font-size: 12px; font-weight: 700; }
+.matches-panel { grid-area: matches; display: flex; flex-direction: column; min-width: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
 
 .placement-list { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; max-width: min(90vw, 1100px); }
 .placement { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -154,8 +156,10 @@ html, body, #app {
 .empty-matches { color: #64748b; font-size: 12px; }
 .overlay-state { padding: 14px 18px; border: 1px solid rgba(148,163,184,.2); border-radius: 10px; background: rgba(15,23,42,.86); color: #94a3b8; font-size: 13px; }
 @media (max-width: 820px) {
-  .tft-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; width: 100%; }
+  .tft-bar { width: 100%; gap: 12px; }
+  .top-panel { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 14px; }
   .average-panel { align-items: flex-end; }
+  .mode-badge { top: 6px; right: 8px; }
   .placement-list { flex-wrap: wrap; }
 }
 </style>
