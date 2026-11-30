@@ -32,6 +32,10 @@ type LOLHexStatus struct {
 	Error   string `json:"error,omitempty"`
 }
 
+type BridgeConfigProvider interface {
+	BridgeConfig() (string, string, error)
+}
+
 type LOLHexService struct {
 	runtimeDir string
 	configPath   string
@@ -45,11 +49,19 @@ type LOLHexService struct {
 	launch   *exec.Cmd
 	lastErr  string
 	token    string
-	lcuBridgeProvider func() (string, string, error)
-	ocrBridgeProvider func() (string, string, error)
+	lcuBridgeProvider BridgeConfigProvider
+	ocrBridgeProvider BridgeConfigProvider
 }
 
 func NewLOLHexService(runtimeDir, configPath string) (*LOLHexService, error) {
+	return newLOLHexService(runtimeDir, configPath, nil, nil)
+}
+
+func NewLOLHexServiceWithSharedServices(runtimeDir, configPath string, lcuProvider, ocrProvider BridgeConfigProvider) (*LOLHexService, error) {
+	return newLOLHexService(runtimeDir, configPath, lcuProvider, ocrProvider)
+}
+
+func newLOLHexService(runtimeDir, configPath string, lcuProvider, ocrProvider BridgeConfigProvider) (*LOLHexService, error) {
 	if runtimeDir == "" || configPath == "" {
 		return nil, errors.New("LOL Hex 内置运行目录和配置文件路径不能为空")
 	}
@@ -84,15 +96,11 @@ func NewLOLHexService(runtimeDir, configPath string) (*LOLHexService, error) {
 		host: cfg.Host,
 		port: cfg.Port,
 		client: &http.Client{Timeout: 2 * time.Second},
+		lcuBridgeProvider: lcuProvider,
+		ocrBridgeProvider: ocrProvider,
 	}, nil
 }
 
-func (s *LOLHexService) SetSharedBridgeProviders(lcuProvider, ocrProvider func() (string, string, error)) {
-	if s == nil { return }
-	s.mu.Lock()
-	s.lcuBridgeProvider, s.ocrBridgeProvider = lcuProvider, ocrProvider
-	s.mu.Unlock()
-}
 
 func (s *LOLHexService) baseURL() string {
 	host := s.host
@@ -221,12 +229,12 @@ func (s *LOLHexService) Start() (LOLHexStatus, error) {
 	environment := append(os.Environ(), "PYTHONUNBUFFERED=1", "LOL_HEX_MANAGED_BY_MY_LIVEHUB=1", "LOL_HEX_MANAGER_TOKEN="+s.token)
 	lcuProvider, ocrProvider := s.lcuBridgeProvider, s.ocrBridgeProvider
 	if lcuProvider != nil {
-		bridgeURL, bridgeToken, bridgeErr := lcuProvider()
+		bridgeURL, bridgeToken, bridgeErr := lcuProvider.BridgeConfig()
 		if bridgeErr != nil { s.owned, s.token = false, ""; return LOLHexStatus{}, fmt.Errorf("获取共享 LCU IPC 配置失败：%w", bridgeErr) }
 		environment = append(environment, "MY_LIVEHUB_LCU_URL="+bridgeURL, "MY_LIVEHUB_LCU_TOKEN="+bridgeToken)
 	}
 	if ocrProvider != nil {
-		bridgeURL, bridgeToken, bridgeErr := ocrProvider()
+		bridgeURL, bridgeToken, bridgeErr := ocrProvider.BridgeConfig()
 		if bridgeErr != nil { s.owned, s.token = false, ""; return LOLHexStatus{}, fmt.Errorf("获取共享 OCR IPC 配置失败：%w", bridgeErr) }
 		environment = append(environment, "MY_LIVEHUB_OCR_URL="+bridgeURL, "MY_LIVEHUB_OCR_TOKEN="+bridgeToken)
 	}
