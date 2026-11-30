@@ -256,7 +256,11 @@ func (s *TFTDiagnosticService) RunTFTDiagnostic() (*TFTDiagnosticReport, error) 
 		report.SGPHistory.PaginationChecked = true
 		report.SGPHistory.PaginationMessage = "第一页返回不足 20 场，未继续请求"
 	}
-	paginationStatus, paginationMessage := "success", "已读取 SUMMARY 并检查分页情况"\n\tif report.SGPHistory.RecordCount == tftDiagnosticMatchLimit && report.SGPHistory.PaginationMessage != "已成功读取第二页" { paginationStatus, paginationMessage = "warning", "第一页成功，但第二页验证未完成："+report.SGPHistory.PaginationMessage }\n\taddTFTStage(report, "sgp_history", "SGP TFT 对局历史", paginationStatus, paginationMessage, sgpResult.Status, report.SGPHistory.Fields)
+	paginationStatus, paginationMessage := "success", "已读取 SUMMARY 并检查分页情况"
+	if report.SGPHistory.RecordCount == tftDiagnosticMatchLimit && report.SGPHistory.PaginationMessage != "已成功读取第二页" {
+		paginationStatus, paginationMessage = "warning", "第一页成功，但第二页验证未完成："+report.SGPHistory.PaginationMessage
+	}
+	addTFTStage(report, "sgp_history", "SGP TFT 对局历史", paginationStatus, paginationMessage, sgpResult.Status, report.SGPHistory.Fields)
 	report.Stages[len(report.Stages)-1].RecordCount = report.SGPHistory.RecordCount
 	return finalizeTFTReport(report), nil
 }
@@ -313,7 +317,21 @@ func tftGetJSON(client *http.Client, target, username, password string, timeout 
 	return tftHTTPResult{Status:response.StatusCode, Body:body}, nil
 }
 
-type tftHTTPStatusError struct { status int }\n\nfunc (e tftHTTPStatusError) Error() string { return fmt.Sprintf("HTTP_STATUS_%d", e.status) }\n\nfunc tftHTTPStatus(err error) int {\n\tvar statusErr tftHTTPStatusError\n\tif errors.As(err, &statusErr) { return statusErr.status }\n\treturn 0\n}\n\nfunc safeTFTRequestError(err error) string {
+type tftHTTPStatusError struct { status int }
+
+func (e tftHTTPStatusError) Error() string {
+	return fmt.Sprintf("HTTP_STATUS_%d", e.status)
+}
+
+func tftHTTPStatus(err error) int {
+	var statusErr tftHTTPStatusError
+	if errors.As(err, &statusErr) {
+		return statusErr.status
+	}
+	return 0
+}
+
+func safeTFTRequestError(err error) string {
 	if err == nil { return "" }
 	message := err.Error()
 	if strings.HasPrefix(message, "HTTP_STATUS_") { return "接口返回 HTTP " + strings.TrimPrefix(message, "HTTP_STATUS_") }
