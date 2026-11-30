@@ -1,0 +1,684 @@
+{
+  "generated_at": "2026-11-30T16:19:22+08:00",
+  "overall": "partial",
+  "account_alias": "local-cc683cd9",
+  "stages": [
+    {
+      "key": "lcu_credentials",
+      "title": "LCU 凭据发现",
+      "status": "success",
+      "message": "已复用应用级 LCU 会话（凭据未返回或保存）",
+      "fields": [
+        "credential_source:client_log"
+      ]
+    },
+    {
+      "key": "client_region",
+      "title": "客户端区域与语言",
+      "status": "success",
+      "message": "已读取 Riot Client 区域与语言标识；该信息独立于排位 division 字段",
+      "http_status": 200,
+      "fields": [
+        "region:TENCENT",
+        "locale:zh_CN"
+      ]
+    },
+    {
+      "key": "current_summoner",
+      "title": "当前账号",
+      "status": "success",
+      "message": "已获取当前账号标识，原始标识仅用于本次内存匹配",
+      "http_status": 200,
+      "fields": [
+        "accountId",
+        "displayName",
+        "gameName",
+        "internalName",
+        "nameChangeFlag",
+        "percentCompleteForNextLevel",
+        "privacy",
+        "profileIconId",
+        "puuid",
+        "rerollPoints",
+        "summonerId",
+        "summonerLevel",
+        "tagLine",
+        "unnamed",
+        "xpSinceLastLevel",
+        "xpUntilNextLevel"
+      ]
+    },
+    {
+      "key": "ranked",
+      "title": "TFT 排位数据",
+      "status": "warning",
+      "message": "RANKED_TFT_DOUBLE_UP 的 tier 或 leaguePoints 字段不完整；不能宣称该模式段位已验证",
+      "http_status": 200,
+      "record_count": 2,
+      "fields": [
+        "currentSeasonSplitPoints",
+        "earnedRegaliaRewardIds",
+        "highestCurrentSeasonReachedTierSR",
+        "highestPreviousSeasonEndDivision",
+        "highestPreviousSeasonEndTier",
+        "highestRankedEntry",
+        "highestRankedEntrySR",
+        "previousSeasonSplitPoints",
+        "queueMap",
+        "queues",
+        "rankedRegaliaLevel",
+        "seasons",
+        "splitsProgress"
+      ]
+    },
+    {
+      "key": "lcu_history",
+      "title": "LCU TFT 对局历史",
+      "status": "failed",
+      "message": "接口返回 HTTP 503",
+      "http_status": 503
+    },
+    {
+      "key": "queue_metadata",
+      "title": "国服目标队列元数据核验",
+      "status": "warning",
+      "message": "国服 LCU 完整队列目录尚未完整确认；已成功读取 LCU 完整队列目录；缺少或不可用：自然之力排位、双人作战；未确认的队列不得纳入战绩统计",
+      "http_status": 200,
+      "record_count": 1
+    },
+    {
+      "key": "sgp_session_token",
+      "title": "SGP 会话令牌",
+      "status": "success",
+      "message": "已从 LCU 获取短期 League Session Token（仅保留在内存中，不会导出）",
+      "http_status": 200,
+      "fields": [
+        "token:present"
+      ]
+    },
+    {
+      "key": "client_settings",
+      "title": "SGP 路由配置",
+      "status": "success",
+      "message": "已从 LCU 客户端配置动态解析 League Edge SGP 路由域名",
+      "http_status": 200,
+      "fields": [
+        "source:league_edge_endpoint"
+      ]
+    },
+    {
+      "key": "sgp_history",
+      "title": "SGP TFT 对局历史",
+      "status": "success",
+      "message": "已读取 SUMMARY 并完成分页检查：已成功读取第二页；两页共 40 条，跨页重复 0 条",
+      "http_status": 200,
+      "record_count": 40,
+      "fields": [
+        "endOfGameResult",
+        "gameCreation",
+        "gameId",
+        "game_datetime",
+        "game_id",
+        "game_length",
+        "game_version",
+        "mapId",
+        "matchId",
+        "participant.companion",
+        "participant.gold_left",
+        "participant.last_round",
+        "participant.level",
+        "participant.missions",
+        "participant.placement",
+        "participant.players_eliminated",
+        "participant.puuid",
+        "participant.pve_score",
+        "participant.pve_wonrun",
+        "participant.riotIdGameName",
+        "participant.riotIdTagline",
+        "participant.skill_tree",
+        "participant.time_eliminated",
+        "participant.total_damage_to_players",
+        "participant.traits",
+        "participant.units",
+        "participant.win",
+        "participants",
+        "product_id",
+        "queueId",
+        "queue_id",
+        "tft_game_type",
+        "tft_set_core_name",
+        "tft_set_number"
+      ]
+    }
+  ],
+  "ranked_queues": [
+    {
+      "queue_type": "RANKED_TFT",
+      "tier": "IRON",
+      "division": "II",
+      "division_raw_type": "string",
+      "division_raw_value": "II",
+      "losses": 1,
+      "sources": [
+        "queueMap",
+        "queues"
+      ],
+      "fields": [
+        "tier",
+        "division",
+        "leaguePoints",
+        "wins",
+        "losses"
+      ]
+    },
+    {
+      "queue_type": "RANKED_TFT_DOUBLE_UP",
+      "division_raw_type": "string",
+      "division_raw_value": "NA",
+      "sources": [
+        "queueMap",
+        "queues"
+      ],
+      "fields": [
+        "leaguePoints",
+        "wins",
+        "losses"
+      ]
+    }
+  ],
+  "client_region": {
+    "region": "TENCENT",
+    "locale": "zh_CN"
+  },
+  "queue_catalog": {
+    "status": "available",
+    "http_status": 200,
+    "message": "已成功读取 LCU 完整队列目录"
+  },
+  "queue_metadata": [
+    {
+      "queue_id": "1090",
+      "mode": "solo",
+      "status": "available",
+      "http_status": 200,
+      "name": "云顶之弈（自然之力 匹配 BETA测试）",
+      "description": "自然之力 匹配(BETA)",
+      "game_mode": "TFT",
+      "queue_availability": "Available",
+      "fields": [
+        "name",
+        "description",
+        "gameMode",
+        "queueAvailability"
+      ]
+    }
+  ],
+  "lcu_history": {
+    "available": false,
+    "record_count": 0,
+    "valid_placements": 0,
+    "unknown_placements": 0,
+    "pagination_checked": false,
+    "pagination_succeeded": false
+  },
+  "sgp_history": {
+    "available": true,
+    "http_status": 200,
+    "record_count": 20,
+    "valid_placements": 20,
+    "unknown_placements": 0,
+    "matches": [
+      {
+        "match_ref": "match-ef0534f7bf",
+        "placement": 8,
+        "game_start_ms": 1796023391931,
+        "duration_ms": 2061000,
+        "queue_id": "1100",
+        "game_type": "standard",
+        "game_version": "TFT Unreal Version ?.?.?.?",
+        "set_name": "TFTSet18"
+      },
+      {
+        "match_ref": "match-6ee8fb7cfe",
+        "placement": 2,
+        "game_start_ms": 1796000627125,
+        "duration_ms": 2309000,
+        "queue_id": "1090",
+        "game_type": "standard",
+        "game_version": "TFT Unreal Version ?.?.?.?",
+        "set_name": "TFTSet18"
+      },
+      {
+        "match_ref": "match-220fa61025",
+        "placement": 8,
+        "game_start_ms": 1781149888304,
+        "duration_ms": 2078000,
+        "queue_id": "6100",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.12.785.9634 (Jun 09 2026/18:58:09) [PUBLIC] <Releases/16.12>",
+        "set_name": "TFTSet15"
+      },
+      {
+        "match_ref": "match-7ae9270b14",
+        "placement": 7,
+        "game_start_ms": 1781148636892,
+        "duration_ms": 2138000,
+        "queue_id": "6100",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.12.785.9634 (Jun 09 2026/18:58:09) [PUBLIC] <Releases/16.12>",
+        "set_name": "TFTSet15"
+      },
+      {
+        "match_ref": "match-680b36004b",
+        "placement": 6,
+        "game_start_ms": 1781147099607,
+        "duration_ms": 1904000,
+        "queue_id": "6100",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.12.785.9634 (Jun 09 2026/18:58:09) [PUBLIC] <Releases/16.12>",
+        "set_name": "TFTSet15"
+      },
+      {
+        "match_ref": "match-eee9d8b20b",
+        "placement": 7,
+        "game_start_ms": 1781145862060,
+        "duration_ms": 2067000,
+        "queue_id": "6100",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.12.785.9634 (Jun 09 2026/18:58:09) [PUBLIC] <Releases/16.12>",
+        "set_name": "TFTSet15"
+      },
+      {
+        "match_ref": "match-b533250881",
+        "placement": 5,
+        "game_start_ms": 1780129055943,
+        "duration_ms": 1803000,
+        "queue_id": "6100",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.11.781.6301 (May 28 2026/15:58:12) [PUBLIC] <Releases/16.11>",
+        "set_name": "TFTSet15"
+      },
+      {
+        "match_ref": "match-21ca241ea3",
+        "placement": 7,
+        "game_start_ms": 1780124174669,
+        "duration_ms": 2234000,
+        "queue_id": "6100",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.11.781.6301 (May 28 2026/15:58:12) [PUBLIC] <Releases/16.11>",
+        "set_name": "TFTSet15"
+      },
+      {
+        "match_ref": "match-a183fd4c53",
+        "placement": 8,
+        "game_start_ms": 1780120798383,
+        "duration_ms": 2085000,
+        "queue_id": "6100",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.11.781.6301 (May 28 2026/15:58:12) [PUBLIC] <Releases/16.11>",
+        "set_name": "TFTSet15"
+      },
+      {
+        "match_ref": "match-2360e6396f",
+        "placement": 8,
+        "game_start_ms": 1780118357307,
+        "duration_ms": 2114000,
+        "queue_id": "6100",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.11.781.6301 (May 28 2026/15:58:12) [PUBLIC] <Releases/16.11>",
+        "set_name": "TFTSet15"
+      },
+      {
+        "match_ref": "match-7b93f5f551",
+        "placement": 8,
+        "game_start_ms": 1780116123384,
+        "duration_ms": 2176000,
+        "queue_id": "6100",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.11.781.6301 (May 28 2026/15:58:12) [PUBLIC] <Releases/16.11>",
+        "set_name": "TFTSet15"
+      },
+      {
+        "match_ref": "match-9a10b3fa48",
+        "placement": 1,
+        "game_start_ms": 1776990002019,
+        "duration_ms": 1911000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-9b889e320d",
+        "placement": 1,
+        "game_start_ms": 1776988033158,
+        "duration_ms": 2084000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-6ccb61debf",
+        "placement": 1,
+        "game_start_ms": 1776932872311,
+        "duration_ms": 1886000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-d29794f9f3",
+        "placement": 1,
+        "game_start_ms": 1776930942845,
+        "duration_ms": 1816000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-b9bba86c32",
+        "placement": 1,
+        "game_start_ms": 1776320670767,
+        "duration_ms": 2030000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-584b3ebe9f",
+        "placement": 1,
+        "game_start_ms": 1776318618649,
+        "duration_ms": 1964000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-93117d33a3",
+        "placement": 1,
+        "game_start_ms": 1776316598833,
+        "duration_ms": 1877000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-6b0616b7f0",
+        "placement": 1,
+        "game_start_ms": 1776314699765,
+        "duration_ms": 2346000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-40f01b1870",
+        "placement": 1,
+        "game_start_ms": 1776312175265,
+        "duration_ms": 2217000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      }
+    ],
+    "fields": [
+      "endOfGameResult",
+      "gameCreation",
+      "gameId",
+      "game_datetime",
+      "game_id",
+      "game_length",
+      "game_version",
+      "mapId",
+      "matchId",
+      "participant.companion",
+      "participant.gold_left",
+      "participant.last_round",
+      "participant.level",
+      "participant.missions",
+      "participant.placement",
+      "participant.players_eliminated",
+      "participant.puuid",
+      "participant.pve_score",
+      "participant.pve_wonrun",
+      "participant.riotIdGameName",
+      "participant.riotIdTagline",
+      "participant.skill_tree",
+      "participant.time_eliminated",
+      "participant.total_damage_to_players",
+      "participant.traits",
+      "participant.units",
+      "participant.win",
+      "participants",
+      "product_id",
+      "queueId",
+      "queue_id",
+      "tft_game_type",
+      "tft_set_core_name",
+      "tft_set_number"
+    ],
+    "next_page_count": 20,
+    "next_page_matches": [
+      {
+        "match_ref": "match-de8eb70686",
+        "placement": 1,
+        "game_start_ms": 1776309919140,
+        "duration_ms": 1732000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-a4822f771d",
+        "placement": 1,
+        "game_start_ms": 1776307931235,
+        "duration_ms": 2060000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-a69d52632c",
+        "placement": 1,
+        "game_start_ms": 1776305659048,
+        "duration_ms": 2147000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-06e0819127",
+        "placement": 1,
+        "game_start_ms": 1776303381120,
+        "duration_ms": 1380000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-28a1dbda85",
+        "placement": 1,
+        "game_start_ms": 1776301881816,
+        "duration_ms": 1919000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-c992c445c9",
+        "placement": 1,
+        "game_start_ms": 1776299880504,
+        "duration_ms": 2102000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-b4b9994688",
+        "placement": 1,
+        "game_start_ms": 1776297106548,
+        "duration_ms": 2001000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.8.764.0835 (Apr 10 2026/02:51:56) [PUBLIC] <Releases/16.8>",
+        "set_name": "TFTSet17"
+      },
+      {
+        "match_ref": "match-ef5d6bbbd7",
+        "placement": 1,
+        "game_start_ms": 1775085882549,
+        "duration_ms": 1721000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.7.758.4427 (Mar 26 2026/16:53:54) [PUBLIC] <Releases/16.7>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-36ed8443b0",
+        "placement": 4,
+        "game_start_ms": 1775038274601,
+        "duration_ms": 2222000,
+        "queue_id": "1210",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.7.758.4427 (Mar 26 2026/16:53:54) [PUBLIC] <Releases/16.7>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-b8a242c076",
+        "placement": 7,
+        "game_start_ms": 1774497508133,
+        "duration_ms": 2219000,
+        "queue_id": "6110",
+        "game_type": "standard",
+        "game_version": "Linux Version 16.6.756.0931 (Mar 20 2026/10:20:54) [PUBLIC] <Releases/16.6>",
+        "set_name": "TFTSet4_Act2"
+      },
+      {
+        "match_ref": "match-968206b4dc",
+        "placement": 1,
+        "game_start_ms": 1774484965957,
+        "duration_ms": 156000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.6.756.0931 (Mar 20 2026/10:20:54) [PUBLIC] <Releases/16.6>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-39110a2e12",
+        "placement": 1,
+        "game_start_ms": 1774484735202,
+        "duration_ms": 2249000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.6.756.0931 (Mar 20 2026/10:20:54) [PUBLIC] <Releases/16.6>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-cf9c92b4e6",
+        "placement": 1,
+        "game_start_ms": 1773892623915,
+        "duration_ms": 1882000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.6.753.8272 (Mar 13 2026/16:01:12) [PUBLIC] <Releases/16.6>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-160e94a5d0",
+        "placement": 1,
+        "game_start_ms": 1773890588887,
+        "duration_ms": 1275000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.6.753.8272 (Mar 13 2026/16:01:12) [PUBLIC] <Releases/16.6>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-97c741cdf8",
+        "placement": 1,
+        "game_start_ms": 1773889276945,
+        "duration_ms": 1637000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.6.753.8272 (Mar 13 2026/16:01:12) [PUBLIC] <Releases/16.6>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-2e99eb67c8",
+        "placement": 1,
+        "game_start_ms": 1773887604805,
+        "duration_ms": 1729000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.6.753.8272 (Mar 13 2026/16:01:12) [PUBLIC] <Releases/16.6>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-79c815ca3f",
+        "placement": 1,
+        "game_start_ms": 1773885839748,
+        "duration_ms": 1810000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.6.753.8272 (Mar 13 2026/16:01:12) [PUBLIC] <Releases/16.6>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-dc3105816f",
+        "placement": 1,
+        "game_start_ms": 1773281152813,
+        "duration_ms": 1763000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.5.752.3998 (Mar 09 2026/16:12:25) [PUBLIC] <Releases/16.5>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-593d6979e5",
+        "placement": 1,
+        "game_start_ms": 1773279347224,
+        "duration_ms": 1790000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.5.752.3998 (Mar 09 2026/16:12:25) [PUBLIC] <Releases/16.5>",
+        "set_name": "TFTSet16"
+      },
+      {
+        "match_ref": "match-97df892ec7",
+        "placement": 1,
+        "game_start_ms": 1773277496361,
+        "duration_ms": 2344000,
+        "queue_id": "1220",
+        "game_type": "pve",
+        "game_version": "Linux Version 16.5.752.3998 (Mar 09 2026/16:12:25) [PUBLIC] <Releases/16.5>",
+        "set_name": "TFTSet16"
+      }
+    ],
+    "unique_record_count": 40,
+    "pagination_checked": true,
+    "pagination_succeeded": true,
+    "pagination_message": "已成功读取第二页；两页共 40 条，跨页重复 0 条"
+  },
+  "comparison": {
+    "compared": false,
+    "matched": 0,
+    "lcu_only": 0,
+    "sgp_only": 0,
+    "placement_mismatch": 0,
+    "timestamp_mismatch": 0
+  }
+}
