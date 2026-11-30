@@ -16,7 +16,7 @@ import (
 
 func discoverTFTLCUCredentials() (tftLCUCredentials, string, bool, error) {
 	installDirs := findTFTInstallDirs()
-	if credentials, ok := readTFTClientLogCredentials(installDirs); ok {
+	for _, credentials := range readTFTClientLogCredentials(installDirs) {
 		if validateTFTLCUCredentials(credentials) {
 			return credentials, "client_log", true, nil
 		}
@@ -123,7 +123,7 @@ func collectTFTInstallPaths(value any, add func(string)) {
 	}
 }
 
-func readTFTClientLogCredentials(installDirs []string) (tftLCUCredentials, bool) {
+func readTFTClientLogCredentials(installDirs []string) []tftLCUCredentials {
 	type candidate struct {
 		path string
 		mod  time.Time
