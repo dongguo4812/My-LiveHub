@@ -4,6 +4,7 @@ package tft
 
 import (
 	"fmt"
+	"image/png"
 	"sync/atomic"
 	"context"
 	"errors"
@@ -20,9 +21,24 @@ var tftUser32 = syscall.NewLazyDLL("user32.dll")
 var tftGetAsyncKeyState = tftUser32.NewProc("GetAsyncKeyState")
 var tftSelectionActive atomic.Bool
 func captureTFTScreen(ctx context.Context, region TFTCaptureRegion, path string) error {
+	// CreateTemp leaves an empty file behind. Remove it before GDI+ saves the
+	// PNG; saving over that pre-created file can produce an unreadable image
+	// on some Windows/GDI+ combinations.
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("准备 TFT 截图文件失败: %w", err)
+	}
 	script := "Add-Type -AssemblyName System.Drawing; $b=New-Object System.Drawing.Bitmap("+strconv.Itoa(region.Width)+","+strconv.Itoa(region.Height)+"); $g=[System.Drawing.Graphics]::FromImage($b); try { $g.CopyFromScreen("+strconv.Itoa(region.X)+","+strconv.Itoa(region.Y)+",0,0,$b.Size); $b.Save($args[0],[System.Drawing.Imaging.ImageFormat]::Png) } finally { $g.Dispose(); $b.Dispose() }"
 	cmd:=exec.CommandContext(ctx,"powershell.exe","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-Command",script,path)
-	if output,err:=cmd.CombinedOutput();err!=nil{return errors.New("TFT 屏幕截图失败: "+string(output)+": "+err.Error())};return nil
+	if output,err:=cmd.CombinedOutput();err!=nil{return errors.New("TFT 屏幕截图失败: "+string(output)+": "+err.Error())}
+	file, err := os.Open(path)
+	if err != nil { return fmt.Errorf("TFT 截图文件未生成: %w", err) }
+	config, _, decodeErr := image.DecodeConfig(file)
+	_ = file.Close()
+	if decodeErr != nil { return fmt.Errorf("TFT 截图文件不是有效 PNG: %w", decodeErr) }
+	if config.Width != region.Width || config.Height != region.Height {
+		return fmt.Errorf("TFT 截图尺寸异常: 实际 %dx%d，预期 %dx%d", config.Width, config.Height, region.Width, region.Height)
+	}
+	return nil
 }
 func captureTFTScreenSelectionWindows(ctx context.Context) (TFTCaptureRegion,string,error) {
  widthValue,_,_:=tftGetSystemMetrics.Call(0); heightValue,_,_:=tftGetSystemMetrics.Call(1)
