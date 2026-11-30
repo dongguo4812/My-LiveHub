@@ -138,19 +138,45 @@ type sharedServiceCounter struct { starts, stops int }
 func (s *sharedServiceCounter) Start(context.Context) error { s.starts++; return nil }
 func (s *sharedServiceCounter) Stop(context.Context) error { s.stops++; return nil }
 
-func TestTFTModuleKeepsSharedServicesWhileHexIsRunning(t *testing.T) {
+func TestTFTModuleRequiresHexToReleaseExclusiveSharedServices(t *testing.T) {
 	lcuService, ocrService := &sharedServiceCounter{}, &sharedServiceCounter{}
 	manager, err := shared.NewManager(lcuService, ocrService)
-	if err != nil { t.Fatal(err) }
-	if err := manager.Acquire(context.Background(), "hex"); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Acquire(context.Background(), "hex"); err != nil {
+		t.Fatal(err)
+	}
 
 	module := NewTFTModule(NewTFTService(config.DefaultTFTConfig(), filepath.Join(t.TempDir(), "tft")), manager)
-	if err := module.Start(context.Background()); err != nil { t.Fatal(err) }
-	if lcuService.starts != 1 || ocrService.starts != 1 { t.Fatalf("shared services started more than once: LCU=%d OCR=%d", lcuService.starts, ocrService.starts) }
-	if err := module.Stop(context.Background()); err != nil { t.Fatal(err) }
-	if lcuService.stops != 0 || ocrService.stops != 0 { t.Fatal("TFT shutdown stopped shared services while Hex is still running") }
-	if err := manager.Release(context.Background(), "hex"); err != nil { t.Fatal(err) }
-	if lcuService.stops != 1 || ocrService.stops != 1 { t.Fatalf("last consumer did not stop shared services: LCU=%d OCR=%d", lcuService.stops, ocrService.stops) }
+	if err := module.Start(context.Background()); err == nil {
+		t.Fatal("TFT must not start while Hex owns the shared LCU/OCR services")
+	}
+	if lcuService.starts != 1 || ocrService.starts != 1 {
+		t.Fatalf("TFT unexpectedly restarted shared services while Hex was running: LCU=%d OCR=%d", lcuService.starts, ocrService.starts)
+	}
+	if module.service.GetHealth().Status != "stopped" {
+		t.Fatalf("TFT service started despite exclusive ownership conflict: %q", module.service.GetHealth().Status)
+	}
+
+	if err := manager.Release(context.Background(), "hex"); err != nil {
+		t.Fatal(err)
+	}
+	if lcuService.stops != 1 || ocrService.stops != 1 {
+		t.Fatalf("Hex release did not stop shared services: LCU=%d OCR=%d", lcuService.stops, ocrService.stops)
+	}
+	if err := module.Start(context.Background()); err != nil {
+		t.Fatalf("TFT should start after Hex releases shared services: %v", err)
+	}
+	if lcuService.starts != 2 || ocrService.starts != 2 {
+		t.Fatalf("shared services were not restarted for TFT: LCU=%d OCR=%d", lcuService.starts, ocrService.starts)
+	}
+	if err := module.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if lcuService.stops != 2 || ocrService.stops != 2 {
+		t.Fatalf("TFT release did not stop shared services: LCU=%d OCR=%d", lcuService.stops, ocrService.stops)
+	}
 }
 
 func TestTFTStartupFailureReleasesSharedServices(t *testing.T) {
