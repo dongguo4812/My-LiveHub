@@ -8,14 +8,21 @@ const (
 	TFTQueueModeDoubleUp = "double_up"
 )
 
-// classifyTFTQueueMetadata is intentionally an exact-name allowlist.
-// Queue IDs, generic TFT gameMode values, descriptions, and fuzzy text matches
-// are not sufficient evidence to include a match in ranked statistics.
+// classifyTFTQueueMetadata uses an exact allowlist of observed queue labels.
+// Queue IDs, generic TFT gameMode values, and fuzzy text matches are not
+// sufficient evidence to include a match in ranked statistics.
 func classifyTFTQueueMetadata(metadata TFTDiagnosticQueueMetadata) string {
 	if metadata.Status != "available" || strings.ToUpper(strings.TrimSpace(metadata.GameMode)) != "TFT" {
 		return TFTQueueModeUnknown
 	}
-	switch strings.TrimSpace(metadata.Name) {
+
+	name := strings.TrimSpace(metadata.Name)
+	description := strings.TrimSpace(metadata.Description)
+	if name == "云顶之弈（自然之力 匹配 BETA测试）" && description == "自然之力 匹配(BETA)" {
+		return TFTQueueModeSolo
+	}
+
+	switch name {
 	case "自然之力匹配（BETA）", "自然之力排位":
 		return TFTQueueModeSolo
 	case "双人作战":
