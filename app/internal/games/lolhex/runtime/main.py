@@ -1929,6 +1929,10 @@ def start_hotkey():
         F1_HOTKEY_ERROR = 'LOL Hex 正在停止，拒绝注册 F1 热键'
         return False
 
+    if os.environ.get("LOL_HEX_SHARED_SCREENSHOT_SELECTOR") == "1":
+        log.info("F1 截图由应用级共享截图选择器管理")
+        return True
+
     try:
         if not ctypes.windll.shell32.IsUserAnAdmin():
             raise PermissionError('LOL Hex 当前不是 Windows 管理员进程，不能启用游戏内 F1 截图')
