@@ -82,6 +82,8 @@ func (s *MatchHistoryService) Stop(ctx context.Context) error {
 	if stopErr==nil {
 		s.mu.Lock()
 		s.ctx,s.cancel,s.workerDone,s.lobbyDone=nil,nil,nil,nil
+		for subscriber:=range s.lobbySubscribers { delete(s.lobbySubscribers,subscriber);close(subscriber) }
+		s.lobbyMemberCount=nil
 		s.mu.Unlock()
 	}
 	return stopErr
