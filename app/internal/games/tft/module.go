@@ -26,6 +26,12 @@ type TFTHealthSnapshot struct {
 	CacheDirectoryReady  bool   `json:"cache_directory_ready"`
 	LogDirectoryReady    bool   `json:"log_directory_ready"`
 	Error                string `json:"error,omitempty"`
+	LCUAvailable         bool   `json:"lcu_available"`
+	LCUMessage           string `json:"lcu_message"`
+	TFTProcessRunning    bool   `json:"tft_process_running"`
+	TFTWindowFound       bool   `json:"tft_window_found"`
+	TFTWindowTitle       string `json:"tft_window_title,omitempty"`
+	TFTDetectionError    string `json:"tft_detection_error,omitempty"`
 }
 
 // TFTService owns TFT-only configuration, storage namespaces, and runtime

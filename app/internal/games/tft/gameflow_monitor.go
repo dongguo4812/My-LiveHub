@@ -68,6 +68,7 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		s.refreshClientStates(ctx)
 		if s.lcuService.Snapshot().Available {
 			phase, err := s.readGameflowPhase(ctx)
 			if err == nil {

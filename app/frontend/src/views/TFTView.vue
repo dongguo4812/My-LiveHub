@@ -14,6 +14,12 @@ type TFTHealth = {
   cache_directory_ready: boolean
   log_directory_ready: boolean
   error?: string
+  lcu_available: boolean
+  lcu_message: string
+  tft_process_running: boolean
+  tft_window_found: boolean
+  tft_window_title?: string
+  tft_detection_error?: string
 }
 type TFTSettings = { ranked_mode: string; max_games: number; batch_gap_min: number }
 type TFTRank = { queue_type?: string; tier?: string; division?: string; league_points?: number; wins?: number; losses?: number; fields?: string[] }
@@ -293,10 +299,15 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <el-tag :type="healthType(health?.status ?? 'unavailable')">{{ healthLabels[health?.status ?? 'unavailable'] ?? '状态未知' }}</el-tag>
       </div>
       <div v-if="health" class="health-grid">
+        <div class="health-item"><span>LCU 连接</span><el-tag :type="health.lcu_available ? 'success' : 'warning'" size="small">{{ health.lcu_available ? '已连接' : '未连接' }}</el-tag></div>
+        <div class="health-item"><span>TFT 游戏进程</span><el-tag :type="health.tft_process_running ? 'success' : 'info'" size="small">{{ health.tft_process_running ? '已启动' : '未启动' }}</el-tag></div>
+        <div class="health-item"><span>TFT 游戏窗口</span><el-tag :type="health.tft_window_found ? 'success' : 'info'" size="small">{{ health.tft_window_found ? (health.tft_window_title || '已检测到') : '未检测到' }}</el-tag></div>
         <div class="health-item"><span>数据目录</span><el-tag :type="health.data_directory_ready ? 'success' : 'info'" size="small">{{ health.data_directory_ready ? '就绪' : '未就绪' }}</el-tag></div>
         <div class="health-item"><span>缓存目录</span><el-tag :type="health.cache_directory_ready ? 'success' : 'info'" size="small">{{ health.cache_directory_ready ? '就绪' : '未就绪' }}</el-tag></div>
         <div class="health-item"><span>日志目录</span><el-tag :type="health.log_directory_ready ? 'success' : 'info'" size="small">{{ health.log_directory_ready ? '就绪' : '未就绪' }}</el-tag></div>
       </div>
+      <el-alert v-if="health?.lcu_message" :title="'LCU：' + health.lcu_message" type="warning" :closable="false" show-icon />
+      <el-alert v-if="health?.tft_detection_error" :title="'TFT 检测：' + health.tft_detection_error" type="warning" :closable="false" show-icon />
       <el-alert v-if="health?.error" :title="health.error" type="error" :closable="false" show-icon />
     </el-card>
 
