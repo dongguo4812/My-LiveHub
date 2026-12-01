@@ -41,3 +41,27 @@ func TestReapExitedWorkerKeepsLiveProcessState(t *testing.T) {
 		t.Fatal("live worker state was cleared")
 	}
 }
+
+
+func TestBridgeConfigDoesNotConsumeWorkerExitSignal(t *testing.T) {
+	processErr := errors.New("worker crashed")
+	done := make(chan error, 1)
+	done <- processErr
+	service := &Service{
+		command: &exec.Cmd{},
+		done:    done,
+		baseURL: "http://127.0.0.1:12345",
+		token:   "token",
+	}
+	if _, _, err := service.BridgeConfig(); !errors.Is(err, processErr) {
+		t.Fatalf("BridgeConfig error = %v, want worker exit", err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, processErr) {
+			t.Fatalf("preserved worker exit = %v, want %v", err, processErr)
+		}
+	default:
+		t.Fatal("BridgeConfig consumed the worker exit signal")
+	}
+}
