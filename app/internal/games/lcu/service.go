@@ -250,7 +250,7 @@ func (s *Service) publishGameflowPhase(phase string) {
 	}
 }
 
-func(s *Service)Snapshot()Snapshot{if s==nil{return Snapshot{Message:"LCU 共享服务不可用"}};s.mu.RLock();defer s.mu.RUnlock();return s.snapshot}
+func(s *Service)Snapshot()Snapshot{if s==nil{return Snapshot{Message:"LCU 共享服务不可用"}};s.mu.RLock();defer s.mu.RUnlock();snapshot:=s.snapshot;if snapshot.LobbyMemberCount!=nil{count:=*snapshot.LobbyMemberCount;snapshot.LobbyMemberCount=&count};return snapshot}
 func(s *Service)BridgeConfig()(string,string,error){if s==nil{return "","",errors.New("LCU 共享服务不可用")};s.mu.RLock();defer s.mu.RUnlock();if s.cancel==nil||s.bridgeURL==""||s.bridgeToken==""{return "","",errors.New("LCU 共享服务尚未启动")};return s.bridgeURL,s.bridgeToken,nil}
 func(s *Service)Get(ctx context.Context,path string)(HTTPResult,error){
 	if s==nil||ctx==nil{return HTTPResult{},errors.New("LCU 请求上下文不可用")};if !validAPIPath(path){return HTTPResult{},errors.New("LCU API 路径不在允许范围内")}
