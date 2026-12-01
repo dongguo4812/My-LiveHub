@@ -80,15 +80,11 @@ func matchTFTAugment(index TFTAugmentIndex, text string) (*TFTAugmentRecord, str
 			}
 		}
 	}
-	exact := make(map[string]*TFTAugmentRecord)
+	// Hex keeps resource-index order and takes the first normalized exact match.
 	for _, item := range candidates {
 		if item.name == normalized {
-			exact[item.record.APIName] = item.record
+			return item.record, ""
 		}
-	}
-	if len(exact) > 0 {
-		// Hex keeps resource-index order and takes the first normalized exact match.
-		for _, record := range exact { return record, "" }
 	}
 	matches := make(map[string]*TFTAugmentRecord)
 	for _, item := range candidates {

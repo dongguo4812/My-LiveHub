@@ -1,8 +1,12 @@
 package tft
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/games/ocr"
 )
 
@@ -11,9 +15,7 @@ func TestMatchTFTAugmentMirrorsHexMatchingStages(t *testing.T) {
 		{APIName: "TFT_Augment_PowerThrough", Name: "力量通行"},
 		{APIName: "TFT_Augment_SecondWind", Name: "复苏之风", Aliases: []string{"Second Wind"}},
 	}}
-	tests := []struct {
-		name, input, wantAPI string
-	}{
+	tests := []struct { name, input, wantAPI string }{
 		{name: "raw exact", input: "力量通行", wantAPI: "TFT_Augment_PowerThrough"},
 		{name: "normalized exact alias", input: "Second-Wind", wantAPI: "TFT_Augment_SecondWind"},
 		{name: "bidirectional containment", input: "这就是力量通行的效果", wantAPI: "TFT_Augment_PowerThrough"},
@@ -45,4 +47,16 @@ func TestMatchTFTAugmentsDoesNotApplyHexExclusiveConfidenceThreshold(t *testing.
 	if len(items) != 1 || !items[0].Recognized {
 		t.Fatalf("low OCR confidence should not independently reject a Hex-style name match: %+v", items)
 	}
+}
+
+func TestTFTAugmentIconDataURLUsesOnlyTFTCache(t *testing.T) {
+	root := t.TempDir()
+	iconPath := filepath.Join(root, "cache", "augments", "sets", "set16", "icon.png")
+	if err := os.MkdirAll(filepath.Dir(iconPath), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(iconPath, []byte("png-data"), 0600); err != nil { t.Fatal(err) }
+	service := NewTFTService(config.TFTConfig{}, root)
+	got := service.augmentIconDataURL("augments/sets/set16/icon.png")
+	if !strings.HasPrefix(got, "data:image/png;base64,") { t.Fatalf("expected PNG data URL, got %q", got) }
+	if service.augmentIconDataURL("../../outside.png") != "" { t.Fatal("icon path traversal must be rejected") }
+	if service.augmentIconDataURL("augments/sets/set16/missing.png") != "" { t.Fatal("missing icon must remain empty") }
 }
