@@ -1,7 +1,7 @@
 import * as LOLHexService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/lolhex/lolhexservice.js'
 
 export interface LOLHexStatus {
-  state: 'stopped' | 'starting' | 'running' | 'unavailable'
+  state: 'stopped' | 'starting' | 'running' | 'failed' | 'unavailable'
   running: boolean
   owned: boolean
   external: boolean
