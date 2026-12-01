@@ -36,7 +36,7 @@ func(m *Manager)Acquire(ctx context.Context,consumer string)error{
 		if err := state.service.Start(ctx); err != nil {
 			startErr := fmt.Errorf("start shared service %q: %w", state.name, err)
 			var rollbackErr error
-			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
 			defer cleanupCancel()
 			if stopErr := state.service.Stop(cleanupCtx); stopErr != nil {
 				// Start may have created a process before reporting failure.
