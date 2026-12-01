@@ -47,6 +47,15 @@ func (s *ScreenshotSelectorService) SetConsumer(consumer string) {
 	s.consumer=consumer
 }
 
+func (s *ScreenshotSelectorService) IsRunning() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cmd != nil
+}
+
 func (s *ScreenshotSelectorService) Events() <-chan string {
 	if s==nil { return nil }
 	return s.events
