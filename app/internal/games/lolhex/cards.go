@@ -13,6 +13,8 @@ import (
 
 const maxHexCards = 100
 
+var ErrHexCardNotFound = errors.New("找不到要删除的卡片记录")
+
 type HexCard struct {
 	Key       string `json:"key"`
 	Filename  string `json:"filename"`
@@ -148,7 +150,7 @@ func (s *HexCardStore) Delete(key string) (HexCardState, error) {
 		}
 	}
 	if index < 0 {
-		return cloneHexCardState(s.state), nil
+		return cloneHexCardState(s.state), ErrHexCardNotFound
 	}
 	filename := s.state.Cards[index].Filename
 	if filename != "" && filepath.Base(filename) != filename {
