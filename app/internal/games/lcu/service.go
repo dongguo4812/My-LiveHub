@@ -21,6 +21,7 @@ type Credentials struct { Port int; Token string; Source string }
 type HTTPResult struct { Status int; Body []byte; ContentType string }
 type GameflowEvent struct { Previous string; Phase string; At time.Time }
 type Snapshot struct {
+	SessionGeneration uint64
 	Available bool `json:"available"`
 	Source string `json:"source,omitempty"`
 	Account string `json:"account,omitempty"`
@@ -42,6 +43,7 @@ type Service struct {
 	listener net.Listener
 	gameflowDone chan struct{}
 	gameflowPhase string
+	sessionGeneration uint64
 	gameflowSubscribers map[chan GameflowEvent]struct{}
 	clientPath string
 	bridgeToken string
@@ -73,7 +75,7 @@ func(s *Service)Stop(ctx context.Context)error{
 	select{case<-done:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
 	select{case<-scanDone:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
 	select{case<-gameflowDone:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
-	s.mu.Lock();if stopErr==nil{s.client,s.credentials,s.riotClientCredentials,s.ctx,s.cancel,s.done,s.scanDone,s.gameflowDone=nil,Credentials{},RiotClientCredentials{},nil,nil,nil,nil,nil;s.server,s.listener,s.bridgeToken,s.bridgeURL=nil,nil,"","";s.gameflowPhase="";for subscriber:=range s.gameflowSubscribers{delete(s.gameflowSubscribers,subscriber);close(subscriber)};s.snapshot=Snapshot{Message:"LCU 共享服务已停止"}};s.mu.Unlock()
+	s.mu.Lock();if stopErr==nil{if s.credentials.Port>0{s.sessionGeneration++};s.client,s.credentials,s.riotClientCredentials,s.ctx,s.cancel,s.done,s.scanDone,s.gameflowDone=nil,Credentials{},RiotClientCredentials{},nil,nil,nil,nil,nil;s.server,s.listener,s.bridgeToken,s.bridgeURL=nil,nil,"","";s.gameflowPhase="";for subscriber:=range s.gameflowSubscribers{delete(s.gameflowSubscribers,subscriber);close(subscriber)};s.snapshot=Snapshot{SessionGeneration:s.sessionGeneration,Message:"LCU 共享服务已停止"}};s.mu.Unlock()
 	if client!=nil&&stopErr==nil{client.CloseIdleConnections()};return stopErr
 }
 func(s *Service)discoveryLoop(ctx context.Context){ticker:=time.NewTicker(5*time.Second);defer ticker.Stop();s.scanOnce();for{select{case<-ctx.Done():return;case<-ticker.C:s.scanOnce()}}}
@@ -89,6 +91,7 @@ func (s *Service) scanOnce() {
 		s.mu.Lock()
 		if s.client == client {
 			s.snapshot.Available = true
+			s.snapshot.SessionGeneration = s.sessionGeneration
 			s.snapshot.Source = previous.Source
 			s.snapshot.CheckedAt = time.Now()
 			s.snapshot.Message = "客户端已识别，LCU 连接可用"
@@ -101,12 +104,13 @@ func (s *Service) scanOnce() {
 	if discoveryErr != nil {
 		s.mu.Lock()
 		if s.client == client && ctx.Err() == nil {
+			if s.credentials.Port > 0 { s.sessionGeneration++ }
 			s.credentials = Credentials{}
 			message := discoveryErr.Error()
 			if !found {
 				message = "未检测到可用的英雄联盟客户端"
 			}
-			s.snapshot = Snapshot{Message: message, CheckedAt: time.Now()}
+			s.snapshot = Snapshot{SessionGeneration:s.sessionGeneration, Message: message, CheckedAt: time.Now()}
 		}
 		s.mu.Unlock()
 		return
@@ -130,9 +134,10 @@ func (s *Service) scanOnce() {
 	}
 	s.mu.Lock()
 	if s.client == client && ctx.Err() == nil {
+		if s.credentials.Port != credentials.Port || s.credentials.Token != credentials.Token { s.sessionGeneration++ }
 		s.credentials = credentials
 		s.snapshot = Snapshot{
-			Available: true, Source: source, Account: account,
+			SessionGeneration:s.sessionGeneration, Available: true, Source: source, Account: account,
 			CheckedAt: time.Now(), Message: "客户端已识别，LCU 连接可用",
 		}
 	}
