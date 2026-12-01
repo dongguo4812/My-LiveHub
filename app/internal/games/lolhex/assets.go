@@ -253,6 +253,19 @@ func (m *AssetManager) Asset(id string) (HexAsset, bool) {
 	return asset, ok
 }
 
+func (m *AssetManager) ResetIndex() error {
+	if m == nil {
+		return errors.New("LOL Hex asset manager unavailable")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := os.Remove(m.indexPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove cached LOL Hex asset index: %w", err)
+	}
+	m.index = make(map[string]HexAsset)
+	return nil
+}
+
 func (m *AssetManager) Update(ctx context.Context, force bool) error {
 	if m == nil || ctx == nil {
 		return errors.New("LOL Hex asset update context is unavailable")
