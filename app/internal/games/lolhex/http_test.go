@@ -137,3 +137,16 @@ func TestHexHTTPShutdownMustUseModuleManager(t *testing.T) {
 		t.Fatal("direct HTTP shutdown bypassed the module lifecycle")
 	}
 }
+
+func TestHexHTTPDeleteMissingCardReturnsNotFound(t *testing.T) {
+	runtime := newHTTPTestRuntime(t)
+	defer runtime.cancel()
+	body := []byte(`{"action":"delete","key":"missing"}`)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/action", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	runtime.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("delete missing card status = %d, want %d; body=%s", response.Code, http.StatusNotFound, response.Body.String())
+	}
+}
