@@ -38,7 +38,10 @@ func TestLOLHexServiceRefusesToStopExternalRuntime(t *testing.T) {
 	if !status.External||status.Owned||!status.Running {
 		t.Fatalf("external runtime was not identified: %+v",status)
 	}
-	if _,err:=service.Stop();err==nil {
+	if _, err := service.Stop(); err == nil {
 		t.Fatal("Stop must not terminate a runtime not owned by this Go service")
+	}
+	if !service.health() {
+		t.Fatal("external runtime was terminated by Stop")
 	}
 }
