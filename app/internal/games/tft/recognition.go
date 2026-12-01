@@ -51,7 +51,7 @@ func normalizeTFTRecognitionText(value string) string {
 
 // matchTFTAugment mirrors LOL Hex match_asset(): raw exact match first,
 // normalized exact match second, then safe bidirectional containment. TFT
-// applies the same matching sequence to each OCR line and retains Set aliases.
+// applies the same matching sequence to the concatenated OCR text; only canonical names are matched.
 func matchTFTAugment(index TFTAugmentIndex, text string) (*TFTAugmentRecord, string) {
 	text = strings.TrimSpace(text)
 	if text == "" {

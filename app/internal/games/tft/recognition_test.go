@@ -13,11 +13,11 @@ import (
 func TestMatchTFTAugmentMirrorsHexMatchingStages(t *testing.T) {
 	index := TFTAugmentIndex{Augments: []TFTAugmentRecord{
 		{APIName: "TFT_Augment_PowerThrough", Name: "力量通行"},
-		{APIName: "TFT_Augment_SecondWind", Name: "复苏之风", Aliases: []string{"Second Wind"}},
+		{APIName: "TFT_Augment_SecondWind", Name: "Second Wind", Aliases: []string{"复苏之风"}},
 	}}
 	tests := []struct { name, input, wantAPI string }{
 		{name: "raw exact", input: "力量通行", wantAPI: "TFT_Augment_PowerThrough"},
-		{name: "normalized exact alias", input: "Second-Wind", wantAPI: "TFT_Augment_SecondWind"},
+		{name: "normalized exact", input: "Second-Wind", wantAPI: "TFT_Augment_SecondWind"},
 		{name: "bidirectional containment", input: "这就是力量通行的效果", wantAPI: "TFT_Augment_PowerThrough"},
 	}
 	for _, test := range tests {
