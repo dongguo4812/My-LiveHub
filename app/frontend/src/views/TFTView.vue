@@ -29,7 +29,6 @@ type TFTRecognition = { image_path: string; status: string; set_number: number; 
 const captureBusy = ref(false)
 const recognitionHistory = ref<TFTRecognition[]>([])
 const latestRecognition = computed(() => recognitionHistory.value[0] ?? null)
-const recognizedAugments = computed(() => recognitionHistory.value.flatMap(record => record.items.filter(item => item.recognized).map((item, index) => ({ ...item, key: record.recognized_at + '-' + index, setNumber: record.set_number, recognizedAt: record.recognized_at }))))
 
 const augmentResetBusy = ref(false)
 const augmentUpdatedAt = computed(() => augmentIndex.value?.updated_at ? new Date(augmentIndex.value.updated_at).toLocaleString() : '尚未建立索引')
@@ -51,6 +50,22 @@ async function captureAndRecognize() {
 }
 async function refreshRecognitionHistory() {
   try { recognitionHistory.value = await TFTService.GetRecognitionHistory() } catch { /* 保留当前结果 */ }
+}
+async function deleteRecognition(record: TFTRecognition) {
+  try {
+    await TFTService.DeleteRecognition(record.image_path)
+    recognitionHistory.value = recognitionHistory.value.filter(item => item.image_path !== record.image_path)
+    ElMessage.success('该截图及识别记录已删除')
+  } catch (error) { ElMessage.error('删除截图识别记录失败：' + String(error)) }
+}
+async function clearRecognitionHistory() {
+  if (!recognitionHistory.value.length) return
+  if (!window.confirm('确定清空所有 TFT 海克斯截图和识别记录？不会删除 Set 索引、海克斯图标缓存或战绩数据。')) return
+  try {
+    await TFTService.ClearRecognitionHistoryAndScreenshots()
+    recognitionHistory.value = []
+    ElMessage.success('TFT 截图和识别记录已清空')
+  } catch (error) { ElMessage.error('清空 TFT 截图和识别记录失败：' + String(error)) }
 }
 
 async function loadAugmentIndex() {
@@ -367,24 +382,27 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <el-tag :type="moduleStatus === 'running' ? 'success' : 'info'">{{ moduleStatus === 'running' ? 'F1 已启用' : '启动 TFT 后启用 F1' }}</el-tag>
       </div>
       <p class="muted">无需提前设置选区或填写坐标。识别结果会保存在 TFT 专属目录，并显示在下方海克斯列表中。</p>
-      <div v-if="latestRecognition" class="recognition-result">
-        <div class="section-heading"><strong>最近一次截图 · Set {{ latestRecognition.set_number }}</strong><el-tag :type="latestRecognition.status === 'recognized' ? 'success' : 'warning'">{{ latestRecognition.status === 'recognized' ? '已匹配' : '未可靠识别' }}</el-tag></div>
-        <p class="muted">最近识别时间：{{ new Date(latestRecognition.recognized_at).toLocaleString() }}</p>
-        <p v-if="!latestRecognition.items.length" class="muted">最近截图中没有识别到文字。</p>
-      </div>
       <div class="recognition-result">
-        <div class="section-heading"><strong>已识别海克斯列表</strong><span class="muted">{{ recognizedAugments.length }} 条识别结果</span></div>
-        <div v-if="recognizedAugments.length" class="recognition-list">
-          <div v-for="item in recognizedAugments" :key="item.key" class="recognition-item" :class="augmentLevelClass(item.level)">
-            <img v-if="item.icon_data_url" class="recognition-icon" :src="item.icon_data_url" :alt="item.name || '海克斯图标'">
-            <div class="recognition-main">
-              <strong>{{ item.name }}</strong>
-              <span>{{ item.text }}</span>
-              <small>Set {{ item.setNumber }} · {{ new Date(item.recognizedAt).toLocaleString() }} · OCR {{ Math.round(item.ocr_confidence * 100) }}%</small>
+        <div class="section-heading">
+          <strong>截图与识别记录（{{ recognitionHistory.length }}）</strong>
+          <el-button type="danger" plain size="small" :disabled="!recognitionHistory.length" @click="clearRecognitionHistory">清空全部截图</el-button>
+        </div>
+        <div v-if="recognitionHistory.length" class="recognition-record-list">
+          <div v-for="record in recognitionHistory" :key="record.image_path" class="recognition-record">
+            <div class="section-heading">
+              <div><strong>Set {{ record.set_number }} · {{ new Date(record.recognized_at).toLocaleString() }}</strong><el-tag :type="record.status === 'recognized' ? 'success' : 'warning'">{{ record.status === 'recognized' ? '已匹配' : '未可靠识别' }}</el-tag></div>
+              <el-button type="danger" link size="small" @click="deleteRecognition(record)">删除此截图</el-button>
             </div>
+            <div v-if="record.items.some(item => item.recognized)" class="recognition-list">
+              <div v-for="(item, index) in record.items.filter(item => item.recognized)" :key="record.recognized_at + '-' + index" class="recognition-item" :class="augmentLevelClass(item.level)">
+                <img v-if="item.icon_data_url" class="recognition-icon" :src="item.icon_data_url" :alt="item.name || '海克斯图标'">
+                <div class="recognition-main"><strong>{{ item.name }}</strong><span>{{ item.text }}</span><small>OCR {{ Math.round(item.ocr_confidence * 100) }}%</small></div>
+              </div>
+            </div>
+            <p v-else class="muted">该截图没有可靠匹配的海克斯。</p>
           </div>
         </div>
-        <p v-else class="muted">尚无可靠匹配的海克斯；游戏中按 F1 框选截图后，识别成功的海克斯会显示在这里。</p>
+        <p v-else class="muted">尚无截图识别记录；游戏中按 F1 框选截图后，识别结果会显示在这里。</p>
       </div>
       <div v-if="!latestRecognition" class="muted">启动 TFT 模块后，在游戏中按 F1 即可冻结画面并框选识别。</div>
     </el-card>
@@ -393,5 +411,5 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 </template>
 
 <style scoped>
-.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem{width:auto;height:auto;max-width:104px;max-height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;width:104px;height:104px;flex:none;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#422006;background:linear-gradient(135deg,#fde047,#eab308)}.placement-2{color:#172554;background:linear-gradient(135deg,#bfdbfe,#3b82f6)}.placement-3{color:#fff;background:linear-gradient(135deg,#a16207,#713f12)}.placement-4,.placement-5{color:#fff;background:linear-gradient(135deg,#d1d5db,#6b7280)}.placement-6{color:#fff;background:linear-gradient(135deg,#8b5cf6,#5b21b6)}.placement-last{color:rgba(255,255,255,.5);background:linear-gradient(135deg,#374151,#111827)}.capture-preview-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}.capture-preview{position:relative;width:100%;overflow:hidden;border:1px solid var(--el-border-color);border-radius:8px;cursor:crosshair;touch-action:none;user-select:none}.capture-preview img{display:block;width:100%;height:auto;pointer-events:none}.capture-selection{position:absolute;border:2px solid #22c55e;background:rgba(34,197,94,.16);box-sizing:border-box;pointer-events:none}.recognition-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:12px}.recognition-item{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--el-border-color);border-radius:9px;background:var(--el-fill-color-lighter);transition:border-color .18s,background .18s,box-shadow .18s}.recognition-icon{width:48px;height:48px;object-fit:contain;flex:none}.recognition-main{display:flex;flex-direction:column;gap:4px;min-width:0}.recognition-main strong{font-size:14px}.recognition-main span{font-size:12px;color:var(--el-text-color-secondary);overflow-wrap:anywhere}.recognition-main small{font-size:11px;color:var(--el-text-color-secondary)}.quality-silver{border-color:#b4b4b4!important;background-color:rgba(35,35,34,.94)!important;box-shadow:0 0 0 1px rgba(220,220,220,.12),0 2px 9px rgba(190,200,215,.18)}.quality-gold{border-color:#ffb700!important;background-color:rgba(50,37,5,.94)!important;box-shadow:0 0 0 1px rgba(255,183,0,.18),0 2px 12px rgba(255,183,0,.22)}.quality-prismatic{border:1px solid transparent!important;background:linear-gradient(var(--el-bg-color),var(--el-bg-color)) padding-box,linear-gradient(120deg,#8d68ff,#5ddcff,#f18cff,#ffd36a,#8d68ff) border-box!important;box-shadow:0 0 0 1px rgba(180,140,255,.22),0 2px 14px rgba(151,108,255,.24)}.recognition-result{margin-top:16px;padding-top:14px;border-top:1px solid var(--el-border-color-lighter)}.augment-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}.augment-summary>div{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.augment-summary span{font-size:12px;color:var(--el-text-color-secondary)}.augment-summary strong{font-size:14px;overflow-wrap:anywhere}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
+.tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem{width:auto;height:auto;max-width:104px;max-height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;width:104px;height:104px;flex:none;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#422006;background:linear-gradient(135deg,#fde047,#eab308)}.placement-2{color:#172554;background:linear-gradient(135deg,#bfdbfe,#3b82f6)}.placement-3{color:#fff;background:linear-gradient(135deg,#a16207,#713f12)}.placement-4,.placement-5{color:#fff;background:linear-gradient(135deg,#d1d5db,#6b7280)}.placement-6{color:#fff;background:linear-gradient(135deg,#8b5cf6,#5b21b6)}.placement-last{color:rgba(255,255,255,.5);background:linear-gradient(135deg,#374151,#111827)}.capture-preview-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}.capture-preview{position:relative;width:100%;overflow:hidden;border:1px solid var(--el-border-color);border-radius:8px;cursor:crosshair;touch-action:none;user-select:none}.capture-preview img{display:block;width:100%;height:auto;pointer-events:none}.capture-selection{position:absolute;border:2px solid #22c55e;background:rgba(34,197,94,.16);box-sizing:border-box;pointer-events:none}.recognition-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:12px}.recognition-item{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--el-border-color);border-radius:9px;background:var(--el-fill-color-lighter);transition:border-color .18s,background .18s,box-shadow .18s}.recognition-icon{width:48px;height:48px;object-fit:contain;flex:none}.recognition-main{display:flex;flex-direction:column;gap:4px;min-width:0}.recognition-main strong{font-size:14px}.recognition-main span{font-size:12px;color:var(--el-text-color-secondary);overflow-wrap:anywhere}.recognition-main small{font-size:11px;color:var(--el-text-color-secondary)}.quality-silver{border-color:#b4b4b4!important;background-color:rgba(35,35,34,.94)!important;box-shadow:0 0 0 1px rgba(220,220,220,.12),0 2px 9px rgba(190,200,215,.18)}.quality-gold{border-color:#ffb700!important;background-color:rgba(50,37,5,.94)!important;box-shadow:0 0 0 1px rgba(255,183,0,.18),0 2px 12px rgba(255,183,0,.22)}.quality-prismatic{border:1px solid transparent!important;background:linear-gradient(var(--el-bg-color),var(--el-bg-color)) padding-box,linear-gradient(120deg,#8d68ff,#5ddcff,#f18cff,#ffd36a,#8d68ff) border-box!important;box-shadow:0 0 0 1px rgba(180,140,255,.22),0 2px 14px rgba(151,108,255,.24)}.recognition-result{margin-top:16px;padding-top:14px;border-top:1px solid var(--el-border-color-lighter)}.recognition-record-list{display:flex;flex-direction:column;gap:12px;margin-top:12px}.recognition-record{padding:12px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.recognition-record>.section-heading>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.augment-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}.augment-summary>div{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.augment-summary span{font-size:12px;color:var(--el-text-color-secondary)}.augment-summary strong{font-size:14px;overflow-wrap:anywhere}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
 </style>
