@@ -130,14 +130,18 @@ func (r *HexRuntime) apiResetUpdateAssets(w http.ResponseWriter,req *http.Reques
 	writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"running":true,"message":"已开始清空并重建海克斯索引"})
 }
 func (r *HexRuntime) startAssetUpdate(reset bool) bool {
-	r.mu.Lock();ctx:=r.ctx;r.mu.Unlock()
-	if ctx==nil||!r.assetTaskMu.TryLock(){return false}
+	r.mu.Lock()
+	ctx:=r.ctx
+	if ctx==nil||r.stopping||!r.assetTaskMu.TryLock(){r.mu.Unlock();return false}
+	r.wg.Add(1)
+	r.mu.Unlock()
 	r.updateMu.Lock()
 	message:="正在检查腾讯与 CommunityDragon 海克斯数据源…"
 	if reset { message="正在清空并重建海克斯索引…" }
 	r.updateStatus=HexAssetUpdateStatus{Running:true,Message:message,UpdatedAt:float64(time.Now().UnixNano())/1e9}
 	r.updateMu.Unlock()
 	go func(){
+		defer r.wg.Done()
 		defer r.assetTaskMu.Unlock()
 		if err:=r.executeAssetUpdate(ctx,reset);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Printf("[LOL Hex] 手动索引任务未完成：%v",err)}
 	}()
