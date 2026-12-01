@@ -250,6 +250,7 @@ func (s *MatchHistoryService) watchLobby(ctx context.Context,done chan struct{})
 }
 
 func (s *MatchHistoryService) refreshLobbyCount(ctx context.Context) {
+	if !s.lcu.Snapshot().Available { s.setLobbyCount(nil);return }
 	phase:=s.lcu.GameflowPhase()
 	if phase=="" || strings.EqualFold(phase,"None") {
 		s.setLobbyCount(nil)
