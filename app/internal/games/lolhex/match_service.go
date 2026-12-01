@@ -226,7 +226,7 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context, done chan s
 				select { case <-timer.C: default: }
 			}
 			return
-		case _, ok := <-events:
+		case event, ok := <-events:
 			if !timer.Stop() {
 				select { case <-timer.C: default: }
 			}
@@ -234,9 +234,12 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context, done chan s
 				events = nil
 				continue
 			}
-			// The next loop reads the latest phase and session atomically from
-			// the shared LCU snapshot, then immediately refreshes after game exit.
-			continue
+			snapshot := s.lcu.Snapshot()
+			if tracker.ObserveEvent(snapshot.Available, snapshot.SessionGeneration, snapshot.Account, event.Phase, s.lcu.GameflowPhase()) {
+				chaseDeadline = time.Now().Add(barChaseWindow)
+				s.logger.Printf("[LOL 战绩条] 检测到离开对局：立即刷新并开启 5 分钟追赶窗口")
+			}
+			// Return to the top immediately so the post-game refresh is not delayed.
 		case <-s.newMatches:
 			if !chaseDeadline.IsZero() {
 				chaseDeadline = time.Time{}
