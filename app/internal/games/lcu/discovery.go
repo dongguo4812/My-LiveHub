@@ -73,7 +73,7 @@ func discoverRiotClientCredentials(client *http.Client, configuredPath string) (
 	for _, credentials := range readClientLogRiotClientCredentials(installDirs) {
 		if validateRiotClientCredentials(client, credentials) { return credentials, "client_log", true }
 	}
-	processContext, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	processContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if output, err := queryLeagueClientProcess(processContext); err == nil {
 		if credentials, ok := parseProcessRiotClientCredentials(output); ok && validateRiotClientCredentials(client, credentials) {
@@ -96,7 +96,7 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 
 	// 先识别当前 LeagueClientUx 实例。进程命令行凭据优先；
 	// 如果参数缺失或验证失败，继续尝试客户端日志和 lockfile。
-	processContext, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	processContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	processOutput, processErr := queryLeagueClientProcess(processContext)
 	cancel()
 	processFound := processErr == nil && hasProcessRecord(processOutput)
