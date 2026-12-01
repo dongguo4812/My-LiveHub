@@ -81,3 +81,36 @@ func TestMatchHistoryServiceDiscardsAccountSwitchDuringRefresh(t *testing.T) {
 	if err!=nil { t.Fatal(err) }
 	if active.PUUID!="" { t.Fatalf("stale account became active: %+v",active) }
 }
+
+type generationSwitchMatchLCU struct {
+	*fakeMatchHistoryLCU
+	snapshotCalls int
+}
+func (f *generationSwitchMatchLCU) Snapshot() lcu.Snapshot {
+	f.snapshotCalls++
+	snapshot:=f.fakeMatchHistoryLCU.snapshot
+	if f.snapshotCalls>=3 { snapshot.SessionGeneration++ }
+	return snapshot
+}
+
+func TestMatchHistoryServiceDiscardsChangedLCUSession(t *testing.T) {
+	store,err:=NewMatchHistoryStore(t.TempDir())
+	if err!=nil { t.Fatal(err) }
+	base:=&fakeMatchHistoryLCU{
+		snapshot:lcu.Snapshot{Available:true,SessionGeneration:10},
+		summonerResponses:[][]byte{
+			[]byte(`{"puuid":"puuid-1","gameName":"玩家"}`),
+			[]byte(`{"puuid":"puuid-1","gameName":"玩家"}`),
+		},
+		history:[]byte(`{"platformId":"HN1","games":{"games":[]}}`),
+		phase:"None",
+	}
+	client:=&generationSwitchMatchLCU{fakeMatchHistoryLCU:base}
+	service,err:=NewMatchHistoryService(store,client,nil)
+	if err!=nil { t.Fatal(err) }
+	ok,_,added:=service.Refresh(context.Background())
+	if ok||added { t.Fatalf("changed LCU session should discard refresh: ok=%v added=%v",ok,added) }
+	active,err:=store.ActiveAccount()
+	if err!=nil { t.Fatal(err) }
+	if active.PUUID!="" { t.Fatalf("account cache was committed across LCU session change: %+v",active) }
+}
