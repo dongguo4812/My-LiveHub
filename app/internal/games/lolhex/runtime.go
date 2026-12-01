@@ -80,6 +80,7 @@ func NewHexRuntime(runtimeDir, configPath string, client MatchHistoryLCU, recogn
 	assets.SetCardStore(store)
 	pipeline,err:=NewRecognitionPipeline(store,recognizer,screenshotDir,assets.Snapshot,logger)
 	if err!=nil{return nil,err}
+	pipeline.SetScanInterval(time.Duration(config.ScanInterval*float64(time.Second)))
 	historyStore,err:=NewMatchHistoryStore(dataDir)
 	if err!=nil{return nil,err}
 	history,err:=NewMatchHistoryService(historyStore,client,logger)
