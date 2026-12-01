@@ -2,7 +2,6 @@ package lolhex
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +49,6 @@ func TestLOLHexModuleReleasesSharedServicesWhenGoRuntimeCannotStart(t *testing.T
 	service := &LOLHexService{
 		host: "127.0.0.1",
 		port: 1,
-		client: &http.Client{Timeout: 50 * time.Millisecond},
 	}
 	module := NewLOLHexModule(service, manager)
 	if err := module.Start(context.Background()); err == nil {
