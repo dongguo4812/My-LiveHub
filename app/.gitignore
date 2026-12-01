@@ -45,6 +45,14 @@
 /internal/games/lolhex/runtime/*.spec
 /internal/games/lolhex/runtime/.venv/
 
+# Packaged LOL Hex module runtime data (production)
+/modules/lol_hex_display/data/
+/modules/lol_hex_display/screenshots/
+/modules/lol_hex_display/logs/
+/modules/lol_hex_display/dist/lol_hex_display/data/
+/modules/lol_hex_display/dist/lol_hex_display/screenshots/
+/modules/lol_hex_display/dist/lol_hex_display/logs/
+
 # Current built-in TFT module runtime data
 /internal/games/tft/data/
 /internal/games/tft/cache/
