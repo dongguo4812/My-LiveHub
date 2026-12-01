@@ -33,17 +33,10 @@
 /internal/desktop/lolhex/runtime/*.spec
 /internal/desktop/lolhex/runtime/.venv/
 
-# Current built-in LOL Hex runtime's local data and generated Python artifacts
-/internal/games/lolhex/runtime/__pycache__/
+# Current built-in LOL Hex runtime's local data
 /internal/games/lolhex/runtime/data/
 /internal/games/lolhex/runtime/screenshots/
 /internal/games/lolhex/runtime/logs/
-/internal/games/lolhex/runtime/*.pid
-/internal/games/lolhex/runtime/*.pid.tmp
-/internal/games/lolhex/runtime/build/
-/internal/games/lolhex/runtime/dist/
-/internal/games/lolhex/runtime/*.spec
-/internal/games/lolhex/runtime/.venv/
 
 # Packaged LOL Hex module runtime data (production)
 /modules/lol_hex_display/data/
@@ -62,3 +55,11 @@
 /modules/tft/data/
 /modules/tft/cache/
 /modules/tft/logs/
+
+# Shared F1 screenshot selector generated runtime artifacts
+/internal/games/shared/screenshot_selector/__pycache__/
+/internal/games/shared/screenshot_selector/tests/__pycache__/
+/internal/games/shared/screenshot_selector/build/
+/internal/games/shared/screenshot_selector/dist/
+/internal/games/shared/screenshot_selector/*.spec
+/internal/games/shared/screenshot_selector/.venv/

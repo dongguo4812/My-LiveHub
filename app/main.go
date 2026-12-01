@@ -273,10 +273,6 @@ func main() {
 	}
 	// Read the built-in LOL Hex worker's daily files as part of diagnostics.
 	lolHexLogDir := filepath.Join(runtimeRoot, "logs")
-	packagedHexExecutable := filepath.Join(runtimeRoot, "dist", "lol_hex_display", "lol_hex_screenshot_selector.exe")
-	if _, statErr := os.Stat(packagedHexExecutable); statErr == nil {
-		lolHexLogDir = filepath.Join(runtimeRoot, "dist", "lol_hex_display", "logs")
-	}
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
@@ -294,7 +290,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize shared OCR service: %v", err)
 	}
-	screenshotSelectorService, err := shared.NewScreenshotSelectorService(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
+	sharedScreenshotRuntimeRoot := filepath.Join(applicationRoot, "modules", "shared", "screenshot_selector")
+	if environment == config.EnvironmentDevelopment {
+		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
+			sharedScreenshotRuntimeRoot = filepath.Join(workingDir, "internal", "games", "shared", "screenshot_selector")
+		}
+	}
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
