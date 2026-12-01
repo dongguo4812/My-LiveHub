@@ -44,6 +44,7 @@ def main(argv=None) -> int:
 
     selector = ScreenshotSelector(stop_event, logger, lambda: args.output_dir, on_saved)
     hotkey = None
+    failure_message = ""
     try:
         import keyboard
         hotkey = keyboard.add_hotkey(
@@ -63,7 +64,7 @@ def main(argv=None) -> int:
                 selector.toggle()
             time.sleep(0.05)
     except Exception as exc:
-        _write_json(args.status_file, {"state": "failed", "message": f"{type(exc).__name__}: {exc}"})
+        failure_message = f"{type(exc).__name__}: {exc}"
         return 1
     finally:
         stop_event.set()
@@ -80,7 +81,8 @@ def main(argv=None) -> int:
         thread = selector.thread
         if thread is not None and thread.is_alive():
             thread.join(timeout=1.0)
-        _write_json(args.status_file, {"state": "stopped", "pid": os.getpid()})
+        final_status = {"state": "failed", "message": failure_message} if failure_message else {"state": "stopped", "pid": os.getpid()}
+        _write_json(args.status_file, final_status)
     return 0
 
 
