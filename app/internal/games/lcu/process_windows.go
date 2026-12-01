@@ -24,14 +24,18 @@ func queryLeagueClientProcess(ctx context.Context) ([]byte, error) {
 	// 普通权限足以发现进程，但在目标客户端以管理员权限运行时，
 	// Win32_Process.CommandLine 可能为空。仅在确实缺少 LCU 参数时请求 UAC。
 	pid := leagueClientUxPID(normal)
-	if pid == 0 || processHasLCUArguments(normal) {
+	if pid == 0 {
+		elevatedQueryAttempted.Range(func(key, _ any) bool { elevatedQueryAttempted.Delete(key); return true })
+		return normal, nil
+	}
+	if processHasLCUArguments(normal) {
 		return normal, nil
 	}
 	if _, attempted := elevatedQueryAttempted.LoadOrStore(pid, struct{}{}); attempted {
 		return normal, nil
 	}
 	elevated, elevatedErr := runElevatedProcessQuery(ctx)
-	if elevatedErr != nil || !hasProcessRecord(elevated) {
+	if elevatedErr != nil || leagueClientUxPID(elevated) != pid || !processHasLCUArguments(elevated) {
 		// UAC 被取消/拒绝时保留普通权限的进程发现结果，让上层走受约束的日志兜底。
 		return normal, nil
 	}
@@ -73,7 +77,7 @@ $json = ConvertTo-Json -InputObject $items -Compress
 	quotePS := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
 	parentScript := "$ErrorActionPreference='Stop'; $scriptPath=" + quotePS(scriptPath) +
 		"; $outputPath=" + quotePS(outputPath) +
-		"; $args='-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"' + $scriptPath + '\" -OutputPath \"' + $outputPath + '\"'; " +
+		"; $argumentLine='-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"' + $scriptPath + '\" -OutputPath \"' + $outputPath + '\"'; " +
 		"$p=Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $args -Wait -PassThru; if($p.ExitCode -ne 0){exit $p.ExitCode}"
 	command := exec.CommandContext(ctx, "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", parentScript)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
