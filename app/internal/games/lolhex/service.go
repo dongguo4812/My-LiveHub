@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -196,17 +195,3 @@ func (s *LOLHexService) StopIfOwnedWithContext(ctx context.Context) error {
 	return err
 }
 
-func (s *LOLHexService) UpdateStatus() HexAssetUpdateStatus {
-	if s==nil{return HexAssetUpdateStatus{Message:"LOL Hex 服务不可用"}}
-	s.mu.Lock();runtimeInstance:=s.runtime;s.mu.Unlock()
-	if runtimeInstance==nil{return HexAssetUpdateStatus{Message:"LOL Hex 尚未启动"}}
-	return runtimeInstance.UpdateStatus()
-}
-
-func (s *LOLHexService) Runtime() *HexRuntime {
-	if s==nil{return nil}
-	s.mu.Lock();defer s.mu.Unlock()
-	return s.runtime
-}
-
-var _ = os.ErrNotExist
