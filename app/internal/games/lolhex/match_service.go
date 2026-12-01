@@ -213,9 +213,6 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context, done chan s
 				interval = barChaseRefreshInterval
 			}
 		}
-		if !s.lcu.Snapshot().Available {
-			interval = 5 * time.Second
-		}
 		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
