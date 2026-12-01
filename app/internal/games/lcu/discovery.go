@@ -115,9 +115,11 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	candidateCount := 0
 	var lastValidationErr error
 	var lastPort int
+	var lastSource string
 	for _, credentials := range candidates {
 		candidateCount++
 		lastPort = credentials.Port
+		lastSource = "客户端日志"
 		if err := validateCredentialsDetailed(client, credentials); err != nil {
 			lastValidationErr = err
 			continue
@@ -127,6 +129,7 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	if credentials, ok := readLockfileCredentials(installDirs); ok {
 		candidateCount++
 		lastPort = credentials.Port
+		lastSource = "LeagueClient lockfile"
 		if err := validateCredentialsDetailed(client, credentials); err == nil {
 			return credentials, "lockfile", true, nil
 		} else {
@@ -134,7 +137,7 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 		}
 	}
 	if lastValidationErr != nil {
-		return Credentials{}, "", true, fmt.Errorf("已读取 League LCU 凭据（动态端口：%d），但验证失败：%w", lastPort, lastValidationErr)
+		return Credentials{}, "", true, fmt.Errorf("已从%s读取 League LCU 凭据（动态端口：%d），但验证失败：%w", lastSource, lastPort, lastValidationErr)
 	}
 	if processFound && processStart.IsZero() {
 		return Credentials{}, "", true, errors.New("已发现 LeagueClientUx 进程，但无法读取其启动时间；为避免使用上一次启动遗留的日志凭据，已跳过旧日志")
