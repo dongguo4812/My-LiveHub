@@ -213,7 +213,7 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context,done chan st
 		timer:=time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
-			if !timer.Stop(){<-timer.C}
+			if !timer.Stop(){select{case<-timer.C:default:}}
 			return
 		case event,ok:=<-events:
 			if !timer.Stop(){select{case<-timer.C:default:}}
