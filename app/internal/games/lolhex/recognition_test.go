@@ -219,3 +219,13 @@ func TestRecognitionPipelineIgnoresOldScreenshotThatSurvivesClear(t *testing.T) 
 		t.Fatalf("stale screenshot was persisted after cleanup: %#v", state.Cards)
 	}
 }
+
+
+func TestScreenshotRetryDelayUsesBoundedExponentialBackoff(t *testing.T) {
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 16 * time.Second}
+	for attempt, expected := range want {
+		if got := screenshotRetryDelay(attempt); got != expected {
+			t.Fatalf("retry delay for attempt %d = %s, want %s", attempt, got, expected)
+		}
+	}
+}
