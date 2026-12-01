@@ -57,7 +57,11 @@ func (s *ScreenshotSelectorService) IsRunning() bool {
 }
 
 func (s *ScreenshotSelectorService) Events() <-chan string {
-	if s==nil { return nil }
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.events
 }
 
@@ -74,6 +78,9 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	if ctx==nil { return errors.New("shared screenshot selector requires context") }
 	s.mu.Lock()
 	if s.cmd!=nil { s.mu.Unlock(); if stopErr:=s.Stop(context.Background()); stopErr!=nil { return fmt.Errorf("previous shared screenshot selector is still active: %w",stopErr) }; return s.Start(ctx) }
+	// Each module lease gets a fresh event queue so captures from a previous
+	// Hex/TFT session cannot leak into the next consumer.
+	s.events = make(chan string, 16)
 	consumer:=s.consumer
 	if consumer=="" { consumer="tft" }
 	workDir,err:=os.MkdirTemp("","my-livehub-shared-selector-")
