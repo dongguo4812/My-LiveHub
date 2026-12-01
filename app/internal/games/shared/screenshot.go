@@ -35,7 +35,6 @@ type ScreenshotSelectorService struct {
 
 func NewScreenshotSelectorService(runtimeDir string, configPaths ...string) (*ScreenshotSelectorService, error) {
 	if strings.TrimSpace(runtimeDir) == "" { return nil, errors.New("shared screenshot runtime directory is empty") }
-	if runtime.GOOS != "windows" { return nil, errors.New("shared screenshot selector currently supports Windows only") }
 	configPath := ""
 	if len(configPaths)>0 { configPath = strings.TrimSpace(configPaths[0]) }
 	return &ScreenshotSelectorService{runtimeDir:runtimeDir, configPath:configPath, events:make(chan string,16), logger:log.Default()},nil
@@ -62,6 +61,7 @@ func (s *ScreenshotSelectorService) Trigger() error {
 
 func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	if s==nil { return errors.New("shared screenshot selector unavailable") }
+	if runtime.GOOS != "windows" { return errors.New("shared screenshot selector currently supports Windows only") }
 	if ctx==nil { return errors.New("shared screenshot selector requires context") }
 	s.mu.Lock()
 	if s.cmd!=nil { s.mu.Unlock(); if stopErr:=s.Stop(context.Background()); stopErr!=nil { return fmt.Errorf("previous shared screenshot selector is still active: %w",stopErr) }; return s.Start(ctx) }
