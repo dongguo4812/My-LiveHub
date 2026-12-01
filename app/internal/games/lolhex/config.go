@@ -77,7 +77,7 @@ func LoadHexConfig(path string) (HexConfig,error) {
 
 func ResolveHexDataRoot(runtimeDir string) (string,error) {
 	if strings.TrimSpace(runtimeDir)=="" { return "",errors.New("LOL Hex runtime directory is required") }
-	packaged:=filepath.Join(runtimeDir,"dist","lol_hex_display","lol_hex_display.exe")
+	packaged:=filepath.Join(runtimeDir,"dist","lol_hex_display","lol_hex_screenshot_selector.exe")
 	if _,err:=os.Stat(packaged);err==nil {
 		return filepath.Join(runtimeDir,"dist","lol_hex_display"),nil
 	} else if !errors.Is(err,os.ErrNotExist) { return "",err }
