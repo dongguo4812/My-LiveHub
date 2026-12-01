@@ -117,7 +117,14 @@ func (r *HexRuntime) apiAction(w http.ResponseWriter,req *http.Request) {
 		writeJSON(w,http.StatusBadRequest,map[string]any{"ok":false,"error":"未知操作"})
 		return
 	}
-	if err!=nil { writeError(w,http.StatusInternalServerError,err);return }
+	if err != nil {
+		if errors.Is(err, ErrHexCardNotFound) {
+			writeError(w, http.StatusNotFound, err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
 	writeJSON(w,http.StatusOK,map[string]any{"ok":true,"cards":state.Cards,"updated_at":state.UpdatedAt,"deleted_count":0,"delete_failures":[]string{}})
 }
 
