@@ -53,6 +53,7 @@ func NewMatchHistoryService(store *MatchHistoryStore, client MatchHistoryLCU, lo
 
 func (s *MatchHistoryService) Start(parent context.Context) error {
 	if s == nil || parent == nil { return errors.New("LOL match history startup context unavailable") }
+	if err:=parent.Err();err!=nil{return err}
 	s.mu.Lock()
 	if s.cancel != nil { s.mu.Unlock(); return nil }
 	ctx,cancel:=context.WithCancel(context.WithoutCancel(parent))
