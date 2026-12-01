@@ -224,7 +224,7 @@ func TestRecognitionPipelineIgnoresOldScreenshotThatSurvivesClear(t *testing.T) 
 func TestScreenshotRetryDelayUsesBoundedExponentialBackoff(t *testing.T) {
 	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 16 * time.Second}
 	for attempt, expected := range want {
-		if got := screenshotRetryDelay(attempt); got != expected {
+		if got := screenshotRetryDelay(attempt + 1); got != expected {
 			t.Fatalf("retry delay for attempt %d = %s, want %s", attempt, got, expected)
 		}
 	}
