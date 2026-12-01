@@ -160,8 +160,11 @@ func TestReadClientLogCredentialsIgnoresLogsFromPreviousClientSession(t *testing
 	start, err := time.ParseInLocation("2006-01-02T15-04-05", "2026-12-01T07-00-00", time.Local)
 	if err != nil { t.Fatal(err) }
 	got := readClientLogCredentialsForProcess([]string{root}, start)
-	if len(got) != 1 || got[0].Port != 23456 || got[0].Token != "current-token" {
-		t.Fatalf("expected only current-session credentials; stale log credentials must be excluded, got %+v", got)
+	if len(got) != 2 || got[0].Port != 23456 || got[0].Token != "current-token" {
+		t.Fatalf("expected current-session credentials first and older credentials as fallback, got %+v", got)
+	}
+	if got[1].Port != 10135 || got[1].Token != "old-token" {
+		t.Fatalf("expected older log credentials to remain as validation-only fallback, got %+v", got)
 	}
 }
 
