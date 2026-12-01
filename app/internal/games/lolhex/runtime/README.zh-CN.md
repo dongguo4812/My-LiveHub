@@ -4,11 +4,13 @@ LOL Hex 的业务运行时已由 Go 接管，作为 My-LiveHub 内置模块运�
 
 ## 页面入口
 
-| 页面 | 主程序托管地址 |
+| 页面 | Go 本地服务路径 |
 |---|---|
-| 管理页 | `/extensions/lol-hex/` |
-| 海克斯展示页 | `/extensions/lol-hex/display` |
-| 战绩条 | `/extensions/lol-hex/bar` |
+| 管理页 | `/` |
+| 海克斯展示页 | `/display` |
+| 战绩条 | `/bar` |
+
+主程序的 LOL Hex 管理视图会将本地服务根路径嵌入 iframe；OBS 浏览器源使用同一服务的 `/display` 或 `/bar`。
 
 Go 服务默认只监听本机 `127.0.0.1:8767`，保留原管理页、OBS 展示页和战绩条所需的 API 路径。
 
