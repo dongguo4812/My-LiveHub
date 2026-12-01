@@ -61,7 +61,16 @@ func(s *Service)workerCommand()(*exec.Cmd,error){
 }
 func(s *Service)Start(ctx context.Context)error{
 	if s==nil{return errors.New("shared OCR service is unavailable")};if ctx==nil{return errors.New("OCR startup context is required")}
-	s.mu.Lock();defer s.mu.Unlock();if s.command!=nil&&s.done!=nil{return nil};if err:=ctx.Err();err!=nil{return err}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if exited, processErr := s.reapExitedLocked(); !exited && s.command != nil && s.done != nil {
+		return nil
+	} else if exited && processErr != nil {
+		log.Printf("[OCR] 共享 Worker 意外退出，将在下次启动时重建：%v", processErr)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	worker,err:=s.workerCommand();if err!=nil{return err}
 	listener,err:=net.Listen("tcp","127.0.0.1:0");if err!=nil{return fmt.Errorf("reserve OCR worker port: %w",err)}
 	port:=listener.Addr().(*net.TCPAddr).Port;_ = listener.Close()
@@ -91,10 +100,52 @@ func(s *Service)Stop(ctx context.Context)error{
 	select{case err:=<-s.done:s.command,s.done,s.baseURL,s.token=nil,nil,"","";if err!=nil{var exitErr *exec.ExitError;if !errors.As(err,&exitErr)||exitErr.ExitCode()!=0{return fmt.Errorf("OCR worker exit: %w",err)}};return nil
 	case<-ctx.Done():if s.command.Process!=nil{_ = s.command.Process.Kill()};select{case<-s.done:case<-time.After(2*time.Second):};s.command,s.done,s.baseURL,s.token=nil,nil,"","";return ctx.Err()}
 }
-func(s *Service)BridgeConfig()(string,string,error){if s==nil{return "","",errors.New("shared OCR service is unavailable")};s.mu.Lock();defer s.mu.Unlock();if s.command==nil||s.baseURL==""||s.token==""{return "","",errors.New("shared OCR worker is not running")};return s.baseURL,s.token,nil}
+func (s *Service) reapExitedLocked() (bool, error) {
+	if s == nil || s.command == nil || s.done == nil {
+		return false, nil
+	}
+	select {
+	case processErr := <-s.done:
+		s.command, s.done, s.baseURL, s.token = nil, nil, "", ""
+		return true, processErr
+	default:
+		return false, nil
+	}
+}
+
+func(s *Service)BridgeConfig()(string,string,error){
+	if s==nil{return "","",errors.New("shared OCR service is unavailable")}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if exited, processErr := s.reapExitedLocked(); exited {
+		if processErr != nil {
+			return "", "", fmt.Errorf("shared OCR worker exited: %w", processErr)
+		}
+		return "", "", errors.New("shared OCR worker exited")
+	}
+	if s.command==nil||s.baseURL==""||s.token==""{return "","",errors.New("shared OCR worker is not running")}
+	return s.baseURL,s.token,nil
+}
 func(s *Service)Recognize(ctx context.Context,imagePath string)(Result,error){
-	if s==nil||ctx==nil{return Result{},errors.New("OCR request is unavailable")};s.mu.Lock();baseURL,token:=s.baseURL,s.token;s.mu.Unlock()
-	if baseURL==""||token==""{return Result{},errors.New("shared OCR worker is not running")}
+	if s == nil || ctx == nil {
+		return Result{}, errors.New("OCR request is unavailable")
+	}
+	s.mu.Lock()
+	exited, processErr := s.reapExitedLocked()
+	baseURL, token := s.baseURL, s.token
+	s.mu.Unlock()
+	if exited {
+		if processErr != nil {
+			log.Printf("[OCR] 共享 Worker 意外退出，正在自动恢复：%v", processErr)
+		}
+		if err := s.Start(ctx); err != nil {
+			return Result{}, fmt.Errorf("restart shared OCR worker: %w", err)
+		}
+		return s.Recognize(ctx, imagePath)
+	}
+	if baseURL == "" || token == "" {
+		return Result{}, errors.New("shared OCR worker is not running")
+	}
 	payload,err:=json.Marshal(map[string]string{"image_path":imagePath});if err!=nil{return Result{},err}
 	request,err:=http.NewRequestWithContext(ctx,http.MethodPost,baseURL+"/recognize",bytes.NewReader(payload));if err!=nil{return Result{},err}
 	request.Header.Set("Authorization","Bearer "+token);request.Header.Set("Content-Type","application/json")
