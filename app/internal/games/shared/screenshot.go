@@ -31,6 +31,7 @@ type ScreenshotSelectorService struct {
 	events chan string
 	logger *log.Logger
 	watchCancel context.CancelFunc
+	watchDone chan struct{}
 }
 
 func NewScreenshotSelectorService(runtimeDir string, configPaths ...string) (*ScreenshotSelectorService, error) {
@@ -77,7 +78,18 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	if runtime.GOOS != "windows" { return errors.New("shared screenshot selector currently supports Windows only") }
 	if ctx==nil { return errors.New("shared screenshot selector requires context") }
 	s.mu.Lock()
-	if s.cmd!=nil { s.mu.Unlock(); if stopErr:=s.Stop(context.Background()); stopErr!=nil { return fmt.Errorf("previous shared screenshot selector is still active: %w",stopErr) }; return s.Start(ctx) }
+	if s.cmd != nil {
+		s.mu.Unlock()
+		if stopErr := s.Stop(context.Background()); stopErr != nil {
+			return fmt.Errorf("previous shared screenshot selector is still active: %w", stopErr)
+		}
+		return s.Start(ctx)
+	}
+	if s.watchDone != nil || s.workDir != "" {
+		s.mu.Unlock()
+		s.cleanupWorkDir()
+		return s.Start(ctx)
+	}
 	// Each module lease gets a fresh event queue so captures from a previous
 	// Hex/TFT session cannot leak into the next consumer.
 	s.events = make(chan string, 16)
@@ -156,7 +168,18 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 		if readErr==nil {
 			var status struct{ State string `json:"state"`; Message string `json:"message"` }
 			if json.Unmarshal(data,&status)==nil {
-				if status.State=="ready" { watchCtx, cancel := context.WithCancel(context.Background()); s.mu.Lock(); s.watchCancel=cancel; s.mu.Unlock(); go s.watchEvents(watchCtx); return nil }
+				if status.State == "ready" {
+					watchCtx, cancel := context.WithCancel(context.Background())
+					watchDone := make(chan struct{})
+					s.mu.Lock()
+					s.watchCancel, s.watchDone = cancel, watchDone
+					s.mu.Unlock()
+					go func() {
+						defer close(watchDone)
+						s.watchEvents(watchCtx)
+					}()
+					return nil
+				}
 				if status.State=="failed" { _=s.Stop(context.Background()); return fmt.Errorf("shared screenshot selector startup failed: %s",status.Message) }
 			}
 		}
@@ -238,20 +261,66 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 		}
 	}
 	s.mu.Lock()
-	if s.watchCancel != nil { s.watchCancel(); s.watchCancel = nil }
-	if s.cmd == cmd { s.cmd = nil; s.processDone = nil }
-	s.workDir = ""; s.eventDir = ""; s.outputDir = ""; s.statusFile = ""; s.stopFile = ""; s.triggerFile = ""
+	watchCancel, watchDone := s.watchCancel, s.watchDone
 	s.mu.Unlock()
-	return os.RemoveAll(workDir)
+	if watchCancel != nil {
+		watchCancel()
+	}
+	if watchDone != nil {
+		select {
+		case <-watchDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	s.mu.Lock()
+	if s.cmd == cmd {
+		s.cmd = nil
+		s.processDone = nil
+	}
+	s.watchCancel, s.watchDone = nil, nil
+	s.workDir = ""
+	s.eventDir = ""
+	s.outputDir = ""
+	s.statusFile = ""
+	s.stopFile = ""
+	s.triggerFile = ""
+	for {
+		select {
+		case <-s.events:
+		default:
+			s.mu.Unlock()
+			return os.RemoveAll(workDir)
+		}
+	}
 }
 
 func (s *ScreenshotSelectorService) cleanupWorkDir() {
 	s.mu.Lock()
-	dir:=s.workDir
-	cancel:=s.watchCancel
-	s.watchCancel=nil
-	s.workDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.eventDir=""; s.cmd=nil; s.processDone=nil
+	dir := s.workDir
+	cancel, done := s.watchCancel, s.watchDone
 	s.mu.Unlock()
-	if cancel!=nil { cancel() }
-	if dir!="" { _=os.RemoveAll(dir) }
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
+	s.mu.Lock()
+	if s.watchDone == done {
+		s.watchCancel, s.watchDone = nil, nil
+	}
+	if s.cmd == nil {
+		s.workDir = ""
+		s.outputDir = ""
+		s.statusFile = ""
+		s.stopFile = ""
+		s.triggerFile = ""
+		s.eventDir = ""
+		s.processDone = nil
+	}
+	s.mu.Unlock()
+	if dir != "" {
+		_ = os.RemoveAll(dir)
+	}
 }
