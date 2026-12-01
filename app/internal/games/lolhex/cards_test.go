@@ -1,0 +1,124 @@
+package lolhex
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func newTestCardStore(t *testing.T) (*HexCardStore, string) {
+	t.Helper()
+	root := t.TempDir()
+	screenshots := filepath.Join(root, "screenshots")
+	if err := os.MkdirAll(screenshots, 0755); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewHexCardStore(filepath.Join(root, "data", "state.json"), screenshots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, screenshots
+}
+
+func TestHexCardStoreAppendDeduplicatesAndCapsAt100(t *testing.T) {
+	store, _ := newTestCardStore(t)
+	for i := 0; i < 105; i++ {
+		_, err := store.Append(HexCard{Key: string(rune('a' + i)), Filename: filepath.Base(string(rune('a'+i)) + ".png")})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, err := store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != maxHexCards {
+		t.Fatalf("card count = %d, want %d", len(state.Cards), maxHexCards)
+	}
+	first := state.Cards[0]
+	if _, err := store.Append(first); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Cards) != maxHexCards {
+		t.Fatalf("duplicate append changed card count: %d", len(after.Cards))
+	}
+}
+
+func TestHexCardStoreDeleteRemovesScreenshot(t *testing.T) {
+	store, screenshots := newTestCardStore(t)
+	path := filepath.Join(screenshots, "GameShot_one.png")
+	if err := os.WriteFile(path, []byte("png"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Append(HexCard{Key: "card-1", Filename: "GameShot_one.png"}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Delete("card-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != 0 {
+		t.Fatalf("cards after delete = %d, want 0", len(state.Cards))
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("screenshot still exists, stat error = %v", err)
+	}
+}
+
+func TestHexCardStoreMoveAndClear(t *testing.T) {
+	store, screenshots := newTestCardStore(t)
+	for _, card := range []HexCard{{Key: "one", Filename: "one.png"}, {Key: "two", Filename: "two.png"}} {
+		if _, err := store.Append(card); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(screenshots, card.Filename), []byte("png"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, err := store.Move("two", -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Cards[0].Key != "two" {
+		t.Fatalf("move order = %#v", state.Cards)
+	}
+	state, err = store.Clear()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != 0 {
+		t.Fatalf("cards after clear = %d, want 0", len(state.Cards))
+	}
+	entries, err := os.ReadDir(screenshots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("screenshot directory not empty: %#v", entries)
+	}
+}
+
+func TestHexCardStoreLoadPreservesVersionTwoOrder(t *testing.T) {
+	store, _ := newTestCardStore(t)
+	if _, err := store.Append(HexCard{Key: "first", Filename: "first.png"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Append(HexCard{Key: "second", Filename: "second.png"}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := NewHexCardStore(store.statePath, store.screenshotDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := reloaded.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != 2 || state.Cards[0].Key != "first" || state.Cards[1].Key != "second" {
+		t.Fatalf("reloaded order changed: %#v", state.Cards)
+	}
+}
