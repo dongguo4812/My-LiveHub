@@ -61,8 +61,10 @@ func cleanClientLog(raw []byte) string {
 }
 
 type processInfo struct {
+	Name        string `json:"Name"`
 	ProcessID   int    `json:"ProcessId"`
 	CommandLine string `json:"CommandLine"`
+	StartTime   string `json:"StartTime"`
 }
 
 func discoverRiotClientCredentials(client *http.Client, configuredPath string) (RiotClientCredentials, string, bool) {
@@ -90,50 +92,55 @@ func validateRiotClientCredentials(client *http.Client, credentials RiotClientCr
 
 func discoverCredentials(client *http.Client, configuredPath string) (Credentials, string, bool, error) {
 	installDirs := findInstallDirs(configuredPath)
-	candidateCount := 0
-	var lastValidationErr error
-	var lastSource string
-	var lastPort int
 
-	validateCandidate := func(credentials Credentials, source string) (Credentials, string, bool) {
-		candidateCount++
-		lastSource, lastPort = source, credentials.Port
-		if err := validateCredentialsDetailed(client, credentials); err != nil {
-			lastValidationErr = err
-			return Credentials{}, "", false
-		}
-		return credentials, source, true
-	}
-
-	// 国服 ACE 可能阻止 WMI 读取进程命令行，因此优先尝试当前客户端日志；
-	// 每组动态发现的端口和 Token 必须作为整体验证，绝不交叉组合。
-	for _, credentials := range readClientLogCredentials(installDirs) {
-		if valid, source, ok := validateCandidate(credentials, "client_log"); ok {
-			return valid, source, true, nil
-		}
-	}
-	if credentials, ok := readLockfileCredentials(installDirs); ok {
-		if valid, source, ok := validateCandidate(credentials, "lockfile"); ok {
-			return valid, source, true, nil
-		}
-	}
-
+	// 先识别当前正在运行的 LeagueClientUx 实例。进程命令行优先；
+	// ACE 隐藏命令行时，再只接受启动时间与当前进程匹配的日志。
 	processContext, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
 	processOutput, processErr := queryLeagueClientProcess(processContext)
+	cancel()
 	processFound := processErr == nil && hasProcessRecord(processOutput)
+	var processStart time.Time
 	if processErr == nil {
+		processStart, _ = parseLeagueClientStartTime(processOutput)
 		if credentials, ok := parseProcessCredentials(processOutput); ok {
-			if valid, source, ok := validateCandidate(credentials, "process_command_line"); ok {
-				return valid, source, true, nil
+			if err := validateCredentialsDetailed(client, credentials); err == nil {
+				return credentials, "process_command_line", true, nil
+			} else {
+				return Credentials{}, "", true, fmt.Errorf("当前 LeagueClientUx 进程凭据验证失败（动态端口：%d）：%w", credentials.Port, err)
 			}
 		}
 	}
+
+	candidates := readClientLogCredentialsForProcess(installDirs, processStart)
+	candidateCount := 0
+	var lastValidationErr error
+	var lastPort int
+	for _, credentials := range candidates {
+		candidateCount++
+		lastPort = credentials.Port
+		if err := validateCredentialsDetailed(client, credentials); err != nil {
+			lastValidationErr = err
+			continue
+		}
+		return credentials, "client_log", true, nil
+	}
+	if credentials, ok := readLockfileCredentials(installDirs); ok {
+		candidateCount++
+		lastPort = credentials.Port
+		if err := validateCredentialsDetailed(client, credentials); err == nil {
+			return credentials, "lockfile", true, nil
+		} else {
+			lastValidationErr = err
+		}
+	}
 	if lastValidationErr != nil {
-		return Credentials{}, "", true, fmt.Errorf("已动态读取 League LCU 凭据（来源：%s，端口：%d），但 LCU 会话验证失败：%w", lastSource, lastPort, lastValidationErr)
+		return Credentials{}, "", true, fmt.Errorf("已读取 League LCU 凭据（动态端口：%d），但验证失败：%w", lastPort, lastValidationErr)
+	}
+	if processFound && processStart.IsZero() {
+		return Credentials{}, "", true, errors.New("已发现 LeagueClientUx 进程，但无法读取其启动时间；为避免使用上一次启动遗留的日志凭据，已跳过旧日志")
 	}
 	if processFound {
-		return Credentials{}, "", true, errors.New("已发现 Riot / TFT 客户端进程，但未能从当前进程、客户端日志或 lockfile 读取有效的 League LCU 凭据；请检查 LeagueClientUx 是否正在运行")
+		return Credentials{}, "", true, errors.New("已发现当前 LeagueClientUx 进程，但没有找到与本次启动时间匹配的 LCU 凭据；已忽略旧日志中的端口和 Token")
 	}
 	if candidateCount > 0 {
 		return Credentials{}, "", true, errors.New("已读取 League LCU 凭据，但无法验证当前会话")
@@ -249,6 +256,10 @@ func collectInstallPaths(value any, add func(string)) {
 }
 
 func readClientLogCredentials(installDirs []string) []Credentials {
+	return readClientLogCredentialsForProcess(installDirs, time.Time{})
+}
+
+func readClientLogCredentialsForProcess(installDirs []string, processStart time.Time) []Credentials {
 	type logCandidate struct {
 		path    string
 		modTime time.Time
@@ -282,9 +293,19 @@ func readClientLogCredentials(installDirs []string) []Credentials {
 				if err != nil || info.Size() == 0 {
 					continue
 				}
+				// 文件名中的启动时间优先于修改时间；两者都必须属于当前进程启动窗口。
+				sessionTime := info.ModTime()
+				if len(entry.Name()) >= 19 {
+					if parsed, parseErr := time.ParseInLocation("2006-01-02T15-04-05", entry.Name()[:19], time.Local); parseErr == nil {
+						sessionTime = parsed
+					}
+				}
+				if !processStart.IsZero() && sessionTime.Before(processStart.Add(-30*time.Second)) {
+					continue
+				}
 				files = append(files, logCandidate{
 					path:    filepath.Join(directory, entry.Name()),
-					modTime: info.ModTime(),
+					modTime: sessionTime,
 				})
 			}
 		}
@@ -395,6 +416,21 @@ func hasProcessRecord(raw []byte) bool {
 	return json.Unmarshal(raw, &record) == nil && record.ProcessID > 0
 }
 
+func parseLeagueClientStartTime(raw []byte) (time.Time, bool) {
+	var records []processInfo
+	if err := json.Unmarshal(raw, &records); err != nil {
+		var record processInfo
+		if json.Unmarshal(raw, &record) != nil { return time.Time{}, false }
+		records = []processInfo{record}
+	}
+	for _, record := range records {
+		if !strings.EqualFold(record.Name, "LeagueClientUx.exe") || record.StartTime == "" { continue }
+		if value, err := time.Parse(time.RFC3339Nano, record.StartTime); err == nil { return value.Local(), true }
+		if value, err := time.Parse("2006-01-02 15:04:05", record.StartTime); err == nil { return value, true }
+	}
+	return time.Time{}, false
+}
+
 func parseProcessCredentials(raw []byte) (Credentials, bool) {
 	var records []processInfo
 	if err := json.Unmarshal(raw, &records); err != nil {
@@ -405,6 +441,7 @@ func parseProcessCredentials(raw []byte) (Credentials, bool) {
 		records = []processInfo{record}
 	}
 	for _, record := range records {
+		if !strings.EqualFold(record.Name, "LeagueClientUx.exe") { continue }
 		if credentials, ok := extractCredentials(record.CommandLine); ok {
 			return credentials, true
 		}
