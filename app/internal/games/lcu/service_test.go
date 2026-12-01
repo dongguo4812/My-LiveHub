@@ -304,3 +304,23 @@ func TestReadLatestClientLogCredentialsDoesNotFallBackToOlderSession(t *testing.
 		t.Fatalf("must not fall back to credentials from an older session: %+v", got)
 	}
 }
+
+
+func TestGameflowPhaseIsRepublishedAfterSessionReset(t *testing.T) {
+	service := NewService("")
+	events, cancel := service.SubscribeGameflow(4)
+	defer cancel()
+	service.publishGameflowPhase("InProgress")
+	first := <-events
+	if first.Phase != "InProgress" {
+		t.Fatalf("initial phase event = %+v", first)
+	}
+	service.mu.Lock()
+	service.gameflowPhase = ""
+	service.mu.Unlock()
+	service.publishGameflowPhase("InProgress")
+	second := <-events
+	if second.Phase != "InProgress" || second.Previous != "" {
+		t.Fatalf("phase was not republished for the new session: %+v", second)
+	}
+}
