@@ -116,10 +116,10 @@ func (s *LOLHexService) GetStatus() LOLHexStatus {
 }
 
 func (s *LOLHexService) Start() (LOLHexStatus,error) {
-	return s.StartWithContext(context.Background())
+	return s.startWithContext(context.Background())
 }
 
-func (s *LOLHexService) StartWithContext(ctx context.Context) (LOLHexStatus,error) {
+func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,error) {
 	if s==nil||ctx==nil { return LOLHexStatus{},errors.New("LOL Hex 服务不可用") }
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -156,10 +156,10 @@ func (s *LOLHexService) GetStatusUnlocked() LOLHexStatus {
 func (s *LOLHexService) Stop() (LOLHexStatus,error) {
 	ctx,cancel:=context.WithTimeout(context.Background(),lolHexStopCleanupTimeout)
 	defer cancel()
-	return s.StopWithContext(ctx)
+	return s.stopWithContext(ctx)
 }
 
-func (s *LOLHexService) StopWithContext(ctx context.Context) (LOLHexStatus,error) {
+func (s *LOLHexService) stopWithContext(ctx context.Context) (LOLHexStatus,error) {
 	if s==nil{return LOLHexStatus{},nil}
 	if ctx==nil{return LOLHexStatus{},errors.New("LOL Hex shutdown context unavailable")}
 	s.mu.Lock()
@@ -187,11 +187,11 @@ func (s *LOLHexService) StopIfOwned() error {
 	return s.StopIfOwnedWithContext(ctx)
 }
 
-func (s *LOLHexService) StopIfOwnedWithContext(ctx context.Context) error {
+func (s *LOLHexService) stopIfOwnedWithContext(ctx context.Context) error {
 	if s==nil{return nil}
 	s.mu.Lock();owned:=s.runtime!=nil;s.mu.Unlock()
 	if !owned{return nil}
-	_,err:=s.StopWithContext(ctx)
+	_,err:=s.stopWithContext(ctx)
 	return err
 }
 
