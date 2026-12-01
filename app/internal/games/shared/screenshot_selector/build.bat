@@ -24,12 +24,8 @@ if errorlevel 1 (
 )
 
 echo Building standalone shared screenshot selector...
-python -m PyInstaller --noconfirm --clean --onefile --noconsole --manifest "%~dp0lol_hex_display.manifest" --name "lol_hex_screenshot_selector" --distpath "dist\lol_hex_display" --workpath "build\selector" --specpath "build" --collect-all PIL --hidden-import keyboard --hidden-import mss --hidden-import tkinter "shared_selector_launcher.py"
+python -m PyInstaller --noconfirm --clean --onefile --noconsole --manifest "%~dp0screenshot_selector.manifest" --name "screenshot_selector" --distpath "dist" --workpath "build\selector" --specpath "build" --collect-all PIL --hidden-import keyboard --hidden-import mss --hidden-import tkinter "shared_selector_launcher.py"
 if errorlevel 1 exit /b 1
 
-if not exist "dist\lol_hex_display\lol_hex_screenshot_selector.exe" exit /b 1
-xcopy /E /I /Y "templates" "dist\lol_hex_display\templates" >nul
-if errorlevel 1 exit /b 1
-xcopy /E /I /Y "static" "dist\lol_hex_display\static" >nul
-if errorlevel 1 exit /b 1
-echo Build complete: dist\lol_hex_display\lol_hex_screenshot_selector.exe
+if not exist "dist\screenshot_selector.exe" exit /b 1
+echo Build complete: dist\screenshot_selector.exe

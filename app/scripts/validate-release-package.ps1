@@ -30,7 +30,7 @@ $requiredPackageFiles = @(
     "lxqjs.dll",
     "modules/ocr/dist/ocr_worker/ocr_worker.exe",
     "modules/ocr/dist/ocr_worker/_internal/onnxruntime/capi/onnxruntime_providers_shared.dll",
-    "modules/lol_hex_display/dist/lol_hex_display/lol_hex_screenshot_selector.exe",
+    "modules/shared/screenshot_selector/dist/screenshot_selector.exe",
     "modules/lol_hex_display/dist/lol_hex_display/templates/manager.html",
     "modules/lol_hex_display/dist/lol_hex_display/templates/display.html",
     "modules/lol_hex_display/dist/lol_hex_display/templates/bar.html",
