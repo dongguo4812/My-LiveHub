@@ -202,6 +202,8 @@ func (r *HexRuntime) apiLobbyEvents(w http.ResponseWriter,req *http.Request) {
 		select {
 		case <-req.Context().Done():
 			_,_=fmt.Fprint(w,"event: shutdown\ndata: {}\n\n");flusher.Flush();return
+		case <-r.ctx.Done():
+			_,_=fmt.Fprint(w,"event: shutdown\ndata: {}\n\n");flusher.Flush();return
 		case count,open:=<-events:
 			if !open { return }
 			if err:=writeLobbyEvent(count);err!=nil{return}
