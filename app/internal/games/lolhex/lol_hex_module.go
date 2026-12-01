@@ -39,7 +39,7 @@ func (m *LOLHexModule) Start(ctx context.Context) error {
 		if m.shared == nil {
 			return startErr
 		}
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
 		defer cancel()
 		return errors.Join(startErr, m.shared.Release(cleanupCtx, "hex"))
 	}
