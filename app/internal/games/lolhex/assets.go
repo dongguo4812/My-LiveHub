@@ -42,6 +42,7 @@ type AssetManager struct {
 	sourcePath  string
 	client      *http.Client
 	logger      interface{ Printf(string, ...any) }
+	cardStore   *HexCardStore
 }
 
 func NewAssetManager(dataDir string, logger interface{ Printf(string, ...any) }) (*AssetManager, error) {
@@ -201,6 +202,15 @@ func firstString(row map[string]any, keys ...string) string {
 	return ""
 }
 
+func (m *AssetManager) SetCardStore(store *HexCardStore) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.cardStore = store
+	m.mu.Unlock()
+}
+
 func (m *AssetManager) Snapshot() []AugmentCandidate {
 	if m == nil {
 		return nil
@@ -254,7 +264,13 @@ func (m *AssetManager) Update(ctx context.Context, force bool) error {
 	}
 	m.mu.Lock()
 	m.index = merged
+	store := m.cardStore
 	m.mu.Unlock()
+	if store != nil {
+		if _, err := store.UpdateLevels(merged); err != nil {
+			m.logger.Printf("[LOL Hex] 同步已保存卡片品质失败：%v", err)
+		}
+	}
 	if err := m.updateIcons(ctx, merged); err != nil {
 		m.logger.Printf("[LOL Hex] 图标缓存更新未全部完成：%v", err)
 	}
