@@ -459,13 +459,13 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
               >
             </div>
             <div class="info">
-              <h2>{{ record.items.find(item => item.recognized)?.name || '未匹配到海克斯名称' }}</h2>
+              <h2 v-if="record.items.some(item => item.recognized)">{{ record.items.find(item => item.recognized)?.name }}</h2>
               <p v-for="(item, itemIndex) in record.items" :key="record.recognized_at + '-' + itemIndex">
                 {{ item.recognized ? item.name : '未匹配' }}｜OCR：{{ item.text }}（{{ Math.round(item.ocr_confidence * 100) }}%）
               </p>
               <p>{{ record.image_path.split(/[\\\\/]/).pop() }} · {{ new Date(record.recognized_at).toLocaleString() }} · Set {{ record.set_number }}</p>
               <p v-if="record.items.some(item => item.reason)" class="reason">
-                {{ record.items.filter(item => item.reason).map(item => item.reason).join('；') }}
+                {{ Array.from(new Set(record.items.filter(item => item.reason).map(item => item.reason))).join('；') }}
               </p>
               <details v-if="record.ocr_text" class="recognition-raw-text">
                 <summary>查看完整 OCR 文本</summary>

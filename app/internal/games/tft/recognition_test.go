@@ -41,6 +41,21 @@ func TestMatchTFTAugmentRejectsAmbiguousContainment(t *testing.T) {
 	}
 }
 
+func TestMatchTFTAugmentsMatchesWrappedTitleAcrossOCRLines(t *testing.T) {
+	index := TFTAugmentIndex{Augments: []TFTAugmentRecord{{APIName: "wrapped", Name: "力量通行"}}}
+	result := ocr.Result{
+		Text: "力量\\n通行",
+		Lines: []ocr.TextLine{
+			{Text: "力量", Confidence: 0.9},
+			{Text: "通行", Confidence: 0.8},
+		},
+	}
+	items := matchTFTAugments(index, result)
+	if len(items) != 1 || !items[0].Recognized || items[0].APIName != "wrapped" {
+		t.Fatalf("wrapped OCR title should match as a complete OCR result: %+v", items)
+	}
+}
+
 func TestMatchTFTAugmentsDoesNotApplyHexExclusiveConfidenceThreshold(t *testing.T) {
 	index := TFTAugmentIndex{Augments: []TFTAugmentRecord{{APIName: "known", Name: "力量通行"}}}
 	items := matchTFTAugments(index, ocr.Result{Lines: []ocr.TextLine{{Text: "力量通行", Confidence: 0.1}}})

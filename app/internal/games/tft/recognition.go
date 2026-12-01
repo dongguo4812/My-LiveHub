@@ -102,6 +102,42 @@ func matchTFTAugment(index TFTAugmentIndex, text string) (*TFTAugmentRecord, str
 }
 
 func matchTFTAugments(index TFTAugmentIndex, result ocr.Result) []TFTAugmentRecognitionItem {
+	// Hex matches the complete OCR output, not each RapidOCR line independently.
+	// TFT augment titles can be split across multiple OCR rows; normalize the
+	// combined text first so a wrapped title can still match the Set index.
+	combinedText := strings.TrimSpace(result.Text)
+	if combinedText == "" && len(result.Lines) > 0 {
+		parts := make([]string, 0, len(result.Lines))
+		for _, line := range result.Lines {
+			if text := strings.TrimSpace(line.Text); text != "" {
+				parts = append(parts, text)
+			}
+		}
+		combinedText = strings.Join(parts, "")
+	}
+	if combinedText != "" {
+		if match, _ := matchTFTAugment(index, combinedText); match != nil {
+			confidence := 0.0
+			count := 0
+			for _, line := range result.Lines {
+				if strings.TrimSpace(line.Text) != "" {
+					confidence += line.Confidence
+					count++
+				}
+			}
+			if count > 0 {
+				confidence /= float64(count)
+			}
+			return []TFTAugmentRecognitionItem{{
+				Name: match.Name, APIName: match.APIName, Icon: match.Icon,
+				Level: match.Level, Text: combinedText, OCRConfidence: confidence,
+				MatchConfidence: 1, Recognized: true,
+			}}
+		}
+	}
+
+	// If the full capture contains multiple augment names (and is therefore
+	// ambiguous), retain Hex-style per-line matching as the safe fallback.
 	items := make([]TFTAugmentRecognitionItem, 0, len(result.Lines))
 	for _, line := range result.Lines {
 		text := strings.TrimSpace(line.Text)
