@@ -35,6 +35,7 @@ type RecognitionPipeline struct {
 	screenshotDir string
 	candidates    func() []AugmentCandidate
 	logger        *log.Logger
+	scanInterval  time.Duration
 
 	mu         sync.Mutex
 	generation uint64
@@ -50,16 +51,26 @@ func NewRecognitionPipeline(store *HexCardStore, recognizer SharedOCRRecognizer,
 	if logger == nil {
 		logger = log.Default()
 	}
-	return &RecognitionPipeline{store: store, ocr: recognizer, screenshotDir: screenshotDir, candidates: candidates, logger: logger}, nil
+	return &RecognitionPipeline{store: store, ocr: recognizer, screenshotDir: screenshotDir, candidates: candidates, logger: logger, scanInterval: screenshotScanInterval}, nil
 }
 
 // Run consumes shared selector notifications and also scans the directory so
 // a dropped event or a process restart cannot permanently lose a screenshot.
+func (p *RecognitionPipeline) SetScanInterval(interval time.Duration) {
+	if p == nil {
+		return
+	}
+	if interval < 200*time.Millisecond || interval > time.Minute {
+		interval = screenshotScanInterval
+	}
+	p.scanInterval = interval
+}
+
 func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSource) error {
 	if p == nil || ctx == nil {
 		return errors.New("LOL Hex recognition pipeline context is unavailable")
 	}
-	ticker := time.NewTicker(screenshotScanInterval)
+	ticker := time.NewTicker(p.scanInterval)
 	defer ticker.Stop()
 	pending := make(map[string]time.Time)
 	var events <-chan string
