@@ -144,14 +144,14 @@ func (s *ScreenshotSelectorService) Stop(context.Context) error {
 		data,err:=os.ReadFile(filepath.Join(workDir,"status.json"))
 		if err==nil {
 			var status struct{ State string `json:"state"` }
-			if json.Unmarshal(data,&status)==nil && status.State=="stopped" { break }
+			if json.Unmarshal(data,&status)==nil && (status.State=="stopped" || status.State=="failed") { break }
 		}
 		time.Sleep(100*time.Millisecond)
 	}
 	data,_:=os.ReadFile(filepath.Join(workDir,"status.json"))
 	var status struct{ State string `json:"state"` }
 	_ = json.Unmarshal(data,&status)
-	if status.State!="stopped" { return errors.New("shared screenshot selector did not stop cleanly; ownership retained") }
+	if status.State!="stopped" && status.State!="failed" { return errors.New("shared screenshot selector did not stop cleanly; ownership retained") }
 	s.mu.Lock(); if s.watchCancel!=nil { s.watchCancel(); s.watchCancel=nil }; s.cmd=nil; s.workDir=""; s.eventDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.mu.Unlock()
 	return os.RemoveAll(workDir)
 }
