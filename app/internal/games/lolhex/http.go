@@ -151,8 +151,18 @@ func (r *HexRuntime) apiBarConfig(w http.ResponseWriter,req *http.Request) {
 		if err!=nil { writeError(w,http.StatusInternalServerError,err);return }
 		writeJSON(w,http.StatusOK,config)
 	case http.MethodPost:
-		var config BarConfig
-		if err:=decodeHexRequest(w,req,&config);err!=nil { writeError(w,http.StatusBadRequest,err);return }
+		var body struct {
+			MaxGames *int `json:"max_games"`
+			ModeFilter *int `json:"mode_filter"`
+			BatchGapMin *int `json:"batch_gap_min"`
+			ShowLobbyMemberCount *bool `json:"show_lobby_member_count"`
+		}
+		if err:=decodeHexRequest(w,req,&body);err!=nil { writeError(w,http.StatusBadRequest,err);return }
+		config:=DefaultBarConfig()
+		if body.MaxGames!=nil { config.MaxGames=*body.MaxGames }
+		if body.ModeFilter!=nil { config.ModeFilter=*body.ModeFilter }
+		if body.BatchGapMin!=nil { config.BatchGapMin=*body.BatchGapMin }
+		if body.ShowLobbyMemberCount!=nil { config.ShowLobbyMemberCount=*body.ShowLobbyMemberCount }
 		saved,err:=r.matchHistory.SaveConfig(config)
 		if err!=nil { writeError(w,http.StatusBadRequest,err);return }
 		writeJSON(w,http.StatusOK,map[string]any{"ok":true,"config":saved})
