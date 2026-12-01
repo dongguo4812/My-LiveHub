@@ -32,7 +32,7 @@ type tftEoGStats struct {
 		SetCoreName       string  `json:"setCoreName"`
 		Players           []struct {
 			PUUID       string `json:"PUUID"`
-			FFaStanding int    `json:"ffaStanding"`
+			FFAStanding int    `json:"ffaStanding"`
 		} `json:"players"`
 	} `json:"statsBlock"`
 }
@@ -100,7 +100,7 @@ func hasTFTMatchID(snapshots []TFTHistorySnapshot, gameID string) bool {
 	return false
 }
 
-func (s *TFTService) watchGameflow(ctx context.Context) {
+func (s *TFTService) watchTFTStats(ctx context.Context) {
 	if s.lcuService == nil {
 		return
 	}
