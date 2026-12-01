@@ -140,8 +140,11 @@ func (s *HexCardStore) Delete(key string) (HexCardState, error) {
 		return cloneHexCardState(s.state), nil
 	}
 	filename := s.state.Cards[index].Filename
+	if filename != "" && filepath.Base(filename) != filename {
+		return HexCardState{}, errors.New("LOL Hex card contains an unsafe screenshot filename")
+	}
 	screenshot := filepath.Join(s.screenshotDir, filename)
-	tombstone := screenshot + ".deleting"
+	tombstone := fmt.Sprintf("%s.%d.deleting", screenshot, time.Now().UnixNano())
 	renamed := false
 	if filename != "" {
 		if err := os.Rename(screenshot, tombstone); err == nil {
@@ -254,6 +257,16 @@ func (s *HexCardStore) ensureLoadedLocked() error {
 	}
 	if len(state.Cards) > maxHexCards {
 		state.Cards = append([]HexCard(nil), state.Cards[len(state.Cards)-maxHexCards:]...)
+	}
+	if state.DisplayOrderVersion != 2 {
+		for left, right := 0, len(state.Cards)-1; left < right; left, right = left+1, right-1 {
+			state.Cards[left], state.Cards[right] = state.Cards[right], state.Cards[left]
+		}
+		state.DisplayOrderVersion = 2
+		state.UpdatedAt = float64(time.Now().UnixNano()) / 1e9
+		if err := writeHexCardState(s.statePath, state); err != nil {
+			return err
+		}
 	}
 	s.state, s.loaded = state, true
 	return nil
