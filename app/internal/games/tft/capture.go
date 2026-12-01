@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/jpeg"
 	_ "image/png"
 	"os"
 	"path/filepath"
@@ -194,6 +195,7 @@ func (s *TFTService) recognizeSelectedScreenshot(ctx context.Context, sourcePath
 	if err=os.WriteFile(path,data,0600);err!=nil{return TFTAugmentRecognition{},err}
 	result,err:=s.RecognizeAugmentScreenshot(ctx,path)
 	if err!=nil{return TFTAugmentRecognition{},err}
+	result.ThumbnailDataURL = tftScreenshotThumbnailDataURL(data)
 	if generationAtStart != s.captureGeneration { _ = os.Remove(path); return TFTAugmentRecognition{}, errors.New("截图识别已因清理操作失效") }
 	if _, statErr := os.Stat(path); statErr != nil { return TFTAugmentRecognition{}, errors.New("截图已被清理，取消保存识别结果") }
 	if err=s.saveRecognitionHistory(result);err!=nil{return TFTAugmentRecognition{},err}
@@ -203,6 +205,30 @@ func (s *TFTService) recognizeSelectedScreenshot(ctx context.Context, sourcePath
 
 func countRecognizedTFTItems(items []TFTAugmentRecognitionItem) int { count := 0; for _, item := range items { if item.Recognized { count++ } }; return count }
 
+
+
+func tftScreenshotThumbnailDataURL(data []byte) string {
+	source, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil { return "" }
+	bounds := source.Bounds()
+	if bounds.Dx() <= 0 || bounds.Dy() <= 0 { return "" }
+	const maxWidth = 480
+	width := bounds.Dx()
+	if width > maxWidth { width = maxWidth }
+	height := bounds.Dy() * width / bounds.Dx()
+	if height < 1 { height = 1 }
+	thumbnail := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		sourceY := bounds.Min.Y + y*bounds.Dy()/height
+		for x := 0; x < width; x++ {
+			sourceX := bounds.Min.X + x*bounds.Dx()/width
+			thumbnail.Set(x, y, source.At(sourceX, sourceY))
+		}
+	}
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, thumbnail, &jpeg.Options{Quality: 72}); err != nil { return "" }
+	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
+}
 
 type TFTScreenPreview struct {
 	DataURL string `json:"data_url"`
