@@ -124,6 +124,7 @@ const history = ref<TFTHistory | null>(null)
 const busy = ref(false)
 const historyBusy = ref(false)
 const autoHistoryRefreshDone = ref(false)
+let lastHistorySnapshotPollAt = 0
 const saving = ref(false)
 const settingsLoaded = ref(false)
 const rankImageFailed = ref(false)
@@ -271,6 +272,22 @@ async function loadHistory(refreshFirst = false) {
   }
 }
 
+async function pollHistorySnapshot() {
+  if (moduleStatus.value !== 'running' || historyBusy.value) return
+  const now = Date.now()
+  if (now - lastHistorySnapshotPollAt < 5000) return
+  lastHistorySnapshotPollAt = now
+  try {
+    const snapshot = await TFTService.GetHistorySnapshot(settings.value.ranked_mode) as TFTHistory
+    if (snapshot.updated_at !== history.value?.updated_at || snapshot.rank_status !== history.value?.rank_status) {
+      history.value = snapshot
+      rankImageFailed.value = false
+    }
+  } catch {
+    // 自动同步期间 LCU 可能短暂不可用；保留当前展示，下一轮继续检查。
+  }
+}
+
 async function toggleModule() {
   if (busy.value) return
   busy.value = true
@@ -322,7 +339,7 @@ onMounted(async () => {
   await refreshAugmentOverlayURL()
   await loadAugmentIndex()
   await loadCaptureSettings()
-  timer = setInterval(() => { void refreshHealth(); void refreshRecognitionHistory() }, 3000)
+  timer = setInterval(() => { void refreshHealth(); void refreshRecognitionHistory(); void pollHistorySnapshot() }, 3000)
 })
 onUnmounted(() => { if (timer) clearInterval(timer) })
 </script>
