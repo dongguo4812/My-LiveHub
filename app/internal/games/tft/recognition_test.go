@@ -44,7 +44,7 @@ func TestMatchTFTAugmentRejectsAmbiguousContainment(t *testing.T) {
 func TestMatchTFTAugmentsMatchesWrappedTitleAcrossOCRLines(t *testing.T) {
 	index := TFTAugmentIndex{Augments: []TFTAugmentRecord{{APIName: "wrapped", Name: "力量通行"}}}
 	result := ocr.Result{
-		Text: "力量\\n通行",
+		Text: "力量\n通行",
 		Lines: []ocr.TextLine{
 			{Text: "力量", Confidence: 0.9},
 			{Text: "通行", Confidence: 0.8},
