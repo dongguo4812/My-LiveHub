@@ -271,11 +271,7 @@ func (r *HexRuntime) gameflowWorker(ctx context.Context) {
 	cleanupDone:=false
 	handle:=func(phase string) {
 		snapshot:=r.lcu.Snapshot()
-		if !snapshot.Available||phase=="" {
-			lastIdentity,lastState="",""
-			cleanupDone=false
-			return
-		}
+		if !snapshot.Available||phase=="" { return }
 		if snapshot.Account!=lastIdentity {
 			lastIdentity=snapshot.Account
 			lastState=""
