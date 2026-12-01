@@ -178,7 +178,9 @@ func (r *HexRuntime) apiBarAction(w http.ResponseWriter,req *http.Request) {
 	if err:=decodeHexRequest(w,req,&body);err!=nil { writeError(w,http.StatusBadRequest,err);return }
 	switch body.Action {
 	case "refresh":
-		ok,message,_:=r.matchHistory.Refresh(req.Context())
+		refreshCtx,refreshCancel:=r.runtimeRequestContext(req)
+		defer refreshCancel()
+		ok,message,_:=r.matchHistory.Refresh(refreshCtx)
 		status:=http.StatusOK;if !ok{status=http.StatusServiceUnavailable}
 		writeJSON(w,status,map[string]any{"ok":ok,"message":message})
 	case "new_batch":
@@ -188,6 +190,15 @@ func (r *HexRuntime) apiBarAction(w http.ResponseWriter,req *http.Request) {
 	default:
 		writeJSON(w,http.StatusBadRequest,map[string]any{"ok":false,"error":"未知操作"})
 	}
+}
+
+func (r *HexRuntime) runtimeRequestContext(req *http.Request) (context.Context,context.CancelFunc) {
+	ctx,cancel:=context.WithCancel(req.Context())
+	if r.ctx!=nil {
+		stop:=context.AfterFunc(r.ctx,cancel)
+		return ctx,func(){stop();cancel()}
+	}
+	return ctx,cancel
 }
 
 func (r *HexRuntime) apiLobbyEvents(w http.ResponseWriter,req *http.Request) {
