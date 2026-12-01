@@ -212,12 +212,25 @@ func (s *ScreenshotSelectorService) watchEvents(ctx context.Context) {
 				var event struct { Path string `json:"path"` }
 				if json.Unmarshal(data,&event)==nil { capturePath=event.Path }
 			}
-			_ = os.Remove(path)
-			if capturePath!="" {
-				select {
-				case s.events<-capturePath:
-				default:
-					if s.logger!=nil { s.logger.Printf("[shared screenshot] event queue full; dropping %s",capturePath) }
+			if capturePath == "" {
+				// Malformed or irrelevant events cannot be delivered; remove them so
+				// they do not permanently block the selector's event directory.
+				_ = os.Remove(path)
+				continue
+			}
+			select {
+			case s.events <- capturePath:
+				// Acknowledge the disk event only after it is durably handed to the
+				// in-process consumer. If removal fails, duplicate delivery is safe:
+				// the recognition pipeline deduplicates screenshots by filename.
+				if err := os.Remove(path); err != nil && s.logger != nil {
+					s.logger.Printf("[shared screenshot] remove delivered event %s: %v", path, err)
+				}
+			default:
+				// Keep the event file for the next poll. Deleting it here loses a
+				// capture whenever the bounded channel is temporarily full.
+				if s.logger != nil {
+					s.logger.Printf("[shared screenshot] event queue full; retaining %s", capturePath)
 				}
 			}
 		}
