@@ -71,7 +71,10 @@ func TestHexCardStoreDeleteRemovesScreenshot(t *testing.T) {
 
 func TestHexCardStoreMoveAndClear(t *testing.T) {
 	store, screenshots := newTestCardStore(t)
-	for _, card := range []HexCard{{Key: "one", Filename: "one.png"}, {Key: "two", Filename: "two.png"}} {
+	if err := os.WriteFile(filepath.Join(screenshots, "keep-me.txt"), []byte("preserve"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, card := range []HexCard{{Key: "one", Filename: "GameShot_one.png"}, {Key: "two", Filename: "GameShot_two.png"}} {
 		if _, err := store.Append(card); err != nil {
 			t.Fatal(err)
 		}
@@ -97,8 +100,8 @@ func TestHexCardStoreMoveAndClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 0 {
-		t.Fatalf("screenshot directory not empty: %#v", entries)
+	if len(entries) != 1 || entries[0].Name() != "keep-me.txt" {
+		t.Fatalf("clear removed unrelated files or retained screenshots: %#v", entries)
 	}
 }
 
