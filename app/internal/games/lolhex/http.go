@@ -57,6 +57,11 @@ func (r *HexRuntime) apiHealth(w http.ResponseWriter,req *http.Request) {
 	if !requireMethod(w,req,http.MethodGet){return}
 	w.Header().Set("Access-Control-Allow-Origin","*")
 	w.Header().Set("Cache-Control","no-store")
+	status:=r.Status()
+	if !status.Running {
+		writeJSON(w,http.StatusServiceUnavailable,map[string]any{"ready":false,"running":false,"error":status.Error})
+		return
+	}
 	writeJSON(w,http.StatusOK,map[string]any{"ready":true,"running":true})
 }
 
