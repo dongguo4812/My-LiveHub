@@ -181,6 +181,16 @@ func (p *RecognitionPipeline) Process(ctx context.Context, path string) (bool, e
 	return true, nil
 }
 
+func (p *RecognitionPipeline) Delete(key string) (HexCardState, error) {
+	if p == nil {
+		return HexCardState{}, errors.New("LOL Hex recognition pipeline unavailable")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.generation++
+	return p.store.Delete(key)
+}
+
 func (p *RecognitionPipeline) Clear() (HexCardState, error) {
 	if p == nil {
 		return HexCardState{}, errors.New("LOL Hex recognition pipeline unavailable")
