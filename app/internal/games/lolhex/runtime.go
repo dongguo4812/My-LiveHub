@@ -213,7 +213,17 @@ func (r *HexRuntime) resetStartState() {
 }
 
 func (r *HexRuntime) setRuntimeError(err error) {
-	r.mu.Lock();r.status.Error=err.Error();r.status.Running=false;r.mu.Unlock()
+	if r == nil || err == nil {
+		return
+	}
+	r.mu.Lock()
+	r.status.Error = err.Error()
+	r.status.Running = false
+	cancel := r.cancel
+	r.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (r *HexRuntime) assetWorker(ctx context.Context) {
