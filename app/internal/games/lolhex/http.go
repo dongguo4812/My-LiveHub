@@ -1,6 +1,7 @@
 package lolhex
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
