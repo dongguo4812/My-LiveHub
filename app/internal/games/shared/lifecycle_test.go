@@ -71,3 +71,27 @@ func TestSharedServiceSnapshotReportsExclusiveOwner(t *testing.T) {
 	snapshot:=manager.Snapshot();if len(snapshot)!=1||!snapshot[0].Running||snapshot[0].ConsumerCount!=1||snapshot[0].Consumers[0]!="hex"{t.Fatalf("unexpected snapshot: %+v",snapshot)}
 	if err:=manager.Release(context.Background(),"hex");err!=nil{t.Fatal(err)}
 }
+
+
+func TestSharedAcquireRetainsPartiallyStartedServiceWhenRollbackFails(t *testing.T) {
+	first := &fakeService{}
+	second := &fakeService{startErr: errors.New("startup failed"), stopErr: errors.New("partial worker still running")}
+	manager, _ := NewManager(first, second)
+	if err := manager.Acquire(context.Background(), "hex"); err == nil {
+		t.Fatal("expected startup failure")
+	}
+	if manager.IsRunning() {
+		t.Fatal("manager must not report all services running after failed acquire")
+	}
+	second.startErr = nil
+	second.stopErr = nil
+	if err := manager.Acquire(context.Background(), "tft"); err != nil {
+		t.Fatalf("next acquire should retry partial cleanup before starting: %v", err)
+	}
+	if second.starts != 2 || second.stops != 2 {
+		t.Fatalf("partial service ownership was not retained: %+v", second)
+	}
+	if err := manager.Release(context.Background(), "tft"); err != nil {
+		t.Fatal(err)
+	}
+}
