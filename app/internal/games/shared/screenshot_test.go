@@ -25,9 +25,14 @@ func TestScreenshotSelectorForwardsHexCaptureEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
+statusFile := filepath.Join(t.TempDir(), "status.json")
+	if err := os.WriteFile(statusFile, []byte(`{"state":"ready"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	service := &ScreenshotSelectorService{
 		consumer: "hex",
 		cmd:      &exec.Cmd{},
+		statusFile: statusFile,
 		eventDir: eventDir,
 		events:   make(chan string, 1),
 	}
