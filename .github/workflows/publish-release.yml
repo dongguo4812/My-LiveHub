@@ -121,7 +121,7 @@ jobs:
           wails3 generate syso -manifest build/windows/My-LiveHub.manifest -icon build/icon.ico -arch amd64 -out rsrc_windows_amd64.syso
           if ($LASTEXITCODE -ne 0) { throw "Embedding Windows application manifest failed" }
 
-      - name: Build LOL Hex standalone extension
+      - name: Build standalone shared screenshot selector
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
@@ -129,7 +129,7 @@ jobs:
           Push-Location internal/games/lolhex/runtime
           try {
             cmd /c build.bat
-            if ($LASTEXITCODE -ne 0) { throw "LOL Hex extension build failed with exit code $LASTEXITCODE" }
+            if ($LASTEXITCODE -ne 0) { throw "Shared screenshot selector build failed with exit code $LASTEXITCODE" }
           } finally {
             Pop-Location
           }
