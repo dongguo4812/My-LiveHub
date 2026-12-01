@@ -106,7 +106,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 		for _,candidate:=range candidates { if _,statErr:=os.Stat(candidate);statErr==nil { python=candidate; break } }
 		if python=="" { if _,lookErr:=exec.LookPath("pythonw");lookErr==nil { python="pythonw" } else { python="python" } }
 		if _,lookErr:=exec.LookPath(python);lookErr!=nil { s.cleanupWorkDir(); return fmt.Errorf("shared screenshot selector Python runtime not found: %w",lookErr) }
-		cmd=exec.Command(python,"launcher.py","--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile)
+		cmd=exec.Command(python,"launcher.py","--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile,"--parent-pid",fmt.Sprintf("%d",os.Getpid()))
 		cmd.Dir=s.runtimeDir
 	}
 	cmd.Stdout=log.Writer(); cmd.Stderr=log.Writer()
