@@ -73,7 +73,7 @@ func(s *Service)Stop(ctx context.Context)error{
 	select{case<-done:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
 	select{case<-scanDone:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
 	select{case<-gameflowDone:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
-	s.mu.Lock();if stopErr==nil{s.client,s.credentials,s.riotClientCredentials,s.ctx,s.cancel,s.done,s.scanDone,s.gameflowDone=nil,Credentials{},RiotClientCredentials{},nil,nil,nil,nil,nil;s.server,s.listener,s.bridgeToken,s.bridgeURL=nil,nil,"","";s.gameflowPhase="";s.snapshot=Snapshot{Message:"LCU 共享服务已停止"}};s.mu.Unlock()
+	s.mu.Lock();if stopErr==nil{s.client,s.credentials,s.riotClientCredentials,s.ctx,s.cancel,s.done,s.scanDone,s.gameflowDone=nil,Credentials{},RiotClientCredentials{},nil,nil,nil,nil,nil;s.server,s.listener,s.bridgeToken,s.bridgeURL=nil,nil,"","";s.gameflowPhase="";for subscriber:=range s.gameflowSubscribers{delete(s.gameflowSubscribers,subscriber);close(subscriber)};s.snapshot=Snapshot{Message:"LCU 共享服务已停止"}};s.mu.Unlock()
 	if client!=nil&&stopErr==nil{client.CloseIdleConnections()};return stopErr
 }
 func(s *Service)discoveryLoop(ctx context.Context){ticker:=time.NewTicker(5*time.Second);defer ticker.Stop();s.scanOnce();for{select{case<-ctx.Done():return;case<-ticker.C:s.scanOnce()}}}
