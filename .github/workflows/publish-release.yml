@@ -205,6 +205,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path $selectorTarget | Out-Null
           Copy-Item -Force $selectorSource "$selectorTarget/screenshot_selector.exe"
 
+          # Keep the existing packaged Hex page-resource layout; only the selector executable moved.
+          $hexPageTarget = "$moduleTarget/dist/lol_hex_display"
+          New-Item -ItemType Directory -Force -Path $hexPageTarget | Out-Null
+          Copy-Item -Recurse -Force "$moduleSource/templates" "$hexPageTarget/templates"
+          Copy-Item -Recurse -Force "$moduleSource/static" "$hexPageTarget/static"
+
       - name: Export standalone Windows executable and runtime
         shell: pwsh
         run: |
