@@ -32,6 +32,16 @@ def main() -> int:
     if "--ocr-worker" in sys.argv:
         return int(hex_main.run_ocr_worker() or 0)
 
+    if "--shared-selector-worker" in sys.argv:
+        if not hex_main.check_admin_privileges():
+            result = getattr(hex_main, "ADMIN_LAUNCH_RESULT", "failed")
+            if result == "handoff":
+                return 0
+            return 1223 if result == "cancelled" else 1
+        from shared_selector_worker import main as run_shared_selector_worker
+        args = sys.argv[sys.argv.index("--shared-selector-worker") + 1:]
+        return int(run_shared_selector_worker(args) or 0)
+
     if not hex_main.check_admin_privileges():
         result = getattr(hex_main, "ADMIN_LAUNCH_RESULT", "failed")
         if result == "handoff":
