@@ -38,7 +38,7 @@ func TestNormalizeCommunityDragonFiltersNonARAMAndBuildsSafeURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(assets) != 3 {
-		t.Fatalf("asset count = %d, want 2", len(assets))
+		t.Fatalf("asset count = %d, want 3", len(assets))
 	}
 	if assets["1"].Level != "kPrismatic" || assets["1"].IconURL == "" {
 		t.Fatalf("valid ARAM asset was not normalized: %+v", assets["1"])
