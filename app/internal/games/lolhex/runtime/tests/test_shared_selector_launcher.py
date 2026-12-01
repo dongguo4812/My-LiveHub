@@ -6,6 +6,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+RUNTIME_DIR = Path(__file__).resolve().parents[1]
+if str(RUNTIME_DIR) not in sys.path:
+    sys.path.insert(0, str(RUNTIME_DIR))
+
 import shared_selector_launcher as launcher
 
 
