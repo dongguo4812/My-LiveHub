@@ -39,8 +39,7 @@ func (m *LOLHexModule) Start(ctx context.Context) error {
 	}
 	status, err := m.service.startWithContext(ctx)
 	if err != nil {
-		// Startup may time out while the child is still initializing. Keep the
-		// shared reference until the owned process has completed its cleanup.
+		// Keep shared services leased while an owned Go runtime is still completing shutdown.
 		if m.service.GetStatus().Owned {
 			return err
 		}
