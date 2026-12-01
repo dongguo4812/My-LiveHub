@@ -105,7 +105,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	if err=os.MkdirAll(s.eventDir,0700);err!=nil { s.mu.Unlock(); _=os.RemoveAll(workDir); return err }
 	if consumer=="hex" {
 		hexRoot:=s.runtimeDir
-		if _,statErr:=os.Stat(filepath.Join(s.runtimeDir,"dist","lol_hex_display","lol_hex_display.exe"));statErr==nil { hexRoot=filepath.Join(s.runtimeDir,"dist","lol_hex_display") }
+		if _,statErr:=os.Stat(filepath.Join(s.runtimeDir,"dist","lol_hex_display","lol_hex_screenshot_selector.exe"));statErr==nil { hexRoot=filepath.Join(s.runtimeDir,"dist","lol_hex_display") }
 		rawDir:="screenshots/inbox"
 		if s.configPath!="" {
 			if data,readErr:=os.ReadFile(s.configPath);readErr==nil {
@@ -122,8 +122,8 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	statusFile,stopFile,triggerFile,eventDir,outputDir:=s.statusFile,s.stopFile,s.triggerFile,s.eventDir,s.outputDir
 	s.mu.Unlock()
 
-	exe:=filepath.Join(s.runtimeDir,"dist","lol_hex_display","lol_hex_display.exe")
-	if _,err=os.Stat(exe);err!=nil { exe=filepath.Join(s.runtimeDir,"lol_hex_display.exe") }
+	exe:=filepath.Join(s.runtimeDir,"dist","lol_hex_display","lol_hex_screenshot_selector.exe")
+	if _,err=os.Stat(exe);err!=nil { exe=filepath.Join(s.runtimeDir,"lol_hex_screenshot_selector.exe") }
 	var cmd *exec.Cmd
 	if _,err=os.Stat(exe);err==nil {
 		cmd=exec.Command(exe,"--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile,"--parent-pid",fmt.Sprintf("%d",os.Getpid()))
@@ -134,7 +134,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 		for _,candidate:=range candidates { if _,statErr:=os.Stat(candidate);statErr==nil { python=candidate; break } }
 		if python=="" { if _,lookErr:=exec.LookPath("pythonw");lookErr==nil { python="pythonw" } else { python="python" } }
 		if _,lookErr:=exec.LookPath(python);lookErr!=nil { s.cleanupWorkDir(); return fmt.Errorf("shared screenshot selector Python runtime not found: %w",lookErr) }
-		cmd=exec.Command(python,"launcher.py","--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile,"--parent-pid",fmt.Sprintf("%d",os.Getpid()))
+		cmd=exec.Command(python,"shared_selector_launcher.py","--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile,"--parent-pid",fmt.Sprintf("%d",os.Getpid()))
 		cmd.Dir=s.runtimeDir
 	}
 	cmd.Stdout=log.Writer(); cmd.Stderr=log.Writer()
