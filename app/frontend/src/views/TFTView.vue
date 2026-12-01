@@ -146,6 +146,7 @@ const rankTitle = computed(() => {
 const rankIcons = ref<Record<string, string | undefined>>({})
 const rankIconBusy = ref(false)
 const overlayURL = ref('')
+const augmentOverlayURL = ref('')
 const rankImage = computed(() => {
   if (history.value?.rank_status === 'unranked') return '/assets/tft/rank/unranked.svg'
   if (history.value?.rank_status !== 'ranked' || !rank.value?.tier) return ''
@@ -184,6 +185,29 @@ async function refreshOverlayURL() {
     overlayURL.value = ''
     ElMessage.error('获取 TFT OBS 地址失败：' + String(error))
   }
+}
+
+async function refreshAugmentOverlayURL() {
+  try {
+    augmentOverlayURL.value = await SceneService.GetTFTAugmentBrowserSourceURL()
+  } catch (error) {
+    augmentOverlayURL.value = ''
+    ElMessage.error('获取 TFT 海克斯展示地址失败：' + String(error))
+  }
+}
+
+async function copyAugmentOverlayURL() {
+  if (!augmentOverlayURL.value) return
+  try {
+    await navigator.clipboard.writeText(augmentOverlayURL.value)
+    ElMessage.success('TFT 海克斯展示地址已复制')
+  } catch (error) {
+    ElMessage.error('复制海克斯展示地址失败：' + String(error))
+  }
+}
+
+function previewAugmentOverlay() {
+  if (augmentOverlayURL.value) window.open(augmentOverlayURL.value, '_blank', 'noopener')
 }
 
 async function copyOverlayURL() {
@@ -288,6 +312,7 @@ onMounted(async () => {
   await refreshHealth()
   await loadRankIcons()
   await refreshOverlayURL()
+  await refreshAugmentOverlayURL()
   await loadCaptureSettings()
   if (moduleStatus.value === 'running') await loadHistory()
   timer = setInterval(() => { void refreshHealth(); void refreshRecognitionHistory() }, 3000)
@@ -358,6 +383,17 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         </div>
       </div>
       <el-input :model-value="overlayURL" readonly placeholder="正在获取本地浏览器源地址…" />
+    </el-card>
+
+    <el-card shadow="never" class="augment-overlay-card">
+      <div class="section-heading">
+        <div><h3>海克斯展示页</h3><span class="muted">透明背景 OBS 浏览器源；两列从左到右排列，新识别的海克斯从左下方继续出现，新增行时旧行向上移动。</span></div>
+        <div class="rank-actions">
+          <el-button :disabled="!augmentOverlayURL" @click="previewAugmentOverlay">预览</el-button>
+          <el-button type="primary" :disabled="!augmentOverlayURL" @click="copyAugmentOverlayURL">复制 OBS 地址</el-button>
+        </div>
+      </div>
+      <el-input :model-value="augmentOverlayURL" readonly placeholder="正在获取海克斯展示页地址…" />
     </el-card>
 
     <el-card shadow="never" class="rank-card">

@@ -75,6 +75,7 @@ type sceneLive2DProvider interface {
 type sceneTFTProvider interface {
 	Config() config.TFTConfig
 	GetHistorySnapshot(mode string) (tft.TFTHistorySnapshot, error)
+	GetRecognitionHistory() ([]tft.TFTAugmentRecognition, error)
 	GetRankIcon(tier string) ([]byte, bool)
 }
 
@@ -111,6 +112,7 @@ func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/scenes/", service.handleScene)
 	mux.HandleFunc("/api/tft/overlay", service.handleTFTOverlay)
+	mux.HandleFunc("/api/tft/augments", service.handleTFTAugments)
 	mux.HandleFunc("/api/tft/rank-icon", service.handleTFTRankIcon)
 	mux.HandleFunc("/api/music", service.handleMusic)
 	mux.HandleFunc("/api/music/queue", service.handleMusicQueue)
@@ -321,6 +323,47 @@ func (s *SceneService) GetTFTBrowserSourceURL() (string, error) {
 		return "", errors.New("浏览器源服务未运行")
 	}
 	return base + "/#/tft/overlay", nil
+}
+
+// GetTFTAugmentBrowserSourceURL returns the local-only TFT augment display URL.
+func (s *SceneService) GetTFTAugmentBrowserSourceURL() (string, error) {
+	if s == nil {
+		return "", errors.New("TFT 海克斯展示服务不可用")
+	}
+	s.mu.RLock()
+	base, provider := s.baseURL, s.tft
+	s.mu.RUnlock()
+	if provider == nil {
+		return "", errors.New("TFT 展示数据服务尚未初始化")
+	}
+	if base == "" {
+		return "", errors.New("浏览器源服务未运行")
+	}
+	return base + "/#/tft/augment-overlay", nil
+}
+
+func (s *SceneService) handleTFTAugments(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.RLock()
+	provider := s.tft
+	s.mu.RUnlock()
+	if provider == nil {
+		http.Error(w, "TFT display provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	records, err := provider.GetRecognitionHistory()
+	if err != nil {
+		http.Error(w, "读取 TFT 海克斯展示数据失败："+err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	if records == nil {
+		records = []tft.TFTAugmentRecognition{}
+	}
+	writeSceneJSON(w, map[string]any{"records": records})
 }
 
 func (s *SceneService) handleTFTOverlay(w http.ResponseWriter, r *http.Request) {
