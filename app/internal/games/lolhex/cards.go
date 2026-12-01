@@ -287,6 +287,7 @@ func (s *HexCardStore) ensureLoadedLocked() error {
 		return nil
 	}
 	state := HexCardState{Cards: []HexCard{}}
+	changed := false
 	data, err := os.ReadFile(s.statePath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read LOL Hex card state: %w", err)
@@ -301,7 +302,6 @@ func (s *HexCardStore) ensureLoadedLocked() error {
 			changed = true
 		}
 	}
-	changed := false
 	if state.Cards == nil {
 		state.Cards = []HexCard{}
 		changed = true
