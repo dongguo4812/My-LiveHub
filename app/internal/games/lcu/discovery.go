@@ -93,29 +93,36 @@ func validateRiotClientCredentials(client *http.Client, credentials RiotClientCr
 func discoverCredentials(client *http.Client, configuredPath string) (Credentials, string, bool, error) {
 	installDirs := findInstallDirs(configuredPath)
 
-	// 先识别当前正在运行的 LeagueClientUx 实例。进程命令行优先；
-	// ACE 隐藏命令行时，再只接受启动时间与当前进程匹配的日志。
+	// 先识别当前 LeagueClientUx 实例。进程命令行凭据优先；
+	// 如果参数缺失或验证失败，继续尝试客户端日志和 lockfile。
 	processContext, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	processOutput, processErr := queryLeagueClientProcess(processContext)
 	cancel()
 	processFound := processErr == nil && hasProcessRecord(processOutput)
-	var processStart time.Time
+	var processCredentialErr error
+	var processCredentialPort int
 	if processErr == nil {
-		processStart, _ = parseLeagueClientStartTime(processOutput)
 		if credentials, ok := parseProcessCredentials(processOutput); ok {
 			if err := validateCredentialsDetailed(client, credentials); err == nil {
 				return credentials, "process_command_line", true, nil
 			} else {
-				return Credentials{}, "", true, fmt.Errorf("当前 LeagueClientUx 进程凭据验证失败（动态端口：%d）：%w", credentials.Port, err)
+				processCredentialErr = err
+				processCredentialPort = credentials.Port
 			}
 		}
 	}
 
-	candidates := readClientLogCredentialsForProcess(installDirs, processStart)
+	candidates := readClientLogCredentials(installDirs)
 	candidateCount := 0
 	var lastValidationErr error
 	var lastPort int
 	var lastSource string
+	if processCredentialErr != nil {
+		candidateCount++
+		lastValidationErr = processCredentialErr
+		lastPort = processCredentialPort
+		lastSource = "LeagueClientUx 进程命令行"
+	}
 	for _, credentials := range candidates {
 		candidateCount++
 		lastPort = credentials.Port
@@ -139,11 +146,8 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	if lastValidationErr != nil {
 		return Credentials{}, "", true, fmt.Errorf("已从%s读取 League LCU 凭据（动态端口：%d），但验证失败：%w", lastSource, lastPort, lastValidationErr)
 	}
-	if processFound && processStart.IsZero() {
-		return Credentials{}, "", true, errors.New("已发现 LeagueClientUx 进程，但无法读取其启动时间；为避免使用上一次启动遗留的日志凭据，已跳过旧日志")
-	}
 	if processFound {
-		return Credentials{}, "", true, errors.New("已发现当前 LeagueClientUx 进程，但没有找到与本次启动时间匹配的 LCU 凭据；已忽略旧日志中的端口和 Token")
+		return Credentials{}, "", true, errors.New("已发现 LeagueClientUx 进程，但进程参数、客户端日志和 lockfile 中均没有可通过实时接口验证的 LCU 凭据")
 	}
 	if candidateCount > 0 {
 		return Credentials{}, "", true, errors.New("已读取 League LCU 凭据，但无法验证当前会话")
