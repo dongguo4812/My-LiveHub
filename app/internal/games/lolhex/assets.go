@@ -270,23 +270,29 @@ func (m *AssetManager) Update(ctx context.Context, force bool) error {
 	if m == nil || ctx == nil {
 		return errors.New("LOL Hex asset update context is unavailable")
 	}
-	tencentPayload, err := m.fetch(ctx, tencentAugmentsURL)
-	if err != nil {
-		return fmt.Errorf("fetch Tencent augment data: %w", err)
+	tencentPayload, tencentFetchErr := m.fetch(ctx, tencentAugmentsURL)
+	var tencent map[string]HexAsset
+	if tencentFetchErr == nil {
+		tencent, tencentFetchErr = NormalizeTencentAssets(tencentPayload)
 	}
-	tencent, err := NormalizeTencentAssets(tencentPayload)
-	if err != nil {
-		return err
+	cdragonPayload, cdragonFetchErr := m.fetch(ctx, cdragonAugmentsURL)
+	var cdragon map[string]HexAsset
+	if cdragonFetchErr == nil {
+		cdragon, cdragonFetchErr = NormalizeCommunityDragonAssets(cdragonPayload)
 	}
-	merged := tencent
-	if cdragonPayload, fetchErr := m.fetch(ctx, cdragonAugmentsURL); fetchErr == nil {
-		if cdragon, parseErr := NormalizeCommunityDragonAssets(cdragonPayload); parseErr == nil {
-			merged = MergeAugmentAssets(tencent, cdragon)
-		} else {
-			m.logger.Printf("[LOL Hex] CommunityDragon 数据无效，仅使用腾讯数据：%v", parseErr)
-		}
-	} else {
-		m.logger.Printf("[LOL Hex] CommunityDragon 补充源暂不可用，仅使用腾讯数据：%v", fetchErr)
+	if tencentFetchErr != nil && cdragonFetchErr != nil {
+		return fmt.Errorf("Tencent and CommunityDragon augment sources both failed: %w", errors.Join(tencentFetchErr, cdragonFetchErr))
+	}
+	var merged map[string]HexAsset
+	switch {
+	case tencentFetchErr == nil && cdragonFetchErr == nil:
+		merged = MergeAugmentAssets(tencent, cdragon)
+	case tencentFetchErr == nil:
+		merged = tencent
+		m.logger.Printf("[LOL Hex] CommunityDragon 补充源暂不可用，仅使用腾讯数据：%v", cdragonFetchErr)
+	default:
+		merged = cdragon
+		m.logger.Printf("[LOL Hex] 腾讯数据源暂不可用，使用 CommunityDragon 有效数据：%v", tencentFetchErr)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
