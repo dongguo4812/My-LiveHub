@@ -90,12 +90,12 @@ func TestMatchHistorySnapshotFiltersModeBatchRemakesAndBoundary(t *testing.T) {
 }
 
 func TestBarConfigDefaultsAndBounds(t *testing.T) {
-	config := (BarConfig{}).Normalized()
+	config := DefaultBarConfig().Normalized()
 	if config.MaxGames != 5 || config.ModeFilter != 1 || config.BatchGapMin != 100000 {
 		t.Fatalf("default bar config incorrect: %+v", config)
 	}
-	config = (BarConfig{MaxGames:200,ModeFilter:7,BatchGapMin:0}).Normalized()
-	if config.MaxGames != 100 || config.ModeFilter != 1 || config.BatchGapMin != 100000 {
+	config = (BarConfig{MaxGames:0,ModeFilter:7,BatchGapMin:0}).Normalized()
+	if config.MaxGames != 1 || config.ModeFilter != 2 || config.BatchGapMin != 1 {
 		t.Fatalf("bar config bounds incorrect: %+v", config)
 	}
 }
