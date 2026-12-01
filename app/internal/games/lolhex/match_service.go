@@ -88,7 +88,8 @@ func (s *MatchHistoryService) Stop(ctx context.Context) error {
 
 func (s *MatchHistoryService) Refresh(ctx context.Context) (bool,string,bool) {
 	if s==nil || ctx==nil { return false,"战绩刷新服务不可用",false }
-	if !s.lcu.Snapshot().Available {
+	initialSession:=s.lcu.Snapshot()
+	if !initialSession.Available {
 		message:="英雄联盟客户端或 LCU 暂不可用，现有战绩缓存保持不变"
 		s.setMessage(message)
 		return false,message,false
@@ -102,8 +103,10 @@ func (s *MatchHistoryService) Refresh(ctx context.Context) (bool,string,bool) {
 
 	refreshCtx,cancel:=context.WithTimeout(ctx,45*time.Second)
 	defer cancel()
+	sessionGeneration:=initialSession.SessionGeneration
 	first,err:=s.lcu.Get(refreshCtx,"/lol-summoner/v1/current-summoner")
 	if err!=nil { return s.refreshFailed(fmt.Errorf("读取当前召唤师失败：%w",err)) }
+	if current:=s.lcu.Snapshot();!current.Available||current.SessionGeneration!=sessionGeneration{return s.refreshFailed(errors.New("读取召唤师期间 LCU 会话发生变化，已丢弃本轮结果"))}
 	puuid,account:=parseSummonerIdentity(first.Body)
 	if puuid=="" { return s.refreshFailed(errors.New("当前账号没有 PUUID，无法读取战绩")) }
 	config,err:=s.store.LoadConfig()
@@ -114,10 +117,12 @@ func (s *MatchHistoryService) Refresh(ctx context.Context) (bool,string,bool) {
 	historyPath:=fmt.Sprintf("/lol-match-history/v1/products/lol/%s/matches?begIndex=0&endIndex=%d",puuid,endIndex-1)
 	history,err:=s.lcu.Get(refreshCtx,historyPath)
 	if err!=nil { return s.refreshFailed(fmt.Errorf("读取历史对局失败：%w",err)) }
+	if current:=s.lcu.Snapshot();!current.Available||current.SessionGeneration!=sessionGeneration{return s.refreshFailed(errors.New("读取历史对局期间 LCU 会话发生变化，已丢弃本轮结果"))}
 	second,err:=s.lcu.Get(refreshCtx,"/lol-summoner/v1/current-summoner")
 	if err!=nil { return s.refreshFailed(fmt.Errorf("核验刷新期间账号失败：%w",err)) }
 	secondPUUID,_:=parseSummonerIdentity(second.Body)
-	if secondPUUID!=puuid || !s.lcu.Snapshot().Available {
+	latestSession:=s.lcu.Snapshot()
+	if secondPUUID!=puuid || !latestSession.Available || latestSession.SessionGeneration!=sessionGeneration {
 		return s.refreshFailed(errors.New("刷新期间账号或 LCU 会话发生变化，已丢弃本轮结果"))
 	}
 	cache,added,err:=s.store.MergeHistory(puuid,account,history.Body)
