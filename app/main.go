@@ -303,7 +303,7 @@ func main() {
 	if err := sharedServices.SetServiceNames("LCU", "OCR", "截图选择器"); err != nil {
 		log.Fatalf("configure shared game services: %v", err)
 	}
-	lolHexService, err := lolhex.NewLOLHexServiceWithSharedServices(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService)
+	lolHexService, err := lolhex.NewLOLHexServiceWithSharedServices(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}
