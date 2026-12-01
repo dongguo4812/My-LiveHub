@@ -34,6 +34,7 @@ func(m *Manager)Acquire(ctx context.Context,consumer string)error{
 		state:=&m.services[i];if state.running{continue}
 		if err:=state.service.Start(ctx);err!=nil{
 			startErr:=fmt.Errorf("start shared service %q: %w",state.name,err);var rollbackErr error
+			if stopErr:=state.service.Stop(context.WithoutCancel(ctx));stopErr!=nil{rollbackErr=errors.Join(rollbackErr,fmt.Errorf("cleanup failed shared service %q: %w",state.name,stopErr))}
 			for j:=len(started)-1;j>=0;j--{prev:=&m.services[started[j]];if stopErr:=prev.service.Stop(context.WithoutCancel(ctx));stopErr!=nil{rollbackErr=errors.Join(rollbackErr,fmt.Errorf("rollback shared service %q: %w",prev.name,stopErr))}else{prev.running=false;prev.stopCount++}}
 			return errors.Join(startErr,rollbackErr)
 		}
