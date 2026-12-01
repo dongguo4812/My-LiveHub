@@ -4,10 +4,8 @@ export interface LOLHexStatus {
   state: 'stopped' | 'starting' | 'running' | 'failed' | 'unavailable'
   running: boolean
   owned: boolean
-  external: boolean
   port: number
   base_url: string
-  pid?: number
   error?: string
 }
 
