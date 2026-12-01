@@ -273,7 +273,7 @@ func main() {
 	}
 	// Read the built-in LOL Hex worker's daily files as part of diagnostics.
 	lolHexLogDir := filepath.Join(runtimeRoot, "logs")
-	packagedHexExecutable := filepath.Join(runtimeRoot, "dist", "lol_hex_display", "lol_hex_display.exe")
+	packagedHexExecutable := filepath.Join(runtimeRoot, "dist", "lol_hex_display", "lol_hex_screenshot_selector.exe")
 	if _, statErr := os.Stat(packagedHexExecutable); statErr == nil {
 		lolHexLogDir = filepath.Join(runtimeRoot, "dist", "lol_hex_display", "logs")
 	}
