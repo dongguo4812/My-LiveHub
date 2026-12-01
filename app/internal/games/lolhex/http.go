@@ -108,8 +108,10 @@ func (r *HexRuntime) apiAction(w http.ResponseWriter,req *http.Request) {
 	case "down":
 		state,err=r.store.Move(body.Key,1)
 	case "shutdown":
-		writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"message":"LOL Hex 正在退出"})
-		go func(){ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);defer cancel();_ = r.Stop(ctx)}()
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok": false,
+			"error": "请通过 My-LiveHub 模块管理器停止 LOL Hex，以确保共享 LCU、OCR 和截图服务同步释放",
+		})
 		return
 	default:
 		writeJSON(w,http.StatusBadRequest,map[string]any{"ok":false,"error":"未知操作"})
