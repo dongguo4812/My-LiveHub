@@ -344,7 +344,6 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <div class="health-item"><span>TFT 游戏窗口</span><el-tag :type="health.tft_window_found ? 'success' : 'info'" size="small">{{ health.tft_window_found ? (health.tft_window_title || '已检测到') : '未检测到' }}</el-tag></div>
         <div class="health-item"><span>数据目录</span><el-tag :type="health.data_directory_ready ? 'success' : 'info'" size="small">{{ health.data_directory_ready ? '就绪' : '未就绪' }}</el-tag></div>
         <div class="health-item"><span>缓存目录</span><el-tag :type="health.cache_directory_ready ? 'success' : 'info'" size="small">{{ health.cache_directory_ready ? '就绪' : '未就绪' }}</el-tag></div>
-        <div class="health-item"><span>日志目录</span><el-tag :type="health.log_directory_ready ? 'success' : 'info'" size="small">{{ health.log_directory_ready ? '就绪' : '未就绪' }}</el-tag></div>
       </div>
       <el-alert v-if="health?.lcu_message" :title="'LCU：' + health.lcu_message" :type="health.lcu_available ? 'success' : 'warning'" :closable="true" show-icon />
       <el-alert v-if="health?.tft_detection_error" :title="'TFT 检测：' + health.tft_detection_error" type="warning" :closable="false" show-icon />
@@ -373,17 +372,6 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <el-button :disabled="moduleStatus !== 'running' || !history || historyBusy" @click="startNewBatch">开启新批次</el-button>
         <span class="muted">数据更新：{{ lastUpdated }}</span>
       </div>
-    </el-card>
-
-    <el-card shadow="never" class="overlay-card">
-      <div class="section-heading">
-        <div><h3>战绩条展示页</h3><span class="muted">透明背景，可直接添加到 OBS 浏览器源；展示内容跟随上方已保存的统计模式和显示局数。</span></div>
-        <div class="rank-actions">
-          <el-button :disabled="!overlayURL" @click="previewOverlay">预览</el-button>
-          <el-button type="primary" :disabled="!overlayURL" @click="copyOverlayURL">复制 OBS 地址</el-button>
-        </div>
-      </div>
-      <el-input :model-value="overlayURL" readonly placeholder="正在获取本地浏览器源地址…" />
     </el-card>
 
     
@@ -483,6 +471,17 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <p v-else class="muted">尚无截图识别记录；游戏中按 F1 框选截图后，识别结果会显示在这里。</p>
       </div>
       <div v-if="!latestRecognition" class="muted">启动 TFT 模块后，在游戏中按 F1 即可冻结画面并框选识别。</div>
+    </el-card>
+
+    <el-card shadow="never" class="overlay-card">
+      <div class="section-heading">
+        <div><h3>战绩条展示页</h3><span class="muted">透明背景，可直接添加到 OBS 浏览器源；展示内容跟随上方已保存的统计模式和显示局数。</span></div>
+        <div class="rank-actions">
+          <el-button :disabled="!overlayURL" @click="previewOverlay">预览</el-button>
+          <el-button type="primary" :disabled="!overlayURL" @click="copyOverlayURL">复制 OBS 地址</el-button>
+        </div>
+      </div>
+      <el-input :model-value="overlayURL" readonly placeholder="正在获取本地浏览器源地址…" />
     </el-card>
 
     <el-card shadow="never" class="augment-overlay-card">
