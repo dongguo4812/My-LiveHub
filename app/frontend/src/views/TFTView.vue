@@ -123,6 +123,7 @@ const moduleStatus = ref('stopped')
 const history = ref<TFTHistory | null>(null)
 const busy = ref(false)
 const historyBusy = ref(false)
+const autoHistoryRefreshDone = ref(false)
 const saving = ref(false)
 const settingsLoaded = ref(false)
 const rankImageFailed = ref(false)
@@ -137,7 +138,7 @@ const rankTitle = computed(() => {
   const status = history.value?.rank_status
   if (status === 'unranked') return '未定级'
   if (status === 'unavailable') return '段位获取失败'
-  if (status === 'client_unavailable') return '尚未连接游戏客户端'
+  if (status === 'client_unavailable') return health.value?.lcu_available ? '等待段位数据' : '尚未连接游戏客户端'
   if (status !== 'ranked' || !rank.value?.tier || !tierNames[rank.value.tier.toUpperCase()]) return '暂无段位数据'
   const tier = rank.value.tier.toUpperCase()
   const division = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND'].includes(tier) && rank.value.division ? ' ' + rank.value.division : ''
@@ -172,6 +173,12 @@ async function refreshHealth() {
       const config = await TFTService.Config()
       settings.value = { ranked_mode: config.ranked_mode, max_games: config.max_games, batch_gap_min: config.batch_gap_min }
       settingsLoaded.value = true
+    }
+    // Refresh rank and match history once per module run, as soon as LCU is ready.
+    // LCU discovery is asynchronous, so this also handles a client detected after startup.
+    if (moduleStatus.value === 'running' && snapshot.lcu_available && !autoHistoryRefreshDone.value) {
+      autoHistoryRefreshDone.value = true
+      void loadHistory(true)
     }
   } catch (error) {
     ElMessage.error('读取 TFT 模块状态失败：' + String(error))
@@ -272,7 +279,7 @@ async function toggleModule() {
     else await CoreService.StartModule('tft')
     await refreshHealth()
     ElMessage.success(moduleStatus.value === 'running' ? 'TFT 模块已启动' : 'TFT 模块已停止')
-    if (moduleStatus.value === 'running') await loadHistory()
+    if (moduleStatus.value !== 'running') autoHistoryRefreshDone.value = false
   } catch (error) {
     await refreshHealth()
     ElMessage.error('TFT 模块操作失败：' + String(error))
@@ -315,7 +322,6 @@ onMounted(async () => {
   await refreshAugmentOverlayURL()
   await loadAugmentIndex()
   await loadCaptureSettings()
-  if (moduleStatus.value === 'running') await loadHistory()
   timer = setInterval(() => { void refreshHealth(); void refreshRecognitionHistory() }, 3000)
 })
 onUnmounted(() => { if (timer) clearInterval(timer) })
