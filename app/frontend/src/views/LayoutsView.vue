@@ -112,6 +112,8 @@ function addLayer(type: string) {
     emoticon: { name: '互动表情', width: 520, height: 420, color: '#ffffff' },
     lol_hex_display: { name: '海克斯展示', url: 'http://127.0.0.1:8767/display', width: 520, height: 420, color: '#ffffff' },
     lol_hex_bar: { name: 'LOL 战绩条', url: 'http://127.0.0.1:8767/bar', width: 1000, height: 180, color: '#ffffff' },
+    tft_bar: { name: 'TFT 战绩条', width: 1000, height: 180, color: '#ffffff' },
+    tft_augment_display: { name: 'TFT 海克斯展示', width: 520, height: 420, color: '#ffffff' },
   }
   const base = defaults[type]
   if (!base) return
@@ -284,7 +286,7 @@ async function removeScene() {
   }
 }
 function layerLabel(type: string) {
-  return ({ text: '文字', image: '图片', clock: '时钟', danmaku: '弹幕', gift: '礼物', super_chat: 'SC', music: '音乐', music_queue: '歌曲点播队列', video_queue: '视频点播队列', live2d: 'Live2D', emoticon: '互动表情', lol_hex_display: '海克斯展示', lol_hex_bar: 'LOL 战绩条', request_notice: '点播结果通知' } as Record<string, string>)[type] ?? type
+  return ({ text: '文字', image: '图片', clock: '时钟', danmaku: '弹幕', gift: '礼物', super_chat: 'SC', music: '音乐', music_queue: '歌曲点播队列', video_queue: '视频点播队列', live2d: 'Live2D', emoticon: '互动表情', lol_hex_display: '海克斯展示', lol_hex_bar: 'LOL 战绩条', tft_bar: 'TFT 战绩条', tft_augment_display: 'TFT 海克斯展示', request_notice: '点播结果通知' } as Record<string, string>)[type] ?? type
 }
 function videoQueuePreviewItems(layer: LayoutLayer) {
   const count = (layer as LayoutLayer & { queue_display_count?: number }).queue_display_count || 10
@@ -364,6 +366,8 @@ onUnmounted(() => {
           <button @click="addLayer('emoticon')">互动表情</button>
           <button @click="addLayer('lol_hex_display')">海克斯展示</button>
           <button @click="addLayer('lol_hex_bar')">LOL 战绩条</button>
+          <button @click="addLayer('tft_bar')">TFT 战绩条</button>
+          <button @click="addLayer('tft_augment_display')">TFT 海克斯展示</button>
         </div>
         <el-divider />
         <div class="panel-heading"><strong>图层</strong><span>{{ scene?.layers.length ?? 0 }} 个</span></div>

@@ -56,6 +56,9 @@ function lolHexDisplayURL(layer: Layer) {
   url.searchParams.set('content_scale', String(Math.max(25, Math.min(300, layer.content_scale ?? 100))))
   return url.toString()
 }
+function tftDisplayURL(layer: Layer) {
+  return window.location.origin + (layer.type === 'tft_bar' ? '/#/tft/overlay' : '/#/tft/augment-overlay')
+}
 function prepareLolHexFrames(currentScene: Scene) {
   const activeIDs = new Set<string>()
   for (const layer of currentScene.layers) {
@@ -587,6 +590,7 @@ onUnmounted(() => {
       <span v-else-if="layer.type === 'text'">{{ layer.text }}</span>
       <img v-else-if="layer.type === 'image' && layer.url" :src="layer.url" alt="" />
       <iframe v-else-if="(layer.type === 'lol_hex_display' || layer.type === 'lol_hex_bar') && lolHexFrameURLs[layer.id]" class="lol-hex-output-frame" :src="lolHexDisplayURL(layer)" :title="layer.name" :style="{ width: '100%', height: '100%', border: '0', background: 'transparent', pointerEvents: 'none' }" />
+      <iframe v-else-if="layer.type === 'tft_bar' || layer.type === 'tft_augment_display'" class="tft-output-frame" :src="tftDisplayURL(layer)" :title="layer.name" :style="{ width: '100%', height: '100%', border: '0', background: 'transparent', pointerEvents: 'none' }" />
       <time v-else-if="layer.type === 'clock'">{{ formatClock() }}</time>
       <div v-else-if="layer.type === 'emoticon'" class="floating-emoticon-layer">
         <img

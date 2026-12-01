@@ -99,6 +99,31 @@ func TestSceneMusicHandlers(t *testing.T) {
 }
 
 
+func TestValidateLayoutConfigSupportsTFTDisplayLayers(t *testing.T) {
+	for _, layerType := range []string{"tft_bar", "tft_augment_display"} {
+		t.Run(layerType, func(t *testing.T) {
+			layer := LayoutLayer{
+				ID: "tft", Type: layerType, Name: "TFT display",
+				Width: 1000, Height: 420, Visible: true, Opacity: 1,
+			}
+			value := LayoutConfig{Scenes: []LayoutScene{{
+				ID: "main", Name: "Main", Width: 1920, Height: 1080,
+				Layers: []LayoutLayer{layer},
+			}}}
+			if err := validateLayoutConfig(value); err != nil {
+				t.Fatalf("valid TFT display layer rejected: %v", err)
+			}
+			data, err := json.Marshal(value)
+			if err != nil { t.Fatalf("marshal TFT layer: %v", err) }
+			var decoded LayoutConfig
+			if err := json.Unmarshal(data, &decoded); err != nil { t.Fatalf("unmarshal TFT layer: %v", err) }
+			if decoded.Scenes[0].Layers[0].Type != layerType {
+				t.Fatalf("TFT layer type was not preserved: %#v", decoded.Scenes[0].Layers[0])
+			}
+		})
+	}
+}
+
 func TestValidateLayoutConfigSupportsLOLHexDisplayLayers(t *testing.T) {
 	for _, layerType := range []string{"lol_hex_display", "lol_hex_bar"} {
 		t.Run(layerType, func(t *testing.T) {
