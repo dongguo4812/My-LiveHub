@@ -63,7 +63,7 @@ func (c BarConfig) Normalized() BarConfig {
 	defaults := DefaultBarConfig()
 	if c.MaxGames < 1 { c.MaxGames = defaults.MaxGames }
 	if c.MaxGames > 100 { c.MaxGames = 100 }
-	if c.ModeFilter != 1 { c.ModeFilter = 2 }
+	if c.ModeFilter != 1 && c.ModeFilter != 2 { c.ModeFilter = defaults.ModeFilter }
 	if c.BatchGapMin < 1 { c.BatchGapMin = defaults.BatchGapMin }
 	if c.BatchGapMin > 100000 { c.BatchGapMin = 100000 }
 	return c
@@ -282,7 +282,8 @@ func (s *MatchHistoryStore) SetManualBoundary(puuid string, boundaryMS int64) er
 	if err == nil {
 		if err := json.Unmarshal(data, &cache); err != nil { return err }
 	}
-	if cache.PUUID != puuid { return errors.New("active account cache does not match PUUID") }
+	if cache.PUUID != "" && cache.PUUID != puuid { return errors.New("active account cache does not match PUUID") }
+	if cache.PUUID == "" { cache = AccountMatchCache{PUUID: puuid, Matches: []MatchRecord{}} }
 	cache.ManualBoundaryMS = boundaryMS
 	return writeHexJSON(path, cache)
 }
