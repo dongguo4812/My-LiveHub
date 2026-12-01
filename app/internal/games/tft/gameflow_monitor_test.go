@@ -3,7 +3,7 @@ package tft
 import (
 	"os"
 	"path/filepath"
-	"testing"
+	"testing"\n\n\t"github.com/dongguo4812/My-LiveHub/app/internal/config"
 )
 
 func TestReadStableTFTEoGStats(t *testing.T) {
@@ -33,18 +33,30 @@ func TestReadStableTFTEoGStatsRequiresCurrentAccount(t *testing.T) {
 	}
 }
 
-func TestHasTFTMatchID(t *testing.T) {
-	snapshots := []TFTHistorySnapshot{
-		{Mode: "solo", Matches: []TFTMatchRecord{{MatchID: "older-match"}}},
-		{Mode: "normal", Matches: []TFTMatchRecord{{MatchID: "current-match"}}},
+func TestTFTModeFromQueueType(t *testing.T) {
+	cases := map[string]string{
+		"RANKED_TFT": config.TFTRankedModeSolo,
+		"RANKED_TFT_DOUBLE_UP": config.TFTRankedModeDoubleUp,
+		"NORMAL_TFT": config.TFTModeNormal,
+		"unknown": "",
 	}
-	if !hasTFTMatchID(snapshots, "current-match") {
-		t.Fatal("the matching gameId should confirm the current match")
+	for queueType, want := range cases {
+		if got := tftModeFromQueueType(queueType); got != want {
+			t.Errorf("tftModeFromQueueType(%q) = %q, want %q", queueType, got, want)
+		}
 	}
-	if hasTFTMatchID(snapshots, "not-present") {
-		t.Fatal("an unrelated gameId must not confirm the current match")
+}
+
+func TestHasTFTMatchIDIsScopedToSnapshotMode(t *testing.T) {
+	solo := TFTHistorySnapshot{Mode: config.TFTRankedModeSolo, Matches: []TFTMatchRecord{{MatchID: "solo-game"}}}
+	normal := TFTHistorySnapshot{Mode: config.TFTModeNormal, Matches: []TFTMatchRecord{{MatchID: "normal-game"}}}
+	if !hasTFTMatchID(solo, "solo-game") {
+		t.Fatal("solo match should be found in solo snapshot")
 	}
-	if hasTFTMatchID(snapshots, "") {
-		t.Fatal("an empty gameId must not confirm a match")
+	if hasTFTMatchID(normal, "solo-game") {
+		t.Fatal("a solo match must not be confirmed by normal-mode history")
+	}
+	if hasTFTMatchID(solo, "not-present") || hasTFTMatchID(solo, "") {
+		t.Fatal("unrelated or empty gameId must not confirm a match")
 	}
 }
