@@ -277,37 +277,43 @@ func (r *HexRuntime) watchScreenshotSelector(ctx context.Context) {
 }
 
 func (r *HexRuntime) gameflowWorker(ctx context.Context) {
-	events,cancel:=r.lcu.SubscribeGameflow(8);defer cancel()
-	ticker:=time.NewTicker(time.Duration(r.config.GameflowCheckInterval)*time.Second);defer ticker.Stop()
-	lastState:=""
-	cleanupDone:=false
-	handle:=func(phase string) {
-		snapshot:=r.lcu.Snapshot()
-		if !snapshot.Available||phase=="" { return }
-		state:="state2"
-		switch phase {
-		case "Matchmaking","ReadyCheck","ChampSelect":state="state1"
+	events, cancel := r.lcu.SubscribeGameflow(8)
+	defer cancel()
+	ticker := time.NewTicker(time.Duration(r.config.GameflowCheckInterval) * time.Second)
+	defer ticker.Stop()
+	tracker := &hexGameflowTracker{}
+	handle := func() {
+		snapshot := r.lcu.Snapshot()
+		if !snapshot.Available {
+			tracker.ShouldClear(false, 0, "", "")
+			return
 		}
-		if state!=lastState { cleanupDone=false }
-		lastState=state
-		if state=="state1"&&!cleanupDone {
-			if _,err:=r.pipeline.Clear();err!=nil {
-				r.logger.Printf("[LOL Hex] 对局阶段清理卡片失败，将继续重试：%v",err)
-				return
-			}
-			cleanupDone=true
-			r.logger.Printf("[LOL Hex] 进入对局准备阶段，已清理上一局海克斯卡片与截图")
+		// Read the latest published phase rather than trusting a queued event,
+		// which may belong to the previous LCU session after an account switch.
+		phase := r.lcu.GameflowPhase()
+		if !tracker.ShouldClear(true, snapshot.SessionGeneration, snapshot.Account, phase) {
+			return
 		}
+		if _, err := r.pipeline.Clear(); err != nil {
+			tracker.RetryCleanup()
+			r.logger.Printf("[LOL Hex] 对局阶段清理卡片失败，将继续重试：%v", err)
+			return
+		}
+		r.logger.Printf("[LOL Hex] 进入对局准备阶段，已清理上一局海克斯卡片与截图")
 	}
-	handle(r.lcu.GameflowPhase())
+	handle()
 	for {
 		select {
-		case <-ctx.Done():return
-		case event,ok:=<-events:
-			if !ok { events=nil;continue }
-			handle(event.Phase)
+		case <-ctx.Done():
+			return
+		case _, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			handle()
 		case <-ticker.C:
-			handle(r.lcu.GameflowPhase())
+			handle()
 		}
 	}
 }
