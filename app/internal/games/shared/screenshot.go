@@ -155,7 +155,7 @@ func (s *ScreenshotSelectorService) watchEvents(ctx context.Context) {
 			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()),".json") { continue }
 			path:=filepath.Join(dir,entry.Name()); data,readErr:=os.ReadFile(path)
 			if readErr!=nil { continue }
-			if consumer=="tft" {
+			if consumer=="tft" || consumer=="hex" {
 				var event struct{ Path string `json:"path"` }
 				if json.Unmarshal(data,&event)==nil && event.Path!="" {
 					select { case s.events<-event.Path: default: s.logger.Printf("[shared screenshot] event queue full; dropping %s",event.Path) }
