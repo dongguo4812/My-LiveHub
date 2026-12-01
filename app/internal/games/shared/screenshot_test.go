@@ -116,3 +116,66 @@ func TestScreenshotSelectorRetainsEventsWhenQueueIsFull(t *testing.T) {
 		t.Fatalf("delivered event file should be removed after acknowledgement, stat error = %v", err)
 	}
 }
+
+
+func TestScreenshotSelectorUsesWorkerStatusAfterElevatedLauncherExits(t *testing.T) {
+	workDir := t.TempDir()
+	statusFile := filepath.Join(workDir, "status.json")
+	triggerFile := filepath.Join(workDir, "trigger")
+	if err := os.WriteFile(statusFile, []byte(`{"state":"ready"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	service := &ScreenshotSelectorService{
+		statusFile: statusFile,
+		triggerFile: triggerFile,
+		events: make(chan string, 1),
+	}
+
+	if !service.IsRunning() {
+		t.Fatal("ready worker must remain running after the UAC launcher process exits")
+	}
+	if err := service.Trigger(); err != nil {
+		t.Fatalf("trigger ready elevated worker: %v", err)
+	}
+	if data, err := os.ReadFile(triggerFile); err != nil || string(data) != "capture" {
+		t.Fatalf("trigger file = %q, err = %v", data, err)
+	}
+}
+
+func TestScreenshotSelectorStopsElevatedWorkerAfterLauncherExits(t *testing.T) {
+	workDir := t.TempDir()
+	statusFile := filepath.Join(workDir, "status.json")
+	stopFile := filepath.Join(workDir, "stop")
+	if err := os.WriteFile(statusFile, []byte(`{"state":"ready"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	service := &ScreenshotSelectorService{
+		workDir: workDir,
+		statusFile: statusFile,
+		stopFile: stopFile,
+		events: make(chan string, 1),
+	}
+
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(stopFile); err == nil {
+				_ = os.WriteFile(statusFile, []byte(`{"state":"stopped"}`), 0600)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := service.Stop(ctx); err != nil {
+		t.Fatalf("stop elevated worker without a live launcher process: %v", err)
+	}
+	<-workerDone
+	if _, err := os.Stat(workDir); !os.IsNotExist(err) {
+		t.Fatalf("selector work directory was not cleaned up: %v", err)
+	}
+}
