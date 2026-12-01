@@ -38,6 +38,7 @@ func NewChampionIconManager(dataDir string, client MatchHistoryLCU) (*ChampionIc
 
 func (m *ChampionIconManager) Start(parent context.Context) error {
 	if m==nil||parent==nil{return errors.New("champion icon manager context unavailable")}
+	if err:=parent.Err();err!=nil{return err}
 	m.mu.Lock();defer m.mu.Unlock()
 	if m.cancel!=nil{return nil}
 	m.ctx,m.cancel=context.WithCancel(context.WithoutCancel(parent))
