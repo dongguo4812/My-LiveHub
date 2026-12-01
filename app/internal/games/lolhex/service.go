@@ -140,7 +140,11 @@ func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,erro
 	}
 	runtimeInstance,err:=NewHexRuntime(s.runtimeDir,s.configPath,s.lcu,s.ocr,s.screenshot,nil)
 	if err!=nil { s.lastErr=err.Error();return LOLHexStatus{},err }
-	if err:=runtimeInstance.Start(ctx);err!=nil { s.lastErr=err.Error();return LOLHexStatus{},fmt.Errorf("启动 LOL Hex Go 服务失败：%w",err) }
+	if err := runtimeInstance.Start(ctx); err != nil {
+		closeErr := runtimeInstance.CloseUnstarted()
+		s.lastErr = errors.Join(err, closeErr).Error()
+		return LOLHexStatus{}, fmt.Errorf("启动 LOL Hex Go 服务失败：%w", errors.Join(err, closeErr))
+	}
 	s.runtime=runtimeInstance
 	s.lastErr=""
 	return s.getStatusUnlocked(),nil
