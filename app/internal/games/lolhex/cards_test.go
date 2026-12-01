@@ -144,3 +144,42 @@ func TestHexCardStoreUpdateLevelsRepairsExistingCards(t *testing.T) {
 		t.Fatalf("saved card quality was not repaired: %#v", state.Cards)
 	}
 }
+
+
+func TestHexCardStoreRecoversCorruptStateWithBackup(t *testing.T) {
+	root := t.TempDir()
+	statePath := filepath.Join(root, "data", "state.json")
+	screenshotDir := filepath.Join(root, "screenshots")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := []byte(`{"cards":[{"filename":42}],`)
+	if err := os.WriteFile(statePath, corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewHexCardStore(statePath, screenshotDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != 0 {
+		t.Fatalf("corrupt state should recover as empty: %#v", state.Cards)
+	}
+	backups, err := filepath.Glob(statePath + ".corrupt-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(backups) != 1 {
+		t.Fatalf("corrupt state backup count = %d, want 1", len(backups))
+	}
+	backup, err := os.ReadFile(backups[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(backup) != string(corrupt) {
+		t.Fatalf("corrupt backup changed: %q", backup)
+	}
+}
