@@ -111,7 +111,7 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 			} else {
 				for _, path := range paths {
 					if _, exists := pending[path]; !exists {
-						pending[path] = time.Time{}
+						pending[path] = screenshotRetryState{}
 					}
 				}
 			}
