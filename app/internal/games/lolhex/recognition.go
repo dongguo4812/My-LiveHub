@@ -102,7 +102,10 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 			if p.validScreenshotPath(path) && !p.shouldIgnoreScreenshot(path) {
 				if _, exists := pending[path]; !exists {
 					pending[path] = screenshotRetryState{}
+					p.logger.Printf("[LOL Hex] 收到 F1 截图事件：%s", path)
 				}
+			} else {
+				p.logger.Printf("[LOL Hex] 忽略无效或已清理的 F1 截图事件：%s（截图目录：%s）", path, p.screenshotDir)
 			}
 		case <-ticker.C:
 			paths, err := p.scanScreenshots()
