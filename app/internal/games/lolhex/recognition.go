@@ -90,15 +90,25 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 				}
 			}
 			ordered := make([]string, 0, len(pending))
+			modified := make(map[string]time.Time, len(pending))
 			for path := range pending {
+				info, statErr := os.Stat(path)
+				if errors.Is(statErr, os.ErrNotExist) {
+					delete(pending, path)
+					continue
+				}
+				if statErr != nil {
+					continue
+				}
 				ordered = append(ordered, path)
+				modified[path] = info.ModTime()
 			}
 			sort.Slice(ordered, func(i, j int) bool {
-				left, leftErr := os.Stat(ordered[i])
-				right, rightErr := os.Stat(ordered[j])
-				if leftErr != nil { return false }
-				if rightErr != nil { return true }
-				return left.ModTime().Before(right.ModTime())
+				left, right := modified[ordered[i]], modified[ordered[j]]
+				if left.Equal(right) {
+					return ordered[i] < ordered[j]
+				}
+				return left.Before(right)
 			})
 			for _, path := range ordered {
 				if ctx.Err() != nil {
@@ -198,7 +208,11 @@ func (p *RecognitionPipeline) validScreenshotPath(path string) bool {
 		return false
 	}
 	name := filepath.Base(absolute)
-	return strings.HasPrefix(name, "GameShot_") && strings.EqualFold(filepath.Ext(name), ".png")
+	if !strings.HasPrefix(name, "GameShot_") || !strings.EqualFold(filepath.Ext(name), ".png") {
+		return false
+	}
+	info, err := os.Lstat(absolute)
+	return err == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0
 }
 
 func (p *RecognitionPipeline) scanScreenshots() ([]string, error) {
