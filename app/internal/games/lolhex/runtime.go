@@ -49,6 +49,7 @@ type HexRuntime struct {
 	champions   *ChampionIconManager
 
 	mu         sync.Mutex
+	stopMu     sync.Mutex
 	ctx        context.Context
 	cancel     context.CancelFunc
 	stopping   bool
@@ -133,6 +134,7 @@ func (r *HexRuntime) Start(parent context.Context) error {
 
 func (r *HexRuntime) Stop(ctx context.Context) error {
 	if r==nil{return nil};if ctx==nil{return errors.New("LOL Hex shutdown context required")}
+	r.stopMu.Lock();defer r.stopMu.Unlock()
 	r.mu.Lock()
 	cancel,server:=r.cancel,r.server
 	if cancel==nil { r.mu.Unlock();return nil }
