@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const lolHexStopCleanupTimeout = 36 * time.Second
+
 type LOLHexStatus struct {
 	State    string `json:"state"`
 	Running  bool   `json:"running"`
