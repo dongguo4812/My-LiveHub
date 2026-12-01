@@ -56,6 +56,7 @@ func (s *HexCardStore) Load() (HexCardState, error) {
 		return cloneHexCardState(s.state), nil
 	}
 	state := HexCardState{Cards: []HexCard{}}
+	changed := false
 	data, err := os.ReadFile(s.statePath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return HexCardState{}, fmt.Errorf("read LOL Hex card state: %w", err)
@@ -70,7 +71,6 @@ func (s *HexCardStore) Load() (HexCardState, error) {
 			changed = true
 		}
 	}
-	changed := false
 	if state.Cards == nil {
 		state.Cards = []HexCard{}
 		changed = true
