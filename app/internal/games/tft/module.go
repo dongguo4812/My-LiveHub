@@ -45,6 +45,7 @@ type TFTService struct {
 	cancel      context.CancelFunc
 	monitorDone chan struct{}
 	captureMu sync.Mutex
+	captureGeneration uint64 // guarded by captureMu; invalidates OCR work across cleanup
 	logger *log.Logger
 	screenshotSelector *shared.ScreenshotSelectorService
 	screenshotDone chan struct{}
