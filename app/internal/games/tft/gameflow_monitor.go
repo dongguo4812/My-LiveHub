@@ -163,15 +163,11 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 		}
 		gameID := stats.GameID.String()
 		if lastGameID == "" {
+			// Treat the file present when the module starts as a baseline. It may
+			// describe an already completed or currently running match; without
+			// observing its gameId transition we must not trigger a false sync.
 			lastGameID = gameID
-			knownMatchIDs = s.captureKnownMatchIDs()
-			if _, exists := knownMatchIDs[gameID]; !exists {
-				pendingGameID = gameID
-				nextSyncAttempt = time.Now()
-				s.logf("[TFT] 检测到当前结算文件对应的战绩尚未进入 LCU：gameId=%s；开始等待战绩入库", gameID)
-			} else {
-				s.logf("[TFT] 已记录当前 TFT 结算文件 gameId：%s", gameID)
-			}
+			s.logf("[TFT] 已建立本地结算文件 gameId 基线：%s", gameID)
 		} else if gameID != lastGameID {
 			lastGameID = gameID
 			pendingGameID = gameID
