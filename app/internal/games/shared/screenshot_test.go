@@ -105,7 +105,14 @@ func TestScreenshotSelectorRetainsEventsWhenQueueIsFull(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("retained capture event was not delivered after queue space became available")
 	}
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(eventPath); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if _, err := os.Stat(eventPath); !os.IsNotExist(err) {
-		t.Fatalf("delivered event file should be removed, stat error = %v", err)
+		t.Fatalf("delivered event file should be removed after acknowledgement, stat error = %v", err)
 	}
 }
