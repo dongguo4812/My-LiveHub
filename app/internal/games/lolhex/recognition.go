@@ -145,6 +145,9 @@ func (p *RecognitionPipeline) Process(ctx context.Context, path string) (bool, e
 	if p == nil || ctx == nil || !p.validScreenshotPath(path) {
 		return false, errors.New("LOL Hex screenshot path is invalid")
 	}
+	p.mu.Lock()
+	generation := p.generation
+	p.mu.Unlock()
 	if err := waitForStableScreenshot(ctx, path); err != nil {
 		return false, err
 	}
@@ -158,9 +161,6 @@ func (p *RecognitionPipeline) Process(ctx context.Context, path string) (bool, e
 			return true, nil
 		}
 	}
-	p.mu.Lock()
-	generation := p.generation
-	p.mu.Unlock()
 
 	ocrCtx, cancel := context.WithTimeout(ctx, screenshotOCRTimeout)
 	result, recognizeErr := p.ocr.Recognize(ocrCtx, path)
@@ -202,7 +202,6 @@ func (p *RecognitionPipeline) Delete(key string) (HexCardState, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.generation++
 	return p.store.Delete(key)
 }
 
