@@ -45,7 +45,7 @@ func NewScreenshotSelectorService(runtimeDir string, configPaths ...string) (*Sc
 func (s *ScreenshotSelectorService) SetConsumer(consumer string) {
 	if s==nil { return }
 	s.mu.Lock(); defer s.mu.Unlock()
-	if s.cmd==nil { s.consumer=consumer }
+	s.consumer=consumer
 }
 
 func (s *ScreenshotSelectorService) Events() <-chan string {
@@ -64,7 +64,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	if s==nil { return errors.New("shared screenshot selector unavailable") }
 	if ctx==nil { return errors.New("shared screenshot selector requires context") }
 	s.mu.Lock()
-	if s.cmd!=nil { s.mu.Unlock(); return nil }
+	if s.cmd!=nil { s.mu.Unlock(); if stopErr:=s.Stop(context.Background()); stopErr!=nil { return fmt.Errorf("previous shared screenshot selector is still active: %w",stopErr) }; return s.Start(ctx) }
 	consumer:=s.consumer
 	if consumer=="" { consumer="tft" }
 	workDir,err:=os.MkdirTemp("","my-livehub-shared-selector-")
