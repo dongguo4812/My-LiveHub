@@ -26,6 +26,9 @@ func (m *LOLHexModule) Start(ctx context.Context) error {
 	if m == nil || m.service == nil {
 		return errors.New("LOL Hex 内置服务不可用，请检查程序资源文件是否完整")
 	}
+	if status:=m.service.GetStatus();status.External {
+		return errors.New("检测到旧的外部 LOL Hex 服务正在占用端口，请先关闭旧服务再启动 Go 模块")
+	}
 	if m.shared != nil {
 		if err := m.shared.Acquire(ctx, "hex"); err != nil {
 			return err
