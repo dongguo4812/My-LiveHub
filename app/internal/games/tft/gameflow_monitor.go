@@ -74,9 +74,11 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 				inGame := isTFTGameflowActive(phase)
 				if inGame {
 					wasInGame = true
-					s.mu.Lock()
-					s.matchEnded = false
-					s.mu.Unlock()
+					if !pendingCleanup {
+						s.mu.Lock()
+						s.matchEnded = false
+						s.mu.Unlock()
+					}
 				} else if wasInGame {
 					wasInGame = false
 					s.mu.Lock()
@@ -97,6 +99,11 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 				return
 			}
 			pendingCleanup = false
+			if wasInGame {
+				s.mu.Lock()
+				s.matchEnded = false
+				s.mu.Unlock()
+			}
 			s.logf("[TFT] 已确认对局结束，自动清理本局截图与识别记录")
 		}
 		if !pendingSync || time.Now().Before(nextRetry) || ctx.Err() != nil {
