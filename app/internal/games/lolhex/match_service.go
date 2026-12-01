@@ -87,7 +87,9 @@ func (s *MatchHistoryService) Stop(ctx context.Context) error {
 	return stopErr
 }
 
-func (s *MatchHistoryService) Refresh(ctx context.Context) (bool,string,bool) {
+func (s *MatchHistoryService) Refresh(ctx context.Context) (bool,string,bool) { return s.refresh(ctx,true) }
+
+func (s *MatchHistoryService) refresh(ctx context.Context, notify bool) (bool,string,bool) {
 	if s==nil || ctx==nil { return false,"战绩刷新服务不可用",false }
 	initialSession:=s.lcu.Snapshot()
 	if !initialSession.Available {
@@ -130,7 +132,7 @@ func (s *MatchHistoryService) Refresh(ctx context.Context) (bool,string,bool) {
 	if err!=nil { return s.refreshFailed(err) }
 	message:=fmt.Sprintf("战绩刷新完成，账号 %s，缓存 %d 局，新增 %d 局",account,len(cache.Matches),added)
 	s.setMessage(message)
-	if added>0 { select { case s.newMatches<-struct{}{}: default: } }
+	if added>0 && notify { select { case s.newMatches<-struct{}{}: default: } }
 	s.logger.Printf("[LOL 战绩条] %s",message)
 	return true,message,added>0
 }
@@ -194,7 +196,7 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context,done chan st
 	var chaseDeadline time.Time
 	for {
 		if phase:=s.lcu.GameflowPhase();phase!="" { wasGaming=isGamingPhase(phase) }
-		_,_,hasNew:=s.Refresh(ctx)
+		_,_,hasNew:=s.refresh(ctx,false)
 		if hasNew && !chaseDeadline.IsZero() {
 			chaseDeadline=time.Time{}
 			s.logger.Printf("[LOL 战绩条] 已发现新对局，结束结算追赶窗口")
