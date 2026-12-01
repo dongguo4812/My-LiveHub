@@ -232,7 +232,7 @@
 async function act(action, key = '') {
   if (
     action === 'clear' &&
-    !confirm('确定清空全部卡片记录，并删除截图目录下所有图片文件？海克斯图标缓存不会删除。')
+    !confirm('确定清空全部卡片记录，并删除截图目录下的 GameShot_*.png 截图？其他文件和海克斯图标缓存会保留。')
   ) {
     return;
   }
