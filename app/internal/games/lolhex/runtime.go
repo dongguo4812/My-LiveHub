@@ -119,10 +119,11 @@ func (r *HexRuntime) Start(parent context.Context) error {
 		stopCtx,stopCancel:=context.WithTimeout(context.Background(),3*time.Second);_ = r.matchHistory.Stop(stopCtx);stopCancel()
 		cancel();_ = listener.Close();r.resetStartState();return err
 	}
-	r.wg.Add(4)
+	r.wg.Add(5)
 	go func(){defer r.wg.Done();if err:=r.pipeline.Run(ctx,r.screenshot);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Printf("[LOL Hex] 截图识别流水线退出：%v",err)}}()
 	go func(){defer r.wg.Done();r.assetWorker(ctx)}()
 	go func(){defer r.wg.Done();r.gameflowWorker(ctx)}()
+	go func(){defer r.wg.Done();r.watchScreenshotSelector(ctx)}()
 	go func(){defer r.wg.Done();if err:=server.Serve(listener);err!=nil&&!errors.Is(err,http.ErrServerClosed){r.setRuntimeError(err)}}()
 	r.logger.Printf("[LOL Hex] Go 服务已启动：%s；截图目录：%s",baseURL,r.screenshotDir)
 	return nil
@@ -239,6 +240,22 @@ func (r *HexRuntime) finishAssetUpdate(ok bool,message string) {
 	r.updateStatus=HexAssetUpdateStatus{Running:false,Message:message,UpdatedAt:float64(time.Now().UnixNano())/1e9,OK:&value}
 	r.updateMu.Unlock()
 	r.logger.Printf("[LOL Hex] %s",message)
+}
+
+
+func (r *HexRuntime) watchScreenshotSelector(ctx context.Context) {
+	ticker:=time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		if !r.screenshot.IsRunning() {
+			r.setRuntimeError(errors.New("共享 F1 截图选择器意外退出，LOL Hex 已停止接收新截图"))
+			return
+		}
+		select {
+		case <-ctx.Done(): return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (r *HexRuntime) gameflowWorker(ctx context.Context) {
