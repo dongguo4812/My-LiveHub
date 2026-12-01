@@ -73,13 +73,6 @@ func discoverRiotClientCredentials(client *http.Client, configuredPath string) (
 	for _, credentials := range readClientLogRiotClientCredentials(installDirs) {
 		if validateRiotClientCredentials(client, credentials) { return credentials, "client_log", true }
 	}
-	processContext, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	if output, err := runProcessQuery(processContext); err == nil {
-		if credentials, ok := parseProcessRiotClientCredentials(output); ok && validateRiotClientCredentials(client, credentials) {
-			return credentials, "process_command_line", true
-		}
-	}
 	return RiotClientCredentials{}, "", false
 }
 
@@ -101,7 +94,9 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	cancel()
 	processFound := processErr == nil && hasProcessRecord(processOutput)
 	if processErr != nil {
-		return Credentials{}, "", false, fmt.Errorf("检查 LeagueClientUx 进程失败，无法确认当前客户端会话：%w", processErr)
+		// A process-query error is not proof that the game is absent. Preserve
+		// the underlying UAC/PowerShell error in the diagnostic snapshot.
+		return Credentials{}, "", true, fmt.Errorf("检查 LeagueClientUx 进程失败，无法确认当前客户端会话：%w", processErr)
 	}
 	if !processFound {
 		return Credentials{}, "", false, errors.New("未检测到正在运行的 LeagueClientUx 进程；不会使用残留日志或 lockfile 冒充当前会话")

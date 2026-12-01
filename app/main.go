@@ -42,15 +42,6 @@ var assets embed.FS
 var embeddedDefaultConfig embed.FS
 
 func main() {
-	// The UAC helper runs before single-instance acquisition and before Wails,
-	// configuration, or user data are initialized.
-	if len(os.Args) == 3 && os.Args[1] == "--lcu-elevated-query" {
-		if err := lcu.RunElevatedProcessQueryHelper(os.Args[2]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
 	// The updater invokes this lightweight mode to verify the version of the
 	// executable after replacement without starting Wails or touching user data.
 	if len(os.Args) == 3 && os.Args[1] == "--write-version" {
