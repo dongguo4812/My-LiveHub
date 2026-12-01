@@ -130,12 +130,34 @@ func (r *HexRuntime) apiAction(w http.ResponseWriter,req *http.Request) {
 
 func (r *HexRuntime) apiUpdateAssets(w http.ResponseWriter,req *http.Request) {
 	if !requireMethod(w,req,http.MethodPost){return}
-	if !r.startAssetUpdate(false) { writeJSON(w,http.StatusConflict,map[string]any{"ok":false,"running":true,"message":"海克斯索引更新任务正在执行"});return }
+	if !r.startAssetUpdate(false) {
+		r.mu.Lock()
+		stopping := r.ctx == nil || r.stopping
+		r.mu.Unlock()
+		if stopping {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "running": false, "message": "LOL Hex 正在停止或尚未启动，不能开始更新"})
+			return
+		}
+		// The legacy API treats an already-running automatic/manual check as
+		// accepted work; clients continue polling the existing update status.
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "running": true, "message": "自动或手动更新任务正在执行，请稍候"})
+		return
+	}
 	writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"running":true,"message":"已开始检查海克斯数据源"})
 }
 func (r *HexRuntime) apiResetUpdateAssets(w http.ResponseWriter,req *http.Request) {
 	if !requireMethod(w,req,http.MethodPost){return}
-	if !r.startAssetUpdate(true) { writeJSON(w,http.StatusConflict,map[string]any{"ok":false,"running":true,"message":"海克斯索引更新任务正在执行"});return }
+	if !r.startAssetUpdate(true) {
+		r.mu.Lock()
+		stopping := r.ctx == nil || r.stopping
+		r.mu.Unlock()
+		if stopping {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "running": false, "message": "LOL Hex 正在停止或尚未启动，不能重建索引"})
+			return
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "running": true, "message": "当前已有海克斯数据更新任务，请结束后再清空"})
+		return
+	}
 	writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"running":true,"message":"已开始强制重建海克斯索引，成功后替换旧索引"})
 }
 func (r *HexRuntime) startAssetUpdate(reset bool) bool {
