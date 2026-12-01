@@ -49,7 +49,7 @@ func(s *Service)workerCommand()(*exec.Cmd,error){
 	executables:=[]string{filepath.Join(s.runtimeDir,"dist","ocr_worker","ocr_worker.exe"),filepath.Join(s.runtimeDir,"ocr_worker.exe")}
 	for _,path:=range executables{if _,err:=os.Stat(path);err==nil{return exec.Command(path),nil}}
 	workerScript:=filepath.Join(s.runtimeDir,"worker.py")
-	if _,err:=os.Stat(workerScript);err!=nil{return nil,fmt.Errorf("independent OCR worker is missing from %q: %w",s.runtimeDir,err)}
+	if _,err:=os.Stat(workerScript);err!=nil{return nil,fmt.Errorf("shared OCR worker runtime is missing from %q: %w",s.runtimeDir,err)}
 	python:=filepath.Join(s.runtimeDir,".venv","Scripts","python.exe")
 	if _,err:=os.Stat(python);err!=nil{
 		python=strings.TrimSpace(os.Getenv("MY_LIVEHUB_OCR_PYTHON"))
