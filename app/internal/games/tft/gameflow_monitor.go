@@ -50,8 +50,8 @@ func (s *TFTService) readGameflowPhase(ctx context.Context) (string, error) {
 	return phase, nil
 }
 
-// watchGameflow mirrors LOL Hex's gameflow transition monitoring. It only
-// downloads TFT history after an active game has returned to a non-game phase.
+// watchGameflow monitors TFT-owned LCU gameflow. A confirmed active-to-idle
+// transition cleans this match's screenshots/history, then syncs match history.
 func (s *TFTService) watchGameflow(ctx context.Context) {
 	if s.lcuService == nil {
 		return
@@ -60,6 +60,7 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 	defer ticker.Stop()
 
 	wasInGame := false
+	pendingCleanup := false
 	pendingSync := false
 	nextRetry := time.Time{}
 
@@ -75,12 +76,24 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 					wasInGame = true
 				} else if wasInGame {
 					wasInGame = false
+					pendingCleanup = true
 					pendingSync = true
 					nextRetry = time.Time{}
 				}
 			}
 		}
 
+		if pendingCleanup && ctx.Err() == nil {
+			if err := s.ClearRecognitionHistoryAndScreenshots(); err != nil {
+				nextRetry = time.Now().Add(tftHistoryRetryInterval)
+				s.mu.Lock()
+				if s.runtimeCtx == ctx { s.health.Error = "自动清理 TFT 对局截图失败，稍后重试：" + err.Error() }
+				s.mu.Unlock()
+				return
+			}
+			pendingCleanup = false
+			s.logf("[TFT] 已确认对局结束，自动清理本局截图与识别记录")
+		}
 		if !pendingSync || time.Now().Before(nextRetry) || ctx.Err() != nil {
 			return
 		}
