@@ -272,8 +272,8 @@ func (r *HexRuntime) assetChampion(w http.ResponseWriter,req *http.Request) {
 }
 
 func serveHexImage(w http.ResponseWriter,req *http.Request,path,mimeType string) {
-	info,err:=os.Stat(path)
-	if err!=nil||!info.Mode().IsRegular(){http.NotFound(w,req);return}
+	info,err:=os.Lstat(path)
+	if err!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{http.NotFound(w,req);return}
 	w.Header().Set("Content-Type",mimeType)
 	w.Header().Set("Cache-Control","public, max-age=86400")
 	http.ServeFile(w,req,path)
