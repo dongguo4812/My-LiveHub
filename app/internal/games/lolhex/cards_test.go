@@ -74,6 +74,9 @@ func TestHexCardStoreMoveAndClear(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(screenshots, "keep-me.txt"), []byte("preserve"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(screenshots, "GameShot_stale.png.123.deleting"), []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, card := range []HexCard{{Key: "one", Filename: "GameShot_one.png"}, {Key: "two", Filename: "GameShot_two.png"}} {
 		if _, err := store.Append(card); err != nil {
 			t.Fatal(err)
