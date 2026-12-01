@@ -116,18 +116,22 @@ func (r *HexRuntime) apiAction(w http.ResponseWriter,req *http.Request) {
 
 func (r *HexRuntime) apiUpdateAssets(w http.ResponseWriter,req *http.Request) {
 	if !requireMethod(w,req,http.MethodPost){return}
-	r.startAssetUpdate(false)
+	if !r.startAssetUpdate(false) { writeJSON(w,http.StatusConflict,map[string]any{"ok":false,"running":true,"message":"海克斯索引更新任务正在执行"});return }
 	writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"running":true,"message":"已开始检查海克斯数据源"})
 }
 func (r *HexRuntime) apiResetUpdateAssets(w http.ResponseWriter,req *http.Request) {
 	if !requireMethod(w,req,http.MethodPost){return}
-	r.startAssetUpdate(true)
+	if !r.startAssetUpdate(true) { writeJSON(w,http.StatusConflict,map[string]any{"ok":false,"running":true,"message":"海克斯索引更新任务正在执行"});return }
 	writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"running":true,"message":"已开始清空并重建海克斯索引"})
 }
-func (r *HexRuntime) startAssetUpdate(reset bool) {
+func (r *HexRuntime) startAssetUpdate(reset bool) bool {
 	r.mu.Lock();ctx:=r.ctx;r.mu.Unlock()
-	if ctx==nil{return}
-	go func(){if err:=r.runAssetUpdate(ctx,reset);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Printf("[LOL Hex] 手动索引任务未完成：%v",err)}}()
+	if ctx==nil||!r.assetTaskMu.TryLock(){return false}
+	go func(){
+		defer r.assetTaskMu.Unlock()
+		if err:=r.executeAssetUpdate(ctx,reset);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Printf("[LOL Hex] 手动索引任务未完成：%v",err)}
+	}()
+	return true
 }
 func (r *HexRuntime) apiUpdateStatus(w http.ResponseWriter,req *http.Request) {
 	if !requireMethod(w,req,http.MethodGet){return}
