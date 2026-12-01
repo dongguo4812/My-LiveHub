@@ -57,11 +57,16 @@ const info: Record<string, { title: string; description: string; controllable: b
   tft: { title: 'LOL TFT', description: '独立 TFT 模块。启动后可读取当前账号段位与对局战绩。', controllable: true },
 }
 const modules = computed(() => {
-  const order: Record<string, number> = { 'lol-hex-display': 0, tft: 1 }
-  return coreModules.value
+  const result = coreModules.value
     .filter(item => info[item.name]?.controllable)
-    .map((item, index) => ({ ...item, ...info[item.name], originalIndex: index }))
-    .sort((a, b) => (order[a.name] ?? 100) - (order[b.name] ?? 100) || a.originalIndex - b.originalIndex)
+    .map(item => ({ ...item, ...info[item.name] }))
+  const tftIndex = result.findIndex(item => item.name === 'tft')
+  const hexIndex = result.findIndex(item => item.name === 'lol-hex-display')
+  if (tftIndex >= 0 && hexIndex >= 0 && tftIndex !== hexIndex + 1) {
+    const [tft] = result.splice(tftIndex, 1)
+    result.splice(result.findIndex(item => item.name === 'lol-hex-display') + 1, 0, tft)
+  }
+  return result
 })
 const statusText = (s: string) => ({ registered: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' } as Record<string,string>)[s] ?? s
 const statusType = (s: string) => s === 'running' ? 'success' : s === 'failed' ? 'danger' : ['starting','stopping'].includes(s) ? 'warning' : 'info'
