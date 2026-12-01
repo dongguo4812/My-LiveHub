@@ -4,7 +4,9 @@ import { ElMessage } from 'element-plus'
 import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
 import * as TFTService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/tft/tftservice.js'
 import * as SceneService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/sceneservice.js'
+import * as GameServicesMonitorService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/gameservicesmonitorservice.js'
 
+type GameServicesSnapshot = Awaited<ReturnType<typeof GameServicesMonitorService.GetSnapshot>>
 type TFTHealth = {
   status: string
   ranked_mode: string
@@ -20,6 +22,7 @@ type TFTBatch = { average_placement: number; current_batch_count: number; total_
 type TFTHistory = { mode: string; rank_status: string; source: string; updated_at: string; ranked: TFTRank; matches: TFTMatch[]; warning?: string; batch: TFTBatch }
 
 const health = ref<TFTHealth | null>(null)
+const gameServices = ref<GameServicesSnapshot | null>(null)
 type TFTAugmentIndexResult = { set_number: number; set_names: string[]; augment_count: number; downloaded_icons: number; missing_icons: number; updated_at: string }
 type TFTAugmentIndex = { set_number: number; set_names?: string[]; augment_count: number; missing_asset_count: number; updated_at: string; augments: Array<{ api_name: string; name: string; icon?: string; level?: string }> }
 const augmentIndex = ref<TFTAugmentIndex | null>(null)
@@ -136,9 +139,14 @@ const lastUpdated = computed(() => history.value?.updated_at ? new Date(history.
 
 async function refreshHealth() {
   try {
-    const [modules, snapshot] = await Promise.all([CoreService.GetModules(), TFTService.GetHealth()])
+    const [modules, snapshot, services] = await Promise.all([
+      CoreService.GetModules(),
+      TFTService.GetHealth(),
+      GameServicesMonitorService.GetSnapshot().catch(() => null),
+    ])
     moduleStatus.value = modules.find(item => item.name === 'tft')?.status ?? 'unavailable'
     health.value = snapshot
+    gameServices.value = services
     if (!settingsLoaded.value) {
       const config = await TFTService.Config()
       settings.value = { ranked_mode: config.ranked_mode, max_games: config.max_games, batch_gap_min: config.batch_gap_min }
@@ -346,6 +354,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <div v-if="currentBatchPlacements.length" class="batch-placement-list" aria-label="当前批次排名">
         <span v-for="(match, index) in currentBatchPlacements" :key="match.match_id || index" class="batch-placement" :class="placementClass(match.placement)">{{ match.placement }}</span>
       </div>
+      <el-alert v-if="history?.rank_status === 'client_unavailable' && gameServices?.lcu?.message" :title="'LCU 连接诊断：' + gameServices.lcu.message" type="warning" :closable="false" show-icon />
       <el-alert v-if="history?.warning" :title="history.warning" type="warning" :closable="false" show-icon />
     </el-card>
 
