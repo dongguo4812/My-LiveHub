@@ -33,10 +33,10 @@
 /internal/desktop/lolhex/runtime/*.spec
 /internal/desktop/lolhex/runtime/.venv/
 
-# Current built-in LOL Hex runtime's local data
-/internal/games/lolhex/runtime/data/
-/internal/games/lolhex/runtime/screenshots/
-/internal/games/lolhex/runtime/logs/
+# Current built-in LOL Hex module's local data
+/internal/games/lolhex/data/
+/internal/games/lolhex/screenshots/
+/internal/games/lolhex/logs/
 
 # Packaged LOL Hex module runtime data (production)
 /modules/lol_hex_display/data/

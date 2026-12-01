@@ -255,7 +255,7 @@ func main() {
 	legacyRuntimeRoot := filepath.Join(applicationRoot, "extensions", "lol_hex_display")
 	if environment == config.EnvironmentDevelopment {
 		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			runtimeRoot = filepath.Join(workingDir, "internal", "games", "lolhex", "runtime")
+			runtimeRoot = filepath.Join(workingDir, "internal", "games", "lolhex")
 			legacyRuntimeRoot = filepath.Join(workingDir, "extensions", "lol_hex_display")
 		}
 	}

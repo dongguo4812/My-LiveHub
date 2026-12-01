@@ -189,14 +189,9 @@ jobs:
           if ($ocrCopyExitCode -ge 8) { throw "Copying OCR Worker runtime failed with exit code $ocrCopyExitCode" }
           $global:LASTEXITCODE = 0
 
-          $moduleSource = "internal/games/lolhex/runtime"
+          $moduleSource = "internal/games/lolhex"
           $moduleTarget = "$package/modules/lol_hex_display"
           New-Item -ItemType Directory -Force -Path $moduleTarget | Out-Null
-          robocopy $moduleSource $moduleTarget /E /XD .venv build dist data screenshots logs __pycache__ /XF *.pid *.spec
-          $robocopyExitCode = $LASTEXITCODE
-          if ($robocopyExitCode -ge 8) { throw "Copying built-in LOL Hex runtime failed with exit code $robocopyExitCode" }
-          # Robocopy exit codes 0-7 indicate success (including copied files).
-          $global:LASTEXITCODE = 0
 
           # The F1 screenshot selector is an application-scoped shared runtime.
           $selectorSource = "internal/games/shared/screenshot_selector/dist/screenshot_selector.exe"
@@ -205,11 +200,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path $selectorTarget | Out-Null
           Copy-Item -Force $selectorSource "$selectorTarget/screenshot_selector.exe"
 
-          # Keep the existing packaged Hex page-resource layout; only the selector executable moved.
+          # Package only Hex's runtime resources; Go source files stay out of the release.
           $hexPageTarget = "$moduleTarget/dist/lol_hex_display"
           New-Item -ItemType Directory -Force -Path $hexPageTarget | Out-Null
           Copy-Item -Recurse -Force "$moduleSource/templates" "$hexPageTarget/templates"
           Copy-Item -Recurse -Force "$moduleSource/static" "$hexPageTarget/static"
+          Copy-Item -Recurse -Force "$moduleSource/data" "$hexPageTarget/data"
 
       - name: Export standalone Windows executable and runtime
         shell: pwsh

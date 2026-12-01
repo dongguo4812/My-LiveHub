@@ -44,14 +44,17 @@ func TestResolveScreenshotDirectoryUsesRuntimeRoot(t *testing.T) {
 	if info,err:=os.Stat(path);err!=nil || !info.IsDir() { t.Fatalf("screenshot directory missing: %v",err) }
 }
 
-func TestResolveHexDataRootUsesPackagedSharedSelectorDirectory(t *testing.T) {
+func TestResolveHexDataRootUsesPackagedPageResourceDirectory(t *testing.T) {
 	root := t.TempDir()
 	packagedRoot := filepath.Join(root, "dist", "lol_hex_display")
 	if err := os.MkdirAll(packagedRoot, 0755); err != nil {
 		t.Fatal(err)
 	}
-	selector := filepath.Join(packagedRoot, "lol_hex_screenshot_selector.exe")
-	if err := os.WriteFile(selector, []byte("selector"), 0600); err != nil {
+	templates := filepath.Join(packagedRoot, "templates")
+	if err := os.MkdirAll(templates, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(templates, "manager.html"), []byte("page"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	resolved, err := ResolveHexDataRoot(root)
