@@ -128,14 +128,17 @@ func(s *Service)BridgeConfig()(string,string,error){
 	if s==nil{return "","",errors.New("shared OCR service is unavailable")}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if exited, processErr := s.reapExitedLocked(); exited {
+	if s.command==nil||s.done==nil||s.baseURL==""||s.token==""{return "","",errors.New("shared OCR worker is not running")}
+	select {
+	case processErr := <-s.done:
+		s.done <- processErr
 		if processErr != nil {
 			return "", "", fmt.Errorf("shared OCR worker exited: %w", processErr)
 		}
 		return "", "", errors.New("shared OCR worker exited")
+	default:
+		return s.baseURL,s.token,nil
 	}
-	if s.command==nil||s.baseURL==""||s.token==""{return "","",errors.New("shared OCR worker is not running")}
-	return s.baseURL,s.token,nil
 }
 func(s *Service)Recognize(ctx context.Context,imagePath string)(Result,error){
 	if s == nil || ctx == nil {
