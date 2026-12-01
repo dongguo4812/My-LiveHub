@@ -18,10 +18,8 @@ type LOLHexStatus struct {
 	State    string `json:"state"`
 	Running  bool   `json:"running"`
 	Owned    bool   `json:"owned"`
-	External bool   `json:"external"`
 	Port     int    `json:"port"`
 	BaseURL  string `json:"base_url"`
-	PID      int    `json:"pid,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
 
