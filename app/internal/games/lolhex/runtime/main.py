@@ -1930,6 +1930,7 @@ def start_hotkey():
         return False
 
     if os.environ.get("LOL_HEX_SHARED_SCREENSHOT_SELECTOR") == "1":
+        F1_HOTKEY_REGISTERED = True
         log.info("F1 截图由应用级共享截图选择器管理")
         return True
 
