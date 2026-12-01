@@ -24,6 +24,7 @@ type DisplayCard = {
 
 const route = useRoute()
 const contentScale = computed(() => Math.max(25, Math.min(300, Number(route.query.content_scale) || 100)) / 100)
+const moduleRunning = ref(false)
 const records = ref<RecognitionRecord[]>([])
 const failedImages = ref(new Set<string>())
 const cards = computed<DisplayCard[]>(() => {
@@ -57,7 +58,20 @@ const qualityClass = (level?: string) => ({
   kPrismatic: 'quality-prismatic',
 } as Record<string, string>)[level ?? ''] ?? ''
 
+async function refreshModuleStatus() {
+  try {
+    const response = await fetch('/api/tft/status', { cache: 'no-store' })
+    const data = await response.json() as { running?: boolean }
+    moduleRunning.value = response.ok && data.running === true
+    if (!moduleRunning.value) records.value = []
+  } catch {
+    moduleRunning.value = false
+    records.value = []
+  }
+}
+
 async function load() {
+  if (!moduleRunning.value) return
   try {
     const response = await fetch('/api/tft/augments', { cache: 'no-store' })
     if (!response.ok) throw new Error('HTTP ' + response.status)
@@ -74,15 +88,17 @@ function onImageError(card: DisplayCard) {
 
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
-  void load()
-  timer = setInterval(() => void load(), 1200)
+  void refreshModuleStatus()
+  timer = setInterval(() => {
+    void refreshModuleStatus().then(() => { if (moduleRunning.value) void load() })
+  }, 1000)
 })
 onUnmounted(() => { if (timer) clearInterval(timer) })
 </script>
 
 <template>
   <main class="tft-augment-overlay" :style="{ '--content-scale': contentScale }">
-    <article v-for="card in cards" :key="card.key" class="augment-card" :class="[qualityClass(card.level), { unmatched: card.unmatched }]">
+    <article v-if="moduleRunning" v-for="card in cards" :key="card.key" class="augment-card" :class="[qualityClass(card.level), { unmatched: card.unmatched }]">
       <img v-if="!failedImages.has(card.key)" :src="card.image" :alt="card.name" @error="onImageError(card)">
       <span v-if="card.name" class="augment-name">{{ card.name }}</span>
     </article>
