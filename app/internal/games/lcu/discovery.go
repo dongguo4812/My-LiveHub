@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -102,11 +103,8 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	var processCredentialErr error
 	var processCredentialPort int
 	processPort, processPortFound := parseProcessPort(processOutput)
-	// If LeagueClientUx is present but its live --app-port cannot be read,
-	// never fall back to historical logs: doing so can select a dead session.
-	if processFound && !processPortFound {
-		return Credentials{}, "", true, errors.New("已发现当前 LeagueClientUx 进程，但无法从该进程命令行读取当前 --app-port；为避免误连旧会话，已停止使用历史客户端日志和 lockfile")
-	}
+	// 命令行不可读时，按 ChampR 的凭据发现顺序回退到最新
+	// LeagueClientUx 会话日志；日志凭据仍必须通过端口监听和 LCU API 验证。
 	if processErr == nil {
 		if credentials, ok := parseProcessCredentials(processOutput); ok {
 			if err := validateCredentialsDetailed(client, credentials); err == nil {
@@ -121,6 +119,15 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	// 当前 LeagueClientUx 明确公布了 --app-port 时，日志和 lockfile
 	// 必须与该端口一致。旧会话端口即使仍有 Token，也不能覆盖当前会话。
 	candidates := readClientLogCredentialsForPort(installDirs, processPort)
+	if !processPortFound {
+		// 无法从进程命令行取得端口时，只尝试最新的 LeagueClientUx 日志，
+		// 不遍历旧会话日志，避免用历史 Token 连接到已退出的客户端。
+		all := readClientLogCredentials(installDirs)
+		candidates = nil
+		if len(all) > 0 {
+			candidates = all[:1]
+		}
+	}
 	candidateCount := 0
 	var lastValidationErr error
 	var lastPort int
@@ -179,6 +186,13 @@ func validateCredentialsDetailed(client *http.Client, credentials Credentials) e
 	if credentials.Token == "" {
 		return errors.New("动态发现的 LCU Token 为空")
 	}
+	// 先确认该端口确实有 TCP 服务监听，再进行 Basic Auth 和接口验证。
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(credentials.Port))
+	connection, err := net.DialTimeout("tcp", address, 800*time.Millisecond)
+	if err != nil {
+		return fmt.Errorf("LCU 端口未监听或无法连接（%s）：%w", address, err)
+	}
+	_ = connection.Close()
 	result, err := lcuGetJSON(
 		client,
 		fmt.Sprintf("https://127.0.0.1:%d/lol-summoner/v1/current-summoner", credentials.Port),
