@@ -237,6 +237,9 @@ func (s *ScreenshotSelectorService) watchEvents(ctx context.Context) {
 			}
 			select {
 			case s.events <- capturePath:
+				if s.logger != nil {
+					s.logger.Printf("[shared screenshot] delivered %s capture event: %s", consumer, capturePath)
+				}
 				// Acknowledge the disk event only after it is durably handed to the
 				// in-process consumer. If removal fails, duplicate delivery is safe:
 				// the recognition pipeline deduplicates screenshots by filename.
