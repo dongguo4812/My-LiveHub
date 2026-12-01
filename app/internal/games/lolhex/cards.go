@@ -257,7 +257,11 @@ func (s *HexCardStore) Clear() (HexCardState, error) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !strings.HasPrefix(name, "GameShot_") || !strings.EqualFold(filepath.Ext(name), ".png") {
+		managedPNG := strings.HasPrefix(name, "GameShot_") && strings.EqualFold(filepath.Ext(name), ".png")
+		deletionTombstone := strings.HasPrefix(name, "GameShot_") &&
+			strings.Contains(strings.ToLower(name), ".png.") &&
+			strings.HasSuffix(strings.ToLower(name), ".deleting")
+		if !managedPNG && !deletionTombstone {
 			continue
 		}
 		if entry.IsDir() {
