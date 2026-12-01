@@ -46,12 +46,16 @@ type TFTService struct {
 	monitorDone chan struct{}
 	captureMu sync.Mutex
 	logger *log.Logger
+	screenshotSelector *shared.ScreenshotSelectorService
+	screenshotDone chan struct{}
+	captureResults chan tftCaptureResult
 }
 
 func NewTFTService(cfg config.TFTConfig, dataRoot string) *TFTService {
 	return &TFTService{
 		config:  cfg,
 		rootDir: strings.TrimSpace(dataRoot),
+		captureResults: make(chan tftCaptureResult, 1),
 		health: TFTHealthSnapshot{
 			Status:     "stopped",
 			RankedMode: cfg.RankedMode,
@@ -76,6 +80,13 @@ func NewTFTServiceWithConfigManager(cfg config.TFTConfig, dataRoot string, lcuSe
 
 
  // SetLogger routes TFT diagnostics to its dedicated daily log file.
+func (s *TFTService) SetScreenshotSelector(selector *shared.ScreenshotSelectorService) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.screenshotSelector = selector
+	s.mu.Unlock()
+}
+
 func (s *TFTService) SetLogger(logger *log.Logger) {
 	if s == nil || logger == nil { return }
 	s.logger = logger
@@ -289,18 +300,15 @@ func (s *TFTService) Start(ctx context.Context) error {
 		s.watchGameflow(runtimeCtx)
 	}()
 	s.logf("[TFT] 模块启动完成；共享 LCU/OCR 服务由 Shared Manager 管理")
-	startTFTF1Hotkey(runtimeCtx, func() {
-				captureCtx, captureCancel := context.WithTimeout(runtimeCtx, 45*time.Second)
-		defer captureCancel()
-		if result, captureErr := s.CaptureAndRecognize(captureCtx); captureErr != nil {
-			s.logf("[TFT] F1 截图识别失败：%v", captureErr)
-			s.mu.Lock()
-			s.health.Error = "F1 海克斯截图识别失败：" + captureErr.Error()
-			s.mu.Unlock()
-		} else {
-			s.logf("[TFT] F1 截图识别完成：Set=%d status=%s items=%d", result.SetNumber, result.Status, len(result.Items))
-		}
-	})
+	screenshotDone := make(chan struct{})
+	s.mu.Lock()
+	s.screenshotDone = screenshotDone
+	s.mu.Unlock()
+	go func() {
+		defer close(screenshotDone)
+		s.watchSharedScreenshots(runtimeCtx)
+	}()
+
 	return nil
 }
 
@@ -323,6 +331,7 @@ func (s *TFTService) Stop(context.Context) error {
 	s.mu.Lock()
 	cancel := s.cancel
 	monitorDone := s.monitorDone
+	screenshotDone := s.screenshotDone
 	s.health.Status = "stopping"
 	s.mu.Unlock()
 	if cancel != nil {
@@ -331,10 +340,12 @@ func (s *TFTService) Stop(context.Context) error {
 	if monitorDone != nil {
 		<-monitorDone
 	}
+	if screenshotDone != nil { <-screenshotDone }
 	s.mu.Lock()
 	s.runtimeCtx = nil
 	s.cancel = nil
 	s.monitorDone = nil
+	s.screenshotDone = nil
 	s.health.Status = "stopped"
 	s.health.Error = ""
 	s.logf("[TFT] 模块已停止")
