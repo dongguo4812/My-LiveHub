@@ -103,6 +103,10 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 			ordered := make([]string, 0, len(pending))
 			modified := make(map[string]time.Time, len(pending))
 			for path := range pending {
+				if !p.validScreenshotPath(path) {
+					delete(pending, path)
+					continue
+				}
 				info, statErr := os.Stat(path)
 				if errors.Is(statErr, os.ErrNotExist) {
 					delete(pending, path)
@@ -246,7 +250,7 @@ func (p *RecognitionPipeline) scanScreenshots() ([]string, error) {
 	}
 	paths := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "GameShot_") || !strings.EqualFold(filepath.Ext(entry.Name()), ".png") {
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !strings.HasPrefix(entry.Name(), "GameShot_") || !strings.EqualFold(filepath.Ext(entry.Name()), ".png") {
 			continue
 		}
 		paths = append(paths, filepath.Join(p.screenshotDir, entry.Name()))
