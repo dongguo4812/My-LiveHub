@@ -190,46 +190,61 @@ func (s *MatchHistoryService) SubscribeLobby(buffer int) (<-chan *int,func()) {
 	return channel,cancel
 }
 
-func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context,done chan struct{}) {
+func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context, done chan struct{}) {
 	defer close(done)
-	events,cancel:=s.lcu.SubscribeGameflow(4)
+	events, cancel := s.lcu.SubscribeGameflow(4)
 	defer cancel()
-	wasGaming:=isGamingPhase(s.lcu.GameflowPhase())
+	tracker := &matchGameflowTracker{}
 	var chaseDeadline time.Time
 	for {
-		_,_,hasNew:=s.refresh(ctx,false)
+		snapshot := s.lcu.Snapshot()
+		if tracker.Observe(snapshot.Available, snapshot.SessionGeneration, snapshot.Account, s.lcu.GameflowPhase()) {
+			chaseDeadline = time.Now().Add(barChaseWindow)
+			s.logger.Printf("[LOL 战绩条] 检测到离开对局：立即刷新并开启 5 分钟追赶窗口")
+		}
+		_, _, hasNew := s.refresh(ctx, false)
 		if hasNew && !chaseDeadline.IsZero() {
-			chaseDeadline=time.Time{}
+			chaseDeadline = time.Time{}
 			s.logger.Printf("[LOL 战绩条] 已发现新对局，结束结算追赶窗口")
 		}
-		interval:=barIdleRefreshInterval
+		interval := barIdleRefreshInterval
 		if !chaseDeadline.IsZero() {
 			if time.Now().After(chaseDeadline) {
-				chaseDeadline=time.Time{}
+				chaseDeadline = time.Time{}
 				s.logger.Printf("[LOL 战绩条] 5 分钟结算追赶窗口到期，恢复空闲刷新")
-			} else { interval=barChaseRefreshInterval }
+			} else {
+				interval = barChaseRefreshInterval
+			}
 		}
-		if !s.lcu.Snapshot().Available { interval=5*time.Second }
-		timer:=time.NewTimer(interval)
+		if !s.lcu.Snapshot().Available {
+			interval = 5 * time.Second
+		}
+		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
-			if !timer.Stop(){select{case<-timer.C:default:}}
+			if !timer.Stop() {
+				select { case <-timer.C: default: }
+			}
 			return
-		case event,ok:=<-events:
-			if !timer.Stop(){select{case<-timer.C:default:}}
-			if !ok { events=nil; continue }
-			if event.Phase=="" { wasGaming=false; continue }
-			currentGaming:=isGamingPhase(event.Phase)
-			if wasGaming && !currentGaming {
-				chaseDeadline=time.Now().Add(barChaseWindow)
-				s.logger.Printf("[LOL 战绩条] 检测到离开对局：立即刷新并开启 5 分钟追赶窗口")
-				// Skip the wait and perform the immediate post-game refresh.
+		case _, ok := <-events:
+			if !timer.Stop() {
+				select { case <-timer.C: default: }
+			}
+			if !ok {
+				events = nil
 				continue
 			}
-			wasGaming=currentGaming
+			// The next loop reads the latest phase and session atomically from
+			// the shared LCU snapshot, then immediately refreshes after game exit.
+			continue
 		case <-s.newMatches:
-			if !chaseDeadline.IsZero() { chaseDeadline=time.Time{};s.logger.Printf("[LOL 战绩条] 手动刷新发现新对局，结束结算追赶窗口") }
-			if !timer.Stop(){select{case<-timer.C:default:}}
+			if !chaseDeadline.IsZero() {
+				chaseDeadline = time.Time{}
+				s.logger.Printf("[LOL 战绩条] 手动刷新发现新对局，结束结算追赶窗口")
+			}
+			if !timer.Stop() {
+				select { case <-timer.C: default: }
+			}
 		case <-timer.C:
 		}
 	}
