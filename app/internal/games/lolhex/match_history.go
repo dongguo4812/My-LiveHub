@@ -61,10 +61,10 @@ func DefaultBarConfig() BarConfig {
 
 func (c BarConfig) Normalized() BarConfig {
 	defaults := DefaultBarConfig()
-	if c.MaxGames < 1 { c.MaxGames = defaults.MaxGames }
+	if c.MaxGames < 1 { c.MaxGames = 1 }
 	if c.MaxGames > 100 { c.MaxGames = 100 }
-	if c.ModeFilter != 1 && c.ModeFilter != 2 { c.ModeFilter = defaults.ModeFilter }
-	if c.BatchGapMin < 1 { c.BatchGapMin = defaults.BatchGapMin }
+	if c.ModeFilter != 1 { c.ModeFilter = 2 }
+	if c.BatchGapMin < 1 { c.BatchGapMin = 1 }
 	if c.BatchGapMin > 100000 { c.BatchGapMin = 100000 }
 	return c
 }
