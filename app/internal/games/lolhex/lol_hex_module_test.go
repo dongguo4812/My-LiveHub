@@ -2,9 +2,9 @@ package lolhex
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
-	"net/http"
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
@@ -23,7 +23,6 @@ func TestLOLHexModuleReportsMissingBuiltInService(t *testing.T) {
 		t.Fatalf("stopping an unavailable module should be safe: %v", err)
 	}
 }
-
 
 type moduleTestSharedService struct {
 	starts int
