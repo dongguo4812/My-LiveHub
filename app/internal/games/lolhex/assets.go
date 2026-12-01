@@ -395,7 +395,14 @@ func (m *AssetManager) downloadIcon(ctx context.Context, target, destination str
 			return readErr
 		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
-			return fmt.Errorf("HTTP %d", response.StatusCode)
+			statusErr := fmt.Errorf("HTTP %d", response.StatusCode)
+			if attempt < 2 && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500) {
+				if err := waitContext(ctx, time.Duration(attempt+1)*time.Second); err != nil {
+					return err
+				}
+				continue
+			}
+			return statusErr
 		}
 		if err := writeHexIconPNG(destination, body); err != nil {
 			return err
