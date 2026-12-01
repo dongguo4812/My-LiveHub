@@ -3,6 +3,7 @@ package lolhex
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
 )
@@ -38,7 +39,9 @@ func (m *LOLHexModule) Start(ctx context.Context) error {
 		if m.shared == nil {
 			return startErr
 		}
-		return errors.Join(startErr, m.shared.Release(context.WithoutCancel(ctx), "hex"))
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+		defer cancel()
+		return errors.Join(startErr, m.shared.Release(cleanupCtx, "hex"))
 	}
 	status, err := m.service.startWithContext(ctx)
 	if err != nil {
