@@ -39,6 +39,9 @@ func(m *Manager)Acquire(ctx context.Context,consumer string)error{
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 			defer cleanupCancel()
 			if stopErr := state.service.Stop(cleanupCtx); stopErr != nil {
+				// Start may have created a process before reporting failure.
+				// Retain ownership so the next Acquire/Close retries cleanup.
+				state.running = true
 				rollbackErr = errors.Join(rollbackErr, fmt.Errorf("cleanup failed shared service %q: %w", state.name, stopErr))
 			}
 			for j := len(started) - 1; j >= 0; j-- {
