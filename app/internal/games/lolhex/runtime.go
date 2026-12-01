@@ -1,0 +1,281 @@
+package lolhex
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type HexScreenshotSelector interface {
+	ScreenshotEventSource
+	IsRunning() bool
+}
+
+type HexRuntimeStatus struct {
+	Running bool   `json:"running"`
+	Port    int    `json:"port"`
+	BaseURL string `json:"base_url"`
+	Error   string `json:"error,omitempty"`
+}
+
+type HexAssetUpdateStatus struct {
+	Running   bool    `json:"running"`
+	Message   string  `json:"message"`
+	UpdatedAt float64 `json:"updated_at"`
+	OK        *bool   `json:"ok"`
+}
+
+type HexRuntime struct {
+	runtimeDir    string
+	dataRoot      string
+	config        HexConfig
+	screenshotDir string
+	lcu           MatchHistoryLCU
+	screenshot    HexScreenshotSelector
+	logger        *log.Logger
+
+	store       *HexCardStore
+	assets      *AssetManager
+	pipeline    *RecognitionPipeline
+	matchHistory *MatchHistoryService
+	champions   *ChampionIconManager
+
+	mu         sync.Mutex
+	ctx        context.Context
+	cancel     context.CancelFunc
+	listener   net.Listener
+	server     *http.Server
+	status     HexRuntimeStatus
+	wg         sync.WaitGroup
+
+	updateMu     sync.Mutex
+	updateStatus HexAssetUpdateStatus
+}
+
+func NewHexRuntime(runtimeDir, configPath string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger *log.Logger) (*HexRuntime, error) {
+	if client == nil || recognizer == nil || screenshot == nil {
+		return nil, errors.New("LOL Hex requires shared LCU, shared OCR and shared screenshot selector services")
+	}
+	if logger == nil { logger = log.Default() }
+	config,err:=LoadHexConfig(configPath)
+	if err!=nil{return nil,err}
+	dataRoot,err:=ResolveHexDataRoot(runtimeDir)
+	if err!=nil{return nil,err}
+	screenshotDir,err:=ResolveScreenshotDirectory(dataRoot,config.ScreenshotDir)
+	if err!=nil{return nil,err}
+	dataDir:=filepathJoin(dataRoot,"data")
+	store,err:=NewHexCardStore(filepathJoin(dataDir,"state.json"),screenshotDir)
+	if err!=nil{return nil,err}
+	if _,err:=store.Load();err!=nil{return nil,err}
+	assets,err:=NewAssetManager(dataDir,logger)
+	if err!=nil{return nil,err}
+	assets.SetCardStore(store)
+	pipeline,err:=NewRecognitionPipeline(store,recognizer,screenshotDir,assets.Snapshot,logger)
+	if err!=nil{return nil,err}
+	historyStore,err:=NewMatchHistoryStore(dataDir)
+	if err!=nil{return nil,err}
+	history,err:=NewMatchHistoryService(historyStore,client,logger)
+	if err!=nil{return nil,err}
+	champions,err:=NewChampionIconManager(dataDir,client)
+	if err!=nil{return nil,err}
+	return &HexRuntime{
+		runtimeDir:runtimeDir,dataRoot:dataRoot,config:config,screenshotDir:screenshotDir,
+		lcu:client,screenshot:screenshot,logger:logger,store:store,assets:assets,
+		pipeline:pipeline,matchHistory:history,champions:champions,
+		updateStatus:HexAssetUpdateStatus{Message:"等待海克斯索引检查"},
+	},nil
+}
+
+func (r *HexRuntime) Start(parent context.Context) error {
+	if r==nil||parent==nil{return errors.New("LOL Hex runtime startup context unavailable")}
+	r.mu.Lock()
+	if r.cancel!=nil { r.mu.Unlock();return nil }
+	if !r.screenshot.IsRunning() { r.mu.Unlock();return errors.New("共享 F1 截图选择器尚未就绪，拒绝启动不完整的 LOL Hex 模块") }
+	host:=r.config.Host
+	if ip:=net.ParseIP(host);ip==nil||!ip.IsLoopback(){host="127.0.0.1"}
+	address:=net.JoinHostPort(host,strconv.Itoa(r.config.Port))
+	listener,err:=net.Listen("tcp",address)
+	if err!=nil { r.mu.Unlock();return fmt.Errorf("启动 LOL Hex Go HTTP 服务失败 %s：%w",address,err) }
+	ctx,cancel:=context.WithCancel(context.WithoutCancel(parent))
+	server:=&http.Server{Handler:r.routes(),ReadHeaderTimeout:5*time.Second,IdleTimeout:60*time.Second}
+	r.ctx,r.cancel,r.listener,r.server=ctx,cancel,listener,server
+	r.status=HexRuntimeStatus{Running:true,Port:r.config.Port,BaseURL:"http://"+listener.Addr().String()}
+	r.mu.Unlock()
+
+	if err:=r.matchHistory.Start(ctx);err!=nil { cancel();_ = listener.Close();r.resetStartState();return err }
+	if err:=r.champions.Start(ctx);err!=nil {
+		stopCtx,stopCancel:=context.WithTimeout(context.Background(),3*time.Second);_ = r.matchHistory.Stop(stopCtx);stopCancel()
+		cancel();_ = listener.Close();r.resetStartState();return err
+	}
+	r.wg.Add(4)
+	go func(){defer r.wg.Done();if err:=r.pipeline.Run(ctx,r.screenshot);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Printf("[LOL Hex] 截图识别流水线退出：%v",err)}}()
+	go func(){defer r.wg.Done();r.assetWorker(ctx)}()
+	go func(){defer r.wg.Done();r.gameflowWorker(ctx)}()
+	go func(){defer r.wg.Done();if err:=server.Serve(listener);err!=nil&&!errors.Is(err,http.ErrServerClosed){r.setRuntimeError(err)}}()
+	r.logger.Printf("[LOL Hex] Go 服务已启动：%s；截图目录：%s",r.status.BaseURL,r.screenshotDir)
+	return nil
+}
+
+func (r *HexRuntime) Stop(ctx context.Context) error {
+	if r==nil{return nil};if ctx==nil{return errors.New("LOL Hex shutdown context required")}
+	r.mu.Lock()
+	cancel,server:=r.cancel,r.server
+	if cancel==nil { r.mu.Unlock();return nil }
+	cancel()
+	r.mu.Unlock()
+	var stopErr error
+	if server!=nil { if err:=server.Shutdown(ctx);err!=nil { stopErr=errors.Join(stopErr,err);_ = server.Close() } }
+	if err:=r.matchHistory.Stop(ctx);err!=nil { stopErr=errors.Join(stopErr,err) }
+	if err:=r.champions.Stop(ctx);err!=nil { stopErr=errors.Join(stopErr,err) }
+	done:=make(chan struct{});go func(){r.wg.Wait();close(done)}()
+	select { case <-done: case <-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err()) }
+	if stopErr==nil {
+		r.mu.Lock()
+		r.ctx,r.cancel,r.listener,r.server=nil,nil,nil,nil
+		r.status=HexRuntimeStatus{Port:r.config.Port}
+		r.mu.Unlock()
+		r.logger.Printf("[LOL Hex] Go 服务已停止")
+	}
+	return stopErr
+}
+
+func (r *HexRuntime) Status() HexRuntimeStatus {
+	if r==nil{return HexRuntimeStatus{Error:"LOL Hex runtime unavailable"}}
+	r.mu.Lock();defer r.mu.Unlock();return r.status
+}
+
+func (r *HexRuntime) UpdateStatus() HexAssetUpdateStatus {
+	if r==nil{return HexAssetUpdateStatus{Message:"LOL Hex runtime unavailable"}}
+	r.updateMu.Lock();defer r.updateMu.Unlock();return r.updateStatus
+}
+
+func (r *HexRuntime) resetStartState() {
+	r.mu.Lock();r.ctx,r.cancel,r.listener,r.server=nil,nil,nil,nil;r.status=HexRuntimeStatus{Port:r.config.Port};r.mu.Unlock()
+}
+
+func (r *HexRuntime) setRuntimeError(err error) {
+	r.mu.Lock();r.status.Error=err.Error();r.mu.Unlock()
+}
+
+func (r *HexRuntime) assetWorker(ctx context.Context) {
+	nextAsset:=time.Now()
+	nextVersion:=time.Now()
+	lastVersion:=""
+	retry:=time.Minute
+	for {
+		now:=time.Now()
+		if !now.Before(nextVersion) {
+			if r.lcu.Snapshot().Available {
+				result,err:=r.lcu.Get(ctx,"/lol-patch/v1/game-version")
+				if err==nil {
+					version:=strings.Trim(strings.TrimSpace(string(result.Body)),"\"")
+					if version!="" {
+						if lastVersion!=""&&version!=lastVersion {
+							r.logger.Printf("[LOL Hex] 检测到游戏版本变化：%s -> %s，更新海克斯索引",lastVersion,version)
+							nextAsset=time.Now()
+						}
+						lastVersion=version
+						nextVersion=time.Now().Add(time.Duration(r.config.VersionCheckInterval)*time.Second)
+					} else { nextVersion=time.Now().Add(time.Minute) }
+				} else { nextVersion=time.Now().Add(time.Minute) }
+			} else { nextVersion=time.Now().Add(time.Minute) }
+		}
+		if !now.Before(nextAsset) {
+			if err:=r.runAssetUpdate(ctx,false);err!=nil {
+				nextAsset=time.Now().Add(retry)
+				if retry<15*time.Minute { retry*=2 }
+			} else {
+				retry=time.Minute
+				nextAsset=time.Now().Add(time.Duration(r.config.AssetCheckInterval)*time.Second)
+			}
+		}
+		wait:=time.Until(nextAsset)
+		if versionWait:=time.Until(nextVersion);versionWait<wait{wait=versionWait}
+		if wait<time.Second{wait=time.Second}
+		timer:=time.NewTimer(wait)
+		select { case <-ctx.Done():if !timer.Stop(){select{case<-timer.C:default:}};return;case<-timer.C: }
+	}
+}
+
+func (r *HexRuntime) runAssetUpdate(ctx context.Context, reset bool) error {
+	r.updateMu.Lock()
+	if r.updateStatus.Running { r.updateMu.Unlock();return errors.New("海克斯索引更新任务正在执行") }
+	r.updateStatus=HexAssetUpdateStatus{Running:true,Message:"正在检查腾讯与 CommunityDragon 海克斯数据源…",UpdatedAt:float64(time.Now().UnixNano())/1e9}
+	r.updateMu.Unlock()
+	if reset {
+		if err:=r.assets.ResetIndex();err!=nil { r.finishAssetUpdate(false,"重置海克斯索引失败："+err.Error());return err }
+	}
+	err:=r.assets.Update(ctx,false)
+	if err!=nil {
+		r.finishAssetUpdate(false,"数据源请求或校验失败，已保留上一份有效索引："+err.Error())
+		return err
+	}
+	count:=len(r.assets.Snapshot())
+	message:=fmt.Sprintf("海克斯索引检查完成，共 %d 条",count)
+	r.finishAssetUpdate(true,message)
+	return nil
+}
+
+func (r *HexRuntime) finishAssetUpdate(ok bool,message string) {
+	r.updateMu.Lock()
+	value:=ok
+	r.updateStatus=HexAssetUpdateStatus{Running:false,Message:message,UpdatedAt:float64(time.Now().UnixNano())/1e9,OK:&value}
+	r.updateMu.Unlock()
+	r.logger.Printf("[LOL Hex] %s",message)
+}
+
+func (r *HexRuntime) gameflowWorker(ctx context.Context) {
+	events,cancel:=r.lcu.SubscribeGameflow(8);defer cancel()
+	ticker:=time.NewTicker(time.Duration(r.config.GameflowCheckInterval)*time.Second);defer ticker.Stop()
+	lastIdentity,lastState:="",""
+	cleanupDone:=false
+	handle:=func(phase string) {
+		snapshot:=r.lcu.Snapshot()
+		if !snapshot.Available||phase=="" {
+			lastIdentity,lastState="",""
+			cleanupDone=false
+			return
+		}
+		if snapshot.Account!=lastIdentity {
+			lastIdentity=snapshot.Account
+			lastState=""
+			cleanupDone=false
+		}
+		state:="state2"
+		switch phase {
+		case "Matchmaking","ReadyCheck","ChampSelect":state="state1"
+		}
+		if state!=lastState { cleanupDone=false }
+		lastState=state
+		if state=="state1"&&!cleanupDone {
+			if _,err:=r.pipeline.Clear();err!=nil {
+				r.logger.Printf("[LOL Hex] 对局阶段清理卡片失败，将继续重试：%v",err)
+				return
+			}
+			cleanupDone=true
+			r.logger.Printf("[LOL Hex] 进入对局准备阶段，已清理上一局海克斯卡片与截图")
+		}
+	}
+	handle(r.lcu.GameflowPhase())
+	for {
+		select {
+		case <-ctx.Done():return
+		case event,ok:=<-events:
+			if !ok { events=nil;continue }
+			handle(event.Phase)
+		case <-ticker.C:
+			handle(r.lcu.GameflowPhase())
+		}
+	}
+}
+
+func filepathJoin(parts ...string) string {
+	return filepath.Join(parts...)
+}
