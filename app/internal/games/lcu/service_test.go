@@ -115,6 +115,32 @@ func TestReadClientLogCredentialsUsesNewestLogAndLatestLine(t *testing.T) {
 	if got[1].Token != "old-token" { t.Fatalf("older log order changed: %+v", got[1]) }
 }
 
+func TestParseProcessCredentialsOnlyUsesLeagueClientUx(t *testing.T) {
+	raw := []byte(`[
+		{"Name":"RiotClientServices.exe","ProcessId":10,"CommandLine":"--remoting-auth-token=stale --app-port=10135"},
+		{"Name":"LeagueClientUx.exe","ProcessId":20,"CommandLine":""}
+	]`)
+	if _, ok := parseProcessCredentials(raw); ok {
+		t.Fatal("must not treat Riot Client process arguments as League LCU credentials")
+	}
+}
+
+func TestReadClientLogCredentialsIgnoresLogsFromPreviousClientSession(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "LeagueClient")
+	if err := os.MkdirAll(dir, 0o755); err != nil { t.Fatal(err) }
+	old := filepath.Join(dir, "LeagueClientUx-2026-11-30T15-39-26_12036_24840.log")
+	current := filepath.Join(dir, "LeagueClientUx-2026-12-01T07-00-00_12036_24840.log")
+	if err := os.WriteFile(old, []byte("--remoting-auth-token=old-token --app-port=10135\n"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(current, []byte("--remoting-auth-token=current-token --app-port=23456\n"), 0o600); err != nil { t.Fatal(err) }
+	start, err := time.ParseInLocation("2006-01-02T15-04-05", "2026-12-01T07-00-00", time.Local)
+	if err != nil { t.Fatal(err) }
+	got := readClientLogCredentialsForProcess([]string{root}, start)
+	if len(got) != 1 || got[0].Port != 23456 || got[0].Token != "current-token" {
+		t.Fatalf("expected only current session credentials, got %+v", got)
+	}
+}
+
 func TestRiotClientAndLeagueCredentialsStaySeparate(t *testing.T) {
 	line := "RiotClientServices.exe --riotclient-auth-token=riot-token --riotclient-app-port=4810 --remoting-auth-token=lcu-token --app-port=4908"
 	riot, ok := extractRiotClientCredentials(line)
