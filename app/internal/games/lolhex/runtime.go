@@ -56,6 +56,7 @@ type HexRuntime struct {
 	status     HexRuntimeStatus
 	wg         sync.WaitGroup
 
+	assetTaskMu  sync.Mutex
 	updateMu     sync.Mutex
 	updateStatus HexAssetUpdateStatus
 }
@@ -208,8 +209,13 @@ func (r *HexRuntime) assetWorker(ctx context.Context) {
 }
 
 func (r *HexRuntime) runAssetUpdate(ctx context.Context, reset bool) error {
+	if !r.assetTaskMu.TryLock() { return errors.New("海克斯索引更新任务正在执行") }
+	defer r.assetTaskMu.Unlock()
+	return r.executeAssetUpdate(ctx,reset)
+}
+
+func (r *HexRuntime) executeAssetUpdate(ctx context.Context, reset bool) error {
 	r.updateMu.Lock()
-	if r.updateStatus.Running { r.updateMu.Unlock();return errors.New("海克斯索引更新任务正在执行") }
 	r.updateStatus=HexAssetUpdateStatus{Running:true,Message:"正在检查腾讯与 CommunityDragon 海克斯数据源…",UpdatedAt:float64(time.Now().UnixNano())/1e9}
 	r.updateMu.Unlock()
 	if reset {
