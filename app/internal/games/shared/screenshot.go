@@ -28,6 +28,7 @@ type ScreenshotSelectorService struct {
 	eventDir string
 	events chan string
 	logger *log.Logger
+	watchCancel context.CancelFunc
 }
 
 func NewScreenshotSelectorService(runtimeDir string) (*ScreenshotSelectorService, error) {
@@ -102,7 +103,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 		if readErr==nil {
 			var status struct{ State string `json:"state"`; Message string `json:"message"` }
 			if json.Unmarshal(data,&status)==nil {
-				if status.State=="ready" { go s.watchEvents(ctx); return nil }
+				if status.State=="ready" { watchCtx, cancel := context.WithCancel(context.Background()); s.mu.Lock(); s.watchCancel=cancel; s.mu.Unlock(); go s.watchEvents(watchCtx); return nil }
 				if status.State=="failed" { _=s.Stop(context.Background()); return fmt.Errorf("shared screenshot selector startup failed: %s",status.Message) }
 			}
 		}
@@ -151,7 +152,7 @@ func (s *ScreenshotSelectorService) Stop(context.Context) error {
 	var status struct{ State string `json:"state"` }
 	_ = json.Unmarshal(data,&status)
 	if status.State!="stopped" { return errors.New("shared screenshot selector did not stop cleanly; ownership retained") }
-	s.mu.Lock(); s.cmd=nil; s.workDir=""; s.eventDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.mu.Unlock()
+	s.mu.Lock(); if s.watchCancel!=nil { s.watchCancel(); s.watchCancel=nil }; s.cmd=nil; s.workDir=""; s.eventDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.mu.Unlock()
 	return os.RemoveAll(workDir)
 }
 
