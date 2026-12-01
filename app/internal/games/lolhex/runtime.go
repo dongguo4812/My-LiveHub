@@ -51,6 +51,7 @@ type HexRuntime struct {
 	mu         sync.Mutex
 	ctx        context.Context
 	cancel     context.CancelFunc
+	stopping   bool
 	listener   net.Listener
 	server     *http.Server
 	status     HexRuntimeStatus
@@ -100,7 +101,7 @@ func (r *HexRuntime) Start(parent context.Context) error {
 	if r==nil||parent==nil{return errors.New("LOL Hex runtime startup context unavailable")}
 	if err:=parent.Err();err!=nil{return err}
 	r.mu.Lock()
-	if r.cancel!=nil { r.mu.Unlock();return nil }
+	if r.cancel!=nil { stopping:=r.stopping;r.mu.Unlock();if stopping{return errors.New("LOL Hex runtime is still stopping")};return nil }
 	if !r.screenshot.IsRunning() { r.mu.Unlock();return errors.New("共享 F1 截图选择器尚未就绪，拒绝启动不完整的 LOL Hex 模块") }
 	host:=r.config.Host
 	if ip:=net.ParseIP(host);ip==nil||!ip.IsLoopback(){host="127.0.0.1"}
@@ -110,6 +111,7 @@ func (r *HexRuntime) Start(parent context.Context) error {
 	ctx,cancel:=context.WithCancel(context.WithoutCancel(parent))
 	server:=&http.Server{Handler:r.routes(),ReadHeaderTimeout:5*time.Second,IdleTimeout:60*time.Second}
 	r.ctx,r.cancel,r.listener,r.server=ctx,cancel,listener,server
+	r.stopping=false
 	baseURL:="http://"+listener.Addr().String()
 	r.status=HexRuntimeStatus{Running:true,Port:r.config.Port,BaseURL:baseURL}
 	r.mu.Unlock()
@@ -134,6 +136,7 @@ func (r *HexRuntime) Stop(ctx context.Context) error {
 	r.mu.Lock()
 	cancel,server:=r.cancel,r.server
 	if cancel==nil { r.mu.Unlock();return nil }
+	r.stopping=true
 	cancel()
 	r.mu.Unlock()
 	var stopErr error
@@ -145,6 +148,7 @@ func (r *HexRuntime) Stop(ctx context.Context) error {
 	if stopErr==nil {
 		r.mu.Lock()
 		r.ctx,r.cancel,r.listener,r.server=nil,nil,nil,nil
+		r.stopping=false
 		r.status=HexRuntimeStatus{Port:r.config.Port}
 		r.mu.Unlock()
 		r.logger.Printf("[LOL Hex] Go 服务已停止")
@@ -163,7 +167,7 @@ func (r *HexRuntime) UpdateStatus() HexAssetUpdateStatus {
 }
 
 func (r *HexRuntime) resetStartState() {
-	r.mu.Lock();r.ctx,r.cancel,r.listener,r.server=nil,nil,nil,nil;r.status=HexRuntimeStatus{Port:r.config.Port};r.mu.Unlock()
+	r.mu.Lock();r.ctx,r.cancel,r.listener,r.server=nil,nil,nil,nil;r.stopping=false;r.status=HexRuntimeStatus{Port:r.config.Port};r.mu.Unlock()
 }
 
 func (r *HexRuntime) setRuntimeError(err error) {
