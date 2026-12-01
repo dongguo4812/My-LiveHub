@@ -137,7 +137,7 @@ func (s *Service) scanOnce() {
 	if s.client == client && ctx.Err() == nil {
 		credentialsChanged := s.credentials.Port != credentials.Port || s.credentials.Token != credentials.Token
 		accountChanged := s.snapshot.Account != account
-		if credentialsChanged {
+		if credentialsChanged || accountChanged {
 			s.sessionGeneration++
 		}
 		if credentialsChanged || accountChanged {
