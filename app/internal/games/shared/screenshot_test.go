@@ -2,6 +2,7 @@ package shared
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +17,11 @@ func TestScreenshotSelectorForwardsHexCaptureEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventPath := filepath.Join(eventDir, "capture.json")
-	if err := os.WriteFile(eventPath, []byte(`{"path":`+"\""+capturePath+"\""+`}`), 0600); err != nil {
+	payload, err := json.Marshal(map[string]string{"path": capturePath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(eventPath, payload, 0600); err != nil {
 		t.Fatal(err)
 	}
 
