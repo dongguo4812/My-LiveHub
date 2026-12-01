@@ -284,6 +284,7 @@ func (s *MatchHistoryStore) SetManualBoundary(puuid string, boundaryMS int64) er
 	}
 	if cache.PUUID != "" && cache.PUUID != puuid { return errors.New("active account cache does not match PUUID") }
 	if cache.PUUID == "" { cache = AccountMatchCache{PUUID: puuid, Matches: []MatchRecord{}} }
+	if cache.Matches == nil { cache.Matches = []MatchRecord{} }
 	cache.ManualBoundaryMS = boundaryMS
 	return writeHexJSON(path, cache)
 }
