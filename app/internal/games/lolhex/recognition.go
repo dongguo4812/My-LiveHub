@@ -219,11 +219,12 @@ func (p *RecognitionPipeline) Process(ctx context.Context, path string) (bool, e
 	if recognizeErr != nil {
 		return false, fmt.Errorf("shared OCR request failed: %w", recognizeErr)
 	}
+	if ocrError := strings.TrimSpace(result.Error); ocrError != "" {
+		return false, fmt.Errorf("shared OCR returned an error: %s", ocrError)
+	}
 	match := MatchAugment(result.Text, p.candidates())
 	reason := match.Reason
-	if strings.TrimSpace(result.Error) != "" {
-		reason = "OCR: " + strings.TrimSpace(result.Error)
-	} else if strings.TrimSpace(result.Text) == "" {
+	if strings.TrimSpace(result.Text) == "" {
 		reason = "OCR 未识别到名称"
 	}
 	card := HexCard{
