@@ -51,7 +51,10 @@ func (m *ChampionIconManager) Stop(ctx context.Context) error {
 	m.mu.Lock();cancel:=m.cancel;m.mu.Unlock()
 	if cancel==nil{return nil};cancel()
 	done:=make(chan struct{});go func(){m.wg.Wait();close(done)}()
-	select{case<-done:m.mu.Lock();m.ctx,m.cancel=nil,nil;clear(m.pending);m.mu.Unlock();return nil
+	select{case<-done:
+		for { select { case <-m.queue: default: goto queueDrained } }
+	queueDrained:
+		m.mu.Lock();m.ctx,m.cancel=nil,nil;clear(m.pending);m.mu.Unlock();return nil
 	case<-ctx.Done():return ctx.Err()}
 }
 
