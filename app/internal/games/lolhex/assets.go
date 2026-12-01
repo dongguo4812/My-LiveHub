@@ -174,11 +174,16 @@ func MergeAugmentAssets(tencent, cdragon map[string]HexAsset) map[string]HexAsse
 			merged[id] = supplement
 			continue
 		}
+		if current.IconURL == "" && supplement.IconURL != "" {
+			// Tencent remains authoritative when it provides an icon; CommunityDragon
+			// fills only the missing icon URL for an otherwise valid Tencent record.
+			current.IconURL = supplement.IconURL
+		}
 		if current.Level != "kSilver" && current.Level != "kGold" && current.Level != "kPrismatic" &&
 			(supplement.Level == "kSilver" || supplement.Level == "kGold" || supplement.Level == "kPrismatic") {
 			current.Level = supplement.Level
-			merged[id] = current
 		}
+		merged[id] = current
 	}
 	return merged
 }
@@ -316,7 +321,7 @@ func (m *AssetManager) Update(ctx context.Context, force bool) error {
 	m.mu.Unlock()
 	if store != nil {
 		if _, err := store.UpdateLevels(merged); err != nil {
-			m.logger.Printf("[LOL Hex] 同步已保存卡片品质失败：%v", err)
+			return fmt.Errorf("synchronize saved card rarity levels: %w", err)
 		}
 	}
 	if err := m.updateIcons(ctx, merged); err != nil {
