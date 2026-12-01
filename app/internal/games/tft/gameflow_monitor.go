@@ -2,264 +2,261 @@ package tft
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 )
 
 const (
-	tftStatsPollInterval    = 10 * time.Second
+	tftLogPollInterval      = 250 * time.Millisecond
 	tftHistoryRetryInterval = 10 * time.Second
 )
 
 var tftHistoryModes = []string{
-	config.TFTRankedModeSolo,
-	config.TFTRankedModeDoubleUp,
-	config.TFTModeNormal,
+	"solo",
+	"double_up",
+	"normal",
 }
 
-type tftEoGStats struct {
-	GameID    json.Number `json:"gameId"`
-	QueueType string      `json:"queueType"`
-	Stats     struct {
-		GameLengthSeconds float64 `json:"gameLengthSeconds"`
-		SetCoreName       string  `json:"setCoreName"`
-		Players           []struct {
-			PUUID       string `json:"PUUID"`
-			FFAStanding int    `json:"ffaStanding"`
-		} `json:"players"`
-	} `json:"statsBlock"`
-}
-
-func tftEoGStatsPath() string {
+func tftLogPath() string {
 	localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
 	if localAppData == "" {
 		return ""
 	}
-	return filepath.Join(localAppData, "TFT", "Saved", "Logs", "TFTEoGStats.json")
+	return filepath.Join(localAppData, "TFT", "Saved", "Logs", "TFT.log")
 }
 
-// readStableTFTEoGStats ignores the short interval in which the game client is
-// rewriting its local stats file. A stable snapshot must also contain this
-// account's PUUID and a usable game identifier.
-func readStableTFTEoGStats(path, puuid string) (tftEoGStats, error) {
-	if path == "" || strings.TrimSpace(puuid) == "" {
-		return tftEoGStats{}, errors.New("TFT 结算文件路径或当前账号 PUUID 不可用")
+type tftLogEvent struct {
+	endOfGameSummary bool
+	enteredInGame    bool
+}
+
+func parseTFTLogEvent(line string) tftLogEvent {
+	return tftLogEvent{
+		endOfGameSummary: strings.Contains(line, "Entering LobbyState[ETFTLobbyState::EndOfGameSummary]"),
+		enteredInGame:    strings.Contains(line, "Entering LobbyState[ETFTLobbyState::InGame]"),
 	}
-	first, err := os.ReadFile(path)
+}
+
+// tftLogMonitor reads only appended bytes. Existing log content is treated as
+// history at startup; a newly created or rotated log is read from its start.
+type tftLogMonitor struct {
+	path        string
+	file        *os.File
+	info        os.FileInfo
+	offset      int64
+	pendingLine string
+}
+
+func newTFTLogMonitor(path string) *tftLogMonitor {
+	monitor := &tftLogMonitor{path: path}
+	info, err := os.Stat(path)
 	if err != nil {
-		return tftEoGStats{}, err
+		return monitor
 	}
-	time.Sleep(250 * time.Millisecond)
-	second, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
-		return tftEoGStats{}, err
+		return monitor
 	}
-	if string(first) != string(second) {
-		return tftEoGStats{}, errors.New("TFT 结算文件仍在写入")
+	monitor.file = file
+	monitor.info = info
+	monitor.offset = info.Size()
+	return monitor
+}
+
+func (m *tftLogMonitor) closeFile() {
+	if m.file != nil {
+		_ = m.file.Close()
 	}
-	var stats tftEoGStats
-	decoder := json.NewDecoder(strings.NewReader(string(second)))
-	decoder.UseNumber()
-	if err := decoder.Decode(&stats); err != nil {
-		return tftEoGStats{}, fmt.Errorf("解析 TFT 结算文件失败: %w", err)
+	m.file = nil
+	m.info = nil
+	m.offset = 0
+	m.pendingLine = ""
+}
+
+func (m *tftLogMonitor) readEvents() ([]tftLogEvent, error) {
+	if m == nil || strings.TrimSpace(m.path) == "" {
+		return nil, errors.New("TFT 日志路径不可用")
 	}
-	if strings.TrimSpace(stats.GameID.String()) == "" || stats.GameID.String() == "0" {
-		return tftEoGStats{}, errors.New("TFT 结算文件缺少 gameId")
+	currentInfo, err := os.Stat(m.path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			m.closeFile()
+			return nil, nil
+		}
+		return nil, err
 	}
-	if stats.Stats.GameLengthSeconds <= 0 {
-		return tftEoGStats{}, errors.New("TFT 结算文件缺少有效对局时长")
+
+	if m.file == nil {
+		file, openErr := os.Open(m.path)
+		if openErr != nil {
+			return nil, openErr
+		}
+		m.file = file
+		m.info = currentInfo
+		// A log appearing after module startup is new, so read it from byte 0.
+		m.offset = 0
+	} else if !os.SameFile(m.info, currentInfo) || currentInfo.Size() < m.offset {
+		m.closeFile()
+		file, openErr := os.Open(m.path)
+		if openErr != nil {
+			return nil, openErr
+		}
+		m.file = file
+		m.info = currentInfo
+		// Rotation/truncation starts a new log stream.
+		m.offset = 0
 	}
-	foundAccount := false
-	for _, player := range stats.Stats.Players {
-		if player.PUUID == puuid {
-			foundAccount = true
-			break
+
+	if currentInfo.Size() <= m.offset {
+		return nil, nil
+	}
+	if _, err := m.file.Seek(m.offset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(m.file)
+	if err != nil {
+		return nil, err
+	}
+	m.offset += int64(len(data))
+	m.pendingLine += string(data)
+
+	lines := strings.Split(m.pendingLine, "\n")
+	m.pendingLine = lines[len(lines)-1]
+	events := make([]tftLogEvent, 0, 1)
+	for _, line := range lines[:len(lines)-1] {
+		event := parseTFTLogEvent(strings.TrimSuffix(line, "\r"))
+		if event.endOfGameSummary || event.enteredInGame {
+			events = append(events, event)
 		}
 	}
-	if !foundAccount {
-		return tftEoGStats{}, errors.New("TFT 结算文件不包含当前账号 PUUID")
-	}
-	return stats, nil
-}
-
-func tftModeFromQueueType(queueType string) string {
-	switch strings.ToUpper(strings.TrimSpace(queueType)) {
-	case "RANKED_TFT":
-		return config.TFTRankedModeSolo
-	case "RANKED_TFT_DOUBLE_UP":
-		return config.TFTRankedModeDoubleUp
-	case "NORMAL_TFT":
-		return config.TFTModeNormal
-	default:
-		return ""
-	}
-}
-
-func hasTFTMatchID(snapshot TFTHistorySnapshot, gameID string) bool {
-	if gameID == "" {
-		return false
-	}
-	for _, match := range snapshot.Matches {
-		if match.MatchID == gameID {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *TFTService) hasStoredTFTMatchID(puuid, mode, gameID string) bool {
-	if s == nil || s.historyService == nil || puuid == "" || !configModeValid(mode) || gameID == "" {
-		return false
-	}
-	snapshot, err := s.historyService.Snapshot(puuid, mode)
-	return err == nil && hasTFTMatchID(snapshot, gameID)
-}
-
-func configModeValid(mode string) bool {
-	return mode == config.TFTRankedModeSolo || mode == config.TFTRankedModeDoubleUp || mode == config.TFTModeNormal
+	return events, nil
 }
 
 func (s *TFTService) watchTFTStats(ctx context.Context) {
-	if s.lcuService == nil {
-		return
+	events := make(chan tftLogEvent, 8)
+	logWatcherDone := make(chan struct{})
+	go func() {
+		defer close(logWatcherDone)
+		s.watchTFTLog(ctx, events)
+	}()
+	defer func() {
+		<-logWatcherDone
+	}()
+
+	retryTicker := time.NewTicker(tftHistoryRetryInterval)
+	defer retryTicker.Stop()
+	syncPending := false
+	clearPending := false
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case event := <-events:
+			if event.enteredInGame {
+				s.mu.Lock()
+				s.matchEnded = false
+				s.mu.Unlock()
+				s.logf("[TFT] TFT.log 状态进入 InGame")
+			}
+			if event.endOfGameSummary {
+				s.mu.Lock()
+				s.matchEnded = true
+				s.mu.Unlock()
+				syncPending = true
+				clearPending = true
+				s.logf("[TFT] 检测到 EndOfGameSummary：开始自动更新战绩并清空 TFT 海克斯截图")
+				if err := s.ClearRecognitionHistoryAndScreenshots(); err != nil {
+					s.logf("[TFT] 自动清空 TFT 海克斯截图失败，将重试：%v", err)
+				} else {
+					clearPending = false
+					s.logf("[TFT] 已自动清空 TFT 海克斯截图及识别记录")
+				}
+				if s.lcuService != nil && s.lcuService.Snapshot().Available {
+					refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+					_, err := s.refreshAllHistory(refreshCtx)
+					cancel()
+					if err == nil {
+						syncPending = false
+						s.mu.Lock()
+						if s.runtimeCtx == ctx { s.health.Error = "" }
+						s.mu.Unlock()
+						s.logf("[TFT] 已根据 EndOfGameSummary 自动刷新单人排位、双人排位和普通匹配战绩")
+					} else {
+						s.mu.Lock()
+						if s.runtimeCtx == ctx { s.health.Error = "自动更新 TFT 战绩失败，10 秒后重试：" + err.Error() }
+						s.mu.Unlock()
+						s.logf("[TFT] 自动更新三个模式战绩失败，将重试：%v", err)
+					}
+				}
+			}
+		case <-retryTicker.C:
+			if !syncPending && !clearPending {
+				continue
+			}
+			if clearPending {
+				if err := s.ClearRecognitionHistoryAndScreenshots(); err != nil {
+					s.logf("[TFT] 自动清空 TFT 海克斯截图重试失败：%v", err)
+				} else {
+					clearPending = false
+					s.logf("[TFT] TFT 海克斯截图及识别记录已清空")
+				}
+			}
+			if !syncPending || s.lcuService == nil || !s.lcuService.Snapshot().Available {
+				continue
+			}
+			refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+			_, err := s.refreshAllHistory(refreshCtx)
+			cancel()
+			if err != nil {
+				s.mu.Lock()
+				if s.runtimeCtx == ctx {
+					s.health.Error = "自动更新 TFT 战绩失败，10 秒后重试：" + err.Error()
+				}
+				s.mu.Unlock()
+				s.logf("[TFT] 自动更新三个模式战绩失败，将重试：%v", err)
+				continue
+			}
+			syncPending = false
+			s.mu.Lock()
+			if s.runtimeCtx == ctx {
+				s.health.Error = ""
+			}
+			s.mu.Unlock()
+			s.logf("[TFT] 已根据 EndOfGameSummary 自动刷新单人排位、双人排位和普通匹配战绩")
+		}
 	}
-	ticker := time.NewTicker(tftStatsPollInterval)
+}
+
+func (s *TFTService) watchTFTLog(ctx context.Context, events chan<- tftLogEvent) {
+	monitor := newTFTLogMonitor(tftLogPath())
+	defer monitor.closeFile()
+	ticker := time.NewTicker(tftLogPollInterval)
 	defer ticker.Stop()
 
-	statsPath := tftEoGStatsPath()
-	lastGameID := ""
-	lastAccountPUUID := ""
-	pendingGameID := ""
-	pendingMode := ""
-	nextSyncAttempt := time.Time{}
-
-	check := func() {
-		if ctx.Err() != nil {
-			return
-		}
-		s.refreshClientStates(ctx)
-		if !s.lcuService.Snapshot().Available {
-			return
-		}
-		puuid, err := s.currentPUUID()
-		if err != nil {
-			s.logf("[TFT] 自动同步：读取当前账号失败：%v", err)
-			return
-		}
-		if lastAccountPUUID != puuid {
-			if lastAccountPUUID != "" {
-				s.logf("[TFT] 当前登录账号已切换，重置结算文件监测基线")
-			}
-			lastAccountPUUID = puuid
-			lastGameID = ""
-			pendingGameID = ""
-			pendingMode = ""
-		}
-		stats, err := readStableTFTEoGStats(statsPath, puuid)
-		if err != nil {
-			if !os.IsNotExist(err) && !strings.Contains(err.Error(), "仍在写入") {
-				s.logf("[TFT] 自动同步：读取本地结算文件失败：%v", err)
-			}
-			return
-		}
-		gameID := stats.GameID.String()
-		mode := tftModeFromQueueType(stats.QueueType)
-		if mode == "" {
-			s.logf("[TFT] 自动同步：不支持的结算队列类型 %q，暂不触发战绩刷新", stats.QueueType)
-			return
-		}
-		if lastGameID == "" {
-			lastGameID = gameID
-			if !s.hasStoredTFTMatchID(puuid, mode, gameID) {
-				pendingGameID = gameID
-				pendingMode = mode
-				nextSyncAttempt = time.Now()
-				s.logf("[TFT] 当前账号 %s 的 %s 模式结算 gameId 尚未保存：%s；开始等待 LCU 战绩入库", puuid, mode, gameID)
-			} else {
-				s.logf("[TFT] 已建立账号 %s 的 %s 模式结算文件基线：%s", puuid, mode, gameID)
-			}
-		} else if gameID != lastGameID {
-			lastGameID = gameID
-			pendingGameID = gameID
-			pendingMode = mode
-			nextSyncAttempt = time.Now()
-			s.mu.Lock()
-			s.matchEnded = false
-			s.mu.Unlock()
-			s.logf("[TFT] 账号 %s 的 %s 模式结算 gameId 已变化：%s；等待 LCU 战绩入库", puuid, mode, gameID)
-		}
-
-		if pendingGameID == "" || time.Now().Before(nextSyncAttempt) || ctx.Err() != nil {
-			return
-		}
-		snapshots, refreshErr := s.refreshAllHistory(ctx)
-		currentPUUID, accountErr := s.currentPUUID()
-		if accountErr == nil && currentPUUID != puuid {
-			lastAccountPUUID = ""
-			lastGameID = ""
-			pendingGameID = ""
-			pendingMode = ""
-			s.logf("[TFT] 战绩刷新期间检测到账号切换，丢弃本次同步结果")
-			return
-		}
-		var targetSnapshot TFTHistorySnapshot
-		for _, snapshot := range snapshots {
-			if snapshot.Mode == pendingMode {
-				targetSnapshot = snapshot
-				break
-			}
-		}
-		if accountErr != nil || refreshErr != nil || !hasTFTMatchID(targetSnapshot, pendingGameID) {
-			nextSyncAttempt = time.Now().Add(tftHistoryRetryInterval)
-			message := "本局战绩尚未出现在 LCU 历史中"
-			if accountErr != nil {
-				message = "刷新后无法确认当前账号：" + accountErr.Error()
-			} else if refreshErr != nil {
-				message = refreshErr.Error()
-			}
-			s.mu.Lock()
-			if s.runtimeCtx == ctx {
-				s.health.Error = "自动同步 TFT 战绩失败，10 秒后重试：" + message
-			}
-			s.mu.Unlock()
-			s.logf("[TFT] %s；gameId=%s", message, pendingGameID)
-			return
-		}
-
-		s.mu.Lock()
-		s.matchEnded = true
-		s.mu.Unlock()
-		if err := s.ClearRecognitionHistoryAndScreenshots(); err != nil {
-			s.mu.Lock()
-			if s.runtimeCtx == ctx {
-				s.health.Error = "自动清理 TFT 对局截图失败，稍后重试：" + err.Error()
-			}
-			s.mu.Unlock()
-			nextSyncAttempt = time.Now().Add(tftHistoryRetryInterval)
-			return
-		}
-		pendingGameID = ""
-		pendingMode = ""
-		s.mu.Lock()
-		s.health.Error = ""
-		s.mu.Unlock()
-		s.logf("[TFT] 已确认账号 %s 的 %s 模式 gameId=%s 战绩；已刷新三个模式并清理本局截图与识别记录", puuid, pendingMode, gameID)
-	}
-
-	check()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			check()
+			newEvents, err := monitor.readEvents()
+			if err != nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					s.logf("[TFT] 读取 TFT.log 增量失败：%v", err)
+				}
+				continue
+			}
+			for _, event := range newEvents {
+				select {
+				case events <- event:
+				case <-ctx.Done():
+					return
+				}
+			}
 		}
 	}
 }
@@ -280,7 +277,7 @@ func (s *TFTService) refreshAllHistory(ctx context.Context) ([]TFTHistorySnapsho
 		snapshot, err := s.RefreshHistory(mode)
 		if err != nil {
 			if firstErr == nil {
-				firstErr = fmt.Errorf("同步 %s 战绩失败: %w", mode, err)
+				firstErr = err
 			}
 			continue
 		}
