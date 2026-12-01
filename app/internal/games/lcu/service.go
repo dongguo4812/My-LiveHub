@@ -62,7 +62,7 @@ func (s *Service) Start(parent context.Context) error {
 	ctx,cancel:=context.WithCancel(context.WithoutCancel(parent))
 	client:=&http.Client{Transport:&http.Transport{Proxy:nil,TLSClientConfig:&tls.Config{InsecureSkipVerify:true,MinVersion:tls.VersionTLS12}},Timeout:8*time.Second} // #nosec G402 -- LCU is restricted to loopback.
 	srv:=&http.Server{Handler:http.HandlerFunc(s.handleBridge),ReadHeaderTimeout:3*time.Second}
-	s.mu.Lock();s.client,s.ctx,s.cancel,s.done=client,ctx,cancel,make(chan struct{});s.listener,s.server=listener,srv;s.gameflowDone=make(chan struct{});s.gameflowPhase="";s.bridgeToken=hex.EncodeToString(secret);s.bridgeURL="http://"+listener.Addr().String();s.credentials=Credentials{};s.riotClientCredentials=RiotClientCredentials{};s.snapshot=Snapshot{Message:"正在识别英雄联盟客户端"};done:=s.done;scanDone:=make(chan struct{});s.scanDone=scanDone;s.mu.Unlock()
+	s.mu.Lock();s.client,s.ctx,s.cancel,s.done=client,ctx,cancel,make(chan struct{});s.listener,s.server=listener,srv;s.gameflowDone=make(chan struct{});s.gameflowPhase="";s.bridgeToken=hex.EncodeToString(secret);s.bridgeURL="http://"+listener.Addr().String();s.credentials=Credentials{};s.riotClientCredentials=RiotClientCredentials{};s.snapshot=Snapshot{SessionGeneration:s.sessionGeneration,Message:"正在识别英雄联盟客户端"};done:=s.done;scanDone:=make(chan struct{});s.scanDone=scanDone;s.mu.Unlock()
 	go func(){defer close(done);_ = srv.Serve(listener)}()
 	go func(){defer close(scanDone);s.discoveryLoop(ctx)}()
 	go s.gameflowLoop(ctx,s.gameflowDone)
