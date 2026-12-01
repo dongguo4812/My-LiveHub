@@ -128,7 +128,7 @@ func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,erro
 	if s.runtime!=nil {
 		status:=s.runtime.Status()
 		if status.Running { return s.getStatusUnlocked(),nil }
-		return s.GetStatusUnlocked(),errors.New("LOL Hex Go 服务仍处于停止清理状态，请稍后重试")
+		return s.getStatusUnlocked(),errors.New("LOL Hex Go 服务仍处于停止清理状态，请稍后重试")
 	}
 	if s.health() {
 		return LOLHexStatus{State:"running",Running:true,External:true,Port:s.port,BaseURL:s.baseURL()},nil
@@ -141,10 +141,10 @@ func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,erro
 	if err:=runtimeInstance.Start(ctx);err!=nil { s.lastErr=err.Error();return LOLHexStatus{},fmt.Errorf("启动 LOL Hex Go 服务失败：%w",err) }
 	s.runtime=runtimeInstance
 	s.lastErr=""
-	return s.GetStatusUnlocked(),nil
+	return s.getStatusUnlocked(),nil
 }
 
-func (s *LOLHexService) GetStatusUnlocked() LOLHexStatus {
+func (s *LOLHexService) getStatusUnlocked() LOLHexStatus {
 	if s==nil { return LOLHexStatus{State:"unavailable",Error:"LOL Hex 服务不可用"} }
 	if s.runtime!=nil {
 		status:=s.runtime.Status()
