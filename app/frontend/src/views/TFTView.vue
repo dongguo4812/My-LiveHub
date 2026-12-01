@@ -313,6 +313,7 @@ onMounted(async () => {
   await loadRankIcons()
   await refreshOverlayURL()
   await refreshAugmentOverlayURL()
+  await loadAugmentIndex()
   await loadCaptureSettings()
   if (moduleStatus.value === 'running') await loadHistory()
   timer = setInterval(() => { void refreshHealth(); void refreshRecognitionHistory() }, 3000)
