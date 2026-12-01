@@ -2,11 +2,9 @@ package lolhex
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"runtime"
 	"strconv"
 	"strings"
@@ -36,7 +34,6 @@ type LOLHexService struct {
 	configPath string
 	host       string
 	port       int
-	client     *http.Client
 
 	mu         sync.Mutex
 	runtime    *HexRuntime
@@ -72,7 +69,6 @@ func newLOLHexService(runtimeDir, configPath string, lcuProvider, ocrProvider Br
 	service := &LOLHexService{
 		runtimeDir: runtimeDir, configPath: configPath,
 		host: config.Host, port: config.Port,
-		client: &http.Client{Timeout: 2 * time.Second},
 		screenshot: selector,
 	}
 	service.lcu, _ = lcuProvider.(MatchHistoryLCU)
@@ -83,18 +79,6 @@ func newLOLHexService(runtimeDir, configPath string, lcuProvider, ocrProvider Br
 func (s *LOLHexService) baseURL() string {
 	if s == nil { return "" }
 	return "http://" + net.JoinHostPort(s.host, strconv.Itoa(s.port))
-}
-
-func (s *LOLHexService) health() bool {
-	if s == nil { return false }
-	request, err := http.NewRequest(http.MethodGet, s.baseURL()+"/api/health", nil)
-	if err != nil { return false }
-	response, err := s.client.Do(request)
-	if err != nil { return false }
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK { return false }
-	var payload struct { Ready bool `json:"ready"` }
-	return json.NewDecoder(response.Body).Decode(&payload) == nil && payload.Ready
 }
 
 func (s *LOLHexService) GetStatus() LOLHexStatus {
@@ -110,9 +94,6 @@ func (s *LOLHexService) GetStatus() LOLHexStatus {
 		if status.Error!="" { lastErr=status.Error }
 		state:="stopped";if lastErr!=""{state="failed"}
 		return LOLHexStatus{State:state,Port:s.port,BaseURL:status.BaseURL,Error:lastErr}
-	}
-	if s.health() {
-		return LOLHexStatus{State:"running",Running:true,External:true,Port:s.port,BaseURL:s.baseURL(),Error:lastErr}
 	}
 	state:="stopped"
 	if lastErr!="" { state="failed" }
@@ -131,9 +112,6 @@ func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,erro
 		status:=s.runtime.Status()
 		if status.Running { return s.getStatusUnlocked(),nil }
 		return s.getStatusUnlocked(),errors.New("LOL Hex Go 服务仍处于停止清理状态，请稍后重试")
-	}
-	if s.health() {
-		return LOLHexStatus{State:"running",Running:true,External:true,Port:s.port,BaseURL:s.baseURL()},nil
 	}
 	if s.lcu==nil||s.ocr==nil||s.screenshot==nil {
 		return LOLHexStatus{},errors.New("LOL Hex 缺少主程序共享 LCU、OCR 或 F1 截图服务")
@@ -158,7 +136,6 @@ func (s *LOLHexService) getStatusUnlocked() LOLHexStatus {
 		state:="stopped";if status.Error!=""{state="failed"}
 		return LOLHexStatus{State:state,Port:status.Port,BaseURL:status.BaseURL,Error:status.Error}
 	}
-	if s.health() { return LOLHexStatus{State:"running",Running:true,External:true,Port:s.port,BaseURL:s.baseURL()} }
 	state:="stopped";if s.lastErr!=""{state="failed"}
 	return LOLHexStatus{State:state,Port:s.port,BaseURL:s.baseURL(),Error:s.lastErr}
 }
@@ -176,7 +153,6 @@ func (s *LOLHexService) stopWithContext(ctx context.Context) (LOLHexStatus,error
 	runtimeInstance:=s.runtime
 	if runtimeInstance==nil {
 		s.mu.Unlock()
-		if s.health(){return s.GetStatus(),errors.New("当前 LOL Hex 由外部启动，My-LiveHub 不会关闭它")}
 		return s.GetStatus(),nil
 	}
 	s.mu.Unlock()
