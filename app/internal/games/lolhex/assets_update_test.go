@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -44,4 +46,20 @@ func TestAssetManagerPreservesPreviousIndexWhenBothSourcesFail(t *testing.T){
 	if err:=manager.Update(t.Context(),false);err==nil{t.Fatal("expected both source failures")}
 	asset,ok:=manager.Asset("old")
 	if !ok||asset.Name!="旧索引"{t.Fatalf("previous index was lost: %+v",manager.Snapshot())}
+}
+
+func TestAssetManagerResetIndexKeepsIconCacheAndSourceMap(t *testing.T) {
+	dataDir:=t.TempDir()
+	if err:=writeHexJSON(dataDir+"/hex_assets.json",map[string]HexAsset{"1":{ID:"1",Name:"保留前的索引"}});err!=nil{t.Fatal(err)}
+	iconPath:=dataDir+"/hex_icons/1.png"
+	if err:=os.MkdirAll(filepath.Dir(iconPath),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(iconPath,[]byte("cached icon"),0600);err!=nil{t.Fatal(err)}
+	sourcePath:=dataDir+"/hex_icon_sources.json"
+	if err:=writeHexJSON(sourcePath,map[string]string{"1":"https://cdn.example/1.png"});err!=nil{t.Fatal(err)}
+	manager,err:=NewAssetManager(dataDir,nil);if err!=nil{t.Fatal(err)}
+	if err:=manager.ResetIndex();err!=nil{t.Fatal(err)}
+	if len(manager.Snapshot())!=0{t.Fatalf("asset index was not cleared: %+v",manager.Snapshot())}
+	if _,err:=os.Stat(dataDir+"/hex_assets.json");!os.IsNotExist(err){t.Fatalf("index file remains: %v",err)}
+	if _,err:=os.Stat(iconPath);err!=nil{t.Fatalf("icon cache was deleted: %v",err)}
+	if _,err:=os.Stat(sourcePath);err!=nil{t.Fatalf("icon source map was deleted: %v",err)}
 }
