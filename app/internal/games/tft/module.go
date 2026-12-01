@@ -46,6 +46,7 @@ type TFTService struct {
 	monitorDone chan struct{}
 	captureMu sync.Mutex
 	captureGeneration uint64 // guarded by captureMu; invalidates OCR work across cleanup
+	matchEnded bool // guarded by mu; blocks queued screenshots after a confirmed game end
 	logger *log.Logger
 	screenshotSelector *shared.ScreenshotSelectorService
 	screenshotDone chan struct{}
