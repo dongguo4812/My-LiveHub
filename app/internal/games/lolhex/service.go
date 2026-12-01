@@ -106,6 +106,8 @@ func (s *LOLHexService) GetStatus() LOLHexStatus {
 			return LOLHexStatus{State:"running",Running:true,Owned:true,Port:status.Port,BaseURL:status.BaseURL}
 		}
 		if status.Error!="" { lastErr=status.Error }
+		state:="stopped";if lastErr!=""{state="failed"}
+		return LOLHexStatus{State:state,Port:s.port,BaseURL:status.BaseURL,Error:lastErr}
 	}
 	if s.health() {
 		return LOLHexStatus{State:"running",Running:true,External:true,Port:s.port,BaseURL:s.baseURL(),Error:lastErr}
@@ -147,6 +149,8 @@ func (s *LOLHexService) GetStatusUnlocked() LOLHexStatus {
 	if s.runtime!=nil {
 		status:=s.runtime.Status()
 		if status.Running { return LOLHexStatus{State:"running",Running:true,Owned:true,Port:status.Port,BaseURL:status.BaseURL,Error:status.Error} }
+		state:="stopped";if status.Error!=""{state="failed"}
+		return LOLHexStatus{State:state,Port:status.Port,BaseURL:status.BaseURL,Error:status.Error}
 	}
 	if s.health() { return LOLHexStatus{State:"running",Running:true,External:true,Port:s.port,BaseURL:s.baseURL()} }
 	state:="stopped";if s.lastErr!=""{state="failed"}
