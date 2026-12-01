@@ -221,7 +221,7 @@ func(s *Service)handleBridge(w http.ResponseWriter,r *http.Request){
 func lcuGetJSON(client *http.Client,target,username,password string,timeout time.Duration)(HTTPResult,error){ctx,cancel:=context.WithTimeout(context.Background(),timeout);defer cancel();return lcuGetJSONContext(ctx,client,target,username,password)}
 func lcuGetJSONContext(ctx context.Context,client *http.Client,target,username,password string)(HTTPResult,error){
 	req,err:=http.NewRequestWithContext(ctx,http.MethodGet,target,nil);if err!=nil{return HTTPResult{},errors.New("LCU 请求地址无效")};req.Header.Set("Accept","application/json,image/png");req.SetBasicAuth(username,password)
-	resp,err:=client.Do(req);if err!=nil{return HTTPResult{},fmt.Errorf("LCU 请求失败: %w",err)};defer resp.Body.Close()
+	resp,err:=client.Do(req);if err!=nil{return HTTPResult{},fmt.Errorf("LCU TCP/TLS 连接失败: %w",err)};defer resp.Body.Close()
 	body,err:=io.ReadAll(io.LimitReader(resp.Body,16<<20));if err!=nil{return HTTPResult{Status:resp.StatusCode},errors.New("读取 LCU 响应失败")}
 	if resp.StatusCode<200||resp.StatusCode>=300{return HTTPResult{Status:resp.StatusCode,Body:body,ContentType:resp.Header.Get("Content-Type")},fmt.Errorf("LCU 返回 HTTP %d",resp.StatusCode)}
 	return HTTPResult{Status:resp.StatusCode,Body:body,ContentType:resp.Header.Get("Content-Type")},nil
