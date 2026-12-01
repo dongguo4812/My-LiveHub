@@ -98,6 +98,7 @@ func NewHexRuntime(runtimeDir, configPath string, client MatchHistoryLCU, recogn
 
 func (r *HexRuntime) Start(parent context.Context) error {
 	if r==nil||parent==nil{return errors.New("LOL Hex runtime startup context unavailable")}
+	if err:=parent.Err();err!=nil{return err}
 	r.mu.Lock()
 	if r.cancel!=nil { r.mu.Unlock();return nil }
 	if !r.screenshot.IsRunning() { r.mu.Unlock();return errors.New("共享 F1 截图选择器尚未就绪，拒绝启动不完整的 LOL Hex 模块") }
