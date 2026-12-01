@@ -60,7 +60,6 @@ func DefaultBarConfig() BarConfig {
 }
 
 func (c BarConfig) Normalized() BarConfig {
-	defaults := DefaultBarConfig()
 	if c.MaxGames < 1 { c.MaxGames = 1 }
 	if c.MaxGames > 100 { c.MaxGames = 100 }
 	if c.ModeFilter != 1 { c.ModeFilter = 2 }
