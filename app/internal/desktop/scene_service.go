@@ -75,7 +75,6 @@ type sceneLive2DProvider interface {
 type sceneTFTProvider interface {
 	Config() config.TFTConfig
 	GetHistorySnapshot(mode string) (tft.TFTHistorySnapshot, error)
-	GetRecognitionHistory() ([]tft.TFTAugmentRecognition, error)
 	GetRankIcon(tier string) ([]byte, bool)
 }
 
@@ -355,7 +354,14 @@ func (s *SceneService) handleTFTAugments(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "TFT display provider unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	records, err := provider.GetRecognitionHistory()
+	recognitionProvider, ok := provider.(interface {
+		GetRecognitionHistory() ([]tft.TFTAugmentRecognition, error)
+	})
+	if !ok {
+		http.Error(w, "TFT recognition display provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	records, err := recognitionProvider.GetRecognitionHistory()
 	if err != nil {
 		http.Error(w, "读取 TFT 海克斯展示数据失败："+err.Error(), http.StatusServiceUnavailable)
 		return
