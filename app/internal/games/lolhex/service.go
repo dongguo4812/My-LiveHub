@@ -80,22 +80,9 @@ func newLOLHexService(runtimeDir, configPath string, lcuProvider, ocrProvider Br
 	if runtime.GOOS != "windows" {
 		return nil, errors.New("LOL Hex 当前仅支持 Windows")
 	}
-	configBytes, err := os.ReadFile(configPath)
+	config, err := LoadHexConfig(configPath)
 	if err != nil {
-		return nil, fmt.Errorf("读取 LOL Hex 配置失败：%w", err)
-	}
-	var cfg struct {
-		Host string `json:"host"`
-		Port int    `json:"port"`
-	}
-	if err := json.Unmarshal(configBytes, &cfg); err != nil {
-		return nil, fmt.Errorf("解析 LOL Hex 配置失败：%w", err)
-	}
-	if cfg.Host == "" || cfg.Host == "0.0.0.0" || cfg.Host == "::" {
-		cfg.Host = "127.0.0.1"
-	}
-	if cfg.Port < 1 || cfg.Port > 65535 {
-		cfg.Port = 8767
+		return nil, err
 	}
 	pythonPath := strings.TrimSpace(os.Getenv("MY_LIVEHUB_PYTHON"))
 	if pythonPath == "" {
@@ -105,8 +92,8 @@ func newLOLHexService(runtimeDir, configPath string, lcuProvider, ocrProvider Br
 		runtimeDir: runtimeDir,
 		configPath: configPath,
 		pythonPath: pythonPath,
-		host: cfg.Host,
-		port: cfg.Port,
+		host: config.Host,
+		port: config.Port,
 		client: &http.Client{Timeout: 2 * time.Second},
 		lcuBridgeProvider: lcuProvider,
 		ocrBridgeProvider: ocrProvider,
