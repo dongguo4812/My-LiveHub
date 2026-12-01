@@ -11,6 +11,7 @@ type TFTOverlayPayload = { mode: string; max_games: number; account_id: string; 
 const route = useRoute()
 const contentScale = computed(() => Math.max(25, Math.min(300, Number(route.query.content_scale) || 100)) / 100)
 const payload = ref<TFTOverlayPayload | null>(null)
+const moduleRunning = ref(false)
 const requestFailed = ref(false)
 const iconFailed = ref(false)
 const modeNames: Record<string, string> = { solo: '单人排位', double_up: '双人排位', normal: '普通匹配' }
@@ -45,7 +46,20 @@ const averagePlace = computed(() => history.value?.batch?.current_batch_count ? 
 const matches = computed(() => history.value?.batch?.recent_matches ?? [])
 const placementClass = (placement: number) => placement >= 1 && placement <= 6 ? 'placement-' + placement : 'placement-last'
 
+async function refreshModuleStatus() {
+  try {
+    const response = await fetch('/api/tft/status', { cache: 'no-store' })
+    const data = await response.json() as { running?: boolean }
+    moduleRunning.value = response.ok && data.running === true
+    if (!moduleRunning.value) payload.value = null
+  } catch {
+    moduleRunning.value = false
+    payload.value = null
+  }
+}
+
 async function load() {
+  if (!moduleRunning.value) return
   try {
     const response = await fetch('/api/tft/overlay', { cache: 'no-store' })
     if (!response.ok) throw new Error('HTTP ' + response.status)
@@ -59,15 +73,17 @@ async function load() {
 
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
-  void load()
-  timer = setInterval(() => void load(), 3000)
+  void refreshModuleStatus()
+  timer = setInterval(() => {
+    void refreshModuleStatus().then(() => { if (moduleRunning.value) void load() })
+  }, 1000)
 })
 onUnmounted(() => { if (timer) clearInterval(timer) })
 </script>
 
 <template>
   <main class="tft-overlay-root" :style="{ '--content-scale': contentScale }">
-    <section v-if="payload" class="tft-bar">
+    <section v-if="moduleRunning && payload" class="tft-bar">
       <div class="top-panel">
         <div class="rank-content">
           <img v-if="rankIcon && !iconFailed" class="rank-emblem" :src="rankIcon" :alt="rankTitle" @error="iconFailed = true" />
