@@ -182,26 +182,47 @@ func (s *ScreenshotSelectorService) watchEvents(ctx context.Context) {
 	}
 }
 
-func (s *ScreenshotSelectorService) Stop(context.Context) error {
-	if s==nil { return nil }
-	s.mu.Lock(); cmd,stopFile,workDir:=s.cmd,s.stopFile,s.workDir
+func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
+	if s == nil { return nil }
+	if ctx == nil { ctx = context.Background() }
+	s.mu.Lock()
+	cmd, stopFile, workDir, processDone := s.cmd, s.stopFile, s.workDir, s.processDone
 	s.mu.Unlock()
-	if cmd==nil { s.cleanupWorkDir(); return nil }
-	if err:=os.WriteFile(stopFile,[]byte("stop"),0600);err!=nil && !errors.Is(err,os.ErrNotExist) { return err }
-	deadline:=time.Now().Add(8*time.Second)
-	for time.Now().Before(deadline) {
-		data,err:=os.ReadFile(filepath.Join(workDir,"status.json"))
-		if err==nil {
-			var status struct{ State string `json:"state"` }
-			if json.Unmarshal(data,&status)==nil && (status.State=="stopped" || status.State=="failed") { break }
+	if cmd == nil { s.cleanupWorkDir(); return nil }
+	if err := os.WriteFile(stopFile, []byte("stop"), 0600); err != nil && !errors.Is(err, os.ErrNotExist) { return err }
+	deadline := time.NewTimer(8 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	stopped := false
+	for !stopped {
+		data, err := os.ReadFile(filepath.Join(workDir, "status.json"))
+		if err == nil {
+			var status struct { State string `json:"state"` }
+			if json.Unmarshal(data, &status) == nil && (status.State == "stopped" || status.State == "failed") {
+				stopped = true
+				break
+			}
 		}
-		time.Sleep(100*time.Millisecond)
+		select {
+		case <-ctx.Done(): return ctx.Err()
+		case <-deadline.C: return errors.New("shared screenshot selector did not stop cleanly; ownership retained")
+		case <-ticker.C:
+		}
 	}
-	data,_:=os.ReadFile(filepath.Join(workDir,"status.json"))
-	var status struct{ State string `json:"state"` }
-	_ = json.Unmarshal(data,&status)
-	if status.State!="stopped" && status.State!="failed" { return errors.New("shared screenshot selector did not stop cleanly; ownership retained") }
-	s.mu.Lock(); if s.watchCancel!=nil { s.watchCancel(); s.watchCancel=nil }; s.cmd=nil; s.processDone=nil; s.workDir=""; s.eventDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.mu.Unlock()
+	if processDone != nil {
+		select {
+		case processErr, open := <-processDone:
+			if open && processErr != nil { return fmt.Errorf("shared screenshot selector exited with error: %w", processErr) }
+		case <-ctx.Done(): return ctx.Err()
+		case <-deadline.C: return errors.New("shared screenshot selector process did not exit; ownership retained")
+		}
+	}
+	s.mu.Lock()
+	if s.watchCancel != nil { s.watchCancel(); s.watchCancel = nil }
+	if s.cmd == cmd { s.cmd = nil; s.processDone = nil }
+	s.workDir = ""; s.eventDir = ""; s.outputDir = ""; s.statusFile = ""; s.stopFile = ""; s.triggerFile = ""
+	s.mu.Unlock()
 	return os.RemoveAll(workDir)
 }
 
