@@ -413,39 +413,36 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <strong>截图与识别记录（{{ recognitionHistory.length }}）</strong>
           <el-button type="danger" plain size="small" :disabled="!recognitionHistory.length" @click="clearRecognitionHistory">清空全部截图</el-button>
         </div>
-        <div v-if="recognitionHistory.length" class="recognition-record-list">
-          <div v-for="(record, recordIndex) in recognitionHistory" :key="record.image_path" class="recognition-record">
-            <div class="section-heading">
-              <div><strong>Set {{ record.set_number }} · {{ new Date(record.recognized_at).toLocaleString() }}</strong><el-tag :type="record.status === 'recognized' ? 'success' : 'warning'">{{ record.status === 'recognized' ? '已匹配' : '未可靠识别' }}</el-tag></div>
-              <div class="recognition-record-actions">
-                <el-button link size="small" :disabled="recordIndex === 0" @click="moveRecognition(record, 'up')">上移</el-button>
-                <el-button link size="small" :disabled="recordIndex === recognitionHistory.length - 1" @click="moveRecognition(record, 'down')">下移</el-button>
-                <el-button type="danger" link size="small" @click="deleteRecognition(record)">删除此截图</el-button>
-              </div>
+        <div v-if="recognitionHistory.length" class="cards">
+          <article v-for="(record, recordIndex) in recognitionHistory" :key="record.image_path" class="card">
+            <div class="thumb">
+              <img
+                :src="record.items.find(item => item.recognized && item.icon_data_url)?.icon_data_url || record.thumbnail_data_url || ''"
+                :alt="record.items.find(item => item.recognized)?.name || '海克斯截图'"
+                @error="($event.target as HTMLImageElement).style.display = 'none'"
+              >
             </div>
-            <div class="recognition-record-content">
-              <img v-if="record.thumbnail_data_url" class="recognition-screenshot" :src="record.thumbnail_data_url" alt="海克斯截图预览">
-              <div class="recognition-record-details">
-                <p class="recognition-file">{{ record.image_path.split(/[\\/]/).pop() }}</p>
-                <div v-if="record.items.length" class="recognition-list">
-                  <div v-for="(item, index) in record.items" :key="record.recognized_at + '-' + index" class="recognition-item" :class="[augmentLevelClass(item.level), { 'recognition-unmatched': !item.recognized }]">
-                    <img v-if="item.icon_data_url" class="recognition-icon" :src="item.icon_data_url" :alt="item.name || '海克斯图标'">
-                    <div class="recognition-main">
-                      <strong>{{ item.recognized ? item.name : '未匹配到海克斯名称' }}</strong>
-                      <span>{{ item.text }}</span>
-                      <small>OCR {{ Math.round(item.ocr_confidence * 100) }}%<template v-if="item.reason"> · {{ item.reason }}</template></small>
-                    </div>
-                  </div>
-                </div>
-                <p v-else class="muted">该截图没有识别到文字。</p>
-                <details v-if="record.ocr_text" class="recognition-raw-text">
-                  <summary>查看完整 OCR 文本</summary>
-                  <pre>{{ record.ocr_text }}</pre>
-                </details>
-                <p v-if="record.error" class="recognition-error">{{ record.error }}</p>
-              </div>
+            <div class="info">
+              <h2>{{ record.items.find(item => item.recognized)?.name || '未匹配到海克斯名称' }}</h2>
+              <p v-for="(item, itemIndex) in record.items" :key="record.recognized_at + '-' + itemIndex">
+                {{ item.recognized ? item.name : '未匹配' }}｜OCR：{{ item.text }}（{{ Math.round(item.ocr_confidence * 100) }}%）
+              </p>
+              <p>{{ record.image_path.split(/[\\\\/]/).pop() }} · {{ new Date(record.recognized_at).toLocaleString() }} · Set {{ record.set_number }}</p>
+              <p v-if="record.items.some(item => item.reason)" class="reason">
+                {{ record.items.filter(item => item.reason).map(item => item.reason).join('；') }}
+              </p>
+              <details v-if="record.ocr_text" class="recognition-raw-text">
+                <summary>查看完整 OCR 文本</summary>
+                <pre>{{ record.ocr_text }}</pre>
+              </details>
+              <p v-if="record.error" class="recognition-error">{{ record.error }}</p>
             </div>
-          </div>
+            <div class="actions">
+              <el-button size="small" :disabled="recordIndex === 0" @click="moveRecognition(record, 'up')">上移</el-button>
+              <el-button size="small" :disabled="recordIndex === recognitionHistory.length - 1" @click="moveRecognition(record, 'down')">下移</el-button>
+              <el-button type="danger" size="small" @click="deleteRecognition(record)">删除</el-button>
+            </div>
+          </article>
         </div>
         <p v-else class="muted">尚无截图识别记录；游戏中按 F1 框选截图后，识别结果会显示在这里。</p>
       </div>
@@ -457,4 +454,21 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 
 <style scoped>
 .tft-page{display:flex;flex-direction:column;gap:16px}.page-heading,.health-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.page-heading h2{margin:0;font-size:24px}.page-heading p,.health-heading p{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:13px}.health-heading h3,.section-heading h3{margin:0;font-size:17px}.health-grid,.settings-grid,.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.health-item{display:flex;align-items:center;justify-content:space-between;padding:11px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.health-item span,.muted,.settings-grid label,.stat-card span,.stat-card small{color:var(--el-text-color-secondary);font-size:12px}.settings-grid label{display:flex;flex-direction:column;gap:8px}.settings-grid :deep(.el-select),.settings-grid :deep(.el-input-number){width:100%}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}.actions .muted{margin-left:auto}.rank-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rank-content{display:flex;align-items:center;gap:18px;padding:18px 4px}.rank-emblem{width:auto;height:auto;max-width:104px;max-height:104px;object-fit:contain;flex:none}.rank-placeholder{display:grid;place-items:center;width:104px;height:104px;flex:none;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-placeholder{display:grid;place-items:center;border:1px solid var(--el-border-color);border-radius:50%;font-size:32px;color:var(--el-text-color-secondary)}.rank-info{display:flex;flex-direction:column;gap:7px}.rank-info strong{font-size:22px}.rank-info span{font-size:13px;color:var(--el-text-color-secondary)}.batch-placement-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:0 4px 16px}.batch-placement{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.placement-1{color:#422006;background:linear-gradient(135deg,#fde047,#eab308)}.placement-2{color:#172554;background:linear-gradient(135deg,#bfdbfe,#3b82f6)}.placement-3{color:#fff;background:linear-gradient(135deg,#a16207,#713f12)}.placement-4,.placement-5{color:#fff;background:linear-gradient(135deg,#d1d5db,#6b7280)}.placement-6{color:#fff;background:linear-gradient(135deg,#8b5cf6,#5b21b6)}.placement-last{color:rgba(255,255,255,.5);background:linear-gradient(135deg,#374151,#111827)}.capture-preview-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}.capture-preview{position:relative;width:100%;overflow:hidden;border:1px solid var(--el-border-color);border-radius:8px;cursor:crosshair;touch-action:none;user-select:none}.capture-preview img{display:block;width:100%;height:auto;pointer-events:none}.capture-selection{position:absolute;border:2px solid #22c55e;background:rgba(34,197,94,.16);box-sizing:border-box;pointer-events:none}.recognition-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:12px}.recognition-item{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--el-border-color);border-radius:9px;background:var(--el-fill-color-lighter);transition:border-color .18s,background .18s,box-shadow .18s}.recognition-icon{width:48px;height:48px;object-fit:contain;flex:none}.recognition-main{display:flex;flex-direction:column;gap:4px;min-width:0}.recognition-main strong{font-size:14px}.recognition-main span{font-size:12px;color:var(--el-text-color-secondary);overflow-wrap:anywhere}.recognition-main small{font-size:11px;color:var(--el-text-color-secondary)}.quality-silver{border-color:#b4b4b4!important;background-color:rgba(35,35,34,.94)!important;box-shadow:0 0 0 1px rgba(220,220,220,.12),0 2px 9px rgba(190,200,215,.18)}.quality-gold{border-color:#ffb700!important;background-color:rgba(50,37,5,.94)!important;box-shadow:0 0 0 1px rgba(255,183,0,.18),0 2px 12px rgba(255,183,0,.22)}.quality-prismatic{border:1px solid transparent!important;background:linear-gradient(var(--el-bg-color),var(--el-bg-color)) padding-box,linear-gradient(120deg,#8d68ff,#5ddcff,#f18cff,#ffd36a,#8d68ff) border-box!important;box-shadow:0 0 0 1px rgba(180,140,255,.22),0 2px 14px rgba(151,108,255,.24)}.recognition-result{margin-top:16px;padding-top:14px;border-top:1px solid var(--el-border-color-lighter)}.recognition-record-list{display:flex;flex-direction:column;gap:12px;margin-top:12px}.recognition-record{padding:12px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.recognition-record-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.recognition-record-content{display:flex;align-items:flex-start;gap:14px;margin-top:12px;min-width:0}.recognition-screenshot{display:block;width:220px;max-width:32%;height:auto;max-height:180px;object-fit:contain;flex:none;border:1px solid var(--el-border-color);border-radius:6px;background:var(--el-fill-color-light)}.recognition-record-details{flex:1;min-width:0}.recognition-file{margin:0 0 8px;color:var(--el-text-color-secondary);font-size:11px;overflow-wrap:anywhere}.recognition-unmatched{border-style:dashed;opacity:.82}.recognition-raw-text{margin-top:10px;color:var(--el-text-color-secondary);font-size:12px}.recognition-raw-text summary{cursor:pointer}.recognition-raw-text pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;border-radius:6px;background:var(--el-fill-color-light)}.recognition-error{color:var(--el-color-danger);font-size:12px;overflow-wrap:anywhere}@media(max-width:720px){.recognition-record-content{flex-direction:column}.recognition-screenshot{width:100%;max-width:100%;max-height:220px}}.recognition-record>.section-heading>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.augment-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}.augment-summary>div{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--el-border-color-lighter);border-radius:8px}.augment-summary span{font-size:12px;color:var(--el-text-color-secondary)}.augment-summary strong{font-size:14px;overflow-wrap:anywhere}.stats-grid{margin-top:0}.stat-card{display:flex;flex-direction:column;gap:8px}.stat-card strong{font-size:28px}
+
+/* TFT 截图列表沿用 LOL Hex manager.html 的卡片结构与布局规则。 */
+.cards{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:stretch}
+.card{display:grid;grid-template-columns:100px minmax(0,1fr) auto;align-content:start;align-items:center;gap:12px;padding:8px 10px;background:var(--el-bg-color);border:1px solid var(--el-border-color);border-radius:12px;transition:border-color .18s,background .18s,box-shadow .18s}
+.thumb{width:100%;height:76px;background:transparent;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.thumb img{display:block;width:100%;height:100%;object-fit:contain}
+.info{min-width:0}
+.info h2{font-size:16px;margin:0 0 2px}
+.info p{font-size:12px;color:var(--el-text-color-secondary);margin:1px 0;overflow-wrap:anywhere}
+.info .reason{color:#e7b96e}
+.actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:0}
+.recognition-raw-text{margin-top:6px;color:var(--el-text-color-secondary);font-size:12px}
+.recognition-raw-text summary{cursor:pointer}
+.recognition-raw-text pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;border-radius:6px;background:var(--el-fill-color-light)}
+.recognition-error{color:var(--el-color-danger);font-size:12px;overflow-wrap:anywhere}
+@media(max-width:900px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.cards{grid-template-columns:1fr}.thumb{height:64px}.card{grid-template-columns:76px minmax(0,1fr)}.actions{grid-column:1/-1;justify-content:flex-end}}
 </style>
