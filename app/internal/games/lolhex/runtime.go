@@ -107,7 +107,8 @@ func (r *HexRuntime) Start(parent context.Context) error {
 	ctx,cancel:=context.WithCancel(context.WithoutCancel(parent))
 	server:=&http.Server{Handler:r.routes(),ReadHeaderTimeout:5*time.Second,IdleTimeout:60*time.Second}
 	r.ctx,r.cancel,r.listener,r.server=ctx,cancel,listener,server
-	r.status=HexRuntimeStatus{Running:true,Port:r.config.Port,BaseURL:"http://"+listener.Addr().String()}
+	baseURL:="http://"+listener.Addr().String()
+	r.status=HexRuntimeStatus{Running:true,Port:r.config.Port,BaseURL:baseURL}
 	r.mu.Unlock()
 
 	if err:=r.matchHistory.Start(ctx);err!=nil { cancel();_ = listener.Close();r.resetStartState();return err }
@@ -120,7 +121,7 @@ func (r *HexRuntime) Start(parent context.Context) error {
 	go func(){defer r.wg.Done();r.assetWorker(ctx)}()
 	go func(){defer r.wg.Done();r.gameflowWorker(ctx)}()
 	go func(){defer r.wg.Done();if err:=server.Serve(listener);err!=nil&&!errors.Is(err,http.ErrServerClosed){r.setRuntimeError(err)}}()
-	r.logger.Printf("[LOL Hex] Go 服务已启动：%s；截图目录：%s",r.status.BaseURL,r.screenshotDir)
+	r.logger.Printf("[LOL Hex] Go 服务已启动：%s；截图目录：%s",baseURL,r.screenshotDir)
 	return nil
 }
 
@@ -162,7 +163,7 @@ func (r *HexRuntime) resetStartState() {
 }
 
 func (r *HexRuntime) setRuntimeError(err error) {
-	r.mu.Lock();r.status.Error=err.Error();r.mu.Unlock()
+	r.mu.Lock();r.status.Error=err.Error();r.status.Running=false;r.mu.Unlock()
 }
 
 func (r *HexRuntime) assetWorker(ctx context.Context) {
