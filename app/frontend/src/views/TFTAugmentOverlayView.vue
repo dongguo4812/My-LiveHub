@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
 type RecognitionItem = {
@@ -86,9 +86,16 @@ function onImageError(card: DisplayCard) {
   failedImages.value = new Set(failedImages.value).add(card.key)
 }
 
+async function initializeOverlay() {
+  await refreshModuleStatus()
+  if (moduleRunning.value) await load()
+  await nextTick()
+  window.parent.postMessage({ type: 'tft-overlay-ready' }, window.location.origin)
+}
+
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
-  void refreshModuleStatus()
+  void initializeOverlay()
   timer = setInterval(() => {
     void refreshModuleStatus().then(() => { if (moduleRunning.value) void load() })
   }, 1000)
