@@ -61,7 +61,7 @@ func MatchAugment(ocrText string, candidates []AugmentCandidate) AugmentMatch {
 	if len([]rune(normalizedQuery)) >= 3 {
 		matches := matchingCandidates(query, candidates, func(a, b string) bool {
 			na, nb := normalizeAugmentName(a), normalizeAugmentName(b)
-			return na != "" && nb != "" && (strings.Contains(na, nb) || strings.Contains(nb, na))
+			return len([]rune(nb)) >= 3 && na != "" && nb != "" && (strings.Contains(na, nb) || strings.Contains(nb, na))
 		})
 		if len(matches) > 0 {
 			return resolveAugmentMatches(result, matches, MatchReasonContains)
