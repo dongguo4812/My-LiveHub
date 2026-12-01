@@ -347,8 +347,11 @@ func (m *AssetManager) updateIcons(ctx context.Context, assets map[string]HexAss
 		}
 		destination := filepath.Join(m.iconDir, id+".png")
 		if sources[id] == asset.IconURL {
-			if _, err := os.Stat(destination); err == nil {
-				continue
+			if cached, err := os.ReadFile(destination); err == nil {
+				if _, _, decodeErr := image.Decode(bytes.NewReader(cached)); decodeErr == nil {
+					continue
+				}
+				_ = os.Remove(destination)
 			}
 		}
 		if err := m.downloadIcon(ctx, asset.IconURL, destination); err != nil {
