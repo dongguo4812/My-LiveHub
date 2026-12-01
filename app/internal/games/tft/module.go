@@ -305,7 +305,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 	s.mu.Unlock()
 	go func() {
 		defer close(monitorDone)
-		s.watchGameflow(runtimeCtx)
+		s.watchTFTStats(runtimeCtx)
 	}()
 	s.logf("[TFT] 模块启动完成；共享 LCU/OCR 服务由 Shared Manager 管理")
 	screenshotDone := make(chan struct{})
