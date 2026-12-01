@@ -45,7 +45,6 @@ func parseTFTLogEvent(line string) tftLogEvent {
 // history at startup; a newly created or rotated log is read from its start.
 type tftLogMonitor struct {
 	path        string
-	file        *os.File
 	info        os.FileInfo
 	offset      int64
 	pendingLine string
@@ -57,21 +56,12 @@ func newTFTLogMonitor(path string) *tftLogMonitor {
 	if err != nil {
 		return monitor
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		return monitor
-	}
-	monitor.file = file
 	monitor.info = info
 	monitor.offset = info.Size()
 	return monitor
 }
 
 func (m *tftLogMonitor) closeFile() {
-	if m.file != nil {
-		_ = m.file.Close()
-	}
-	m.file = nil
 	m.info = nil
 	m.offset = 0
 	m.pendingLine = ""
@@ -90,34 +80,30 @@ func (m *tftLogMonitor) readEvents() ([]tftLogEvent, error) {
 		return nil, err
 	}
 
-	if m.file == nil {
-		file, openErr := os.Open(m.path)
-		if openErr != nil {
-			return nil, openErr
-		}
-		m.file = file
+	if m.info == nil {
 		m.info = currentInfo
 		// A log appearing after module startup is new, so read it from byte 0.
 		m.offset = 0
 	} else if !os.SameFile(m.info, currentInfo) || currentInfo.Size() < m.offset {
-		m.closeFile()
-		file, openErr := os.Open(m.path)
-		if openErr != nil {
-			return nil, openErr
-		}
-		m.file = file
 		m.info = currentInfo
-		// Rotation/truncation starts a new log stream.
 		m.offset = 0
+		m.pendingLine = ""
 	}
 
 	if currentInfo.Size() <= m.offset {
 		return nil, nil
 	}
-	if _, err := m.file.Seek(m.offset, io.SeekStart); err != nil {
+	// Open only for the duration of this poll. Keeping TFT.log open prevents
+	// Windows from replacing/rotating the file while the game is running.
+	file, err := os.Open(m.path)
+	if err != nil {
 		return nil, err
 	}
-	data, err := io.ReadAll(m.file)
+	defer file.Close()
+	if _, err := file.Seek(m.offset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return nil, err
 	}
