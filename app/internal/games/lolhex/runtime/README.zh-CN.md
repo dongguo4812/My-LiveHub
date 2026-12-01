@@ -1,6 +1,6 @@
 # LOL Hex Go 内置模块
 
-LOL Hex 的业务运行时已由 Go 接管，作为 My-LiveHub 内置模块运行；不再启动独立 Python 主程序。旧 Python 业务实现暂时保留，仅用于迁移对照，不参与 Go 模块的战绩、海克斯识别和 HTTP 服务流程。
+LOL Hex 的业务运行时已由 Go 接管。旧 Python Flask 后端、Python 战绩条和独立业务启动入口不再参与运行；管理页、海克斯展示页和战绩条继续使用原有页面文件与 Go API。
 
 ## 页面入口
 
@@ -10,18 +10,27 @@ LOL Hex 的业务运行时已由 Go 接管，作为 My-LiveHub 内置模块运�
 | 海克斯展示页 | `/display` |
 | 战绩条 | `/bar` |
 
-主程序的 LOL Hex 管理视图会将本地服务根路径嵌入 iframe；OBS 浏览器源使用同一服务的 `/display` 或 `/bar`。
-
-Go 服务默认只监听本机 `127.0.0.1:8767`，保留原管理页、OBS 展示页和战绩条所需的 API 路径。
+页面模板保留在 `templates/`，样式保留在 `static/`。Go 服务沿用原页面行为和数据目录。
 
 ## 共享服务约束
 
-- LCU：使用主程序唯一的共享 LCU 服务和 Gameflow 事件；组队人数直接读取共享状态，不在 Hex 内重复查询大厅或轮询独立客户端。
-- OCR：全程调用主程序共享 OCR 服务，不创建 RapidOCR 引擎、不启动 Hex 专属 OCR Worker。
-- F1 截图：复用主程序共享截图选择器，不重复注册热键。框选中再次按 F1 取消；不绑定 ESC。
-- 模块停止时先停止 Go 识别、战绩和 HTTP 任务，再释放共享服务租约。
+- LCU：使用主程序唯一的共享 LCU 服务和 Gameflow 事件。
+- OCR：全程调用主程序共享 OCR 服务，不创建 Hex 专属 OCR 引擎或 Worker。
+- F1 截图：使用独立的共享截图选择器进程，不导入旧 Hex Flask 后端，不重复注册热键。框选中再次按 F1 取消；不绑定 ESC。
+- 截图选择器通过独立入口 `shared_selector_launcher.py` 启动，运行实现位于 `shared_selector_worker.py` 和 `screenshot_selector.py`。
+- Go 模块停止时先停止识别、战绩和 HTTP 任务，再释放共享服务租约。
 
 共享服务实现位于 `app/internal/games/lcu/`、`app/internal/games/ocr/` 和 `app/internal/games/shared/`。
+
+## 共享截图选择器构建
+
+在本目录运行 `build.bat`，只构建共享截图选择器：
+
+```text
+dist/lol_hex_display/lol_hex_screenshot_selector.exe
+```
+
+构建不再打包 Flask、RapidOCR、旧战绩条或旧管理后端。依赖见 `requirements.txt`。
 
 ## Go 运行结构
 
@@ -49,8 +58,8 @@ data/
 screenshots/inbox/
 ```
 
-默认配置由主程序配置系统提供；本机配置仍由主程序写入本地配置目录。新字段在启动时补齐并立即写回。Hex 的 Go 服务强制绑定回环地址，不向局域网开放。
+默认配置由主程序配置系统提供；本机配置仍由主程序写入本地配置目录。Go 服务强制绑定回环地址，不向局域网开放。
 
-## 兼容和迁移
+## 迁移边界
 
-旧 Python 运行组件与历史文件暂不删除。Go 运行时直接读取原数据目录和 JSON 结构；只有在 Go 功能、页面、共享服务生命周期和自动化测试全部通过后，才会清理不再使用的 Python 业务入口。共享 F1 截图选择器仍由主程序统一管理，不能由 Hex 自行启动第二份选择器或 OCR Worker。
+共享截图选择器仍是主程序共享基础服务，不能删除或由 Hex 自行启动第二份。其 Python 启动入口已与旧业务后端解耦；旧 Python 业务后端和战绩实现不再参与构建或运行。页面模板、样式和历史数据资源继续保留。
