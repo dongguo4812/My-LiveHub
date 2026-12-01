@@ -100,34 +100,6 @@ func hasTFTMatchID(snapshots []TFTHistorySnapshot, gameID string) bool {
 	return false
 }
 
-// captureKnownMatchIDs records the history already present before a newly
-// observed local TFT gameId. This prevents a cached LCU response from being
-// mistaken for the match currently being monitored.
-func (s *TFTService) captureKnownMatchIDs() map[string]struct{} {
-	known := make(map[string]struct{})
-	if s == nil || s.historyService == nil || s.lcuService == nil {
-		return known
-	}
-	puuid, err := s.currentPUUID()
-	if err != nil {
-		s.logf("[TFT] 自动同步：读取当前账号 PUUID 失败：%v", err)
-		return known
-	}
-	for _, mode := range tftHistoryModes {
-		snapshot, err := s.historyService.Snapshot(puuid, mode)
-		if err != nil {
-			s.logf("[TFT] 自动同步：读取 %s 历史基线失败：%v", mode, err)
-			continue
-		}
-		for _, match := range snapshot.Matches {
-			if match.MatchID != "" {
-				known[match.MatchID] = struct{}{}
-			}
-		}
-	}
-	return known
-}
-
 func (s *TFTService) watchGameflow(ctx context.Context) {
 	if s.lcuService == nil {
 		return
@@ -138,7 +110,6 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 	statsPath := tftEoGStatsPath()
 	lastGameID := ""
 	pendingGameID := ""
-	knownMatchIDs := map[string]struct{}{}
 	nextSyncAttempt := time.Time{}
 
 	check := func() {
@@ -171,7 +142,6 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 		} else if gameID != lastGameID {
 			lastGameID = gameID
 			pendingGameID = gameID
-			knownMatchIDs = s.captureKnownMatchIDs()
 			nextSyncAttempt = time.Now()
 			s.mu.Lock()
 			s.matchEnded = false
@@ -211,7 +181,6 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 			return
 		}
 		pendingGameID = ""
-		knownMatchIDs = nil
 		s.mu.Lock()
 		s.health.Error = ""
 		s.mu.Unlock()
@@ -229,7 +198,7 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 	}
 }
 
-func (s *TFTService) refreshAllHistory(ctx context.Context, knownMatchIDs map[string]struct{}) ([]TFTHistorySnapshot, error) {
+func (s *TFTService) refreshAllHistory(ctx context.Context) ([]TFTHistorySnapshot, error) {
 	snapshots := make([]TFTHistorySnapshot, 0, len(tftHistoryModes))
 	var firstErr error
 	for _, mode := range tftHistoryModes {
