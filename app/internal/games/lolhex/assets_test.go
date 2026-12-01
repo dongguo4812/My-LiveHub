@@ -2,6 +2,8 @@ package lolhex
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -72,5 +74,36 @@ func TestCommunityDragonAssetURLRejectsTraversalAndUnexpectedPrefix(t *testing.T
 	}
 	if got := communityDragonAssetURL("/other/path.png"); got != "" {
 		t.Fatalf("unexpected prefix accepted: %q", got)
+	}
+}
+
+
+func TestNewAssetManagerRecoversCorruptIndexWithBackup(t *testing.T) {
+	dataDir := t.TempDir()
+	indexPath := filepath.Join(dataDir, "hex_assets.json")
+	corrupt := []byte(`{"broken":`)
+	if err := os.WriteFile(indexPath, corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewAssetManager(dataDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(manager.Snapshot()) != 0 {
+		t.Fatalf("corrupt index should recover as empty: %#v", manager.Snapshot())
+	}
+	backups, err := filepath.Glob(indexPath + ".corrupt-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(backups) != 1 {
+		t.Fatalf("corrupt index backup count = %d, want 1", len(backups))
+	}
+	backup, err := os.ReadFile(backups[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(backup) != string(corrupt) {
+		t.Fatalf("corrupt index backup changed: %q", backup)
 	}
 }
