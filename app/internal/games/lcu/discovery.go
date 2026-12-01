@@ -73,9 +73,9 @@ func discoverRiotClientCredentials(client *http.Client, configuredPath string) (
 	for _, credentials := range readClientLogRiotClientCredentials(installDirs) {
 		if validateRiotClientCredentials(client, credentials) { return credentials, "client_log", true }
 	}
-	processContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	processContext, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	if output, err := queryLeagueClientProcess(processContext); err == nil {
+	if output, err := runProcessQuery(processContext); err == nil {
 		if credentials, ok := parseProcessRiotClientCredentials(output); ok && validateRiotClientCredentials(client, credentials) {
 			return credentials, "process_command_line", true
 		}
