@@ -125,7 +125,7 @@ func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,erro
 	defer s.mu.Unlock()
 	if s.runtime!=nil {
 		status:=s.runtime.Status()
-		if status.Running { return s.GetStatusUnlocked(),nil }
+		if status.Running { return s.getStatusUnlocked(),nil }
 		return s.GetStatusUnlocked(),errors.New("LOL Hex Go 服务仍处于停止清理状态，请稍后重试")
 	}
 	if s.health() {
