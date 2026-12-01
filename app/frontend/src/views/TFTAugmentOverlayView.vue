@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 
 type RecognitionItem = {
   name?: string
@@ -21,6 +22,8 @@ type DisplayCard = {
   unmatched: boolean
 }
 
+const route = useRoute()
+const contentScale = computed(() => Math.max(25, Math.min(300, Number(route.query.content_scale) || 100)) / 100)
 const records = ref<RecognitionRecord[]>([])
 const failedImages = ref(new Set<string>())
 const cards = computed<DisplayCard[]>(() => {
@@ -78,7 +81,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 </script>
 
 <template>
-  <main class="tft-augment-overlay">
+  <main class="tft-augment-overlay" :style="{ '--content-scale': contentScale }">
     <article v-for="card in cards" :key="card.key" class="augment-card" :class="[qualityClass(card.level), { unmatched: card.unmatched }]">
       <img v-if="!failedImages.has(card.key)" :src="card.image" :alt="card.name" @error="onImageError(card)">
       <span v-if="card.name" class="augment-name">{{ card.name }}</span>
@@ -109,6 +112,8 @@ html, body, #app {
   width: max-content;
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
+  transform: scale(var(--content-scale));
+  transform-origin: bottom left;
   overflow: hidden;
   color: #f3f6fb;
   font: 15px/1.5 "Microsoft YaHei", sans-serif;

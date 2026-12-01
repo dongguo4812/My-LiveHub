@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 
 type TFTMatch = { match_id: string; placement: number; game_start_ms: number }
 type TFTRank = { tier?: string; division?: string; league_points?: number; fields?: string[] }
@@ -7,6 +8,8 @@ type TFTBatch = { average_placement: number; current_batch_count: number; recent
 type TFTHistory = { mode: string; rank_status: string; ranked: TFTRank; batch: TFTBatch }
 type TFTOverlayPayload = { mode: string; max_games: number; account_id: string; history: TFTHistory }
 
+const route = useRoute()
+const contentScale = computed(() => Math.max(25, Math.min(300, Number(route.query.content_scale) || 100)) / 100)
 const payload = ref<TFTOverlayPayload | null>(null)
 const requestFailed = ref(false)
 const iconFailed = ref(false)
@@ -63,7 +66,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 </script>
 
 <template>
-  <main class="tft-overlay-root">
+  <main class="tft-overlay-root" :style="{ '--content-scale': contentScale }">
     <section v-if="payload" class="tft-bar">
       <div class="top-panel">
         <div class="rank-content">
@@ -111,6 +114,8 @@ html, body, #app {
   display: flex;
   align-items: flex-start;
   justify-content: flex-start;
+  transform: scale(var(--content-scale));
+  transform-origin: top left;
   color: #f8fafc;
   font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
 }

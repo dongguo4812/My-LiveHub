@@ -104,7 +104,7 @@ func TestValidateLayoutConfigSupportsTFTDisplayLayers(t *testing.T) {
 		t.Run(layerType, func(t *testing.T) {
 			layer := LayoutLayer{
 				ID: "tft", Type: layerType, Name: "TFT display",
-				Width: 1000, Height: 420, Visible: true, Opacity: 1,
+				Width: 1000, Height: 420, Visible: true, Opacity: 1, ContentScale: 125,
 			}
 			value := LayoutConfig{Scenes: []LayoutScene{{
 				ID: "main", Name: "Main", Width: 1920, Height: 1080,
@@ -117,8 +117,8 @@ func TestValidateLayoutConfigSupportsTFTDisplayLayers(t *testing.T) {
 			if err != nil { t.Fatalf("marshal TFT layer: %v", err) }
 			var decoded LayoutConfig
 			if err := json.Unmarshal(data, &decoded); err != nil { t.Fatalf("unmarshal TFT layer: %v", err) }
-			if decoded.Scenes[0].Layers[0].Type != layerType {
-				t.Fatalf("TFT layer type was not preserved: %#v", decoded.Scenes[0].Layers[0])
+			if decoded.Scenes[0].Layers[0].Type != layerType || decoded.Scenes[0].Layers[0].ContentScale != 125 {
+				t.Fatalf("TFT layer settings were not preserved: %#v", decoded.Scenes[0].Layers[0])
 			}
 		})
 	}

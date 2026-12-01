@@ -57,7 +57,9 @@ function lolHexDisplayURL(layer: Layer) {
   return url.toString()
 }
 function tftDisplayURL(layer: Layer) {
-  return window.location.origin + (layer.type === 'tft_bar' ? '/#/tft/overlay' : '/#/tft/augment-overlay')
+  const page = layer.type === 'tft_bar' ? '/#/tft/overlay' : '/#/tft/augment-overlay'
+  const scale = Math.max(25, Math.min(300, layer.content_scale ?? 100))
+  return window.location.origin + page + '?content_scale=' + scale
 }
 function prepareLolHexFrames(currentScene: Scene) {
   const activeIDs = new Set<string>()
