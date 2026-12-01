@@ -35,7 +35,7 @@ func TestLOLHexServiceRefusesToStopExternalRuntime(t *testing.T) {
 		client:server.Client(),
 	}
 	status:=service.GetStatus()
-	if !status.External||status.Owned||status.Running {
+	if !status.External||status.Owned||!status.Running {
 		t.Fatalf("external runtime was not identified: %+v",status)
 	}
 	if _,err:=service.Stop();err==nil {
