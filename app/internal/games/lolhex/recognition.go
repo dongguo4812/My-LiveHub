@@ -100,7 +100,9 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 				continue
 			}
 			if p.validScreenshotPath(path) && !p.shouldIgnoreScreenshot(path) {
-				pending[path] = screenshotRetryState{}
+				if _, exists := pending[path]; !exists {
+					pending[path] = screenshotRetryState{}
+				}
 			}
 		case <-ticker.C:
 			paths, err := p.scanScreenshots()
