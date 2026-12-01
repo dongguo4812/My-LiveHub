@@ -1,8 +1,13 @@
 package lolhex
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
 	"errors"
 	"fmt"
 	"io"
@@ -368,6 +373,18 @@ func writeHexJSON(path string, value any) error {
 		return err
 	}
 	return writeHexBytesAtomic(path, data)
+}
+
+func writeHexIconPNG(path string, data []byte) error {
+	decoded, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("decode downloaded icon: %w", err)
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, decoded); err != nil {
+		return fmt.Errorf("encode icon PNG: %w", err)
+	}
+	return writeHexBytesAtomic(path, encoded.Bytes())
 }
 
 func writeHexBytesAtomic(path string, data []byte) error {
