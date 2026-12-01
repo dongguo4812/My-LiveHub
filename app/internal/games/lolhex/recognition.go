@@ -29,6 +29,13 @@ type ScreenshotEventSource interface {
 	Events() <-chan string
 }
 
+type screenshotRetryState struct {
+	nextAttempt time.Time
+	modifiedAt  time.Time
+	size        int64
+	attempts    int
+}
+
 type RecognitionPipeline struct {
 	store         *HexCardStore
 	ocr           SharedOCRRecognizer
@@ -78,7 +85,7 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 	}
 	ticker := time.NewTicker(p.scanInterval)
 	defer ticker.Stop()
-	pending := make(map[string]time.Time)
+	pending := make(map[string]screenshotRetryState)
 	var events <-chan string
 	if source != nil {
 		events = source.Events()
@@ -93,7 +100,7 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 				continue
 			}
 			if p.validScreenshotPath(path) && !p.shouldIgnoreScreenshot(path) {
-				pending[path] = time.Time{}
+				pending[path] = screenshotRetryState{}
 			}
 		case <-ticker.C:
 			paths, err := p.scanScreenshots()
@@ -121,6 +128,14 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 				if statErr != nil {
 					continue
 				}
+				retry := pending[path]
+				if !retry.modifiedAt.IsZero() && (!retry.modifiedAt.Equal(info.ModTime()) || retry.size != info.Size()) {
+					retry.attempts = 0
+					retry.nextAttempt = time.Time{}
+				}
+				retry.modifiedAt = info.ModTime()
+				retry.size = info.Size()
+				pending[path] = retry
 				ordered = append(ordered, path)
 				modified[path] = info.ModTime()
 			}
@@ -135,16 +150,34 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				done, processErr := p.Process(ctx, path)
-				if processErr != nil {
-					p.logger.Printf("[LOL Hex] 截图处理失败，稍后重试 %s：%v", filepath.Base(path), processErr)
+				retry := pending[path]
+				if time.Now().Before(retry.nextAttempt) {
+					continue
 				}
+				done, processErr := p.Process(ctx, path)
 				if done {
 					delete(pending, path)
+					continue
+				}
+				retry.attempts++
+				retry.nextAttempt = time.Now().Add(screenshotRetryDelay(retry.attempts))
+				pending[path] = retry
+				if processErr != nil {
+					p.logger.Printf("[LOL Hex] 截图处理失败，%s 后重试 %s：%v", retry.nextAttempt.Sub(time.Now()).Round(time.Millisecond), filepath.Base(path), processErr)
 				}
 			}
 		}
 	}
+}
+
+func screenshotRetryDelay(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	if attempt > 5 {
+		attempt = 5
+	}
+	return time.Second * time.Duration(1<<(attempt-1))
 }
 
 func (p *RecognitionPipeline) Process(ctx context.Context, path string) (bool, error) {
