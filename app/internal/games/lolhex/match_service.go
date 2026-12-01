@@ -40,7 +40,7 @@ type MatchHistoryService struct {
 	busy bool
 	message string
 	lobbyMemberCount *int
-	lobbySubscribers map[chan int]struct{}
+	lobbySubscribers map[chan *int]struct{}
 }
 
 func NewMatchHistoryService(store *MatchHistoryStore, client MatchHistoryLCU, logger *log.Logger) (*MatchHistoryService, error) {
@@ -48,7 +48,7 @@ func NewMatchHistoryService(store *MatchHistoryStore, client MatchHistoryLCU, lo
 		return nil, errors.New("LOL match history service requires cache store and shared LCU service")
 	}
 	if logger == nil { logger = log.Default() }
-	return &MatchHistoryService{store:store,lcu:client,logger:logger,message:"等待英雄联盟客户端",lobbySubscribers:make(map[chan int]struct{})},nil
+	return &MatchHistoryService{store:store,lcu:client,logger:logger,message:"等待英雄联盟客户端",lobbySubscribers:make(map[chan *int]struct{})},nil
 }
 
 func (s *MatchHistoryService) Start(parent context.Context) error {
@@ -168,10 +168,10 @@ func (s *MatchHistoryService) LobbyMemberCount() *int {
 	return cloneOptionalInt(s.lobbyMemberCount)
 }
 
-func (s *MatchHistoryService) SubscribeLobby(buffer int) (<-chan int,func()) {
-	if s==nil { closed:=make(chan int);close(closed);return closed,func(){} }
+func (s *MatchHistoryService) SubscribeLobby(buffer int) (<-chan *int,func()) {
+	if s==nil { closed:=make(chan *int);close(closed);return closed,func(){} }
 	if buffer<1 { buffer=1 }
-	channel:=make(chan int,buffer)
+	channel:=make(chan *int,buffer)
 	s.mu.Lock();s.lobbySubscribers[channel]=struct{}{};s.mu.Unlock()
 	var once sync.Once
 	cancel:=func(){once.Do(func(){s.mu.Lock();if _,ok:=s.lobbySubscribers[channel];ok{delete(s.lobbySubscribers,channel);close(channel)};s.mu.Unlock()})}
@@ -254,10 +254,9 @@ func (s *MatchHistoryService) setLobbyCount(count *int) {
 	if equalOptionalInt(s.lobbyMemberCount,count) { s.mu.Unlock();return }
 	s.lobbyMemberCount=cloneOptionalInt(count)
 	for subscriber:=range s.lobbySubscribers {
-		if count==nil { continue }
-		select { case subscriber<-*count: default:
+		select { case subscriber<-cloneOptionalInt(count): default:
 			select { case<-subscriber:default: }
-			select { case subscriber<-*count:default: }
+			select { case subscriber<-cloneOptionalInt(count):default: }
 		}
 	}
 	s.mu.Unlock()
