@@ -229,7 +229,10 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 func (s *ScreenshotSelectorService) cleanupWorkDir() {
 	s.mu.Lock()
 	dir:=s.workDir
+	cancel:=s.watchCancel
+	s.watchCancel=nil
 	s.workDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.eventDir=""; s.cmd=nil; s.processDone=nil
 	s.mu.Unlock()
+	if cancel!=nil { cancel() }
 	if dir!="" { _=os.RemoveAll(dir) }
 }
