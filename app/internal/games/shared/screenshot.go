@@ -21,6 +21,7 @@ type ScreenshotSelectorService struct {
 	mu sync.Mutex
 	consumer string
 	cmd *exec.Cmd
+	processDone <-chan error
 	workDir string
 	outputDir string
 	statusFile string
@@ -110,12 +111,24 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	}
 	cmd.Stdout=log.Writer(); cmd.Stderr=log.Writer()
 	if err=cmd.Start();err!=nil { s.cleanupWorkDir(); return fmt.Errorf("start shared screenshot selector: %w",err) }
-	s.mu.Lock(); s.cmd=cmd; s.mu.Unlock()
-	go func(){ _=cmd.Wait() }()
+	done:=make(chan error,1)
+	s.mu.Lock(); s.cmd=cmd; s.processDone=done; s.mu.Unlock()
+	go func(){ done<-cmd.Wait() }()
 
 	deadline:=time.Now().Add(25*time.Second)
+	doneChannel:=(<-chan error)(done)
 	for time.Now().Before(deadline) {
 		if err:=ctx.Err();err!=nil { _=s.Stop(context.Background()); return err }
+		select {
+		case processErr:=<-doneChannel:
+			doneChannel=nil
+			if processErr!=nil {
+				s.mu.Lock(); s.cmd=nil; s.processDone=nil; s.mu.Unlock()
+				s.cleanupWorkDir()
+				return fmt.Errorf("shared screenshot selector launcher exited before startup: %w",processErr)
+			}
+		default:
+		}
 		data,readErr:=os.ReadFile(statusFile)
 		if readErr==nil {
 			var status struct{ State string `json:"state"`; Message string `json:"message"` }
@@ -169,11 +182,14 @@ func (s *ScreenshotSelectorService) Stop(context.Context) error {
 	var status struct{ State string `json:"state"` }
 	_ = json.Unmarshal(data,&status)
 	if status.State!="stopped" && status.State!="failed" { return errors.New("shared screenshot selector did not stop cleanly; ownership retained") }
-	s.mu.Lock(); if s.watchCancel!=nil { s.watchCancel(); s.watchCancel=nil }; s.cmd=nil; s.workDir=""; s.eventDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.mu.Unlock()
+	s.mu.Lock(); if s.watchCancel!=nil { s.watchCancel(); s.watchCancel=nil }; s.cmd=nil; s.processDone=nil; s.workDir=""; s.eventDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.mu.Unlock()
 	return os.RemoveAll(workDir)
 }
 
 func (s *ScreenshotSelectorService) cleanupWorkDir() {
-	s.mu.Lock(); dir:=s.workDir; s.workDir=""; s.mu.Unlock()
+	s.mu.Lock()
+	dir:=s.workDir
+	s.workDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.eventDir=""; s.cmd=nil; s.processDone=nil
+	s.mu.Unlock()
 	if dir!="" { _=os.RemoveAll(dir) }
 }
