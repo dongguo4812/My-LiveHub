@@ -33,7 +33,7 @@ type AugmentMatch struct {
 // MatchAugment preserves the original OCR text and never guesses when more
 // than one distinct augment can satisfy the same matching stage.
 func MatchAugment(ocrText string, candidates []AugmentCandidate) AugmentMatch {
-	result := AugmentMatch{OCRText: strings.TrimSpace(ocrText), Reason: MatchReasonUnmatched}
+	result := AugmentMatch{OCRText: ocrText, Reason: MatchReasonUnmatched}
 	query := strings.TrimSpace(ocrText)
 	if strings.HasPrefix(query, mutatedPrefix+"：") || strings.HasPrefix(query, mutatedPrefix+":") {
 		result.IsMutated = true
