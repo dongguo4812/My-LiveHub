@@ -90,17 +90,31 @@ func validateRiotClientCredentials(client *http.Client, credentials RiotClientCr
 
 func discoverCredentials(client *http.Client, configuredPath string) (Credentials, string, bool, error) {
 	installDirs := findInstallDirs(configuredPath)
+	candidateCount := 0
+	var lastValidationErr error
+	var lastSource string
+	var lastPort int
 
-	// 国服 ACE 通常会阻止 WMI 读取进程命令行；LeagueClientUx.log
-	// 中的 Cef CommandLine 是优先凭据来源。每个候选都要通过 LCU HTTP 验证。
+	validateCandidate := func(credentials Credentials, source string) (Credentials, string, bool) {
+		candidateCount++
+		lastSource, lastPort = source, credentials.Port
+		if err := validateCredentialsDetailed(client, credentials); err != nil {
+			lastValidationErr = err
+			return Credentials{}, "", false
+		}
+		return credentials, source, true
+	}
+
+	// 国服 ACE 可能阻止 WMI 读取进程命令行，因此优先尝试当前客户端日志；
+	// 每组动态发现的端口和 Token 必须作为整体验证，绝不交叉组合。
 	for _, credentials := range readClientLogCredentials(installDirs) {
-		if validateCredentials(client, credentials) {
-			return credentials, "client_log", true, nil
+		if valid, source, ok := validateCandidate(credentials, "client_log"); ok {
+			return valid, source, true, nil
 		}
 	}
 	if credentials, ok := readLockfileCredentials(installDirs); ok {
-		if validateCredentials(client, credentials) {
-			return credentials, "lockfile", true, nil
+		if valid, source, ok := validateCandidate(credentials, "lockfile"); ok {
+			return valid, source, true, nil
 		}
 	}
 
@@ -109,19 +123,36 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	processOutput, processErr := queryLeagueClientProcess(processContext)
 	processFound := processErr == nil && hasProcessRecord(processOutput)
 	if processErr == nil {
-		if credentials, ok := parseProcessCredentials(processOutput); ok && validateCredentials(client, credentials) {
-			return credentials, "process_command_line", true, nil
+		if credentials, ok := parseProcessCredentials(processOutput); ok {
+			if valid, source, ok := validateCandidate(credentials, "process_command_line"); ok {
+				return valid, source, true, nil
+			}
 		}
 	}
-	if processFound {
-		return Credentials{}, "", true, errors.New("已发现 Riot / TFT 客户端进程，但无法读取或验证 League LCU 会话凭据；请确认客户端已登录并处于可用状态")
+	if lastValidationErr != nil {
+		return Credentials{}, "", true, fmt.Errorf("已动态读取 League LCU 凭据（来源：%s，端口：%d），但 LCU 会话验证失败：%w", lastSource, lastPort, lastValidationErr)
 	}
-	return Credentials{}, "", false, errors.New("未找到可用的国服 LCU 凭据；请先启动并登录英雄联盟客户端，停留在大厅后重试")
+	if processFound {
+		return Credentials{}, "", true, errors.New("已发现 Riot / TFT 客户端进程，但未能从当前进程、客户端日志或 lockfile 读取有效的 League LCU 凭据；请检查 LeagueClientUx 是否正在运行")
+	}
+	if candidateCount > 0 {
+		return Credentials{}, "", true, errors.New("已读取 League LCU 凭据，但无法验证当前会话")
+	}
+	return Credentials{}, "", false, errors.New("未找到可用的国服 LCU 凭据；请先启动英雄联盟客户端并等待客户端完成初始化")
 }
 
 func validateCredentials(client *http.Client, credentials Credentials) bool {
-	if credentials.Port < 1 || credentials.Port > 65535 || credentials.Token == "" {
-		return false
+	return validateCredentialsDetailed(client, credentials) == nil
+}
+
+// validateCredentialsDetailed deliberately reports only the discovery source,
+// dynamic port and HTTP/JSON failure; the authentication token is never logged.
+func validateCredentialsDetailed(client *http.Client, credentials Credentials) error {
+	if credentials.Port < 1 || credentials.Port > 65535 {
+		return errors.New("动态发现的 LCU 端口无效")
+	}
+	if credentials.Token == "" {
+		return errors.New("动态发现的 LCU Token 为空")
 	}
 	result, err := lcuGetJSON(
 		client,
@@ -131,10 +162,16 @@ func validateCredentials(client *http.Client, credentials Credentials) bool {
 		2*time.Second,
 	)
 	if err != nil {
-		return false
+		return err
 	}
 	value, err := decodeJSON(result.Body)
-	return err == nil && stringField(value, "puuid") != ""
+	if err != nil {
+		return errors.New("LCU 接口返回的内容不是有效 JSON")
+	}
+	if stringField(value, "puuid") == "" {
+		return errors.New("LCU 接口已响应，但当前召唤师数据中没有 puuid；客户端可能尚未完成登录或初始化")
+	}
+	return nil
 }
 
 func findInstallDirs(configuredPath string) []string {
