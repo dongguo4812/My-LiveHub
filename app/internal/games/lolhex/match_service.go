@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strings"
 	"sync"
 	"time"
 
@@ -240,7 +239,7 @@ func (s *MatchHistoryService) watchLobby(ctx context.Context,done chan struct{})
 	ticker:=time.NewTicker(barLobbyRefreshInterval);defer ticker.Stop()
 	events,cancel:=s.lcu.SubscribeGameflow(2);defer cancel()
 	for {
-		s.refreshLobbyCount(ctx)
+		s.refreshLobbyCount()
 		select {
 		case <-ctx.Done(): return
 		case _,ok:=<-events: if !ok { events=nil }
@@ -249,20 +248,13 @@ func (s *MatchHistoryService) watchLobby(ctx context.Context,done chan struct{})
 	}
 }
 
-func (s *MatchHistoryService) refreshLobbyCount(ctx context.Context) {
-	if !s.lcu.Snapshot().Available { s.setLobbyCount(nil);return }
-	phase:=s.lcu.GameflowPhase()
-	if phase=="" || strings.EqualFold(phase,"None") {
+func (s *MatchHistoryService) refreshLobbyCount() {
+	snapshot:=s.lcu.Snapshot()
+	if !snapshot.Available {
 		s.setLobbyCount(nil)
 		return
 	}
-	result,err:=s.lcu.Get(ctx,"/lol-lobby/v2/lobby")
-	if err!=nil { return }
-	var payload struct { Members []json.RawMessage `json:"members"` }
-	if json.Unmarshal(result.Body,&payload)!=nil { return }
-	if len(payload.Members)==0 { s.setLobbyCount(nil); return }
-	count:=len(payload.Members)
-	s.setLobbyCount(&count)
+	s.setLobbyCount(snapshot.LobbyMemberCount)
 }
 
 func (s *MatchHistoryService) setLobbyCount(count *int) {
