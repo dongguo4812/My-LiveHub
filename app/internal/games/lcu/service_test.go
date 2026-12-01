@@ -115,6 +115,30 @@ func TestReadClientLogCredentialsUsesNewestLogAndLatestLine(t *testing.T) {
 	if got[1].Token != "old-token" { t.Fatalf("older log order changed: %+v", got[1]) }
 }
 
+func TestParseProcessPortOnlyUsesLeagueClientUx(t *testing.T) {
+	raw := []byte(`[
+		{"Name":"RiotClientServices.exe","ProcessId":10,"CommandLine":"--app-port=10135"},
+		{"Name":"LeagueClientUx.exe","ProcessId":20,"CommandLine":"--app-port=3131"}
+	]`)
+	port, ok := parseProcessPort(raw)
+	if !ok || port != 3131 {
+		t.Fatalf("expected current LeagueClientUx port 3131, got port=%d ok=%v", port, ok)
+	}
+}
+
+func TestReadClientLogCredentialsFiltersByCurrentProcessPort(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "LeagueClient")
+	if err := os.MkdirAll(dir, 0o755); err != nil { t.Fatal(err) }
+	logPath := filepath.Join(dir, "LeagueClientUx-current.log")
+	content := "--remoting-auth-token=stale-token --app-port=10135\n--remoting-auth-token=current-token --app-port=3131\n"
+	if err := os.WriteFile(logPath, []byte(content), 0o600); err != nil { t.Fatal(err) }
+	got := readClientLogCredentialsForPort([]string{root}, 3131)
+	if len(got) != 1 || got[0].Port != 3131 || got[0].Token != "current-token" {
+		t.Fatalf("expected only credentials matching active process port 3131, got %+v", got)
+	}
+}
+
 func TestParseProcessCredentialsOnlyUsesLeagueClientUx(t *testing.T) {
 	raw := []byte(`[
 		{"Name":"RiotClientServices.exe","ProcessId":10,"CommandLine":"--remoting-auth-token=stale --app-port=10135"},

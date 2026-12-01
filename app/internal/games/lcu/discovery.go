@@ -101,6 +101,7 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	processFound := processErr == nil && hasProcessRecord(processOutput)
 	var processCredentialErr error
 	var processCredentialPort int
+	processPort, processPortFound := parseProcessPort(processOutput)
 	if processErr == nil {
 		if credentials, ok := parseProcessCredentials(processOutput); ok {
 			if err := validateCredentialsDetailed(client, credentials); err == nil {
@@ -112,7 +113,9 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 		}
 	}
 
-	candidates := readClientLogCredentials(installDirs)
+	// 当前 LeagueClientUx 明确公布了 --app-port 时，日志和 lockfile
+	// 必须与该端口一致。旧会话端口即使仍有 Token，也不能覆盖当前会话。
+	candidates := readClientLogCredentialsForPort(installDirs, processPort)
 	candidateCount := 0
 	var lastValidationErr error
 	var lastPort int
@@ -133,7 +136,7 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 		}
 		return credentials, "client_log", true, nil
 	}
-	if credentials, ok := readLockfileCredentials(installDirs); ok {
+	if credentials, ok := readLockfileCredentials(installDirs); ok && (!processPortFound || credentials.Port == processPort) {
 		candidateCount++
 		lastPort = credentials.Port
 		lastSource = "LeagueClient lockfile"
@@ -142,6 +145,9 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 		} else {
 			lastValidationErr = err
 		}
+	}
+	if processPortFound && candidateCount == 0 {
+		return Credentials{}, "", true, fmt.Errorf("当前 LeagueClientUx 进程公布的 LCU 端口为 %d，但没有找到端口匹配的认证凭据；已跳过其他会话的旧日志和 lockfile", processPort)
 	}
 	if lastValidationErr != nil {
 		return Credentials{}, "", true, fmt.Errorf("已从%s读取 League LCU 凭据（动态端口：%d），但验证失败：%w", lastSource, lastPort, lastValidationErr)
@@ -266,7 +272,18 @@ func readClientLogCredentials(installDirs []string) []Credentials {
 	return readClientLogCredentialsForProcess(installDirs, time.Time{})
 }
 
+func readClientLogCredentialsForPort(installDirs []string, port int) []Credentials {
+	if port < 1 || port > 65535 {
+		return readClientLogCredentials(installDirs)
+	}
+	return readClientLogCredentialsForProcessAndPort(installDirs, time.Time{}, port)
+}
+
 func readClientLogCredentialsForProcess(installDirs []string, processStart time.Time) []Credentials {
+	return readClientLogCredentialsForProcessAndPort(installDirs, processStart, 0)
+}
+
+func readClientLogCredentialsForProcessAndPort(installDirs []string, processStart time.Time, expectedPort int) []Credentials {
 	type logCandidate struct {
 		path    string
 		modTime time.Time
@@ -345,6 +362,9 @@ func readClientLogCredentialsForProcess(installDirs []string, processStart time.
 			line := lines[i]
 			if !strings.Contains(line, "--remoting-auth-token=") { continue }
 			if credentials, ok := extractCredentials(line); ok {
+				if expectedPort > 0 && credentials.Port != expectedPort {
+					continue
+				}
 				candidates = append(candidates, credentials)
 				break
 			}
@@ -453,6 +473,27 @@ func parseLeagueClientStartTime(raw []byte) (time.Time, bool) {
 		if value, err := time.Parse("2006-01-02 15:04:05", record.StartTime); err == nil { return value, true }
 	}
 	return time.Time{}, false
+}
+
+func parseProcessPort(raw []byte) (int, bool) {
+	var records []processInfo
+	if err := json.Unmarshal(raw, &records); err != nil {
+		var record processInfo
+		if json.Unmarshal(raw, &record) != nil {
+			return 0, false
+		}
+		records = []processInfo{record}
+	}
+	for _, record := range records {
+		if !strings.EqualFold(record.Name, "LeagueClientUx.exe") {
+			continue
+		}
+		port, err := strconv.Atoi(extractArgument(record.CommandLine, "--app-port"))
+		if err == nil && port > 0 && port <= 65535 {
+			return port, true
+		}
+	}
+	return 0, false
 }
 
 func parseProcessCredentials(raw []byte) (Credentials, bool) {
