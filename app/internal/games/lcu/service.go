@@ -135,10 +135,19 @@ func (s *Service) scanOnce() {
 	}
 	s.mu.Lock()
 	if s.client == client && ctx.Err() == nil {
-		if s.credentials.Port != credentials.Port || s.credentials.Token != credentials.Token { s.sessionGeneration++ }
+		credentialsChanged := s.credentials.Port != credentials.Port || s.credentials.Token != credentials.Token
+		accountChanged := s.snapshot.Account != account
+		if credentialsChanged {
+			s.sessionGeneration++
+		}
+		if credentialsChanged || accountChanged {
+			// Do not let a queued phase from the previous account be mistaken
+			// for a transition in the new LCU session.
+			s.gameflowPhase = ""
+		}
 		s.credentials = credentials
 		s.snapshot = Snapshot{
-			SessionGeneration:s.sessionGeneration, Available: true, Source: source, Account: account,
+			SessionGeneration: s.sessionGeneration, Available: true, Source: source, Account: account,
 			CheckedAt: time.Now(), Message: "客户端已识别，LCU 连接可用",
 		}
 	}
