@@ -200,6 +200,15 @@ func (s *TFTService) watchTFTStats(ctx context.Context) {
 			return
 		}
 		snapshots, refreshErr := s.refreshAllHistory(ctx)
+		currentPUUID, accountErr := s.currentPUUID()
+		if accountErr == nil && currentPUUID != puuid {
+			lastAccountPUUID = ""
+			lastGameID = ""
+			pendingGameID = ""
+			pendingMode = ""
+			s.logf("[TFT] 战绩刷新期间检测到账号切换，丢弃本次同步结果")
+			return
+		}
 		var targetSnapshot TFTHistorySnapshot
 		for _, snapshot := range snapshots {
 			if snapshot.Mode == pendingMode {
@@ -207,10 +216,12 @@ func (s *TFTService) watchTFTStats(ctx context.Context) {
 				break
 			}
 		}
-		if refreshErr != nil || !hasTFTMatchID(targetSnapshot, pendingGameID) {
+		if accountErr != nil || refreshErr != nil || !hasTFTMatchID(targetSnapshot, pendingGameID) {
 			nextSyncAttempt = time.Now().Add(tftHistoryRetryInterval)
 			message := "本局战绩尚未出现在 LCU 历史中"
-			if refreshErr != nil {
+			if accountErr != nil {
+				message = "刷新后无法确认当前账号：" + accountErr.Error()
+			} else if refreshErr != nil {
 				message = refreshErr.Error()
 			}
 			s.mu.Lock()
