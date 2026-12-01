@@ -21,6 +21,8 @@ type ChampionIconManager struct {
 	lcu MatchHistoryLCU
 	client *http.Client
 	mu sync.Mutex
+	stopMu sync.Mutex
+	stopping bool
 	queue chan int
 	pending map[int]struct{}
 	failedUntil map[int]time.Time
@@ -40,6 +42,7 @@ func (m *ChampionIconManager) Start(parent context.Context) error {
 	if m==nil||parent==nil{return errors.New("champion icon manager context unavailable")}
 	if err:=parent.Err();err!=nil{return err}
 	m.mu.Lock();defer m.mu.Unlock()
+	if m.stopping{return errors.New("champion icon manager is still stopping")}
 	if m.cancel!=nil{return nil}
 	m.ctx,m.cancel=context.WithCancel(context.WithoutCancel(parent))
 	for i:=0;i<4;i++{m.wg.Add(1);go m.worker(m.ctx)}
@@ -48,25 +51,29 @@ func (m *ChampionIconManager) Start(parent context.Context) error {
 
 func (m *ChampionIconManager) Stop(ctx context.Context) error {
 	if m==nil{return nil};if ctx==nil{return errors.New("champion icon shutdown context required")}
-	m.mu.Lock();cancel:=m.cancel;m.mu.Unlock()
-	if cancel==nil{return nil};cancel()
+	m.stopMu.Lock();defer m.stopMu.Unlock()
+	m.mu.Lock();cancel:=m.cancel
+	if cancel==nil{m.mu.Unlock();return nil}
+	m.stopping=true
+	m.mu.Unlock();cancel()
 	done:=make(chan struct{});go func(){m.wg.Wait();close(done)}()
 	select{case<-done:
 		for { select { case <-m.queue: default: goto queueDrained } }
 	queueDrained:
-		m.mu.Lock();m.ctx,m.cancel=nil,nil;clear(m.pending);m.mu.Unlock();return nil
+		m.mu.Lock();m.ctx,m.cancel=nil,nil;m.stopping=false;clear(m.pending);m.mu.Unlock();return nil
 	case<-ctx.Done():return ctx.Err()}
 }
 
 func (m *ChampionIconManager) Schedule(ids []int64) {
 	if m==nil{return}
-	m.mu.Lock();running:=m.cancel!=nil;ctx:=m.ctx;m.mu.Unlock()
+	m.mu.Lock();running:=m.cancel!=nil&&!m.stopping;ctx:=m.ctx;m.mu.Unlock()
 	if !running||ctx==nil{return}
 	for _,raw:=range ids{
 		if raw<=0||raw>2147483647{continue}
 		id:=int(raw)
 		if _,_,ok:=m.Read(id);ok{continue}
 		m.mu.Lock()
+		if m.cancel==nil||m.stopping { m.mu.Unlock(); return }
 		if _,exists:=m.pending[id];exists||time.Now().Before(m.failedUntil[id]){m.mu.Unlock();continue}
 		m.pending[id]=struct{}{}
 		select{case m.queue<-id:m.mu.Unlock();default:delete(m.pending,id);m.mu.Unlock()}
