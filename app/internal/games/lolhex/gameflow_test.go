@@ -51,3 +51,34 @@ func TestHexGameflowTrackerRetriesFailedCleanup(t *testing.T) {
 		t.Fatal("failed cleanup must be retried while remaining in state 1")
 	}
 }
+
+
+func TestMatchGameflowTrackerIgnoresReconnectAndAccountSwitch(t *testing.T) {
+	tracker := &matchGameflowTracker{}
+	if tracker.Observe(true, 1, "player#tag", "InProgress") {
+		t.Fatal("initial in-game observation is not a game exit")
+	}
+	if tracker.Observe(false, 1, "player#tag", "") {
+		t.Fatal("LCU disconnect must not be treated as game exit")
+	}
+	if tracker.Observe(true, 2, "player#tag", "Lobby") {
+		t.Fatal("reconnecting into the lobby must not trigger a false game exit")
+	}
+	if tracker.Observe(true, 2, "another#tag", "Lobby") {
+		t.Fatal("account switch must not trigger a false game exit")
+	}
+}
+
+func TestMatchGameflowTrackerDetectsExitAndIgnoresEmptyPhase(t *testing.T) {
+	tracker := &matchGameflowTracker{}
+	tracker.Observe(true, 1, "player#tag", "InProgress")
+	if tracker.Observe(true, 1, "player#tag", "") {
+		t.Fatal("transient empty phase must not be treated as game exit")
+	}
+	if !tracker.Observe(true, 1, "player#tag", "Lobby") {
+		t.Fatal("transition from in-game to lobby must trigger post-game refresh")
+	}
+	if tracker.Observe(true, 1, "player#tag", "Lobby") {
+		t.Fatal("same non-game phase must not trigger a second refresh")
+	}
+}
