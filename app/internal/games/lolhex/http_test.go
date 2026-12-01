@@ -197,3 +197,33 @@ func TestHexHTTPAssetUpdateRejectsStoppingRuntime(t *testing.T) {
 		t.Fatalf("asset update while stopping status = %d, want %d", response.Code, http.StatusServiceUnavailable)
 	}
 }
+
+func TestHexHTTPDeleteReportsRemovedScreenshotCount(t *testing.T) {
+	runtime := newHTTPTestRuntime(t)
+	defer runtime.cancel()
+	path := filepath.Join(runtime.screenshotDir, "GameShot_delete.png")
+	if err := os.WriteFile(path, []byte("png"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runtime.store.Append(HexCard{Key: "delete-me", Filename: filepath.Base(path)}); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"action":"delete","key":"delete-me"}`)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/action", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	runtime.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("delete status = %d, want %d; body=%s", response.Code, http.StatusOK, response.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["deleted_count"] != float64(1) {
+		t.Fatalf("deleted_count = %#v, want 1", payload["deleted_count"])
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("deleted screenshot still exists: %v", err)
+	}
+}

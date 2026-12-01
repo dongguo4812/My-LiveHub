@@ -98,10 +98,25 @@ func (r *HexRuntime) apiAction(w http.ResponseWriter,req *http.Request) {
 	if err:=decodeHexRequest(w,req,&body);err!=nil { writeError(w,http.StatusBadRequest,err);return }
 	var state HexCardState
 	var err error
+	deletedCount := 0
 	switch body.Action {
 	case "clear":
 		state,err=r.pipeline.Clear()
 	case "delete":
+		before, snapshotErr := r.store.Snapshot()
+		if snapshotErr != nil {
+			writeError(w, http.StatusInternalServerError, snapshotErr)
+			return
+		}
+		for _, card := range before.Cards {
+			if card.Key != body.Key || card.Filename == "" || filepath.Base(card.Filename) != card.Filename {
+				continue
+			}
+			if info, statErr := os.Lstat(filepath.Join(r.screenshotDir, card.Filename)); statErr == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+				deletedCount = 1
+			}
+			break
+		}
 		state,err=r.pipeline.Delete(body.Key)
 	case "up":
 		state,err=r.store.Move(body.Key,-1)
@@ -125,7 +140,7 @@ func (r *HexRuntime) apiAction(w http.ResponseWriter,req *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w,http.StatusOK,map[string]any{"ok":true,"cards":state.Cards,"updated_at":state.UpdatedAt,"deleted_count":0,"delete_failures":[]string{}})
+	writeJSON(w,http.StatusOK,map[string]any{"ok":true,"cards":state.Cards,"updated_at":state.UpdatedAt,"deleted_count":deletedCount,"delete_failures":[]string{}})
 }
 
 func (r *HexRuntime) apiUpdateAssets(w http.ResponseWriter,req *http.Request) {

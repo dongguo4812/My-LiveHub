@@ -249,3 +249,75 @@ func TestScreenshotRetryDelayUsesBoundedExponentialBackoff(t *testing.T) {
 		}
 	}
 }
+
+type channelScreenshotEventSource struct {
+	events chan string
+}
+
+func (s channelScreenshotEventSource) Events() <-chan string { return s.events }
+
+type countingRecognitionOCR struct {
+	calls int
+}
+
+func (f *countingRecognitionOCR) Recognize(context.Context, string) (ocr.Result, error) {
+	f.calls++
+	return ocr.Result{Text: "火焰飞弹"}, nil
+}
+
+func TestRecognitionPipelineRunConsumesScreenshotEventAndPersistsOneCard(t *testing.T) {
+	recognizer := &countingRecognitionOCR{}
+	pipeline, screenshotDir := newRecognitionTestPipeline(t, recognizer)
+	pipeline.SetScanInterval(200 * time.Millisecond)
+	source := channelScreenshotEventSource{events: make(chan string, 2)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- pipeline.Run(ctx, source) }()
+
+	path := filepath.Join(screenshotDir, "GameShot_e2e.png")
+	if err := os.WriteFile(path, []byte("complete png"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source.events <- path
+	source.events <- path
+
+	deadline := time.Now().Add(5 * time.Second)
+	var state HexCardState
+	var err error
+	for time.Now().Before(deadline) {
+		state, err = pipeline.store.Snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(state.Cards) == 1 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(state.Cards) != 1 || state.Cards[0].Name != "火焰飞弹" {
+		t.Fatalf("pipeline did not persist the event screenshot: %#v", state.Cards)
+	}
+
+	// Allow the duplicate event and directory scan to pass through the pipeline.
+	time.Sleep(350 * time.Millisecond)
+	cancel()
+	select {
+	case runErr := <-runDone:
+		if !errors.Is(runErr, context.Canceled) {
+			t.Fatalf("pipeline shutdown error = %v, want context.Canceled", runErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("recognition pipeline did not stop after cancellation")
+	}
+	if recognizer.calls != 1 {
+		t.Fatalf("duplicate screenshot was OCR-processed %d times, want once", recognizer.calls)
+	}
+	state, err = pipeline.store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != 1 {
+		t.Fatalf("duplicate screenshot created multiple cards: %#v", state.Cards)
+	}
+}
