@@ -74,8 +74,14 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 				inGame := isTFTGameflowActive(phase)
 				if inGame {
 					wasInGame = true
+					s.mu.Lock()
+					s.matchEnded = false
+					s.mu.Unlock()
 				} else if wasInGame {
 					wasInGame = false
+					s.mu.Lock()
+					s.matchEnded = true
+					s.mu.Unlock()
 					pendingCleanup = true
 					pendingSync = true
 					nextRetry = time.Time{}
@@ -85,7 +91,6 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 
 		if pendingCleanup && ctx.Err() == nil {
 			if err := s.ClearRecognitionHistoryAndScreenshots(); err != nil {
-				nextRetry = time.Now().Add(tftHistoryRetryInterval)
 				s.mu.Lock()
 				if s.runtimeCtx == ctx { s.health.Error = "自动清理 TFT 对局截图失败，稍后重试：" + err.Error() }
 				s.mu.Unlock()
