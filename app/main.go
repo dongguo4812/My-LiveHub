@@ -294,11 +294,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize shared OCR service: %v", err)
 	}
-	sharedServices, err := shared.NewManager(lcuService, ocrService)
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(runtimeRoot)
+	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
+	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
 		log.Fatalf("initialize shared game services: %v", err)
 	}
-	if err := sharedServices.SetServiceNames("LCU", "OCR"); err != nil {
+	if err := sharedServices.SetServiceNames("LCU", "OCR", "截图选择器"); err != nil {
 		log.Fatalf("configure shared game services: %v", err)
 	}
 	lolHexService, err := lolhex.NewLOLHexServiceWithSharedServices(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService)
@@ -324,6 +326,7 @@ func main() {
 		log.Printf("TFT logging initialized; file=%s", tftLogger.Path())
 	}
 	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftDataRoot, lcuService, ocrService, configManager)
+	tftService.SetScreenshotSelector(screenshotSelectorService)
 	if tftLogger != nil { tftService.SetLogger(log.New(tftLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile)) }
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
 		log.Fatalf("register TFT module: %v", err)

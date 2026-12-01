@@ -226,7 +226,7 @@ func (s *LOLHexService) Start() (LOLHexStatus, error) {
 	// Explicit argv survives the ShellExecuteW UAC relaunch; retain the
 	// environment variable for compatibility with existing launch paths.
 	command.Args = append(command.Args, "--manager-token", s.token, "--startup-status", startupStatusPath)
-	environment := append(os.Environ(), "PYTHONUNBUFFERED=1", "LOL_HEX_MANAGED_BY_MY_LIVEHUB=1", "LOL_HEX_MANAGER_TOKEN="+s.token)
+	environment := append(os.Environ(), "PYTHONUNBUFFERED=1", "LOL_HEX_MANAGED_BY_MY_LIVEHUB=1", "LOL_HEX_MANAGER_TOKEN="+s.token, "LOL_HEX_SHARED_SCREENSHOT_SELECTOR=1")
 	lcuProvider, ocrProvider := s.lcuBridgeProvider, s.ocrBridgeProvider
 	if lcuProvider != nil {
 		bridgeURL, bridgeToken, bridgeErr := lcuProvider.BridgeConfig()
