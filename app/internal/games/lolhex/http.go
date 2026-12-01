@@ -1,0 +1,270 @@
+package lolhex
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func (r *HexRuntime) routes() http.Handler {
+	mux:=http.NewServeMux()
+	mux.HandleFunc("/",r.managerPage)
+	mux.HandleFunc("/display",r.displayPage)
+	mux.HandleFunc("/bar",r.barPage)
+	mux.Handle("/static/",http.StripPrefix("/static/",http.FileServer(http.Dir(filepath.Join(r.dataRoot,"static")))))
+	mux.HandleFunc("/api/health",r.apiHealth)
+	mux.HandleFunc("/api/client-status",r.apiClientStatus)
+	mux.HandleFunc("/api/runtime-status",r.apiRuntimeStatus)
+	mux.HandleFunc("/api/state",r.apiState)
+	mux.HandleFunc("/api/action",r.apiAction)
+	mux.HandleFunc("/api/update-assets",r.apiUpdateAssets)
+	mux.HandleFunc("/api/reset-update-assets",r.apiResetUpdateAssets)
+	mux.HandleFunc("/api/update-status",r.apiUpdateStatus)
+	mux.HandleFunc("/api/snapshot",r.apiSnapshot)
+	mux.HandleFunc("/api/bar-config",r.apiBarConfig)
+	mux.HandleFunc("/api/bar-action",r.apiBarAction)
+	mux.HandleFunc("/api/lobby-events",r.apiLobbyEvents)
+	mux.HandleFunc("/asset/hex/",r.assetHex)
+	mux.HandleFunc("/asset/screenshot/",r.assetScreenshot)
+	mux.HandleFunc("/asset/champion/",r.assetChampion)
+	return mux
+}
+
+func (r *HexRuntime) managerPage(w http.ResponseWriter,req *http.Request) {
+	if req.URL.Path!="/" { http.NotFound(w,req);return }
+	serveHexPage(w,req,filepath.Join(r.dataRoot,"templates","manager.html"))
+}
+func (r *HexRuntime) displayPage(w http.ResponseWriter,req *http.Request) {
+	serveHexPage(w,req,filepath.Join(r.dataRoot,"templates","display.html"))
+}
+func (r *HexRuntime) barPage(w http.ResponseWriter,req *http.Request) {
+	serveHexPage(w,req,filepath.Join(r.dataRoot,"templates","bar.html"))
+}
+func serveHexPage(w http.ResponseWriter,req *http.Request,path string) {
+	w.Header().Set("Content-Type","text/html; charset=utf-8")
+	w.Header().Set("Cache-Control","no-store")
+	http.ServeFile(w,req,path)
+}
+
+func (r *HexRuntime) apiHealth(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	w.Header().Set("Access-Control-Allow-Origin","*")
+	w.Header().Set("Cache-Control","no-store")
+	writeJSON(w,http.StatusOK,map[string]any{"ready":true,"running":true})
+}
+
+func (r *HexRuntime) apiClientStatus(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	snapshot:=r.lcu.Snapshot()
+	writeJSON(w,http.StatusOK,map[string]any{
+		"recognized":snapshot.Available,"available":snapshot.Available,"source":snapshot.Source,
+		"account":snapshot.Account,"checked_at":snapshot.CheckedAt,"message":snapshot.Message,
+	})
+}
+
+func (r *HexRuntime) apiRuntimeStatus(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	ready:=r.screenshot.IsRunning()
+	message:=""
+	if !ready { message="共享 F1 截图选择器未运行" }
+	writeJSON(w,http.StatusOK,map[string]any{"is_admin":ready,"f1_registered":ready,"f1_error":message})
+}
+
+func (r *HexRuntime) apiState(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	state,err:=r.store.Snapshot()
+	if err!=nil { writeError(w,http.StatusInternalServerError,err);return }
+	writeJSON(w,http.StatusOK,map[string]any{
+		"cards":state.Cards,"updated_at":state.UpdatedAt,"asset_count":len(r.assets.Snapshot()),
+		"screenshot_dir":r.screenshotDir,
+	})
+}
+
+func (r *HexRuntime) apiAction(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodPost){return}
+	var body struct{ Action string `json:"action"`; Key string `json:"key"` }
+	if err:=decodeHexRequest(w,req,&body);err!=nil { writeError(w,http.StatusBadRequest,err);return }
+	var state HexCardState
+	var err error
+	switch body.Action {
+	case "clear":
+		state,err=r.pipeline.Clear()
+	case "delete":
+		state,err=r.store.Delete(body.Key)
+	case "up":
+		state,err=r.store.Move(body.Key,-1)
+	case "down":
+		state,err=r.store.Move(body.Key,1)
+	case "shutdown":
+		writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"message":"LOL Hex 正在退出"})
+		go func(){ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);defer cancel();_ = r.Stop(ctx)}()
+		return
+	default:
+		writeJSON(w,http.StatusBadRequest,map[string]any{"ok":false,"error":"未知操作"})
+		return
+	}
+	if err!=nil { writeError(w,http.StatusInternalServerError,err);return }
+	writeJSON(w,http.StatusOK,map[string]any{"ok":true,"cards":state.Cards,"updated_at":state.UpdatedAt,"deleted_count":0,"delete_failures":[]string{}})
+}
+
+func (r *HexRuntime) apiUpdateAssets(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodPost){return}
+	r.startAssetUpdate(false)
+	writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"running":true,"message":"已开始检查海克斯数据源"})
+}
+func (r *HexRuntime) apiResetUpdateAssets(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodPost){return}
+	r.startAssetUpdate(true)
+	writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"running":true,"message":"已开始清空并重建海克斯索引"})
+}
+func (r *HexRuntime) startAssetUpdate(reset bool) {
+	r.mu.Lock();ctx:=r.ctx;r.mu.Unlock()
+	if ctx==nil{return}
+	go func(){if err:=r.runAssetUpdate(ctx,reset);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Printf("[LOL Hex] 手动索引任务未完成：%v",err)}}()
+}
+func (r *HexRuntime) apiUpdateStatus(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	writeJSON(w,http.StatusOK,r.UpdateStatus())
+}
+
+func (r *HexRuntime) apiSnapshot(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	snapshot,err:=r.matchHistory.Snapshot()
+	if err!=nil { writeError(w,http.StatusInternalServerError,err);return }
+	ids:=make([]int64,0,len(snapshot.Games))
+	for _,game:=range snapshot.Games { ids=append(ids,game.ChampionID) }
+	r.champions.Schedule(ids)
+	writeJSON(w,http.StatusOK,snapshot)
+}
+
+func (r *HexRuntime) apiBarConfig(w http.ResponseWriter,req *http.Request) {
+	switch req.Method {
+	case http.MethodGet:
+		config,err:=r.matchHistory.Config()
+		if err!=nil { writeError(w,http.StatusInternalServerError,err);return }
+		writeJSON(w,http.StatusOK,config)
+	case http.MethodPost:
+		var config BarConfig
+		if err:=decodeHexRequest(w,req,&config);err!=nil { writeError(w,http.StatusBadRequest,err);return }
+		saved,err:=r.matchHistory.SaveConfig(config)
+		if err!=nil { writeError(w,http.StatusBadRequest,err);return }
+		writeJSON(w,http.StatusOK,map[string]any{"ok":true,"config":saved})
+	default:
+		w.Header().Set("Allow","GET, POST")
+		http.Error(w,"method not allowed",http.StatusMethodNotAllowed)
+	}
+}
+
+func (r *HexRuntime) apiBarAction(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodPost){return}
+	var body struct{Action string `json:"action"`}
+	if err:=decodeHexRequest(w,req,&body);err!=nil { writeError(w,http.StatusBadRequest,err);return }
+	switch body.Action {
+	case "refresh":
+		ok,message,_:=r.matchHistory.Refresh(req.Context())
+		status:=http.StatusOK;if !ok{status=http.StatusServiceUnavailable}
+		writeJSON(w,status,map[string]any{"ok":ok,"message":message})
+	case "new_batch":
+		boundary,err:=r.matchHistory.NewBatch()
+		if err!=nil { writeError(w,http.StatusConflict,err);return }
+		writeJSON(w,http.StatusOK,map[string]any{"ok":true,"boundary_ms":boundary,"message":"已开启新批次，等待下一局结算"})
+	default:
+		writeJSON(w,http.StatusBadRequest,map[string]any{"ok":false,"error":"未知操作"})
+	}
+}
+
+func (r *HexRuntime) apiLobbyEvents(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	flusher,ok:=w.(http.Flusher)
+	if !ok { http.Error(w,"streaming unsupported",http.StatusInternalServerError);return }
+	events,cancel:=r.matchHistory.SubscribeLobby(1);defer cancel()
+	w.Header().Set("Content-Type","text/event-stream")
+	w.Header().Set("Cache-Control","no-cache")
+	w.Header().Set("X-Accel-Buffering","no")
+	w.Header().Set("Connection","keep-alive")
+	writeLobbyEvent:=func(count *int)error{
+		payload,err:=json.Marshal(map[string]any{"lobby_member_count":count})
+		if err!=nil{return err}
+		_,err=fmt.Fprintf(w,"event: lobby-change\ndata: %s\n\n",payload)
+		if err==nil{flusher.Flush()}
+		return err
+	}
+	if err:=writeLobbyEvent(r.matchHistory.LobbyMemberCount());err!=nil{return}
+	keepAlive:=time.NewTicker(15*time.Second);defer keepAlive.Stop()
+	for {
+		select {
+		case <-req.Context().Done():
+			_,_=fmt.Fprint(w,"event: shutdown\ndata: {}\n\n");flusher.Flush();return
+		case count,open:=<-events:
+			if !open { return }
+			if err:=writeLobbyEvent(count);err!=nil{return}
+		case <-keepAlive.C:
+			if _,err:=fmt.Fprint(w,": keep-alive\n\n");err!=nil{return};flusher.Flush()
+		}
+	}
+}
+
+func (r *HexRuntime) assetHex(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	name:=strings.TrimPrefix(req.URL.Path,"/asset/hex/")
+	id:=strings.TrimSuffix(name,".png")
+	if !strings.HasSuffix(name,".png")||!safeAssetID(id){http.NotFound(w,req);return}
+	path:=filepath.Join(r.dataRoot,"data","hex_icons",id+".png")
+	serveHexImage(w,req,path,"image/png")
+}
+func (r *HexRuntime) assetScreenshot(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	name:=strings.TrimPrefix(req.URL.Path,"/asset/screenshot/")
+	if name==""||filepath.Base(name)!=name||strings.ContainsAny(name,"/\\"){http.NotFound(w,req);return}
+	path:=filepath.Join(r.screenshotDir,name)
+	serveHexImage(w,req,path,"image/png")
+}
+func (r *HexRuntime) assetChampion(w http.ResponseWriter,req *http.Request) {
+	if !requireMethod(w,req,http.MethodGet){return}
+	name:=strings.TrimPrefix(req.URL.Path,"/asset/champion/")
+	if !strings.HasSuffix(name,".png"){http.NotFound(w,req);return}
+	id,err:=strconv.Atoi(strings.TrimSuffix(name,".png"))
+	if err!=nil||id<=0{http.NotFound(w,req);return}
+	data,mimeType,ok:=r.champions.Read(id)
+	if !ok { w.Header().Set("Cache-Control","no-store");w.Header().Set("Retry-After","2");http.NotFound(w,req);return }
+	w.Header().Set("Content-Type",mimeType)
+	w.Header().Set("Cache-Control","public, max-age=86400")
+	_,_=w.Write(data)
+}
+
+func serveHexImage(w http.ResponseWriter,req *http.Request,path,mimeType string) {
+	info,err:=os.Stat(path)
+	if err!=nil||!info.Mode().IsRegular(){http.NotFound(w,req);return}
+	w.Header().Set("Content-Type",mimeType)
+	w.Header().Set("Cache-Control","public, max-age=86400")
+	http.ServeFile(w,req,path)
+}
+
+func requireMethod(w http.ResponseWriter,req *http.Request,method string) bool {
+	if req.Method==method{return true}
+	w.Header().Set("Allow",method)
+	http.Error(w,"method not allowed",http.StatusMethodNotAllowed)
+	return false
+}
+func decodeHexRequest(w http.ResponseWriter,req *http.Request,target any) error {
+	req.Body=http.MaxBytesReader(w,req.Body,1<<20)
+	decoder:=json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	if err:=decoder.Decode(target);err!=nil{return err}
+	return nil
+}
+func writeJSON(w http.ResponseWriter,status int,value any) {
+	w.Header().Set("Content-Type","application/json; charset=utf-8")
+	w.Header().Set("Cache-Control","no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+func writeError(w http.ResponseWriter,status int,err error) {
+	writeJSON(w,status,map[string]any{"ok":false,"error":err.Error()})
+}
