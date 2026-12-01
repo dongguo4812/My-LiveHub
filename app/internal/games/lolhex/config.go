@@ -58,7 +58,7 @@ func LoadHexConfig(path string) (HexConfig,error) {
 	decode("lol_client_path",&config.LOLClientPath)
 	defaults:=DefaultHexConfig()
 	if strings.TrimSpace(config.ScreenshotDir)=="" { config.ScreenshotDir=defaults.ScreenshotDir;changed=true }
-	if config.Host!="127.0.0.1" && config.Host!="localhost" && config.Host!="::1" { config.Host=defaults.Host;changed=true }
+	if config.Host!="127.0.0.1" && config.Host!="::1" { config.Host=defaults.Host;changed=true }
 	if config.Port<1 || config.Port>65535 { config.Port=defaults.Port;changed=true }
 	if config.ScanInterval<0.2 || config.ScanInterval>60 { config.ScanInterval=defaults.ScanInterval;changed=true }
 	if config.AssetCheckInterval<60 { config.AssetCheckInterval=defaults.AssetCheckInterval;changed=true }
