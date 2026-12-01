@@ -256,19 +256,16 @@ func (s *HexCardStore) Clear() (HexCardState, error) {
 		return result, fmt.Errorf("read screenshot directory: %w", err)
 	}
 	for _, entry := range entries {
-		path := filepath.Join(s.screenshotDir, entry.Name())
-		if entry.Type()&os.ModeSymlink != 0 {
-			if err := os.Remove(path); err != nil {
-				return result, fmt.Errorf("remove screenshot link %q: %w", entry.Name(), err)
-			}
+		name := entry.Name()
+		if !strings.HasPrefix(name, "GameShot_") || !strings.EqualFold(filepath.Ext(name), ".png") {
 			continue
 		}
 		if entry.IsDir() {
-			if err := os.RemoveAll(path); err != nil {
-				return result, fmt.Errorf("remove screenshot directory %q: %w", entry.Name(), err)
-			}
-		} else if err := os.Remove(path); err != nil {
-			return result, fmt.Errorf("remove screenshot %q: %w", entry.Name(), err)
+			continue
+		}
+		path := filepath.Join(s.screenshotDir, name)
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return result, fmt.Errorf("remove screenshot %q: %w", name, err)
 		}
 	}
 	return result, nil
