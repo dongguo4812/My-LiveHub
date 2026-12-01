@@ -290,8 +290,13 @@ func (s *HexCardStore) ensureLoadedLocked() error {
 		return fmt.Errorf("read LOL Hex card state: %w", err)
 	}
 	if err == nil {
-		if err := json.Unmarshal(data, &state); err != nil {
-			return fmt.Errorf("decode LOL Hex card state: %w", err)
+		if decodeErr := json.Unmarshal(data, &state); decodeErr != nil {
+			backupPath := fmt.Sprintf("%s.corrupt-%d", s.statePath, time.Now().UnixNano())
+			if backupErr := os.WriteFile(backupPath, data, 0600); backupErr != nil {
+				return fmt.Errorf("decode LOL Hex card state: %w (preserve corrupt backup: %v)", decodeErr, backupErr)
+			}
+			state = HexCardState{Cards: []HexCard{}}
+			changed = true
 		}
 	}
 	changed := false
