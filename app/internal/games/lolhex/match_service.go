@@ -244,7 +244,8 @@ func (s *MatchHistoryService) refreshLobbyCount(ctx context.Context) {
 	result,err:=s.lcu.Get(ctx,"/lol-lobby/v2/lobby")
 	if err!=nil { return }
 	var payload struct { Members []json.RawMessage `json:"members"` }
-	if json.Unmarshal(result.Body,&payload)!=nil || len(payload.Members)==0 { return }
+	if json.Unmarshal(result.Body,&payload)!=nil { return }
+	if len(payload.Members)==0 { s.setLobbyCount(nil); return }
 	count:=len(payload.Members)
 	s.setLobbyCount(&count)
 }
