@@ -37,8 +37,10 @@ type RecognitionPipeline struct {
 	logger        *log.Logger
 	scanInterval  time.Duration
 
-	mu         sync.Mutex
-	generation uint64
+	mu                 sync.Mutex
+	generation         uint64
+	clearedAt          time.Time
+	ignoredScreenshots map[string]struct{}
 }
 
 func NewRecognitionPipeline(store *HexCardStore, recognizer SharedOCRRecognizer, screenshotDir string, candidates func() []AugmentCandidate, logger *log.Logger) (*RecognitionPipeline, error) {
@@ -51,7 +53,11 @@ func NewRecognitionPipeline(store *HexCardStore, recognizer SharedOCRRecognizer,
 	if logger == nil {
 		logger = log.Default()
 	}
-	return &RecognitionPipeline{store: store, ocr: recognizer, screenshotDir: screenshotDir, candidates: candidates, logger: logger, scanInterval: screenshotScanInterval}, nil
+	return &RecognitionPipeline{
+		store: store, ocr: recognizer, screenshotDir: screenshotDir,
+		candidates: candidates, logger: logger, scanInterval: screenshotScanInterval,
+		ignoredScreenshots: make(map[string]struct{}),
+	}, nil
 }
 
 // Run consumes shared selector notifications and also scans the directory so
@@ -86,7 +92,7 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 				events = nil
 				continue
 			}
-			if p.validScreenshotPath(path) {
+			if p.validScreenshotPath(path) && !p.shouldIgnoreScreenshot(path) {
 				pending[path] = time.Time{}
 			}
 		case <-ticker.C:
@@ -145,11 +151,21 @@ func (p *RecognitionPipeline) Process(ctx context.Context, path string) (bool, e
 	if p == nil || ctx == nil || !p.validScreenshotPath(path) {
 		return false, errors.New("LOL Hex screenshot path is invalid")
 	}
+	path, _ = filepath.Abs(path)
+	if p.shouldIgnoreScreenshot(path) {
+		return true, nil
+	}
 	p.mu.Lock()
 	generation := p.generation
 	p.mu.Unlock()
 	if err := waitForStableScreenshot(ctx, path); err != nil {
 		return false, err
+	}
+	p.mu.Lock()
+	stale := generation != p.generation
+	p.mu.Unlock()
+	if stale || p.shouldIgnoreScreenshot(path) {
+		return true, nil
 	}
 	state, err := p.store.Snapshot()
 	if err != nil {
@@ -212,7 +228,52 @@ func (p *RecognitionPipeline) Clear() (HexCardState, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.generation++
-	return p.store.Clear()
+	if p.ignoredScreenshots == nil {
+		p.ignoredScreenshots = make(map[string]struct{})
+	}
+	before, _ := p.scanScreenshotPaths()
+	for _, path := range before {
+		p.ignoredScreenshots[path] = struct{}{}
+	}
+	state, clearErr := p.store.Clear()
+	// Capture any file created while Clear was deleting the previous batch.
+	after, scanErr := p.scanScreenshotPaths()
+	for _, path := range after {
+		p.ignoredScreenshots[path] = struct{}{}
+	}
+	p.clearedAt = time.Now()
+	for path := range p.ignoredScreenshots {
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			delete(p.ignoredScreenshots, path)
+		}
+	}
+	return state, errors.Join(clearErr, scanErr)
+}
+
+func (p *RecognitionPipeline) shouldIgnoreScreenshot(path string) bool {
+	if p == nil || strings.TrimSpace(path) == "" {
+		return true
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return true
+	}
+	p.mu.Lock()
+	if _, ignored := p.ignoredScreenshots[absolute]; ignored {
+		if _, statErr := os.Stat(absolute); errors.Is(statErr, os.ErrNotExist) {
+			delete(p.ignoredScreenshots, absolute)
+		} else {
+			p.mu.Unlock()
+			return true
+		}
+	}
+	clearedAt := p.clearedAt
+	p.mu.Unlock()
+	if clearedAt.IsZero() {
+		return false
+	}
+	info, err := os.Stat(absolute)
+	return err == nil && !info.ModTime().After(clearedAt)
 }
 
 func (p *RecognitionPipeline) validScreenshotPath(path string) bool {
@@ -240,6 +301,20 @@ func (p *RecognitionPipeline) validScreenshotPath(path string) bool {
 }
 
 func (p *RecognitionPipeline) scanScreenshots() ([]string, error) {
+	paths, err := p.scanScreenshotPaths()
+	if err != nil {
+		return nil, err
+	}
+	filtered := paths[:0]
+	for _, path := range paths {
+		if !p.shouldIgnoreScreenshot(path) {
+			filtered = append(filtered, path)
+		}
+	}
+	return filtered, nil
+}
+
+func (p *RecognitionPipeline) scanScreenshotPaths() ([]string, error) {
 	entries, err := os.ReadDir(p.screenshotDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -252,7 +327,10 @@ func (p *RecognitionPipeline) scanScreenshots() ([]string, error) {
 		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !strings.HasPrefix(entry.Name(), "GameShot_") || !strings.EqualFold(filepath.Ext(entry.Name()), ".png") {
 			continue
 		}
-		paths = append(paths, filepath.Join(p.screenshotDir, entry.Name()))
+		absolute, absErr := filepath.Abs(filepath.Join(p.screenshotDir, entry.Name()))
+		if absErr == nil {
+			paths = append(paths, absolute)
+		}
 	}
 	return paths, nil
 }
