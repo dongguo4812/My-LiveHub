@@ -11,7 +11,8 @@ import (
 
 const (
 	tftGameflowPollInterval = 10 * time.Second
-	tftHistoryRetryInterval = 30 * time.Second
+	tftHistoryRetryInterval = 10 * time.Second
+	tftHistorySettleDelay   = 10 * time.Second
 )
 
 var tftHistoryModes = []string{
@@ -20,13 +21,21 @@ var tftHistoryModes = []string{
 	config.TFTModeNormal,
 }
 
-func isTFTGameflowActive(phase string) bool {
+func isTFTGameflowSourcePhase(phase string) bool {
 	switch phase {
-	case "GameStart", "InProgress", "WaitingForStats", "PreEndOfGame", "EndOfGame", "Reconnect":
+	case "InProgress", "Reconnect", "WaitingForStats":
 		return true
 	default:
 		return false
 	}
+}
+
+func isTFTGameflowEndPhase(phase string) bool {
+	return phase == "PreEndOfGame" || phase == "EndOfGame"
+}
+
+func isTFTGameflowEndTransition(previous, current string) bool {
+	return isTFTGameflowSourcePhase(previous) && isTFTGameflowEndPhase(current)
 }
 
 func (s *TFTService) readGameflowPhase(ctx context.Context) (string, error) {
@@ -50,8 +59,51 @@ func (s *TFTService) readGameflowPhase(ctx context.Context) (string, error) {
 	return phase, nil
 }
 
-// watchGameflow monitors TFT-owned LCU gameflow. A confirmed active-to-idle
-// transition cleans this match's screenshots/history, then syncs match history.
+// captureKnownMatchIDs records the history already present when a match starts.
+// The post-game retry loop uses this baseline to avoid treating an older record
+// returned by the cached LCU endpoint as the newly completed match.
+func (s *TFTService) captureKnownMatchIDs() map[string]struct{} {
+	known := make(map[string]struct{})
+	if s == nil || s.historyService == nil || s.lcuService == nil {
+		return known
+	}
+	puuid, err := s.currentPUUID()
+	if err != nil {
+		s.logf("[TFT] 自动同步：对局开始时读取 PUUID 失败：%v", err)
+		return known
+	}
+	for _, mode := range tftHistoryModes {
+		snapshot, err := s.historyService.Snapshot(puuid, mode)
+		if err != nil {
+			s.logf("[TFT] 自动同步：读取 %s 历史基线失败：%v", mode, err)
+			continue
+		}
+		for _, match := range snapshot.Matches {
+			if match.MatchID != "" {
+				known[match.MatchID] = struct{}{}
+			}
+		}
+	}
+	return known
+}
+
+func hasNewTFTMatch(snapshots []TFTHistorySnapshot, known map[string]struct{}) bool {
+	for _, snapshot := range snapshots {
+		for _, match := range snapshot.Matches {
+			if match.MatchID == "" {
+				continue
+			}
+			if _, exists := known[match.MatchID]; !exists {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// watchGameflow polls the local LCU every 10 seconds. A source-phase to
+// PreEndOfGame/EndOfGame transition starts a 10-second settle delay, after
+// which history is refreshed every 10 seconds until a new gameId is persisted.
 func (s *TFTService) watchGameflow(ctx context.Context) {
 	if s.lcuService == nil {
 		return
@@ -59,10 +111,12 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 	ticker := time.NewTicker(tftGameflowPollInterval)
 	defer ticker.Stop()
 
-	wasInGame := false
+	previousPhase := ""
+	trackingMatch := false
+	knownMatchIDs := map[string]struct{}{}
 	pendingCleanup := false
 	pendingSync := false
-	nextRetry := time.Time{}
+	nextSyncAttempt := time.Time{}
 
 	check := func() {
 		if ctx.Err() != nil {
@@ -72,57 +126,65 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 		if s.lcuService.Snapshot().Available {
 			phase, err := s.readGameflowPhase(ctx)
 			if err == nil {
-				inGame := isTFTGameflowActive(phase)
-				if inGame {
-					wasInGame = true
-					if !pendingCleanup {
-						s.mu.Lock()
-						s.matchEnded = false
-						s.mu.Unlock()
-					}
-				} else if wasInGame {
-					wasInGame = false
+				if isTFTGameflowSourcePhase(phase) && !trackingMatch && !pendingSync {
+					knownMatchIDs = s.captureKnownMatchIDs()
+					trackingMatch = true
+					s.mu.Lock()
+					s.matchEnded = false
+					s.mu.Unlock()
+					s.logf("[TFT] 已记录本局开始前的战绩 gameId：%d 条", len(knownMatchIDs))
+				}
+				if !pendingSync && isTFTGameflowEndTransition(previousPhase, phase) {
 					s.mu.Lock()
 					s.matchEnded = true
 					s.mu.Unlock()
 					pendingCleanup = true
 					pendingSync = true
-					nextRetry = time.Time{}
+					nextSyncAttempt = time.Now().Add(tftHistorySettleDelay)
+					s.logf("[TFT] 检测到对局阶段变化：%s -> %s；10 秒后开始同步战绩", previousPhase, phase)
 				}
+				previousPhase = phase
 			}
 		}
 
 		if pendingCleanup && ctx.Err() == nil {
 			if err := s.ClearRecognitionHistoryAndScreenshots(); err != nil {
 				s.mu.Lock()
-				if s.runtimeCtx == ctx { s.health.Error = "自动清理 TFT 对局截图失败，稍后重试：" + err.Error() }
+				if s.runtimeCtx == ctx {
+					s.health.Error = "自动清理 TFT 对局截图失败，稍后重试：" + err.Error()
+				}
 				s.mu.Unlock()
 				return
 			}
 			pendingCleanup = false
-			if wasInGame {
-				s.mu.Lock()
-				s.matchEnded = false
-				s.mu.Unlock()
-			}
 			s.logf("[TFT] 已确认对局结束，自动清理本局截图与识别记录")
 		}
-		if !pendingSync || time.Now().Before(nextRetry) || ctx.Err() != nil {
+
+		if !pendingSync || time.Now().Before(nextSyncAttempt) || ctx.Err() != nil {
 			return
 		}
-		if err := s.refreshAllHistory(ctx); err != nil {
-			nextRetry = time.Now().Add(tftHistoryRetryInterval)
+		found, err := s.refreshAllHistory(ctx, knownMatchIDs)
+		if err != nil || !found {
+			nextSyncAttempt = time.Now().Add(tftHistoryRetryInterval)
+			message := "最新 TFT 对局尚未出现在 LCU 历史中"
+			if err != nil {
+				message = err.Error()
+			}
 			s.mu.Lock()
 			if s.runtimeCtx == ctx {
-				s.health.Error = "自动同步 TFT 战绩失败，稍后重试：" + err.Error()
+				s.health.Error = "自动同步 TFT 战绩失败，10 秒后重试：" + message
 			}
 			s.mu.Unlock()
+			s.logf("[TFT] %s", message)
 			return
 		}
 		pendingSync = false
+		trackingMatch = false
+		knownMatchIDs = nil
 		s.mu.Lock()
 		s.health.Error = ""
 		s.mu.Unlock()
+		s.logf("[TFT] 已从本地 LCU 获取并保存本局 TFT 战绩")
 	}
 
 	check()
@@ -136,21 +198,27 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 	}
 }
 
-func (s *TFTService) refreshAllHistory(ctx context.Context) error {
+func (s *TFTService) refreshAllHistory(ctx context.Context, knownMatchIDs map[string]struct{}) (bool, error) {
+	snapshots := make([]TFTHistorySnapshot, 0, len(tftHistoryModes))
+	var firstErr error
 	for _, mode := range tftHistoryModes {
 		if err := ctx.Err(); err != nil {
-			return err
+			return false, err
 		}
 		if s.lcuService == nil || !s.lcuService.Snapshot().Available {
-			return errors.New("游戏客户端暂时不可用")
+			if firstErr == nil {
+				firstErr = errors.New("游戏客户端暂时不可用")
+			}
+			continue
 		}
 		snapshot, err := s.RefreshHistory(mode)
 		if err != nil {
-			return fmt.Errorf("同步 %s 战绩失败: %w", mode, err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("同步 %s 战绩失败: %w", mode, err)
+			}
+			continue
 		}
-		if snapshot.UpdatedAt.IsZero() {
-			return fmt.Errorf("同步 %s 战绩未获得有效历史数据", mode)
-		}
+		snapshots = append(snapshots, snapshot)
 	}
-	return nil
+	return hasNewTFTMatch(snapshots, knownMatchIDs), firstErr
 }
