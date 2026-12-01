@@ -31,14 +31,19 @@ func queryLeagueClientProcess(ctx context.Context) ([]byte, error) {
 	if processHasLCUArguments(normal) {
 		return normal, nil
 	}
-	if _, attempted := elevatedQueryAttempted.LoadOrStore(pid, struct{}{}); attempted {
+	if cached, attempted := elevatedQueryAttempted.Load(pid); attempted {
+		if elevated, ok := cached.([]byte); ok && len(elevated) > 0 {
+			return elevated, nil
+		}
 		return normal, nil
 	}
+	elevatedQueryAttempted.Store(pid, []byte{})
 	elevated, elevatedErr := runElevatedProcessQuery(ctx)
 	if elevatedErr != nil || leagueClientUxPID(elevated) != pid || !processHasLCUArguments(elevated) {
 		// UAC 被取消/拒绝时保留普通权限的进程发现结果，让上层走受约束的日志兜底。
 		return normal, nil
 	}
+	elevatedQueryAttempted.Store(pid, elevated)
 	return elevated, nil
 }
 
