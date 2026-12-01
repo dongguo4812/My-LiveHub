@@ -152,7 +152,9 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 		}
 		return credentials, "client_log", true, nil
 	}
-	if credentials, ok := readLockfileCredentials(installDirs); ok && (!processPortFound || credentials.Port == processPort) {
+	// lockfile 只有在端口能与当前 LeagueClientUx 命令行对应时才可用；
+	// 命令行端口不可读时，不用 lockfile 猜测当前会话。
+	if credentials, ok := readLockfileCredentials(installDirs); ok && processPortFound && credentials.Port == processPort {
 		candidateCount++
 		lastPort = credentials.Port
 		lastSource = "LeagueClient lockfile"
