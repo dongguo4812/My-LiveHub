@@ -12,10 +12,11 @@ from PIL import Image, ImageTk
 
 
 class ScreenshotSelector:
-    def __init__(self, stop_event, logger, screenshot_dir_func):
+    def __init__(self, stop_event, logger, screenshot_dir_func, on_saved=None):
         self.stop_event = stop_event
         self.log = logger
         self.screenshot_dir = screenshot_dir_func
+        self.on_saved = on_saved
         self.active = False
         self.root = None
         self.image = None
@@ -363,6 +364,8 @@ class ScreenshotSelector:
             path = folder / f'GameShot_{stamp}.png'
 
             crop.save(path, 'PNG')
+            if self.on_saved is not None:
+                self.on_saved(path)
 
 
         except Exception as ex:
