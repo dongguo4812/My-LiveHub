@@ -31,12 +31,6 @@
 /internal/games/tft/cache/
 /internal/games/tft/logs/
 
-
-# Packaged TFT module runtime data (production)
-/modules/tft/data/
-/modules/tft/cache/
-/modules/tft/logs/
-
 # Shared F1 screenshot selector generated runtime artifacts
 /internal/games/shared/screenshot_selector/__pycache__/
 /internal/games/shared/screenshot_selector/tests/__pycache__/
@@ -44,7 +38,4 @@
 /internal/games/shared/screenshot_selector/dist/
 /internal/games/shared/screenshot_selector/*.spec
 /internal/games/shared/screenshot_selector/.venv/
-
-/modules/shared/screenshot_selector/dist/
-/modules/shared/screenshot_selector/logs/
 
