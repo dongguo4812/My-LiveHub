@@ -74,6 +74,26 @@ func TestRecognitionPipelineUsesSharedOCRAndPersistsMutatedCard(t *testing.T) {
 	}
 }
 
+func TestRecognitionPipelineRetriesOCRResultError(t *testing.T) {
+	recognizer := &fakeSharedOCR{result: ocr.Result{Error: "worker unavailable"}}
+	pipeline, screenshotDir := newRecognitionTestPipeline(t, recognizer)
+	path := filepath.Join(screenshotDir, "GameShot_result_error.png")
+	if err := os.WriteFile(path, []byte("complete png"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	done, err := pipeline.Process(context.Background(), path)
+	if done || err == nil {
+		t.Fatalf("OCR result error should be retryable: done=%v err=%v", done, err)
+	}
+	state, stateErr := pipeline.store.Snapshot()
+	if stateErr != nil {
+		t.Fatal(stateErr)
+	}
+	if len(state.Cards) != 0 {
+		t.Fatalf("OCR result error unexpectedly persisted a card: %#v", state.Cards)
+	}
+}
+
 func TestRecognitionPipelineRetriesSharedOCRRequestFailure(t *testing.T) {
 	recognizer := &fakeSharedOCR{err: errors.New("shared OCR offline")}
 	pipeline, screenshotDir := newRecognitionTestPipeline(t, recognizer)
