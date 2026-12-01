@@ -184,7 +184,7 @@ func (s *LOLHexService) stopWithContext(ctx context.Context) (LOLHexStatus,error
 func (s *LOLHexService) StopIfOwned() error {
 	ctx,cancel:=context.WithTimeout(context.Background(),lolHexStopCleanupTimeout)
 	defer cancel()
-	return s.StopIfOwnedWithContext(ctx)
+	return s.stopIfOwnedWithContext(ctx)
 }
 
 func (s *LOLHexService) stopIfOwnedWithContext(ctx context.Context) error {
