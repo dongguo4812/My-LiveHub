@@ -150,13 +150,16 @@ func (s *ScreenshotSelectorService) watchEvents(ctx context.Context) {
 		s.mu.Lock(); dir:=s.eventDir; running:=s.cmd!=nil; s.mu.Unlock()
 		if !running || dir=="" { return }
 		entries,err:=os.ReadDir(dir); if err!=nil { continue }
+		s.mu.Lock(); consumer:=s.consumer; s.mu.Unlock()
 		for _,entry:=range entries {
 			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()),".json") { continue }
 			path:=filepath.Join(dir,entry.Name()); data,readErr:=os.ReadFile(path)
 			if readErr!=nil { continue }
-			var event struct{ Path string `json:"path"` }
-			if json.Unmarshal(data,&event)==nil && event.Path!="" {
-				select { case s.events<-event.Path: default: s.logger.Printf("[shared screenshot] event queue full; dropping %s",event.Path) }
+			if consumer=="tft" {
+				var event struct{ Path string `json:"path"` }
+				if json.Unmarshal(data,&event)==nil && event.Path!="" {
+					select { case s.events<-event.Path: default: s.logger.Printf("[shared screenshot] event queue full; dropping %s",event.Path) }
+				}
 			}
 			_ = os.Remove(path)
 		}
