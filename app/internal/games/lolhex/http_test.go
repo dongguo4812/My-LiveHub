@@ -120,3 +120,20 @@ func TestHexHTTPBarConfigAndSnapshot(t *testing.T) {
 	runtime.routes().ServeHTTP(snapshotResponse,httptest.NewRequest(http.MethodGet,"/api/snapshot",nil))
 	if snapshotResponse.Code!=http.StatusOK { t.Fatalf("snapshot status=%d body=%s",snapshotResponse.Code,snapshotResponse.Body.String()) }
 }
+
+
+func TestHexHTTPShutdownMustUseModuleManager(t *testing.T) {
+	runtime := newHTTPTestRuntime(t)
+	defer runtime.cancel()
+	body := []byte(`{"action":"shutdown"}`)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/action", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	runtime.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("shutdown status = %d, want %d", response.Code, http.StatusConflict)
+	}
+	if !runtime.Status().Running {
+		t.Fatal("direct HTTP shutdown bypassed the module lifecycle")
+	}
+}
