@@ -2,8 +2,18 @@ package lolhex
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
 )
 
 func TestHexRuntimeCriticalFailureCancelsWorkers(t *testing.T) {
