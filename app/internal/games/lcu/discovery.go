@@ -100,6 +100,12 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	processOutput, processErr := queryLeagueClientProcess(processContext)
 	cancel()
 	processFound := processErr == nil && hasProcessRecord(processOutput)
+	if processErr != nil {
+		return Credentials{}, "", false, fmt.Errorf("检查 LeagueClientUx 进程失败，无法确认当前客户端会话：%w", processErr)
+	}
+	if !processFound {
+		return Credentials{}, "", false, errors.New("未检测到正在运行的 LeagueClientUx 进程；不会使用残留日志或 lockfile 冒充当前会话")
+	}
 	var processCredentialErr error
 	var processCredentialPort int
 	processPort, processPortFound := parseProcessPort(processOutput)
@@ -118,15 +124,13 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 
 	// 当前 LeagueClientUx 明确公布了 --app-port 时，日志和 lockfile
 	// 必须与该端口一致。旧会话端口即使仍有 Token，也不能覆盖当前会话。
-	candidates := readClientLogCredentialsForPort(installDirs, processPort)
-	if !processPortFound {
-		// 无法从进程命令行取得端口时，只尝试最新的 LeagueClientUx 日志，
-		// 不遍历旧会话日志，避免用历史 Token 连接到已退出的客户端。
-		all := readClientLogCredentials(installDirs)
-		candidates = nil
-		if len(all) > 0 {
-			candidates = all[:1]
-		}
+	var candidates []Credentials
+	if processPortFound {
+		candidates = readClientLogCredentialsForPort(installDirs, processPort)
+	} else {
+		// 无法从进程命令行取得端口时，只读取最新日志文件；
+		// 即使最新日志尚无凭据，也绝不退回旧会话日志。
+		candidates = readLatestClientLogCredentials(installDirs)
 	}
 	candidateCount := 0
 	var lastValidationErr error
@@ -303,6 +307,14 @@ func readClientLogCredentialsForProcess(installDirs []string, processStart time.
 }
 
 func readClientLogCredentialsForProcessAndPort(installDirs []string, processStart time.Time, expectedPort int) []Credentials {
+	return readClientLogCredentialsForProcessAndPortMode(installDirs, processStart, expectedPort, false)
+}
+
+func readLatestClientLogCredentials(installDirs []string) []Credentials {
+	return readClientLogCredentialsForProcessAndPortMode(installDirs, time.Time{}, 0, true)
+}
+
+func readClientLogCredentialsForProcessAndPortMode(installDirs []string, processStart time.Time, expectedPort int, latestOnly bool) []Credentials {
 	type logCandidate struct {
 		path    string
 		modTime time.Time
@@ -387,6 +399,9 @@ func readClientLogCredentialsForProcessAndPort(installDirs []string, processStar
 				candidates = append(candidates, credentials)
 				break
 			}
+		}
+		if latestOnly {
+			break
 		}
 	}
 	return candidates
