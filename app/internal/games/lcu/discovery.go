@@ -412,17 +412,30 @@ func readLockfileCredentials(installDirs []string) (Credentials, bool) {
 }
 
 func hasProcessRecord(raw []byte) bool {
+	return hasProcessNamed(raw, "LeagueClientUx.exe")
+}
+
+// hasTFTGameProcessRecord detects the Unreal TFT game process independently
+// from LeagueClientUx. Its presence must never be treated as an LCU session.
+func hasTFTGameProcessRecord(raw []byte) bool {
+	return hasProcessNamed(raw, "TFTTencentClient-Win64-Shipping.exe")
+}
+
+func hasProcessNamed(raw []byte, name string) bool {
 	var records []processInfo
-	if err := json.Unmarshal(raw, &records); err == nil {
-		for _, record := range records {
-			if record.ProcessID > 0 {
-				return true
-			}
+	if err := json.Unmarshal(raw, &records); err != nil {
+		var record processInfo
+		if json.Unmarshal(raw, &record) != nil {
+			return false
 		}
-		return false
+		records = []processInfo{record}
 	}
-	var record processInfo
-	return json.Unmarshal(raw, &record) == nil && record.ProcessID > 0
+	for _, record := range records {
+		if record.ProcessID > 0 && strings.EqualFold(record.Name, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseLeagueClientStartTime(raw []byte) (time.Time, bool) {
