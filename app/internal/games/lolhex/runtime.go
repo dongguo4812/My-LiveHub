@@ -228,7 +228,7 @@ func (r *HexRuntime) executeAssetUpdate(ctx context.Context, reset bool) error {
 	r.updateMu.Unlock()
 	err:=r.assets.Update(ctx,reset)
 	if err!=nil {
-		r.finishAssetUpdate(false,"数据源请求或校验失败，已保留上一份有效索引："+err.Error())
+		r.finishAssetUpdate(false,"海克斯索引更新未完成，详情："+err.Error())
 		return err
 	}
 	count:=len(r.assets.Snapshot())
