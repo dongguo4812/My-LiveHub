@@ -346,7 +346,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <div class="health-item"><span>缓存目录</span><el-tag :type="health.cache_directory_ready ? 'success' : 'info'" size="small">{{ health.cache_directory_ready ? '就绪' : '未就绪' }}</el-tag></div>
         <div class="health-item"><span>日志目录</span><el-tag :type="health.log_directory_ready ? 'success' : 'info'" size="small">{{ health.log_directory_ready ? '就绪' : '未就绪' }}</el-tag></div>
       </div>
-      <el-alert v-if="health?.lcu_message" :title="'LCU：' + health.lcu_message" type="warning" :closable="false" show-icon />
+      <el-alert v-if="health?.lcu_message" :title="'LCU：' + health.lcu_message" :type="health.lcu_available ? 'success' : 'warning'" :closable="true" show-icon />
       <el-alert v-if="health?.tft_detection_error" :title="'TFT 检测：' + health.tft_detection_error" type="warning" :closable="false" show-icon />
       <el-alert v-if="health?.error" :title="health.error" type="error" :closable="false" show-icon />
     </el-card>
@@ -386,16 +386,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <el-input :model-value="overlayURL" readonly placeholder="正在获取本地浏览器源地址…" />
     </el-card>
 
-    <el-card shadow="never" class="augment-overlay-card">
-      <div class="section-heading">
-        <div><h3>海克斯展示页</h3><span class="muted">透明背景 OBS 浏览器源；两列从左到右排列，新识别的海克斯从左下方继续出现，新增行时旧行向上移动。</span></div>
-        <div class="rank-actions">
-          <el-button :disabled="!augmentOverlayURL" @click="previewAugmentOverlay">预览</el-button>
-          <el-button type="primary" :disabled="!augmentOverlayURL" @click="copyAugmentOverlayURL">复制 OBS 地址</el-button>
-        </div>
-      </div>
-      <el-input :model-value="augmentOverlayURL" readonly placeholder="正在获取海克斯展示页地址…" />
-    </el-card>
+    
 
     <el-card shadow="never" class="rank-card">
       <div class="section-heading"><h3>{{ settings.ranked_mode === 'normal' ? '单人排位段位（普通匹配参考）' : modeLabel(settings.ranked_mode) + '段位' }}</h3><div class="rank-actions"><span class="muted">{{ history?.source ? '历史来源：' + history.source.toUpperCase() : '等待段位数据' }}</span><el-button size="small" :loading="rankIconBusy" :disabled="rankIconBusy" @click="updateRankIcons()">更新段位图标</el-button></div></div>
@@ -492,6 +483,17 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <p v-else class="muted">尚无截图识别记录；游戏中按 F1 框选截图后，识别结果会显示在这里。</p>
       </div>
       <div v-if="!latestRecognition" class="muted">启动 TFT 模块后，在游戏中按 F1 即可冻结画面并框选识别。</div>
+    </el-card>
+
+    <el-card shadow="never" class="augment-overlay-card">
+      <div class="section-heading">
+        <div><h3>海克斯展示页</h3><span class="muted">透明背景 OBS 浏览器源；两列从左到右排列，新识别的海克斯从左下方继续出现，新增行时旧行向上移动。</span></div>
+        <div class="rank-actions">
+          <el-button :disabled="!augmentOverlayURL" @click="previewAugmentOverlay">预览</el-button>
+          <el-button type="primary" :disabled="!augmentOverlayURL" @click="copyAugmentOverlayURL">复制 OBS 地址</el-button>
+        </div>
+      </div>
+      <el-input :model-value="augmentOverlayURL" readonly placeholder="正在获取海克斯展示页地址…" />
     </el-card>
 
   </section>
