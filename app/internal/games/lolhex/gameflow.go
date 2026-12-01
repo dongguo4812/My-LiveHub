@@ -90,3 +90,14 @@ func (t *matchGameflowTracker) Observe(available bool, generation uint64, accoun
 	t.wasGaming = currentGaming
 	return leftGame
 }
+
+
+func (t *matchGameflowTracker) ObserveEvent(available bool, generation uint64, account, eventPhase, currentPhase string) bool {
+	if t == nil {
+		return false
+	}
+	if !available || !t.hasSession || t.sessionGeneration != generation || t.account != account {
+		return t.Observe(available, generation, account, currentPhase)
+	}
+	return t.Observe(true, generation, account, eventPhase)
+}
