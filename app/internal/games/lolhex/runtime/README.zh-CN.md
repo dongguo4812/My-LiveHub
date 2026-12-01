@@ -1,6 +1,6 @@
-# LOL Hex 内置模块运行组件
+# LOL Hex Go 内置模块
 
-LOL Hex 已纳入 My-LiveHub 主程序的内置模块管理，不再作为独立扩展部署。
+LOL Hex 的业务运行时已由 Go 接管，作为 My-LiveHub 内置模块运行；不再启动独立 Python 主程序。旧 Python 业务实现暂时保留，仅用于迁移对照，不参与 Go 模块的战绩、海克斯识别和 HTTP 服务流程。
 
 ## 页面入口
 
@@ -10,39 +10,45 @@ LOL Hex 已纳入 My-LiveHub 主程序的内置模块管理，不再作为独立
 | 海克斯展示页 | `/extensions/lol-hex/display` |
 | 战绩条 | `/extensions/lol-hex/bar` |
 
-服务默认监听本机 `127.0.0.1:8767`。上述 URL 是主程序提供的兼容入口，保留现有前端和 OBS 展示行为。
+Go 服务默认只监听本机 `127.0.0.1:8767`，保留原管理页、OBS 展示页和战绩条所需的 API 路径。
 
-## 功能
+## 共享服务约束
 
-- 识别英雄联盟客户端与 LCU 账号状态
-- F1 全局截图、OCR 海克斯识别和索引维护
-- 海克斯展示页、战绩条及综合展示图层
-- 独立管理页面中的截图、卡片和本地数据管理
+- LCU：使用主程序唯一的共享 LCU 服务和 Gameflow 事件，不在 Hex 内重复发现或轮询独立客户端。
+- OCR：全程调用主程序共享 OCR 服务，不创建 RapidOCR 引擎、不启动 Hex 专属 OCR Worker。
+- F1 截图：复用主程序共享截图选择器，不重复注册热键。框选中再次按 F1 取消；不绑定 ESC。
+- 模块停止时先停止 Go 识别、战绩和 HTTP 任务，再释放共享服务租约。
 
-OCR 无法可靠识别海克斯名称时，会保留截图供人工查看，不会猜测或生成不确定的名称。
+共享服务实现位于 `app/internal/games/lcu/`、`app/internal/games/ocr/` 和 `app/internal/games/shared/`。
 
-## 内置运行结构
+## Go 运行结构
 
-- Go 模块管理器：`app/internal/desktop/lol_hex_service.go`
-- 运行组件源码：`app/internal/desktop/lolhex/runtime/`
-- 正式版部署位置：`modules/lol_hex_display/`（位于主程序运行目录）
-- 默认配置：`app/config/default/lol_hex_display.json`
-- 本机配置：`config/local/lol_hex_display.json`
+- 模块生命周期和服务绑定：`app/internal/games/lolhex/service.go`、`lol_hex_module.go`
+- Go HTTP/API 和运行时：`http.go`、`runtime.go`
+- 截图识别与卡片：`recognition.go`、`matcher.go`、`cards.go`
+- 海克斯数据源和图标：`assets.go`
+- 战绩、批次和战绩条：`match_history.go`、`match_service.go`
+- 英雄头像缓存：`champion_icons.go`
 
-正式版会随主程序发布 Python 打包后的运行组件，不要求用户另外安装 Python。开发环境可使用运行组件目录中的 `.venv\\Scripts\\python.exe`；也可通过 `MY_LIVEHUB_PYTHON` 指定解释器。首次开发环境准备：
+## 数据和配置
 
-```powershell
-cd app/internal/desktop/lolhex/runtime
-py -3.10 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+沿用旧数据结构和目录，避免丢失已有卡片、截图、海克斯索引和战绩缓存：
+
+```text
+data/
+  state.json
+  hex_assets.json
+  hex_icon_sources.json
+  hex_icons/
+  bar_config.json
+  bar_accounts/{puuid}.json
+  bar_active_account.json
+  bar_champion_icons/
+screenshots/inbox/
 ```
 
-在该目录执行 `build.bat` 可生成 `dist/lol_hex_display/`，发布工作流会自动构建并将运行组件放入主程序的 `modules/lol_hex_display/`。
+默认配置由主程序配置系统提供；本机配置仍由主程序写入本地配置目录。新字段在启动时补齐并立即写回。Hex 的 Go 服务强制绑定回环地址，不向局域网开放。
 
-## 本机数据与升级兼容
+## 兼容和迁移
 
-运行数据位于内置运行组件目录下的 `data/`、`screenshots/` 和 `logs/`。打包运行时，Python 进程日志和数据也可能位于 `dist/lol_hex_display/` 对应子目录。
-
-从旧版本升级时，主程序会将旧 `extensions/lol_hex_display/` 目录中的数据、截图和日志复制到新的内置模块目录；已有目标文件不会被覆盖。旧目录只用于一次性数据迁移，不再用于加载代码或启动 Hex。用户配置仍保存在 `config/local/lol_hex_display.json`，不会因本次迁移重置。
-
-Windows 下 F1 全局截图需要管理员权限，启动时会出现 UAC 提示。用户取消 UAC 时，模块会明确报告启动失败，不会伪报运行成功。
+旧 Python 运行组件与历史文件暂不删除。Go 运行时直接读取原数据目录和 JSON 结构；只有在 Go 功能、页面、共享服务生命周期和自动化测试全部通过后，才会清理不再使用的 Python 业务入口。共享 F1 截图选择器仍由主程序统一管理，不能由 Hex 自行启动第二份选择器或 OCR Worker。
