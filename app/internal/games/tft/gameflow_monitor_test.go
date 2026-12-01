@@ -81,7 +81,7 @@ func TestTFTLogMonitorReadsNewFileAndRotation(t *testing.T) {
 
 func TestTFTLogMonitorDoesNotRecoverOldEndOfGameAfterNewInGame(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "TFT.log")
-	content := "Entering LobbyState[ETFTLobbyState::EndOfGameSummary]\\nEntering LobbyState[ETFTLobbyState::InGame]\\n"
+	content := "Entering LobbyState[ETFTLobbyState::EndOfGameSummary]\nEntering LobbyState[ETFTLobbyState::InGame]\n"
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil { t.Fatal(err) }
 	monitor := newTFTLogMonitor(path)
 	defer monitor.closeFile()

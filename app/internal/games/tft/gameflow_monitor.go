@@ -65,13 +65,13 @@ func newTFTLogMonitor(path string) *tftLogMonitor {
 	if start < 0 { start = 0 }
 	if start < info.Size() {
 		buf := make([]byte, info.Size()-start)
-		if n, readErr := file.ReadAt(buf, start); readErr == nil || readErr == io.EOF {
+		if _, readErr := file.ReadAt(buf, start); readErr == nil || readErr == io.EOF {
 			if start > 0 {
-				if newline := strings.IndexByte(string(buf), '\\n'); newline >= 0 { buf = buf[newline+1:] } else { buf = nil }
+				if newline := strings.IndexByte(string(buf), '\n'); newline >= 0 { buf = buf[newline+1:] } else { buf = nil }
 			}
 			var latest tftLogEvent
-			for _, line := range strings.Split(string(buf), "\\n") {
-				event := parseTFTLogEvent(strings.TrimSuffix(line, "\\r"))
+			for _, line := range strings.Split(string(buf), "\n") {
+				event := parseTFTLogEvent(strings.TrimSuffix(line, "\r"))
 				if event.enteredInGame || event.endOfGameSummary { latest = event }
 			}
 			if latest.endOfGameSummary { m.startupEvents = append(m.startupEvents, latest) }
