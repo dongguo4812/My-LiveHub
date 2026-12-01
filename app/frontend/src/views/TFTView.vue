@@ -451,7 +451,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 
     <el-card shadow="never" class="capture-card">
       <div class="section-heading">
-        <div><h3>海克斯截图识别</h3><p class="muted">游戏中按 F1 冻结当前画面并框选海克斯区域，松开鼠标后自动截图、OCR 和匹配；再次按 F1 或按 ESC 可取消框选。</p></div>
+        <div><h3>海克斯截图识别</h3><p class="muted">游戏中按 F1 冻结当前画面并框选海克斯区域，松开鼠标后自动截图、OCR 和匹配；再次按 F1 可取消框选。</p></div>
         <el-tag :type="moduleStatus === 'running' ? 'success' : 'info'">{{ moduleStatus === 'running' ? 'F1 已启用' : '启动 TFT 后启用 F1' }}</el-tag>
       </div>
       <p class="muted">无需提前设置选区或填写坐标。识别结果会保存在 TFT 专属目录，并显示在下方海克斯列表中。</p>
