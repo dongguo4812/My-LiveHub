@@ -97,7 +97,7 @@ func (r *HexRuntime) apiAction(w http.ResponseWriter,req *http.Request) {
 	case "clear":
 		state,err=r.pipeline.Clear()
 	case "delete":
-		state,err=r.store.Delete(body.Key)
+		state,err=r.pipeline.Delete(body.Key)
 	case "up":
 		state,err=r.store.Move(body.Key,-1)
 	case "down":
