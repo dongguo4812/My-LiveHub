@@ -98,13 +98,13 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	if _,err=os.Stat(exe);err!=nil { exe=filepath.Join(s.runtimeDir,"lol_hex_display.exe") }
 	var cmd *exec.Cmd
 	if _,err=os.Stat(exe);err==nil {
-		cmd=exec.Command(exe,"--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile)
+		cmd=exec.Command(exe,"--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile,"--parent-pid",fmt.Sprintf("%d",os.Getpid()))
 	} else {
 		python:=strings.TrimSpace(os.Getenv("MY_LIVEHUB_PYTHON"))
-		candidates:=[]string{filepath.Join(s.runtimeDir,".venv","Scripts","python.exe"),filepath.Join(s.runtimeDir,".venv","Scripts","pythonw.exe")}
+		candidates:=[]string{filepath.Join(s.runtimeDir,".venv","Scripts","pythonw.exe"),filepath.Join(s.runtimeDir,".venv","Scripts","python.exe")}
 		if python!="" { candidates=append([]string{python},candidates...) }
 		for _,candidate:=range candidates { if _,statErr:=os.Stat(candidate);statErr==nil { python=candidate; break } }
-		if python=="" { python="python" }
+		if python=="" { if _,lookErr:=exec.LookPath("pythonw");lookErr==nil { python="pythonw" } else { python="python" } }
 		if _,lookErr:=exec.LookPath(python);lookErr!=nil { s.cleanupWorkDir(); return fmt.Errorf("shared screenshot selector Python runtime not found: %w",lookErr) }
 		cmd=exec.Command(python,"launcher.py","--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile)
 		cmd.Dir=s.runtimeDir
@@ -170,7 +170,7 @@ func (s *ScreenshotSelectorService) Stop(context.Context) error {
 	if s==nil { return nil }
 	s.mu.Lock(); cmd,stopFile,workDir:=s.cmd,s.stopFile,s.workDir
 	s.mu.Unlock()
-	if cmd==nil { return nil }
+	if cmd==nil { s.cleanupWorkDir(); return nil }
 	if err:=os.WriteFile(stopFile,[]byte("stop"),0600);err!=nil && !errors.Is(err,os.ErrNotExist) { return err }
 	deadline:=time.Now().Add(8*time.Second)
 	for time.Now().Before(deadline) {

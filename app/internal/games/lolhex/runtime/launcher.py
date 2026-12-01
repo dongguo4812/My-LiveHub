@@ -42,6 +42,18 @@ def main() -> int:
         args = sys.argv[sys.argv.index("--shared-selector-worker") + 1:]
         return int(run_shared_selector_worker(args) or 0)
 
+    # The shared selector owns the only elevated global F1 hook. The Hex
+    # dashboard/monitor worker itself no longer needs a second UAC elevation.
+    if os.environ.get("LOL_HEX_SHARED_SCREENSHOT_SELECTOR") == "1":
+        try:
+            result = int(hex_main.main() or 0)
+            if result != 0:
+                _write_startup_status("failed", f"Hex 启动入口退出，代码：{result}")
+            return result
+        except Exception as exc:
+            _write_startup_status("failed", f"{type(exc).__name__}: {exc}")
+            return 1
+
     if not hex_main.check_admin_privileges():
         result = getattr(hex_main, "ADMIN_LAUNCH_RESULT", "failed")
         if result == "handoff":

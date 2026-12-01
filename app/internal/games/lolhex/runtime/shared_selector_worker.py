@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+from ctypes import wintypes
 import json
 import logging
 import os
@@ -20,6 +22,27 @@ def _write_json(path: Path, payload: dict) -> None:
     os.replace(temporary, path)
 
 
+def _parent_is_running(pid: int) -> bool:
+    if pid <= 0:
+        return True
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() != 87  # invalid PID means the host exited
+        exit_code = wintypes.DWORD()
+        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
+        kernel32.CloseHandle(handle)
+        return not ok or exit_code.value == 259  # STILL_ACTIVE
+    except Exception:
+        return True
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", required=True, type=Path)
@@ -27,6 +50,7 @@ def main(argv=None) -> int:
     parser.add_argument("--status-file", required=True, type=Path)
     parser.add_argument("--stop-file", required=True, type=Path)
     parser.add_argument("--trigger-file", required=True, type=Path)
+    parser.add_argument("--parent-pid", type=int, default=0)
     args = parser.parse_args(argv)
 
     if os.name != "nt":
@@ -54,7 +78,7 @@ def main(argv=None) -> int:
             raise RuntimeError("keyboard 未返回有效的 F1 热键句柄")
         _write_json(args.status_file, {"state": "ready", "pid": os.getpid()})
         while not stop_event.is_set():
-            if args.stop_file.exists():
+            if args.stop_file.exists() or not _parent_is_running(args.parent_pid):
                 break
             if args.trigger_file.exists():
                 try:
