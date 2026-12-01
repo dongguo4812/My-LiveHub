@@ -43,8 +43,15 @@ func TestScreenshotSelectorForwardsHexCaptureEvents(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for Hex screenshot event")
 	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(eventPath); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if _, err := os.Stat(eventPath); !os.IsNotExist(err) {
-		t.Fatalf("processed event file should be removed, stat error = %v", err)
+		t.Fatalf("processed event file should be removed after delivery, stat error = %v", err)
 	}
 }
 
