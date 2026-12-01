@@ -51,14 +51,26 @@ type LOLHexService struct {
 	token    string
 	lcuBridgeProvider BridgeConfigProvider
 	ocrBridgeProvider BridgeConfigProvider
+	screenshotSource ScreenshotEventSource
+	ocrRecognizer SharedOCRRecognizer
 }
 
 func NewLOLHexService(runtimeDir, configPath string) (*LOLHexService, error) {
 	return newLOLHexService(runtimeDir, configPath, nil, nil)
 }
 
-func NewLOLHexServiceWithSharedServices(runtimeDir, configPath string, lcuProvider, ocrProvider BridgeConfigProvider) (*LOLHexService, error) {
-	return newLOLHexService(runtimeDir, configPath, lcuProvider, ocrProvider)
+func NewLOLHexServiceWithSharedServices(runtimeDir, configPath string, lcuProvider, ocrProvider BridgeConfigProvider, screenshotSources ...ScreenshotEventSource) (*LOLHexService, error) {
+	service, err := newLOLHexService(runtimeDir, configPath, lcuProvider, ocrProvider)
+	if err != nil {
+		return nil, err
+	}
+	if recognizer, ok := ocrProvider.(SharedOCRRecognizer); ok {
+		service.ocrRecognizer = recognizer
+	}
+	if len(screenshotSources) > 0 {
+		service.screenshotSource = screenshotSources[0]
+	}
+	return service, nil
 }
 
 func newLOLHexService(runtimeDir, configPath string, lcuProvider, ocrProvider BridgeConfigProvider) (*LOLHexService, error) {
@@ -98,6 +110,7 @@ func newLOLHexService(runtimeDir, configPath string, lcuProvider, ocrProvider Br
 		client: &http.Client{Timeout: 2 * time.Second},
 		lcuBridgeProvider: lcuProvider,
 		ocrBridgeProvider: ocrProvider,
+		ocrRecognizer: func() SharedOCRRecognizer { value, _ := ocrProvider.(SharedOCRRecognizer); return value }(),
 	}, nil
 }
 
