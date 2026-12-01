@@ -294,7 +294,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize shared OCR service: %v", err)
 	}
-	screenshotSelectorService, err := shared.NewScreenshotSelectorService(runtimeRoot)
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
