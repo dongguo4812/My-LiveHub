@@ -195,6 +195,7 @@ func (s *TFTService) watchTFTStats(ctx context.Context) {
 				}
 			}
 		case <-retryTicker.C:
+			s.refreshClientStates(ctx)
 			if !syncPending && !clearPending {
 				continue
 			}
