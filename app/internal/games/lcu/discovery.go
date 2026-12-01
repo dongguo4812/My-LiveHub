@@ -171,7 +171,10 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 		return Credentials{}, "", true, fmt.Errorf("已从%s读取 League LCU 凭据（动态端口：%d），但验证失败：%w", lastSource, lastPort, lastValidationErr)
 	}
 	if processFound {
-		return Credentials{}, "", true, errors.New("已发现 LeagueClientUx 进程，但进程参数、客户端日志和 lockfile 中均没有可通过实时接口验证的 LCU 凭据")
+		if !processPortFound {
+			return Credentials{}, "", true, errors.New("已确认 LeagueClientUx 正在运行，但无法读取进程命令行；最新会话日志中没有可用凭据，且已拒绝使用无法确认归属的 lockfile")
+		}
+		return Credentials{}, "", true, errors.New("已发现 LeagueClientUx 进程，但进程参数、当前会话日志和匹配端口的 lockfile 中均没有可通过实时接口验证的 LCU 凭据")
 	}
 	if candidateCount > 0 {
 		return Credentials{}, "", true, errors.New("已读取 League LCU 凭据，但无法验证当前会话")
