@@ -41,6 +41,7 @@ type MatchHistoryService struct {
 	message string
 	lobbyMemberCount *int
 	lobbySubscribers map[chan *int]struct{}
+	newMatches chan struct{}
 }
 
 func NewMatchHistoryService(store *MatchHistoryStore, client MatchHistoryLCU, logger *log.Logger) (*MatchHistoryService, error) {
@@ -48,7 +49,7 @@ func NewMatchHistoryService(store *MatchHistoryStore, client MatchHistoryLCU, lo
 		return nil, errors.New("LOL match history service requires cache store and shared LCU service")
 	}
 	if logger == nil { logger = log.Default() }
-	return &MatchHistoryService{store:store,lcu:client,logger:logger,message:"等待英雄联盟客户端",lobbySubscribers:make(map[chan *int]struct{})},nil
+	return &MatchHistoryService{store:store,lcu:client,logger:logger,message:"等待英雄联盟客户端",lobbySubscribers:make(map[chan *int]struct{}),newMatches:make(chan struct{},1)},nil
 }
 
 func (s *MatchHistoryService) Start(parent context.Context) error {
@@ -129,6 +130,7 @@ func (s *MatchHistoryService) Refresh(ctx context.Context) (bool,string,bool) {
 	if err!=nil { return s.refreshFailed(err) }
 	message:=fmt.Sprintf("战绩刷新完成，账号 %s，缓存 %d 局，新增 %d 局",account,len(cache.Matches),added)
 	s.setMessage(message)
+	if added>0 { select { case s.newMatches<-struct{}{}: default: } }
 	s.logger.Printf("[LOL 战绩条] %s",message)
 	return true,message,added>0
 }
@@ -222,6 +224,9 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context,done chan st
 				continue
 			}
 			wasGaming=currentGaming
+		case <-s.newMatches:
+			if !chaseDeadline.IsZero() { chaseDeadline=time.Time{};s.logger.Printf("[LOL 战绩条] 手动刷新发现新对局，结束结算追赶窗口") }
+			if !timer.Stop(){select{case<-timer.C:default:}}
 		case <-timer.C:
 		}
 	}
