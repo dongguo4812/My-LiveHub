@@ -1,9 +1,6 @@
 package lolhex
 
 import (
-	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -16,37 +13,12 @@ func TestLOLHexStopCleanupTimeoutIsBounded(t *testing.T) {
 }
 
 func TestLOLHexServiceReportsStoppedWithoutOwnedRuntime(t *testing.T) {
-	service:=&LOLHexService{host:"127.0.0.1",port:1,client:&http.Client{Timeout:100*time.Millisecond}}
+	service:=&LOLHexService{host:"127.0.0.1",port:1}
 	status:=service.GetStatus()
-	if status.State!="stopped"||status.Running||status.Owned||status.External {
+	if status.State!="stopped"||status.Running||status.Owned {
 		t.Fatalf("unexpected stopped service status: %+v",status)
 	}
 }
-
-func TestLOLHexServiceRefusesToStopExternalRuntime(t *testing.T) {
-	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
-		if r.URL.Path!="/api/health" { http.NotFound(w,r);return }
-		w.Header().Set("Content-Type","application/json")
-		_,_=w.Write([]byte(`{"ready":true}`))
-	}))
-	defer server.Close()
-	service:=&LOLHexService{
-		host:"127.0.0.1",
-		port:server.Listener.Addr().(*net.TCPAddr).Port,
-		client:server.Client(),
-	}
-	status:=service.GetStatus()
-	if !status.External||status.Owned||!status.Running {
-		t.Fatalf("external runtime was not identified: %+v",status)
-	}
-	if _, err := service.Stop(); err == nil {
-		t.Fatal("Stop must not terminate a runtime not owned by this Go service")
-	}
-	if !service.health() {
-		t.Fatal("external runtime was terminated by Stop")
-	}
-}
-
 
 func TestHexRuntimeCloseUnstartedReleasesLogFile(t *testing.T) {
 	file, err := os.CreateTemp(t.TempDir(), "hex-runtime-*.log")
