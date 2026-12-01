@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -104,7 +105,7 @@ func NormalizeTencentAssets(payload []byte) (map[string]HexAsset, error) {
 		}
 		id := firstString(row, "augmentID", "id")
 		name := firstString(row, "name_cn", "name")
-		if id == "" || name == "" {
+		if !safeAssetID(id) || name == "" {
 			continue
 		}
 		icon := firstString(row, "small_Icon", "icon")
@@ -136,7 +137,7 @@ func NormalizeCommunityDragonAssets(payload []byte) (map[string]HexAsset, error)
 		name := firstString(row, "nameTRA")
 		nameID := firstString(row, "augmentNameId")
 		iconPath := firstString(row, "augmentSmallIconPath")
-		if id == "" || name == "" || !(strings.HasPrefix(nameID, "ARAM_") || strings.Contains(strings.ToLower(iconPath), "kiwi")) {
+		if !safeAssetID(id) || name == "" || !(strings.HasPrefix(nameID, "ARAM_") || strings.Contains(strings.ToLower(iconPath), "kiwi")) {
 			continue
 		}
 		level := firstString(row, "rarity")
@@ -187,7 +188,24 @@ func communityDragonAssetURL(assetPath string) string {
 			return ""
 		}
 	}
-	return "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/" + strings.ToLower(relative)
+	parts := strings.Split(strings.ToLower(relative), "/")
+	for i := range parts {
+		parts[i] = url.PathEscape(parts[i])
+	}
+	return "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/" + strings.Join(parts, "/")
+}
+
+func safeAssetID(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, char := range value {
+		if !(char >= 'a' && char <= 'z') && !(char >= 'A' && char <= 'Z') &&
+			!(char >= '0' && char <= '9') && char != '-' && char != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 func firstString(row map[string]any, keys ...string) string {
@@ -221,6 +239,7 @@ func (m *AssetManager) Snapshot() []AugmentCandidate {
 	for _, asset := range m.index {
 		result = append(result, AugmentCandidate{ID: asset.ID, Name: asset.Name, Level: asset.Level})
 	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
 	return result
 }
 
