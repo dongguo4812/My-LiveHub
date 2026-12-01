@@ -279,16 +279,11 @@ func (r *HexRuntime) watchScreenshotSelector(ctx context.Context) {
 func (r *HexRuntime) gameflowWorker(ctx context.Context) {
 	events,cancel:=r.lcu.SubscribeGameflow(8);defer cancel()
 	ticker:=time.NewTicker(time.Duration(r.config.GameflowCheckInterval)*time.Second);defer ticker.Stop()
-	lastIdentity,lastState:="",""
+	lastState:=""
 	cleanupDone:=false
 	handle:=func(phase string) {
 		snapshot:=r.lcu.Snapshot()
 		if !snapshot.Available||phase=="" { return }
-		if snapshot.Account!=lastIdentity {
-			lastIdentity=snapshot.Account
-			lastState=""
-			cleanupDone=false
-		}
 		state:="state2"
 		switch phase {
 		case "Matchmaking","ReadyCheck","ChampSelect":state="state1"
