@@ -28,4 +28,8 @@ python -m PyInstaller --noconfirm --clean --onefile --noconsole --manifest "lol_
 if errorlevel 1 exit /b 1
 
 if not exist "dist\lol_hex_display\lol_hex_screenshot_selector.exe" exit /b 1
+xcopy /E /I /Y "templates" "dist\lol_hex_display\templates" >nul
+if errorlevel 1 exit /b 1
+xcopy /E /I /Y "static" "dist\lol_hex_display\static" >nul
+if errorlevel 1 exit /b 1
 echo Build complete: dist\lol_hex_display\lol_hex_screenshot_selector.exe
