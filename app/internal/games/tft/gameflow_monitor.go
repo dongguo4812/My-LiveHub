@@ -100,6 +100,24 @@ func hasTFTMatchID(snapshots []TFTHistorySnapshot, gameID string) bool {
 	return false
 }
 
+func (s *TFTService) hasStoredTFTMatchID(puuid, gameID string) bool {
+	if s == nil || s.historyService == nil || puuid == "" || gameID == "" {
+		return false
+	}
+	for _, mode := range tftHistoryModes {
+		snapshot, err := s.historyService.Snapshot(puuid, mode)
+		if err != nil {
+			continue
+		}
+		for _, match := range snapshot.Matches {
+			if match.MatchID == gameID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *TFTService) watchTFTStats(ctx context.Context) {
 	if s.lcuService == nil {
 		return
@@ -134,11 +152,14 @@ func (s *TFTService) watchTFTStats(ctx context.Context) {
 		}
 		gameID := stats.GameID.String()
 		if lastGameID == "" {
-			// Treat the file present when the module starts as a baseline. It may
-			// describe an already completed or currently running match; without
-			// observing its gameId transition we must not trigger a false sync.
 			lastGameID = gameID
-			s.logf("[TFT] 已建立本地结算文件 gameId 基线：%s", gameID)
+			if !s.hasStoredTFTMatchID(puuid, gameID) {
+				pendingGameID = gameID
+				nextSyncAttempt = time.Now()
+				s.logf("[TFT] 当前结算文件 gameId 尚未保存：%s；开始等待 LCU 战绩入库", gameID)
+			} else {
+				s.logf("[TFT] 已建立本地结算文件 gameId 基线：%s", gameID)
+			}
 		} else if gameID != lastGameID {
 			lastGameID = gameID
 			pendingGameID = gameID
