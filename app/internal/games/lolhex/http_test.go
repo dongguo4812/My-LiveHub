@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
 )
 
 type fakeHexScreenshot struct {
