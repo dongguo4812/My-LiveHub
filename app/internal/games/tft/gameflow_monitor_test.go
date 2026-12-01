@@ -1,40 +1,50 @@
 package tft
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
-func TestIsTFTGameflowEndTransition(t *testing.T) {
-	sources := []string{"InProgress", "Reconnect", "WaitingForStats"}
-	ends := []string{"PreEndOfGame", "EndOfGame"}
-	for _, source := range sources {
-		for _, end := range ends {
-			if !isTFTGameflowEndTransition(source, end) {
-				t.Errorf("expected %q -> %q to trigger post-game sync", source, end)
-			}
-		}
+func TestReadStableTFTEoGStats(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "TFTEoGStats.json")
+	const puuid = "current-account"
+	raw := `{"gameId":11524257324,"queueType":"RANKED_TFT","statsBlock":{"gameLengthSeconds":136,"setCoreName":"TFTSet18","players":[{"PUUID":"other-account","ffaStanding":1},{"PUUID":"current-account","ffaStanding":8}]}}`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
 	}
-	invalid := [][2]string{
-		{"", "PreEndOfGame"},
-		{"Lobby", "EndOfGame"},
-		{"InProgress", "None"},
-		{"EndOfGame", "None"},
-		{"PreEndOfGame", "EndOfGame"},
+	stats, err := readStableTFTEoGStats(path, puuid)
+	if err != nil {
+		t.Fatalf("read stable TFT stats: %v", err)
 	}
-	for _, transition := range invalid {
-		if isTFTGameflowEndTransition(transition[0], transition[1]) {
-			t.Errorf("unexpected post-game trigger for %q -> %q", transition[0], transition[1])
-		}
+	if stats.GameID.String() != "11524257324" || stats.QueueType != "RANKED_TFT" || stats.Stats.GameLengthSeconds != 136 {
+		t.Fatalf("unexpected TFT stats: %#v", stats)
 	}
 }
 
-func TestHasNewTFTMatch(t *testing.T) {
-	known := map[string]struct{}{"old-match": {}}
-	if hasNewTFTMatch([]TFTHistorySnapshot{{Matches: []TFTMatchRecord{{MatchID: "old-match"}}}}, known) {
-		t.Fatal("existing gameId must not count as a new match")
+func TestReadStableTFTEoGStatsRequiresCurrentAccount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "TFTEoGStats.json")
+	raw := `{"gameId":11524257324,"statsBlock":{"gameLengthSeconds":136,"players":[{"PUUID":"another-account","ffaStanding":1}]}}`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if !hasNewTFTMatch([]TFTHistorySnapshot{{Matches: []TFTMatchRecord{{MatchID: "new-match"}}}}, known) {
-		t.Fatal("new gameId should confirm the completed match")
+	if _, err := readStableTFTEoGStats(path, "current-account"); err == nil {
+		t.Fatal("stats without current account PUUID must be rejected")
 	}
-	if hasNewTFTMatch([]TFTHistorySnapshot{{Matches: []TFTMatchRecord{{Placement: 1}}}}, known) {
-		t.Fatal("record without gameId must not confirm the completed match")
+}
+
+func TestHasTFTMatchID(t *testing.T) {
+	snapshots := []TFTHistorySnapshot{
+		{Mode: "solo", Matches: []TFTMatchRecord{{MatchID: "older-match"}}},
+		{Mode: "normal", Matches: []TFTMatchRecord{{MatchID: "current-match"}}},
+	}
+	if !hasTFTMatchID(snapshots, "current-match") {
+		t.Fatal("the matching gameId should confirm the current match")
+	}
+	if hasTFTMatchID(snapshots, "not-present") {
+		t.Fatal("an unrelated gameId must not confirm the current match")
+	}
+	if hasTFTMatchID(snapshots, "") {
+		t.Fatal("an empty gameId must not confirm a match")
 	}
 }
