@@ -33,6 +33,8 @@ $requiredPackageFiles = @(
     "modules/lol_hex_display/dist/lol_hex_display/lol_hex_display.exe",
     "modules/lol_hex_display/dist/lol_hex_display/_internal/base_library.zip",
     "modules/lol_hex_display/dist/lol_hex_display/templates/manager.html",
+    "modules/lol_hex_display/dist/lol_hex_display/templates/display.html",
+    "modules/lol_hex_display/dist/lol_hex_display/templates/bar.html",
     "modules/lol_hex_display/dist/lol_hex_display/static/style.css"
 )
 
