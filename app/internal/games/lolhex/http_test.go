@@ -55,7 +55,7 @@ func newHTTPTestRuntime(t *testing.T) *HexRuntime {
 		runtimeDir:root,dataRoot:root,config:DefaultHexConfig(),screenshotDir:screenshotDir,
 		lcu:client,screenshot:fakeHexScreenshot{events:make(chan string,1),running:true},
 		logger:log.New(io.Discard,"",0),store:store,assets:assets,pipeline:pipeline,
-		matchHistory:history,champions:champions,ctx:ctx,cancel:cancel,
+		matchHistory:history,champions:champions,ctx:ctx,cancel:cancel,status:HexRuntimeStatus{Running:true},
 	}
 }
 
