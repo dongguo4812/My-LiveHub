@@ -440,6 +440,13 @@ func writeHexJSON(path string, value any) error {
 }
 
 func writeHexIconPNG(path string, data []byte) error {
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("inspect downloaded icon: %w", err)
+	}
+	if config.Width < 1 || config.Height < 1 || config.Width > 4096 || config.Height > 4096 || int64(config.Width)*int64(config.Height) > 16_000_000 {
+		return fmt.Errorf("downloaded icon dimensions are unsafe: %dx%d", config.Width, config.Height)
+	}
 	decoded, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("decode downloaded icon: %w", err)
