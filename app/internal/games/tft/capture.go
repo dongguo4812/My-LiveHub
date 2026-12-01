@@ -105,7 +105,6 @@ func (s *TFTService) recognizeSelectedScreenshot(ctx context.Context, sourcePath
 
 func countRecognizedTFTItems(items []TFTAugmentRecognitionItem) int { count := 0; for _, item := range items { if item.Recognized { count++ } }; return count }
 
-func captureTFTScreenSelection(ctx context.Context) (TFTCaptureRegion,string,error) { return captureTFTScreenSelectionWindows(ctx) }
 
 type TFTScreenPreview struct {
 	DataURL string `json:"data_url"`
