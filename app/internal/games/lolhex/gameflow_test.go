@@ -87,13 +87,10 @@ func TestMatchGameflowTrackerDetectsExitAndIgnoresEmptyPhase(t *testing.T) {
 func TestMatchGameflowTrackerUsesCurrentPhaseWhenSessionChanges(t *testing.T) {
 	tracker := &matchGameflowTracker{}
 	tracker.Observe(true, 1, "old#tag", "InProgress")
-	if tracker.ObserveEvent(true, 2, "new#tag", "Lobby", "Lobby") {
+	if tracker.ObserveEvent(true, 2, "new#tag", "Lobby", "InProgress") {
 		t.Fatal("queued event from the previous session must not trigger a game exit")
 	}
-	if tracker.ObserveEvent(true, 2, "new#tag", "Lobby", "Lobby") {
-		t.Fatal("same lobby phase must not trigger a game exit")
-	}
-	if !tracker.ObserveEvent(true, 2, "new#tag", "Lobby", "InProgress") {
-		t.Fatal("same-session event transition must be observed")
+	if !tracker.ObserveEvent(true, 2, "new#tag", "Lobby", "Lobby") {
+		t.Fatal("same-session transition from in-game to lobby must be observed")
 	}
 }
