@@ -110,7 +110,6 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <div v-else class="empty-matches">暂无战绩</div>
       </div>
     </section>
-    <div v-else class="overlay-state">{{ requestFailed ? 'TFT 战绩数据暂时不可用' : '正在读取 TFT 战绩…' }}</div>
   </main>
 </template>
 
