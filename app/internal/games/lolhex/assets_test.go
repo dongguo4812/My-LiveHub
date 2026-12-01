@@ -27,6 +27,7 @@ func TestNormalizeCommunityDragonFiltersNonARAMAndBuildsSafeURL(t *testing.T) {
 		{"id":"1","nameTRA":"火焰飞弹","augmentNameId":"ARAM_FIRE","augmentSmallIconPath":"/lol-game-data/assets/ASSETS/Items/Icons2D/a.png","rarity":"kPrismatic"},
 		{"id":"2","nameTRA":"普通强化","augmentNameId":"SR_NORMAL","augmentSmallIconPath":"/lol-game-data/assets/other.png","rarity":"kGold"},
 		{"id":"3","nameTRA":"危险路径","augmentNameId":"ARAM_BAD","augmentSmallIconPath":"/lol-game-data/assets/../secret.png","rarity":"kGold"},
+		{"id":"4","nameTRA":"Kiwi强化","augmentNameId":"SR_KIWI","augmentSmallIconPath":"/lol-game-data/assets/ASSETS/kiwi/augment.png","rarity":"kSilver"},
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -36,12 +37,13 @@ func TestNormalizeCommunityDragonFiltersNonARAMAndBuildsSafeURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(assets) != 2 {
+	if len(assets) != 3 {
 		t.Fatalf("asset count = %d, want 2", len(assets))
 	}
 	if assets["1"].Level != "kPrismatic" || assets["1"].IconURL == "" {
 		t.Fatalf("valid ARAM asset was not normalized: %+v", assets["1"])
 	}
+	if assets["4"].Name != "Kiwi强化" || assets["4"].IconURL == "" { t.Fatalf("kiwi icon path was not recognized as ARAM data: %+v", assets["4"]) }
 	if assets["3"].IconURL != "" {
 		t.Fatalf("unsafe asset path produced URL: %q", assets["3"].IconURL)
 	}
