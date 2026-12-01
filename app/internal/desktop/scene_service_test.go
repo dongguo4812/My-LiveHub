@@ -289,18 +289,36 @@ func TestSceneLive2DDisplayFollowsModuleState(t *testing.T) {
 
 
 type testSceneTFTProvider struct {
+	health tft.TFTHealthSnapshot
 	cfg config.TFTConfig
 	snapshot tft.TFTHistorySnapshot
 	icon []byte
 	mode string
 }
 
+func (p *testSceneTFTProvider) GetHealth() tft.TFTHealthSnapshot { return p.health }
 func (p *testSceneTFTProvider) Config() config.TFTConfig { return p.cfg }
 func (p *testSceneTFTProvider) GetHistorySnapshot(mode string) (tft.TFTHistorySnapshot, error) {
 	p.mode = mode
 	return p.snapshot, nil
 }
 func (p *testSceneTFTProvider) GetRankIcon(tier string) ([]byte, bool) { if tier != "gold" { return nil, false }; return p.icon, len(p.icon) > 0 }
+
+func TestSceneTFTStatusHandler(t *testing.T) {
+	provider := &testSceneTFTProvider{health: tft.TFTHealthSnapshot{Status: "stopped"}}
+	service := &SceneService{tft: provider}
+	request := func() bool {
+		recorder := httptest.NewRecorder()
+		service.handleTFTStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/tft/status", nil))
+		if recorder.Code != http.StatusOK { t.Fatalf("status returned %d: %s", recorder.Code, recorder.Body.String()) }
+		var result map[string]bool
+		if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil { t.Fatal(err) }
+		return result["running"]
+	}
+	if request() { t.Fatal("stopped TFT module must not be displayed") }
+	provider.health.Status = "ready"
+	if !request() { t.Fatal("running TFT module must be displayed") }
+}
 
 func TestSceneTFTOverlayHandlers(t *testing.T) {
 	provider := &testSceneTFTProvider{
