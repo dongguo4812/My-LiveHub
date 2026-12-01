@@ -2,12 +2,13 @@ package tft
 
 import (
 	"context"
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
-	"image/png"
+	_ "image/png"
 	"os"
 	"path/filepath"
 	"time"
@@ -40,31 +41,65 @@ func (s *TFTService) saveRecognitionHistory(item TFTAugmentRecognition) error {
 	items,err:=s.GetRecognitionHistory();if err!=nil{return err};items=append([]TFTAugmentRecognition{item},items...);if len(items)>50{items=items[:50]}
 	path:=s.recognitionHistoryPath();if err=os.MkdirAll(filepath.Dir(path),0700);err!=nil{return err};raw,err:=json.MarshalIndent(TFTRecognitionHistory{Items:items},"","  ");if err!=nil{return err};return os.WriteFile(path,raw,0600)
 }
+type tftCaptureResult struct {
+	result TFTAugmentRecognition
+	err error
+}
+
 func (s *TFTService) CaptureAndRecognize(ctx context.Context) (TFTAugmentRecognition,error) {
-	if s==nil || ctx==nil{return TFTAugmentRecognition{},errors.New("TFT 截图服务不可用")}
+	if s==nil || ctx==nil { return TFTAugmentRecognition{},errors.New("TFT 截图服务不可用") }
+	s.mu.RLock()
+	selector:=s.screenshotSelector
+	s.mu.RUnlock()
+	if selector==nil { return TFTAugmentRecognition{},errors.New("共享截图选择器尚未配置") }
+	for { select { case <-s.captureResults: default: goto drained } }
+	drained:
+	if err:=selector.Trigger();err!=nil{return TFTAugmentRecognition{},err}
+	select {
+	case <-ctx.Done(): return TFTAugmentRecognition{},ctx.Err()
+	case result:=<-s.captureResults: return result.result,result.err
+	}
+}
+
+func (s *TFTService) watchSharedScreenshots(ctx context.Context) {
+	s.mu.RLock()
+	selector:=s.screenshotSelector
+	s.mu.RUnlock()
+	if selector==nil { s.logf("[TFT] 共享截图选择器未配置，F1识别不可用"); return }
+	for {
+		select {
+		case <-ctx.Done(): return
+		case path,ok:=<-selector.Events():
+			if !ok { return }
+			result,err:=s.recognizeSelectedScreenshot(ctx,path)
+			if err!=nil {
+				s.logf("[TFT] 共享截图 OCR 识别失败：%v",err)
+				s.mu.Lock(); s.health.Error="F1 海克斯截图识别失败："+err.Error(); s.mu.Unlock()
+			} else {
+				s.logf("[TFT] F1 截图识别完成：Set=%d status=%s items=%d",result.SetNumber,result.Status,len(result.Items))
+			}
+			select { case s.captureResults<-tftCaptureResult{result:result,err:err}: default: }
+		}
+	}
+}
+
+func (s *TFTService) recognizeSelectedScreenshot(ctx context.Context, sourcePath string) (TFTAugmentRecognition,error) {
 	s.captureMu.Lock()
 	defer s.captureMu.Unlock()
-	region, fullPath, err := captureTFTScreenSelection(ctx)
-	if err != nil { s.logf("[TFT] 截图框选失败或取消：%v", err); return TFTAugmentRecognition{}, err }
-	s.logf("[TFT] 截图选区完成：x=%d y=%d width=%d height=%d", region.X, region.Y, region.Width, region.Height)
-	defer os.Remove(fullPath)
-	if region.Width < 5 || region.Height < 5 { return TFTAugmentRecognition{}, errors.New("截图选区太小，已取消识别") }
-	dir := filepath.Join(s.rootDir, "data", "augments", "screenshots")
-	if err = os.MkdirAll(dir, 0700); err != nil { return TFTAugmentRecognition{}, err }
-	path := filepath.Join(dir, fmt.Sprintf("tft-%s.png", time.Now().Format("20060102-150405.000")))
-	file, err := os.Open(fullPath); if err != nil { return TFTAugmentRecognition{}, err }
-	img, _, decodeErr := image.Decode(file); _ = file.Close()
-	if decodeErr != nil { return TFTAugmentRecognition{}, fmt.Errorf("读取冻结屏幕截图失败: %w", decodeErr) }
-	bounds := img.Bounds()
-	if region.X < 0 || region.Y < 0 || region.X+region.Width > bounds.Dx() || region.Y+region.Height > bounds.Dy() { return TFTAugmentRecognition{}, errors.New("框选区域超出屏幕范围") }
-	crop := image.NewRGBA(image.Rect(0,0,region.Width,region.Height))
-	for y:=0;y<region.Height;y++ { for x:=0;x<region.Width;x++ { crop.Set(x,y,img.At(region.X+x,region.Y+y)) } }
-	out, err := os.Create(path); if err != nil { return TFTAugmentRecognition{}, err }
-	encodeErr := png.Encode(out,crop); closeErr := out.Close()
-	if encodeErr != nil { return TFTAugmentRecognition{}, encodeErr }; if closeErr != nil { return TFTAugmentRecognition{}, closeErr }
-	result, err := s.RecognizeAugmentScreenshot(ctx,path); if err != nil { s.logf("[TFT] 截图 OCR 识别失败：%v", err); return TFTAugmentRecognition{}, err }
-	if err = s.saveRecognitionHistory(result); err != nil { s.logf("[TFT] 保存识别历史失败：%v", err); return TFTAugmentRecognition{}, err }
-	s.logf("[TFT] 截图识别已保存：Set=%d status=%s matched=%d lines=%d", result.SetNumber, result.Status, countRecognizedTFTItems(result.Items), len(result.Items))
+	defer os.Remove(sourcePath)
+	data,err:=os.ReadFile(sourcePath)
+	if err!=nil{return TFTAugmentRecognition{},fmt.Errorf("读取共享截图失败：%w",err)}
+	config,_,decodeErr:=image.DecodeConfig(bytes.NewReader(data))
+	if decodeErr!=nil{return TFTAugmentRecognition{},fmt.Errorf("共享截图不是有效图片：%w",decodeErr)}
+	if config.Width<5||config.Height<5{return TFTAugmentRecognition{},errors.New("截图选区太小，已取消识别")}
+	dir:=filepath.Join(s.rootDir,"data","augments","screenshots")
+	if err=os.MkdirAll(dir,0700);err!=nil{return TFTAugmentRecognition{},err}
+	path:=filepath.Join(dir,fmt.Sprintf("tft-%s.png",time.Now().Format("20060102-150405.000")))
+	if err=os.WriteFile(path,data,0600);err!=nil{return TFTAugmentRecognition{},err}
+	result,err:=s.RecognizeAugmentScreenshot(ctx,path)
+	if err!=nil{return TFTAugmentRecognition{},err}
+	if err=s.saveRecognitionHistory(result);err!=nil{return TFTAugmentRecognition{},err}
+	s.logf("[TFT] 共享截图识别已保存：%s；Set=%d status=%s matched=%d lines=%d",path,result.SetNumber,result.Status,countRecognizedTFTItems(result.Items),len(result.Items))
 	return result,nil
 }
 
