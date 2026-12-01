@@ -42,6 +42,16 @@ func MigrateLOLHexRuntimeData(legacyRoot, runtimeRoot string) error {
 			return fmt.Errorf("migrate LOL Hex %s: %w", relative, err)
 		}
 	}
+	// Source-mode Python stored data beside main.py, while the packaged worker
+	// resolves paths beside its executable. Mirror missing source-mode files
+	// into the packaged root without overwriting any packaged data.
+	for _, relative := range []string{"data", "screenshots", "logs"} {
+		source := filepath.Join(legacy, relative)
+		destination := filepath.Join(runtime, "dist", "lol_hex_display", relative)
+		if err := copyMissingLOLHexTree(source, destination); err != nil {
+			return fmt.Errorf("migrate LOL Hex packaged fallback %s: %w", relative, err)
+		}
+	}
 	return nil
 }
 
