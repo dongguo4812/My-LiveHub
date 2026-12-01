@@ -6,11 +6,11 @@ import (
 )
 
 const (
-	MatchReasonExact       = "exact"
-	MatchReasonNormalized  = "normalized"
-	MatchReasonContains    = "contains"
-	MatchReasonUnmatched   = "unmatched"
-	MatchReasonAmbiguous   = "ambiguous"
+	MatchReasonExact       = "名称完全匹配"
+	MatchReasonNormalized  = "名称规范化匹配"
+	MatchReasonContains    = "名称安全包含匹配"
+	MatchReasonUnmatched   = "OCR 文本未匹配到海克斯名称"
+	MatchReasonAmbiguous   = "存在多个候选海克斯，未自动选择"
 )
 
 const mutatedPrefix = "已质变"
@@ -48,7 +48,7 @@ func MatchAugment(ocrText string, candidates []AugmentCandidate) AugmentMatch {
 		match  func(string, string) bool
 	}{
 		{MatchReasonExact, func(a, b string) bool { return a == b }},
-		{MatchReasonNormalized, func(a, b string) bool { return normalizeAugmentName(a) == normalizeAugmentName(b) }},
+		{MatchReasonNormalized, func(a, b string) bool { na, nb := normalizeAugmentName(a), normalizeAugmentName(b); return na != "" && na == nb }},
 	}
 	for _, stage := range stages {
 		matches := matchingCandidates(query, candidates, stage.match)
