@@ -195,7 +195,6 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context,done chan st
 	wasGaming:=isGamingPhase(s.lcu.GameflowPhase())
 	var chaseDeadline time.Time
 	for {
-		if phase:=s.lcu.GameflowPhase();phase!="" { wasGaming=isGamingPhase(phase) }
 		_,_,hasNew:=s.refresh(ctx,false)
 		if hasNew && !chaseDeadline.IsZero() {
 			chaseDeadline=time.Time{}
