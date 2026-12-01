@@ -65,17 +65,23 @@ func (s *HexCardStore) Load() (HexCardState, error) {
 			return HexCardState{}, fmt.Errorf("decode LOL Hex card state: %w", err)
 		}
 	}
+	changed := false
 	if state.Cards == nil {
 		state.Cards = []HexCard{}
+		changed = true
 	}
 	if len(state.Cards) > maxHexCards {
 		state.Cards = append([]HexCard(nil), state.Cards[len(state.Cards)-maxHexCards:]...)
+		changed = true
 	}
 	if state.DisplayOrderVersion != 2 {
 		for left, right := 0, len(state.Cards)-1; left < right; left, right = left+1, right-1 {
 			state.Cards[left], state.Cards[right] = state.Cards[right], state.Cards[left]
 		}
 		state.DisplayOrderVersion = 2
+		changed = true
+	}
+	if changed {
 		state.UpdatedAt = float64(time.Now().UnixNano()) / 1e9
 		if err := writeHexCardState(s.statePath, state); err != nil {
 			return HexCardState{}, err
