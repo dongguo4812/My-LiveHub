@@ -78,7 +78,7 @@ $json = ConvertTo-Json -InputObject $items -Compress
 	parentScript := "$ErrorActionPreference='Stop'; $scriptPath=" + quotePS(scriptPath) +
 		"; $outputPath=" + quotePS(outputPath) +
 		"; $argumentLine='-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"' + $scriptPath + '\" -OutputPath \"' + $outputPath + '\"'; " +
-		"$p=Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $args -Wait -PassThru; if($p.ExitCode -ne 0){exit $p.ExitCode}"
+		"$p=Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argumentLine -Wait -PassThru; if($p.ExitCode -ne 0){exit $p.ExitCode}"
 	command := exec.CommandContext(ctx, "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", parentScript)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if output, err := command.CombinedOutput(); err != nil {
