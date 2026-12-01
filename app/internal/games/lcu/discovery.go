@@ -102,6 +102,11 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	var processCredentialErr error
 	var processCredentialPort int
 	processPort, processPortFound := parseProcessPort(processOutput)
+	// If LeagueClientUx is present but its live --app-port cannot be read,
+	// never fall back to historical logs: doing so can select a dead session.
+	if processFound && !processPortFound {
+		return Credentials{}, "", true, errors.New("已发现当前 LeagueClientUx 进程，但无法从该进程命令行读取当前 --app-port；为避免误连旧会话，已停止使用历史客户端日志和 lockfile")
+	}
 	if processErr == nil {
 		if credentials, ok := parseProcessCredentials(processOutput); ok {
 			if err := validateCredentialsDetailed(client, credentials); err == nil {
