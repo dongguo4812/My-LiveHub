@@ -57,6 +57,8 @@ func matchTFTAugment(index TFTAugmentIndex, text string) (*TFTAugmentRecord, str
 	if text == "" {
 		return nil, "OCR 未识别到名称"
 	}
+	// Match LOL Hex exactly: raw exact name, normalized exact name (first
+	// index entry wins), then bidirectional containment (only one unique ID).
 	for i := range index.Augments {
 		if strings.TrimSpace(index.Augments[i].Name) == text {
 			return &index.Augments[i], ""
@@ -66,34 +68,25 @@ func matchTFTAugment(index TFTAugmentIndex, text string) (*TFTAugmentRecord, str
 	if normalized == "" {
 		return nil, "OCR 预处理后名称为空"
 	}
-	type candidate struct {
-		record *TFTAugmentRecord
-		name string
-	}
-	candidates := make([]candidate, 0, len(index.Augments))
+	normalizedNames := make([]string, len(index.Augments))
 	for i := range index.Augments {
-		record := &index.Augments[i]
-		for _, alias := range uniqueTFTStrings(append([]string{record.Name, record.APIName}, record.Aliases...)) {
-			name := normalizeTFTRecognitionText(alias)
-			if name != "" {
-				candidates = append(candidates, candidate{record: record, name: name})
-			}
-		}
+		normalizedNames[i] = normalizeTFTRecognitionText(index.Augments[i].Name)
 	}
-	// Hex keeps resource-index order and takes the first normalized exact match.
-	for _, item := range candidates {
-		if item.name == normalized {
-			return item.record, ""
+	for i, name := range normalizedNames {
+		if name == normalized {
+			return &index.Augments[i], ""
 		}
 	}
 	matches := make(map[string]*TFTAugmentRecord)
-	for _, item := range candidates {
-		if len([]rune(item.name)) >= 3 && (strings.Contains(normalized, item.name) || strings.Contains(item.name, normalized)) {
-			matches[item.record.APIName] = item.record
+	for i, name := range normalizedNames {
+		if len([]rune(name)) >= 3 && (strings.Contains(normalized, name) || strings.Contains(name, normalized)) {
+			matches[index.Augments[i].APIName] = &index.Augments[i]
 		}
 	}
 	if len(matches) == 1 {
-		for _, record := range matches { return record, "" }
+		for _, record := range matches {
+			return record, ""
+		}
 	}
 	if len(matches) > 1 {
 		return nil, "名称匹配存在歧义，未自动猜测"
@@ -102,57 +95,40 @@ func matchTFTAugment(index TFTAugmentIndex, text string) (*TFTAugmentRecord, str
 }
 
 func matchTFTAugments(index TFTAugmentIndex, result ocr.Result) []TFTAugmentRecognitionItem {
-	// Hex matches the complete OCR output, not each RapidOCR line independently.
-	// TFT augment titles can be split across multiple OCR rows; normalize the
-	// combined text first so a wrapped title can still match the Set index.
-	combinedText := strings.TrimSpace(result.Text)
-	if combinedText == "" && len(result.Lines) > 0 {
-		parts := make([]string, 0, len(result.Lines))
+	// LOL Hex recognizes one concatenated OCR string per screenshot. The
+	// shared worker returns the same string; this fallback preserves that
+	// contract for older worker responses that contain lines only.
+	text := strings.TrimSpace(result.Text)
+	if text == "" && len(result.Lines) > 0 {
+		var combined strings.Builder
 		for _, line := range result.Lines {
-			if text := strings.TrimSpace(line.Text); text != "" {
-				parts = append(parts, text)
-			}
+			combined.WriteString(strings.TrimSpace(line.Text))
 		}
-		combinedText = strings.Join(parts, "")
+		text = combined.String()
 	}
-	if combinedText != "" {
-		if match, _ := matchTFTAugment(index, combinedText); match != nil {
-			confidence := 0.0
-			count := 0
-			for _, line := range result.Lines {
-				if strings.TrimSpace(line.Text) != "" {
-					confidence += line.Confidence
-					count++
-				}
-			}
-			if count > 0 {
-				confidence /= float64(count)
-			}
-			return []TFTAugmentRecognitionItem{{
-				Name: match.Name, APIName: match.APIName, Icon: match.Icon,
-				Level: match.Level, Text: combinedText, OCRConfidence: confidence,
-				MatchConfidence: 1, Recognized: true,
-			}}
-		}
+	if text == "" && result.Error == "" {
+		return nil
 	}
-
-	// If the full capture contains multiple augment names (and is therefore
-	// ambiguous), retain Hex-style per-line matching as the safe fallback.
-	items := make([]TFTAugmentRecognitionItem, 0, len(result.Lines))
+	item := TFTAugmentRecognitionItem{Text: text}
+	count := 0
 	for _, line := range result.Lines {
-		text := strings.TrimSpace(line.Text)
-		if text == "" { continue }
-		item := TFTAugmentRecognitionItem{Text: text, OCRConfidence: line.Confidence, Box: line.Box}
-		match, reason := matchTFTAugment(index, text)
-		if match != nil {
-			item.Name, item.APIName, item.Icon, item.Level = match.Name, match.APIName, match.Icon, match.Level
-			item.MatchConfidence, item.Recognized = 1, true
-		} else {
-			item.Reason = reason
+		if strings.TrimSpace(line.Text) == "" {
+			continue
 		}
-		items = append(items, item)
+		item.OCRConfidence += line.Confidence
+		count++
 	}
-	return items
+	if count > 0 {
+		item.OCRConfidence /= float64(count)
+	}
+	match, reason := matchTFTAugment(index, text)
+	if match != nil {
+		item.Name, item.APIName, item.Icon, item.Level = match.Name, match.APIName, match.Icon, match.Level
+		item.MatchConfidence, item.Recognized = 1, true
+	} else {
+		item.Reason = reason
+	}
+	return []TFTAugmentRecognitionItem{item}
 }
 
 func (s *TFTService) RecognizeAugmentScreenshot(ctx context.Context, imagePath string) (TFTAugmentRecognition, error) {

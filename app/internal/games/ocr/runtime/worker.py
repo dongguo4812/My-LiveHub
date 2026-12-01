@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"text": "", "lines": [], "error": "未识别到文字"})
                 return
             self._json(200, {
-                "text": "\n".join(item["text"] for item in lines),
+                "text": "".join(item["text"] for item in lines),
                 "lines": lines,
                 "error": "",
             })

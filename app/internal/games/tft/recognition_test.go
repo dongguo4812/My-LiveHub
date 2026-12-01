@@ -41,18 +41,38 @@ func TestMatchTFTAugmentRejectsAmbiguousContainment(t *testing.T) {
 	}
 }
 
-func TestMatchTFTAugmentsMatchesWrappedTitleAcrossOCRLines(t *testing.T) {
-	index := TFTAugmentIndex{Augments: []TFTAugmentRecord{{APIName: "wrapped", Name: "力量通行"}}}
+func TestMatchTFTAugmentUsesFirstNormalizedExactMatchLikeHex(t *testing.T) {
+	index := TFTAugmentIndex{Augments: []TFTAugmentRecord{
+		{APIName: "first", Name: "力量 通行"},
+		{APIName: "second", Name: "力量-通行"},
+	}}
+	got, reason := matchTFTAugment(index, "力量通行")
+	if got == nil || got.APIName != "first" || reason != "" {
+		t.Fatalf("normalized exact match = %v, reason %q; want first index entry", got, reason)
+	}
+}
+
+func TestMatchTFTAugmentsConcatenatesOCRLinesAndReturnsOneResult(t *testing.T) {
+	index := TFTAugmentIndex{Augments: []TFTAugmentRecord{{APIName: "wrapped", Name: "声浪高涨心跳合拍"}}}
 	result := ocr.Result{
-		Text: "力量\n通行",
+		Text: "声浪高涨心跳合拍",
 		Lines: []ocr.TextLine{
-			{Text: "力量", Confidence: 0.9},
-			{Text: "通行", Confidence: 0.8},
+			{Text: "声浪高涨", Confidence: 0.9},
+			{Text: "心跳合拍", Confidence: 0.8},
 		},
 	}
 	items := matchTFTAugments(index, result)
 	if len(items) != 1 || !items[0].Recognized || items[0].APIName != "wrapped" {
-		t.Fatalf("wrapped OCR title should match as a complete OCR result: %+v", items)
+		t.Fatalf("split OCR lines must be concatenated and matched as one Hex-style result: %+v", items)
+	}
+}
+
+func TestMatchTFTAugmentsJoinsLinesWhenWorkerTextIsMissing(t *testing.T) {
+	index := TFTAugmentIndex{Augments: []TFTAugmentRecord{{APIName: "wrapped", Name: "力量通行"}}}
+	result := ocr.Result{Lines: []ocr.TextLine{{Text: "力量"}, {Text: "通行"}}}
+	items := matchTFTAugments(index, result)
+	if len(items) != 1 || !items[0].Recognized || items[0].Text != "力量通行" {
+		t.Fatalf("line-only OCR response should follow Hex concatenation: %+v", items)
 	}
 }
 
