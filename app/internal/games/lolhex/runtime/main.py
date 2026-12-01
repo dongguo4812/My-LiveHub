@@ -290,12 +290,17 @@ def check_admin_privileges():
     # 使用 ShellExecuteW 请求 UAC，避免宿主进程直接 CreateProcess
     # requireAdministrator EXE 时遇到 ERROR_ELEVATION_REQUIRED。
     try:
+        relaunch_args = list(sys.argv[1:])
+        if "--shared-selector-worker" in relaunch_args and "--launcher-pid" not in relaunch_args:
+            # Keep the unelevated launcher alive as a proxy until the elevated
+            # selector exits; the worker watches this PID to avoid orphan hooks.
+            relaunch_args.extend(["--launcher-pid", str(os.getpid())])
         if getattr(sys, "frozen", False):
             executable = sys.executable
-            parameters = subprocess.list2cmdline(sys.argv[1:])
+            parameters = subprocess.list2cmdline(relaunch_args)
         else:
             executable = sys.executable
-            parameters = subprocess.list2cmdline([str(Path(__file__).resolve().with_name("launcher.py")), *sys.argv[1:]])
+            parameters = subprocess.list2cmdline([str(Path(__file__).resolve().with_name("launcher.py")), *relaunch_args])
 
         shell32 = ctypes.WinDLL("shell32", use_last_error=True)
         shell_execute = shell32.ShellExecuteW
