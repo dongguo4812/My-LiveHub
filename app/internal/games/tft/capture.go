@@ -65,7 +65,26 @@ func (s *TFTService) GetRecognitionHistory() ([]TFTAugmentRecognition, error) {
 	if s == nil { return nil, errors.New("TFT 数据目录不可用") }
 	s.captureMu.Lock()
 	defer s.captureMu.Unlock()
-	return s.readRecognitionHistory()
+	items, err := s.readRecognitionHistory()
+	if err != nil { return nil, err }
+	updated := false
+	for i := range items {
+		if items[i].ThumbnailDataURL != "" { continue }
+		candidate, pathErr := s.recognitionScreenshotPath(items[i].ImagePath)
+		if pathErr != nil { continue }
+		data, readErr := os.ReadFile(candidate)
+		if readErr != nil { continue }
+		if thumbnail := tftScreenshotThumbnailDataURL(data); thumbnail != "" {
+			items[i].ThumbnailDataURL = thumbnail
+			updated = true
+		}
+	}
+	if updated {
+		if err := s.writeRecognitionHistory(items); err != nil {
+			return nil, fmt.Errorf("保存截图缩略图缓存失败：%w", err)
+		}
+	}
+	return items, nil
 }
 
 // saveRecognitionHistory is called while captureMu is held by the recognition pipeline.
@@ -109,6 +128,28 @@ func (s *TFTService) DeleteRecognition(imagePath string) error {
 	}
 	s.captureGeneration++
 	return nil
+}
+
+
+func (s *TFTService) MoveRecognition(imagePath, direction string) error {
+	if s == nil || strings.TrimSpace(s.rootDir) == "" { return errors.New("TFT 数据目录不可用") }
+	candidate, err := s.recognitionScreenshotPath(imagePath)
+	if err != nil { return err }
+	if direction != "up" && direction != "down" { return errors.New("截图排序方向无效") }
+	s.captureMu.Lock()
+	defer s.captureMu.Unlock()
+	items, err := s.readRecognitionHistory()
+	if err != nil { return err }
+	index := -1
+	for i := range items {
+		if filepath.Clean(items[i].ImagePath) == candidate { index = i; break }
+	}
+	if index < 0 { return errors.New("未找到对应的识别记录") }
+	target := index - 1
+	if direction == "down" { target = index + 1 }
+	if target < 0 || target >= len(items) { return nil }
+	items[index], items[target] = items[target], items[index]
+	return s.writeRecognitionHistory(items)
 }
 
 // ClearRecognitionHistoryAndScreenshots clears only TFT recognition history and

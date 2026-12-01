@@ -86,11 +86,9 @@ func matchTFTAugment(index TFTAugmentIndex, text string) (*TFTAugmentRecord, str
 			exact[item.record.APIName] = item.record
 		}
 	}
-	if len(exact) == 1 {
+	if len(exact) > 0 {
+		// Hex keeps resource-index order and takes the first normalized exact match.
 		for _, record := range exact { return record, "" }
-	}
-	if len(exact) > 1 {
-		return nil, "名称匹配存在歧义，未自动猜测"
 	}
 	matches := make(map[string]*TFTAugmentRecord)
 	for _, item := range candidates {
