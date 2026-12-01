@@ -89,7 +89,7 @@ $json = ConvertTo-Json -InputObject $items -Compress
 		return nil, fmt.Errorf("读取管理员权限查询结果失败: %w", err)
 	}
 	// Windows PowerShell may emit a UTF-8 BOM depending on host configuration.
-	raw = []byte(strings.TrimPrefix(string(raw), "\\uFEFF"))
+	raw = []byte(strings.TrimPrefix(string(raw), "\uFEFF"))
 	if !json.Valid(raw) {
 		return nil, fmt.Errorf("管理员权限查询返回了无效 JSON")
 	}
