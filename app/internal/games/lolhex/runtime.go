@@ -226,10 +226,7 @@ func (r *HexRuntime) executeAssetUpdate(ctx context.Context, reset bool) error {
 	r.updateMu.Lock()
 	r.updateStatus=HexAssetUpdateStatus{Running:true,Message:"正在检查腾讯与 CommunityDragon 海克斯数据源…",UpdatedAt:float64(time.Now().UnixNano())/1e9}
 	r.updateMu.Unlock()
-	if reset {
-		if err:=r.assets.ResetIndex();err!=nil { r.finishAssetUpdate(false,"重置海克斯索引失败："+err.Error());return err }
-	}
-	err:=r.assets.Update(ctx,false)
+	err:=r.assets.Update(ctx,reset)
 	if err!=nil {
 		r.finishAssetUpdate(false,"数据源请求或校验失败，已保留上一份有效索引："+err.Error())
 		return err
