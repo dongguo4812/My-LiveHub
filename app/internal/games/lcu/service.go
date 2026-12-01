@@ -189,6 +189,7 @@ func (s *Service) gameflowLoop(ctx context.Context, done chan struct{}) {
 					s.publishGameflowPhase(phase)
 				}
 			}
+		}
 		select { case <-ctx.Done(): return; case <-ticker.C: }
 	}
 }
