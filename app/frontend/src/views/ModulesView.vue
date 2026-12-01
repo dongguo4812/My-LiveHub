@@ -2,7 +2,6 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
-import * as TFTService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/tft/tftservice.js'
 import { coreModules } from '../services/coreStatus'
 import { getLive2DSettings, updateLive2DSettings } from '../services/live2d'
 import { getLive2DMicrophoneState, setLive2DMicrophonePreference, updateLive2DMicrophoneConfig, startLive2DMicrophone, stopLive2DMicrophone } from '../services/live2dMicrophone'
@@ -101,15 +100,6 @@ async function toggle(name: string, status: string) {
     else {
       await CoreService.StartModule(name)
       await refresh()
-      if (name === 'tft') {
-        try {
-          const config = await TFTService.Config()
-          const history = await TFTService.RefreshHistory(config.ranked_mode)
-          if (history?.warning) ElMessage.warning(history.warning)
-        } catch (error) {
-          ElMessage.error('云顶之弈模块已启动，但首次获取战绩失败：' + String(error))
-        }
-      }
     }
     if (status === 'running') await refresh()
     ElMessage.success(status === 'running' ? '模块已停止' : '模块已启动')
