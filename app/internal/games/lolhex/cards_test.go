@@ -122,3 +122,19 @@ func TestHexCardStoreLoadPreservesVersionTwoOrder(t *testing.T) {
 		t.Fatalf("reloaded order changed: %#v", state.Cards)
 	}
 }
+
+func TestHexCardStoreUpdateLevelsRepairsExistingCards(t *testing.T) {
+	store, _ := newTestCardStore(t)
+	if _, err := store.Append(HexCard{Key: "card", Filename: "card.png", AugmentID: "augment-1", Level: ""}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.UpdateLevels(map[string]HexAsset{
+		"augment-1": {ID: "augment-1", Name: "火焰飞弹", Level: "kPrismatic"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != 1 || state.Cards[0].Level != "kPrismatic" {
+		t.Fatalf("saved card quality was not repaired: %#v", state.Cards)
+	}
+}
