@@ -152,7 +152,7 @@ func (s *TFTService) watchGameflow(ctx context.Context) {
 		if pendingGameID == "" || time.Now().Before(nextSyncAttempt) || ctx.Err() != nil {
 			return
 		}
-		snapshots, refreshErr := s.refreshAllHistory(ctx, knownMatchIDs)
+		snapshots, refreshErr := s.refreshAllHistory(ctx)
 		if refreshErr != nil || !hasTFTMatchID(snapshots, pendingGameID) {
 			nextSyncAttempt = time.Now().Add(tftHistoryRetryInterval)
 			message := "本局战绩尚未出现在 LCU 历史中"
