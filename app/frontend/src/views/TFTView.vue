@@ -57,6 +57,14 @@ async function captureAndRecognize() {
     if (!String(error).includes('已取消')) ElMessage.error('TFT 截图识别失败：' + String(error))
   } finally { captureBusy.value = false }
 }
+function recognitionImageError(event: Event, record: TFTRecognition) {
+  const image = event.target as HTMLImageElement
+  if (record.thumbnail_data_url && image.src !== record.thumbnail_data_url) {
+    image.src = record.thumbnail_data_url
+    return
+  }
+  image.style.display = 'none'
+}
 async function refreshRecognitionHistory() {
   try { recognitionHistory.value = await TFTService.GetRecognitionHistory() } catch { /* 保留当前结果 */ }
 }
@@ -419,7 +427,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
               <img
                 :src="record.items.find(item => item.recognized && item.icon_data_url)?.icon_data_url || record.thumbnail_data_url || ''"
                 :alt="record.items.find(item => item.recognized)?.name || '海克斯截图'"
-                @error="($event.target as HTMLImageElement).style.display = 'none'"
+                @error="recognitionImageError($event, record)"
               >
             </div>
             <div class="info">
