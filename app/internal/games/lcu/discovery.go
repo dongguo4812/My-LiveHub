@@ -263,6 +263,7 @@ func readClientLogCredentialsForProcess(installDirs []string, processStart time.
 	type logCandidate struct {
 		path    string
 		modTime time.Time
+		matchesSession bool
 	}
 	var files []logCandidate
 
@@ -293,25 +294,28 @@ func readClientLogCredentialsForProcess(installDirs []string, processStart time.
 				if err != nil || info.Size() == 0 {
 					continue
 				}
-				// 文件名中的启动时间优先于修改时间；两者都必须属于当前进程启动窗口。
+				// 文件名中的时间用于优先排序，不作为硬性排除条件：
+				// 国服客户端日志可能早于进程创建时间，或延迟写入启动参数。
 				sessionTime := info.ModTime()
 				if len(entry.Name()) >= 19 {
 					if parsed, parseErr := time.ParseInLocation("2006-01-02T15-04-05", entry.Name()[:19], time.Local); parseErr == nil {
 						sessionTime = parsed
 					}
 				}
-				if !processStart.IsZero() && sessionTime.Before(processStart.Add(-30*time.Second)) {
-					continue
-				}
+				matchesSession := processStart.IsZero() || !sessionTime.Before(processStart.Add(-30*time.Second))
 				files = append(files, logCandidate{
-					path:    filepath.Join(directory, entry.Name()),
+					path: filepath.Join(directory, entry.Name()),
 					modTime: sessionTime,
+					matchesSession: matchesSession,
 				})
 			}
 		}
 	}
 
 	sort.Slice(files, func(i, j int) bool {
+		if files[i].matchesSession != files[j].matchesSession {
+			return files[i].matchesSession
+		}
 		return files[i].modTime.After(files[j].modTime)
 	})
 	if len(files) > 4 {
