@@ -121,6 +121,7 @@ func (s *TFTService) ClearRecognitionHistoryAndScreenshots() error {
 	}
 	s.captureGeneration++
 	dir := filepath.Join(s.rootDir, "data", "augments", "screenshots")
+	if err := os.MkdirAll(dir, 0700); err != nil { return err }
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) { return nil }
 	if err != nil { return err }
