@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -160,5 +161,42 @@ func TestServiceSeparatesRiotClientAndLeagueLCUAuthentication(t *testing.T) {
 	if err != nil || lcuResult.Status != http.StatusOK { t.Fatalf("League LCU request failed: status=%d err=%v", lcuResult.Status, err) }
 	if _, err := service.Get(context.Background(), "/riotclient/region-locale"); err == nil {
 		t.Fatal("League LCU connection must not be allowed to call Riot Client API")
+	}
+}
+
+
+func TestValidateCredentialsDetailedReportsHTTPStatusWithoutToken(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	parsed, err := url.Parse(server.URL)
+	if err != nil { t.Fatal(err) }
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil { t.Fatal(err) }
+
+	err = validateCredentialsDetailed(server.Client(), Credentials{Port: port, Token: "must-never-appear-in-error"})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("expected HTTP 401 diagnostic, got %v", err)
+	}
+	if strings.Contains(err.Error(), "must-never-appear-in-error") {
+		t.Fatal("diagnostic must never expose the authentication token")
+	}
+}
+
+func TestValidateCredentialsDetailedReportsMissingPUUID(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"gameName":"Player"}`))
+	}))
+	defer server.Close()
+	parsed, err := url.Parse(server.URL)
+	if err != nil { t.Fatal(err) }
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil { t.Fatal(err) }
+
+	err = validateCredentialsDetailed(server.Client(), Credentials{Port: port, Token: "test-token"})
+	if err == nil || !strings.Contains(err.Error(), "没有 puuid") {
+		t.Fatalf("expected missing puuid diagnostic, got %v", err)
 	}
 }
