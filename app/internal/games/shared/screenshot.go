@@ -1,0 +1,161 @@
+package shared
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+type ScreenshotSelectorService struct {
+	runtimeDir string
+	mu sync.Mutex
+	consumer string
+	cmd *exec.Cmd
+	workDir string
+	outputDir string
+	statusFile string
+	stopFile string
+	triggerFile string
+	eventDir string
+	events chan string
+	logger *log.Logger
+}
+
+func NewScreenshotSelectorService(runtimeDir string) (*ScreenshotSelectorService, error) {
+	if strings.TrimSpace(runtimeDir) == "" { return nil, errors.New("shared screenshot runtime directory is empty") }
+	if runtime.GOOS != "windows" { return nil, errors.New("shared screenshot selector currently supports Windows only") }
+	return &ScreenshotSelectorService{runtimeDir:runtimeDir, events:make(chan string,16), logger:log.Default()},nil
+}
+
+// SetConsumer selects the output contract before the shared manager starts the worker.
+func (s *ScreenshotSelectorService) SetConsumer(consumer string) {
+	if s==nil { return }
+	s.mu.Lock(); defer s.mu.Unlock()
+	if s.cmd==nil { s.consumer=consumer }
+}
+
+func (s *ScreenshotSelectorService) Events() <-chan string {
+	if s==nil { return nil }
+	return s.events
+}
+
+func (s *ScreenshotSelectorService) Trigger() error {
+	if s==nil { return errors.New("shared screenshot selector unavailable") }
+	s.mu.Lock(); path:=s.triggerFile; running:=s.cmd!=nil; s.mu.Unlock()
+	if !running || path=="" { return errors.New("shared screenshot selector is not running") }
+	return os.WriteFile(path,[]byte("capture"),0600)
+}
+
+func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
+	if s==nil { return errors.New("shared screenshot selector unavailable") }
+	if ctx==nil { return errors.New("shared screenshot selector requires context") }
+	s.mu.Lock()
+	if s.cmd!=nil { s.mu.Unlock(); return nil }
+	consumer:=s.consumer
+	if consumer=="" { consumer="tft" }
+	workDir,err:=os.MkdirTemp("","my-livehub-shared-selector-")
+	if err!=nil { s.mu.Unlock(); return err }
+	s.workDir=workDir
+	s.statusFile=filepath.Join(workDir,"status.json")
+	s.stopFile=filepath.Join(workDir,"stop")
+	s.triggerFile=filepath.Join(workDir,"trigger")
+	s.eventDir=filepath.Join(workDir,"events")
+	if err=os.MkdirAll(s.eventDir,0700);err!=nil { s.mu.Unlock(); _=os.RemoveAll(workDir); return err }
+	if consumer=="hex" { s.outputDir=filepath.Join(s.runtimeDir,"screenshots","inbox") } else { s.outputDir=filepath.Join(workDir,"captures") }
+	if err=os.MkdirAll(s.outputDir,0700);err!=nil { s.mu.Unlock(); _=os.RemoveAll(workDir); return err }
+	statusFile,stopFile,triggerFile,eventDir,outputDir:=s.statusFile,s.stopFile,s.triggerFile,s.eventDir,s.outputDir
+	s.mu.Unlock()
+
+	exe:=filepath.Join(s.runtimeDir,"dist","lol_hex_display","lol_hex_display.exe")
+	if _,err=os.Stat(exe);err!=nil { exe=filepath.Join(s.runtimeDir,"lol_hex_display.exe") }
+	var cmd *exec.Cmd
+	if _,err=os.Stat(exe);err==nil {
+		cmd=exec.Command(exe,"--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile)
+	} else {
+		python:=strings.TrimSpace(os.Getenv("MY_LIVEHUB_PYTHON"))
+		candidates:=[]string{filepath.Join(s.runtimeDir,".venv","Scripts","python.exe"),filepath.Join(s.runtimeDir,".venv","Scripts","pythonw.exe")}
+		if python!="" { candidates=append([]string{python},candidates...) }
+		for _,candidate:=range candidates { if _,statErr:=os.Stat(candidate);statErr==nil { python=candidate; break } }
+		if python=="" { python="python" }
+		if _,lookErr:=exec.LookPath(python);lookErr!=nil { s.cleanupWorkDir(); return fmt.Errorf("shared screenshot selector Python runtime not found: %w",lookErr) }
+		cmd=exec.Command(python,"launcher.py","--shared-selector-worker","--output-dir",outputDir,"--event-dir",eventDir,"--status-file",statusFile,"--stop-file",stopFile,"--trigger-file",triggerFile)
+		cmd.Dir=s.runtimeDir
+	}
+	cmd.Stdout=log.Writer(); cmd.Stderr=log.Writer()
+	if err=cmd.Start();err!=nil { s.cleanupWorkDir(); return fmt.Errorf("start shared screenshot selector: %w",err) }
+	s.mu.Lock(); s.cmd=cmd; s.mu.Unlock()
+	go func(){ _=cmd.Wait() }()
+
+	deadline:=time.Now().Add(25*time.Second)
+	for time.Now().Before(deadline) {
+		if err:=ctx.Err();err!=nil { _=s.Stop(context.Background()); return err }
+		data,readErr:=os.ReadFile(statusFile)
+		if readErr==nil {
+			var status struct{ State string `json:"state"`; Message string `json:"message"` }
+			if json.Unmarshal(data,&status)==nil {
+				if status.State=="ready" { go s.watchEvents(ctx); return nil }
+				if status.State=="failed" { _=s.Stop(context.Background()); return fmt.Errorf("shared screenshot selector startup failed: %s",status.Message) }
+			}
+		}
+		time.Sleep(100*time.Millisecond)
+	}
+	_ = s.Stop(context.Background())
+	return errors.New("timed out waiting for shared screenshot selector to register F1")
+}
+
+func (s *ScreenshotSelectorService) watchEvents(ctx context.Context) {
+	ticker:=time.NewTicker(80*time.Millisecond); defer ticker.Stop()
+	for {
+		select { case <-ctx.Done(): return; case <-ticker.C: }
+		s.mu.Lock(); dir:=s.eventDir; running:=s.cmd!=nil; s.mu.Unlock()
+		if !running || dir=="" { return }
+		entries,err:=os.ReadDir(dir); if err!=nil { continue }
+		for _,entry:=range entries {
+			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()),".json") { continue }
+			path:=filepath.Join(dir,entry.Name()); data,readErr:=os.ReadFile(path)
+			if readErr!=nil { continue }
+			var event struct{ Path string `json:"path"` }
+			if json.Unmarshal(data,&event)==nil && event.Path!="" {
+				select { case s.events<-event.Path: default: s.logger.Printf("[shared screenshot] event queue full; dropping %s",event.Path) }
+			}
+			_ = os.Remove(path)
+		}
+	}
+}
+
+func (s *ScreenshotSelectorService) Stop(context.Context) error {
+	if s==nil { return nil }
+	s.mu.Lock(); cmd,stopFile,workDir:=s.cmd,s.stopFile,s.workDir
+	s.mu.Unlock()
+	if cmd==nil { return nil }
+	if err:=os.WriteFile(stopFile,[]byte("stop"),0600);err!=nil && !errors.Is(err,os.ErrNotExist) { return err }
+	deadline:=time.Now().Add(8*time.Second)
+	for time.Now().Before(deadline) {
+		data,err:=os.ReadFile(filepath.Join(workDir,"status.json"))
+		if err==nil {
+			var status struct{ State string `json:"state"` }
+			if json.Unmarshal(data,&status)==nil && status.State=="stopped" { break }
+		}
+		time.Sleep(100*time.Millisecond)
+	}
+	data,_:=os.ReadFile(filepath.Join(workDir,"status.json"))
+	var status struct{ State string `json:"state"` }
+	_ = json.Unmarshal(data,&status)
+	if status.State!="stopped" { return errors.New("shared screenshot selector did not stop cleanly; ownership retained") }
+	s.mu.Lock(); s.cmd=nil; s.workDir=""; s.eventDir=""; s.outputDir=""; s.statusFile=""; s.stopFile=""; s.triggerFile=""; s.mu.Unlock()
+	return os.RemoveAll(workDir)
+}
+
+func (s *ScreenshotSelectorService) cleanupWorkDir() {
+	s.mu.Lock(); dir:=s.workDir; s.workDir=""; s.mu.Unlock()
+	if dir!="" { _=os.RemoveAll(dir) }
+}

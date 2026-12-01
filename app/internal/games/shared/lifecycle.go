@@ -9,6 +9,7 @@ import (
 )
 
 type Service interface { Start(context.Context) error; Stop(context.Context) error }
+type consumerAware interface { SetConsumer(string) }
 type serviceState struct { name string; service Service; running bool; startCount uint64; stopCount uint64 }
 type Manager struct { mu sync.Mutex; services []serviceState; consumers map[string]struct{}; closed bool }
 func NewManager(services ...Service)(*Manager,error){for i,s:=range services{if s==nil{return nil,fmt.Errorf("shared service %d is nil",i)}};states:=make([]serviceState,len(services));for i,s:=range services{states[i]=serviceState{service:s}};return &Manager{services:states,consumers:make(map[string]struct{})},nil}
@@ -22,6 +23,7 @@ func(m *Manager)Acquire(ctx context.Context,consumer string)error{
 	m.mu.Lock();defer m.mu.Unlock()
 	if m.closed{return errors.New("shared service manager is closed")}
 	if _,ok:=m.consumers[consumer];ok{return nil}
+	for _,state:=range m.services{if aware,ok:=state.service.(consumerAware);ok{aware.SetConsumer(consumer)}}
 	for active:=range m.consumers{return fmt.Errorf("游戏模块 %q 正在运行，请先停止该模块再启动 %q",active,consumer)}
 	// A previous Stop may have failed after its consumer released the lease.
 	// Never hand possibly-dead shared services to the next module.
