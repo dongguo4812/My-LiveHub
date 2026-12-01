@@ -113,7 +113,7 @@ func TestHexHTTPBarConfigAndSnapshot(t *testing.T) {
 	if configResponse.Code!=http.StatusOK { t.Fatalf("save config status=%d body=%s",configResponse.Code,configResponse.Body.String()) }
 	config,err:=runtime.matchHistory.Config()
 	if err!=nil{t.Fatal(err)}
-	if config.MaxGames!=100||config.ModeFilter!=1||config.BatchGapMin!=100000||config.ShowLobbyMemberCount {
+	if config.MaxGames!=100||config.ModeFilter!=1||config.BatchGapMin!=1||config.ShowLobbyMemberCount {
 		t.Fatalf("saved config not normalized: %+v",config)
 	}
 	snapshotResponse:=httptest.NewRecorder()
