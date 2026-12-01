@@ -135,3 +135,49 @@ func TestRecognitionPipelineDropsOCRResultAfterClear(t *testing.T) {
 		t.Fatalf("stale card was persisted after clear: %#v", state.Cards)
 	}
 }
+
+
+func TestRecognitionPipelineDeleteDoesNotDiscardOtherPendingScreenshot(t *testing.T) {
+	recognizer := &fakeSharedOCR{
+		result: ocr.Result{Text: "火焰飞弹"},
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	pipeline, screenshotDir := newRecognitionTestPipeline(t, recognizer)
+	if _, err := pipeline.store.Append(HexCard{Key: "existing", Filename: "GameShot_existing.png"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(screenshotDir, "GameShot_pending.png")
+	if err := os.WriteFile(path, []byte("complete png"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := pipeline.Process(context.Background(), path)
+		result <- err
+	}()
+	select {
+	case <-recognizer.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("OCR request did not start")
+	}
+	if _, err := pipeline.Delete("existing"); err != nil {
+		t.Fatal(err)
+	}
+	close(recognizer.release)
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("deleting an unrelated card discarded pending OCR: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("screenshot processing did not finish")
+	}
+	state, err := pipeline.store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != 1 || state.Cards[0].Filename != "GameShot_pending.png" {
+		t.Fatalf("pending screenshot was not preserved: %#v", state.Cards)
+	}
+}
