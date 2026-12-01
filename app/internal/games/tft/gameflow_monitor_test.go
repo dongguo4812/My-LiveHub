@@ -30,8 +30,8 @@ func TestTFTLogMonitorReadsOnlyNewLines(t *testing.T) {
 	}
 	monitor := newTFTLogMonitor(path)
 	defer monitor.closeFile()
-	if events, err := monitor.readEvents(); err != nil || len(events) != 0 {
-		t.Fatalf("existing log content must be skipped at startup: events=%#v err=%v", events, err)
+	if events, err := monitor.readEvents(); err != nil || len(events) != 1 || !events[0].endOfGameSummary {
+		t.Fatalf("existing latest EndOfGameSummary must be recovered at startup: events=%#v err=%v", events, err)
 	}
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
@@ -75,5 +75,17 @@ func TestTFTLogMonitorReadsNewFileAndRotation(t *testing.T) {
 	events, err = monitor.readEvents()
 	if err != nil || len(events) != 1 || !events[0].endOfGameSummary {
 		t.Fatalf("rotated log should be read from its beginning: events=%#v err=%v", events, err)
+	}
+}
+
+
+func TestTFTLogMonitorDoesNotRecoverOldEndOfGameAfterNewInGame(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "TFT.log")
+	content := "Entering LobbyState[ETFTLobbyState::EndOfGameSummary]\\nEntering LobbyState[ETFTLobbyState::InGame]\\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil { t.Fatal(err) }
+	monitor := newTFTLogMonitor(path)
+	defer monitor.closeFile()
+	if events, err := monitor.readEvents(); err != nil || len(events) != 0 {
+		t.Fatalf("a newer InGame transition must suppress stale end-of-game recovery: events=%#v err=%v", events, err)
 	}
 }

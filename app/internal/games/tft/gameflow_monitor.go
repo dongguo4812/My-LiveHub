@@ -43,6 +43,8 @@ type tftLogMonitor struct {
 	info os.FileInfo
 	offset int64
 	pendingLine string
+	startupEvents []tftLogEvent
+	startupEventsRead bool
 }
 
 func newTFTLogMonitor(path string) *tftLogMonitor {
@@ -55,6 +57,26 @@ func newTFTLogMonitor(path string) *tftLogMonitor {
 	openedInfo, err := file.Stat()
 	if err != nil { _ = file.Close(); return m }
 	m.file, m.info, m.offset = file, openedInfo, info.Size()
+	// Recover the most recent relevant transition from the existing log. This
+	// catches a game that ended before the TFT module started without replaying
+	// an old EndOfGameSummary when a newer InGame transition is present.
+	const startupScanLimit = int64(256 * 1024)
+	start := info.Size() - startupScanLimit
+	if start < 0 { start = 0 }
+	if start < info.Size() {
+		buf := make([]byte, info.Size()-start)
+		if n, readErr := file.ReadAt(buf, start); readErr == nil || readErr == io.EOF {
+			if start > 0 {
+				if newline := strings.IndexByte(string(buf), '\\n'); newline >= 0 { buf = buf[newline+1:] } else { buf = nil }
+			}
+			var latest tftLogEvent
+			for _, line := range strings.Split(string(buf), "\\n") {
+				event := parseTFTLogEvent(strings.TrimSuffix(line, "\\r"))
+				if event.enteredInGame || event.endOfGameSummary { latest = event }
+			}
+			if latest.endOfGameSummary { m.startupEvents = append(m.startupEvents, latest) }
+		}
+	}
 	return m
 }
 
@@ -91,6 +113,14 @@ func (m *tftLogMonitor) readEvents() ([]tftLogEvent, error) {
 		if statErr != nil { return nil,statErr }
 		if !os.SameFile(openedInfo,currentInfo) || currentInfo.Size()<m.offset {
 			if err := m.reopen(currentInfo,true); err != nil { return nil,err }
+		}
+	}
+	if !m.startupEventsRead {
+		m.startupEventsRead = true
+		if len(m.startupEvents) > 0 {
+			events := append([]tftLogEvent(nil), m.startupEvents...)
+			m.startupEvents = nil
+			return events, nil
 		}
 	}
 	if currentInfo.Size()<=m.offset { return nil,nil }
