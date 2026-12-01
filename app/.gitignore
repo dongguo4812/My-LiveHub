@@ -63,3 +63,13 @@
 /internal/games/shared/screenshot_selector/dist/
 /internal/games/shared/screenshot_selector/*.spec
 /internal/games/shared/screenshot_selector/.venv/
+
+# Shared F1 screenshot selector generated runtime artifacts
+/internal/games/shared/screenshot_selector/__pycache__/
+/internal/games/shared/screenshot_selector/tests/__pycache__/
+/internal/games/shared/screenshot_selector/build/
+/internal/games/shared/screenshot_selector/dist/
+/internal/games/shared/screenshot_selector/*.spec
+/internal/games/shared/screenshot_selector/.venv/
+/modules/shared/screenshot_selector/dist/
+/modules/shared/screenshot_selector/logs/
