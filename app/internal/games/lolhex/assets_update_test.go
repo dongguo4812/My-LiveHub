@@ -63,3 +63,39 @@ func TestAssetManagerResetIndexKeepsIconCacheAndSourceMap(t *testing.T) {
 	if _,err:=os.Stat(iconPath);err!=nil{t.Fatalf("icon cache was deleted: %v",err)}
 	if _,err:=os.Stat(sourcePath);err!=nil{t.Fatalf("icon source map was deleted: %v",err)}
 }
+
+func TestAssetManagerReportsSavedCardRaritySyncFailure(t *testing.T) {
+	dataDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dataDir, "screenshots"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	statePath := filepath.Join(dataDir, "state.json")
+	if err := os.WriteFile(statePath, []byte(`{"cards":[`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewHexCardStore(statePath, filepath.Join(dataDir, "screenshots"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewAssetManager(dataDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.SetCardStore(store)
+	manager.client = &http.Client{Transport: assetRoundTripper(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Host, "game.gtimg.cn") {
+			return assetResponse(req, http.StatusOK, []byte(`{"data":[{"augmentID":"7","name_cn":"测试海克斯","level":"kGold"}]}`)), nil
+		}
+		if strings.Contains(req.URL.Host, "communitydragon.org") {
+			return assetResponse(req, http.StatusOK, []byte(`[{"id":"7","nameTRA":"社区名称","augmentNameId":"ARAM_TEST"}]`)), nil
+		}
+		return nil, errors.New("unexpected asset URL: " + req.URL.String())
+	})}
+
+	if err := manager.Update(t.Context(), false); err == nil || !strings.Contains(err.Error(), "synchronize saved card rarity levels") {
+		t.Fatalf("Update error = %v, want saved-card rarity synchronization failure", err)
+	}
+	if asset, ok := manager.Asset("7"); !ok || asset.Level != "kGold" {
+		t.Fatalf("valid downloaded index should remain available after card sync failure: %+v", asset)
+	}
+}
