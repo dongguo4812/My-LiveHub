@@ -53,8 +53,26 @@ func (s *ScreenshotSelectorService) IsRunning() bool {
 		return false
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cmd != nil
+	statusFile := s.statusFile
+	s.mu.Unlock()
+	return selectorWorkerState(statusFile) == "ready"
+}
+
+func selectorWorkerState(statusFile string) string {
+	if statusFile == "" {
+		return ""
+	}
+	data, err := os.ReadFile(statusFile)
+	if err != nil {
+		return ""
+	}
+	var status struct {
+		State string `json:"state"`
+	}
+	if json.Unmarshal(data, &status) != nil {
+		return ""
+	}
+	return status.State
 }
 
 func (s *ScreenshotSelectorService) Events() <-chan string {
@@ -68,8 +86,8 @@ func (s *ScreenshotSelectorService) Events() <-chan string {
 
 func (s *ScreenshotSelectorService) Trigger() error {
 	if s==nil { return errors.New("shared screenshot selector unavailable") }
-	s.mu.Lock(); path:=s.triggerFile; running:=s.cmd!=nil; s.mu.Unlock()
-	if !running || path=="" { return errors.New("shared screenshot selector is not running") }
+	s.mu.Lock(); path, statusFile := s.triggerFile, s.statusFile; s.mu.Unlock()
+	if path == "" || selectorWorkerState(statusFile) != "ready" { return errors.New("shared screenshot selector is not running") }
 	return os.WriteFile(path,[]byte("capture"),0600)
 }
 
@@ -78,14 +96,14 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	if runtime.GOOS != "windows" { return errors.New("shared screenshot selector currently supports Windows only") }
 	if ctx==nil { return errors.New("shared screenshot selector requires context") }
 	s.mu.Lock()
-	if s.cmd != nil {
+	if s.workDir != "" {
 		s.mu.Unlock()
 		if stopErr := s.Stop(context.Background()); stopErr != nil {
 			return fmt.Errorf("previous shared screenshot selector is still active: %w", stopErr)
 		}
 		return s.Start(ctx)
 	}
-	if s.watchDone != nil || s.workDir != "" {
+	if s.watchDone != nil {
 		s.mu.Unlock()
 		s.cleanupWorkDir()
 		return s.Start(ctx)
@@ -195,11 +213,10 @@ func (s *ScreenshotSelectorService) watchEvents(ctx context.Context) {
 	for {
 		select { case <-ctx.Done(): return; case <-ticker.C: }
 		s.mu.Lock()
-		dir:=s.eventDir
-		running:=s.cmd!=nil
+		dir, statusFile := s.eventDir, s.statusFile
 		consumer:=s.consumer
 		s.mu.Unlock()
-		if !running||dir=="" { return }
+		if dir == "" || selectorWorkerState(statusFile) != "ready" { return }
 		entries,err:=os.ReadDir(dir)
 		if err!=nil { continue }
 		for _,entry:=range entries {
@@ -243,7 +260,13 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	cmd, stopFile, workDir, processDone := s.cmd, s.stopFile, s.workDir, s.processDone
 	s.mu.Unlock()
-	if cmd == nil { s.cleanupWorkDir(); return nil }
+	if workDir == "" {
+		s.cleanupWorkDir()
+		return nil
+	}
+	if stopFile == "" {
+		return errors.New("shared screenshot selector stop signal is unavailable")
+	}
 	if err := os.WriteFile(stopFile, []byte("stop"), 0600); err != nil && !errors.Is(err, os.ErrNotExist) { return err }
 	deadline := time.NewTimer(8 * time.Second)
 	defer deadline.Stop()
