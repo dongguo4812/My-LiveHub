@@ -277,3 +277,30 @@ func TestValidateCredentialsDetailedReportsMissingPUUID(t *testing.T) {
 		t.Fatalf("expected missing puuid diagnostic, got %v", err)
 	}
 }
+
+
+func TestReadLatestClientLogCredentialsDoesNotFallBackToOlderSession(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "LeagueClient")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldLog := filepath.Join(dir, "LeagueClientUx-2026-11-30T15-39-26_old.log")
+	latestLog := filepath.Join(dir, "LeagueClientUx-2026-12-01T07-00-00_current.log")
+	if err := os.WriteFile(oldLog, []byte("--remoting-auth-token=old-token --app-port=10135\\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(latestLog, []byte("current LeagueClientUx session has not emitted credentials yet\\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := os.Chtimes(oldLog, now.Add(-time.Hour), now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(latestLog, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLatestClientLogCredentials([]string{root}); len(got) != 0 {
+		t.Fatalf("must not fall back to credentials from an older session: %+v", got)
+	}
+}
