@@ -125,6 +125,30 @@ func TestParseProcessCredentialsOnlyUsesLeagueClientUx(t *testing.T) {
 	}
 }
 
+func TestProcessDetectionKeepsLeagueAndTFTSeparate(t *testing.T) {
+	raw := []byte(`[
+		{"Name":"RiotClientServices.exe","ProcessId":10},
+		{"Name":"TFTTencentClient-Win64-Shipping.exe","ProcessId":30}
+	]`)
+	if hasProcessRecord(raw) {
+		t.Fatal("Riot Client or TFT game process must not be mistaken for LeagueClientUx")
+	}
+	if !hasTFTGameProcessRecord(raw) {
+		t.Fatal("expected Unreal TFT game process to be detected independently")
+	}
+
+	withLeague := []byte(`[
+		{"Name":"RiotClientServices.exe","ProcessId":10},
+		{"Name":"LeagueClientUx.exe","ProcessId":20}
+	]`)
+	if !hasProcessRecord(withLeague) {
+		t.Fatal("expected LeagueClientUx to be detected")
+	}
+	if hasTFTGameProcessRecord(withLeague) {
+		t.Fatal("LeagueClientUx must not be mistaken for the TFT game process")
+	}
+}
+
 func TestReadClientLogCredentialsIgnoresLogsFromPreviousClientSession(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "LeagueClient")
