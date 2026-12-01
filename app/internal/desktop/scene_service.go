@@ -73,6 +73,7 @@ type sceneLive2DProvider interface {
 }
 
 type sceneTFTProvider interface {
+	GetHealth() tft.TFTHealthSnapshot
 	Config() config.TFTConfig
 	GetHistorySnapshot(mode string) (tft.TFTHistorySnapshot, error)
 	GetRankIcon(tier string) ([]byte, bool)
@@ -110,6 +111,7 @@ func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets
 	service := &SceneService{manager: manager, events: events, music: musicProvider, video: videoProvider, live2d: live2dProvider}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/scenes/", service.handleScene)
+	mux.HandleFunc("/api/tft/status", service.handleTFTStatus)
 	mux.HandleFunc("/api/tft/overlay", service.handleTFTOverlay)
 	mux.HandleFunc("/api/tft/augments", service.handleTFTAugments)
 	mux.HandleFunc("/api/tft/rank-icon", service.handleTFTRankIcon)
@@ -339,6 +341,19 @@ func (s *SceneService) GetTFTAugmentBrowserSourceURL() (string, error) {
 		return "", errors.New("浏览器源服务未运行")
 	}
 	return base + "/#/tft/augment-overlay", nil
+}
+
+func (s *SceneService) handleTFTStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.RLock()
+	provider := s.tft
+	s.mu.RUnlock()
+	running := provider != nil && provider.GetHealth().Status == "ready"
+	writeSceneJSON(w, map[string]bool{"running": running})
 }
 
 func (s *SceneService) handleTFTAugments(w http.ResponseWriter, r *http.Request) {
