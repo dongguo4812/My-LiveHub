@@ -32,16 +32,26 @@ func queryLeagueClientProcess(ctx context.Context) ([]byte, error) {
 		return normal, nil
 	}
 	if cached, attempted := elevatedQueryAttempted.Load(pid); attempted {
-		if elevated, ok := cached.([]byte); ok && len(elevated) > 0 {
-			return elevated, nil
+		switch value := cached.(type) {
+		case []byte:
+			if len(value) > 0 {
+				return value, nil
+			}
+		case string:
+			return nil, fmt.Errorf("LeagueClientUx PID %d 管理员权限查询失败：%s", pid, value)
 		}
-		return normal, nil
+		return nil, fmt.Errorf("LeagueClientUx PID %d 的命令行尚未取得管理员权限确认", pid)
 	}
 	elevatedQueryAttempted.Store(pid, []byte{})
 	elevated, elevatedErr := runElevatedProcessQuery(ctx)
-	if elevatedErr != nil || leagueClientUxPID(elevated) != pid || !processHasLCUArguments(elevated) {
-		// UAC 被取消/拒绝时保留普通权限的进程发现结果，让上层走受约束的日志兜底。
-		return normal, nil
+	if elevatedErr != nil {
+		elevatedQueryAttempted.Store(pid, elevatedErr.Error())
+		return nil, fmt.Errorf("检测到 LeagueClientUx PID %d，但管理员权限读取命令行失败；为避免误用旧日志端口，停止本轮凭据发现：%w", pid, elevatedErr)
+	}
+	if leagueClientUxPID(elevated) != pid || !processHasLCUArguments(elevated) {
+		message := "提权查询结果与当前 LeagueClientUx 进程不匹配，或缺少 --app-port/--remoting-auth-token"
+		elevatedQueryAttempted.Store(pid, message)
+		return nil, fmt.Errorf("LeagueClientUx PID %d：%s；为避免误用旧日志端口，停止本轮凭据发现", pid, message)
 	}
 	elevatedQueryAttempted.Store(pid, elevated)
 	return elevated, nil
