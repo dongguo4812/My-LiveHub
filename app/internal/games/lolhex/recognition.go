@@ -241,6 +241,9 @@ func (p *RecognitionPipeline) Clear() (HexCardState, error) {
 	for _, path := range after {
 		p.ignoredScreenshots[path] = struct{}{}
 	}
+	if len(after) > 0 && clearErr == nil {
+		clearErr = fmt.Errorf("%d screenshot files appeared during cleanup; retrying cleanup", len(after))
+	}
 	p.clearedAt = time.Now()
 	for path := range p.ignoredScreenshots {
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
