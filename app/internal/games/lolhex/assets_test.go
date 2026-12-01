@@ -54,17 +54,22 @@ func TestNormalizeCommunityDragonFiltersNonARAMAndBuildsSafeURL(t *testing.T) {
 func TestMergeAugmentAssetsKeepsTencentPriorityAndFillsRarity(t *testing.T) {
 	tencent := map[string]HexAsset{
 		"same": {ID:"same", Name:"腾讯名称", IconURL:"https://tencent/icon.png", Source:"tencent"},
+		"fallback": {ID:"fallback", Name:"腾讯名称保留", Source:"tencent"},
 	}
 	cdragon := map[string]HexAsset{
 		"same": {ID:"same", Name:"社区名称", IconURL:"https://community/icon.png", Level:"kGold", Source:"cdragon"},
 		"extra": {ID:"extra", Name:"补充海克斯", Level:"kPrismatic", Source:"cdragon"},
+		"fallback": {ID:"fallback", Name:"社区名称不覆盖", IconURL:"https://community/fallback.png", Level:"kSilver", Source:"cdragon"},
 	}
 	merged := MergeAugmentAssets(tencent, cdragon)
 	if merged["same"].Name != "腾讯名称" || merged["same"].IconURL != "https://tencent/icon.png" || merged["same"].Level != "kGold" {
 		t.Fatalf("Tencent record priority or rarity merge failed: %+v", merged["same"])
 	}
-	if merged["extra"].Name != "补充海克斯" || len(merged) != 2 {
+	if merged["extra"].Name != "补充海克斯" || len(merged) != 3 {
 		t.Fatalf("CommunityDragon supplement missing: %#v", merged)
+	}
+	if merged["fallback"].Name != "腾讯名称保留" || merged["fallback"].IconURL != "https://community/fallback.png" || merged["fallback"].Level != "kSilver" {
+		t.Fatalf("CommunityDragon should fill only missing Tencent icon and rarity: %+v", merged["fallback"])
 	}
 }
 
