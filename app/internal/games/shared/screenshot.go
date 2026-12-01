@@ -17,6 +17,7 @@ import (
 
 type ScreenshotSelectorService struct {
 	runtimeDir string
+	configPath string
 	mu sync.Mutex
 	consumer string
 	cmd *exec.Cmd
@@ -31,10 +32,12 @@ type ScreenshotSelectorService struct {
 	watchCancel context.CancelFunc
 }
 
-func NewScreenshotSelectorService(runtimeDir string) (*ScreenshotSelectorService, error) {
+func NewScreenshotSelectorService(runtimeDir string, configPaths ...string) (*ScreenshotSelectorService, error) {
 	if strings.TrimSpace(runtimeDir) == "" { return nil, errors.New("shared screenshot runtime directory is empty") }
 	if runtime.GOOS != "windows" { return nil, errors.New("shared screenshot selector currently supports Windows only") }
-	return &ScreenshotSelectorService{runtimeDir:runtimeDir, events:make(chan string,16), logger:log.Default()},nil
+	configPath := ""
+	if len(configPaths)>0 { configPath = strings.TrimSpace(configPaths[0]) }
+	return &ScreenshotSelectorService{runtimeDir:runtimeDir, configPath:configPath, events:make(chan string,16), logger:log.Default()},nil
 }
 
 // SetConsumer selects the output contract before the shared manager starts the worker.
@@ -71,7 +74,21 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	s.triggerFile=filepath.Join(workDir,"trigger")
 	s.eventDir=filepath.Join(workDir,"events")
 	if err=os.MkdirAll(s.eventDir,0700);err!=nil { s.mu.Unlock(); _=os.RemoveAll(workDir); return err }
-	if consumer=="hex" { s.outputDir=filepath.Join(s.runtimeDir,"screenshots","inbox") } else { s.outputDir=filepath.Join(workDir,"captures") }
+	if consumer=="hex" {
+		hexRoot:=s.runtimeDir
+		if _,statErr:=os.Stat(filepath.Join(s.runtimeDir,"dist","lol_hex_display","lol_hex_display.exe"));statErr==nil { hexRoot=filepath.Join(s.runtimeDir,"dist","lol_hex_display") }
+		rawDir:="screenshots/inbox"
+		if s.configPath!="" {
+			if data,readErr:=os.ReadFile(s.configPath);readErr==nil {
+				var cfg struct{ ScreenshotDir string `json:"screenshot_dir"` }
+				if json.Unmarshal(data,&cfg)==nil && strings.TrimSpace(cfg.ScreenshotDir)!="" { rawDir=strings.TrimSpace(cfg.ScreenshotDir) }
+			}
+		}
+		rawDir=os.ExpandEnv(rawDir)
+		if strings.HasPrefix(rawDir,"~/") || strings.HasPrefix(rawDir,"~\\") { if home,homeErr:=os.UserHomeDir();homeErr==nil { rawDir=filepath.Join(home,rawDir[2:]) } }
+		if !filepath.IsAbs(rawDir) { rawDir=filepath.Join(hexRoot,rawDir) }
+		s.outputDir=filepath.Clean(rawDir)
+	} else { s.outputDir=filepath.Join(workDir,"captures") }
 	if err=os.MkdirAll(s.outputDir,0700);err!=nil { s.mu.Unlock(); _=os.RemoveAll(workDir); return err }
 	statusFile,stopFile,triggerFile,eventDir,outputDir:=s.statusFile,s.stopFile,s.triggerFile,s.eventDir,s.outputDir
 	s.mu.Unlock()
