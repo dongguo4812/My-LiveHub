@@ -122,7 +122,14 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	if err=cmd.Start();err!=nil { s.cleanupWorkDir(); return fmt.Errorf("start shared screenshot selector: %w",err) }
 	done:=make(chan error,1)
 	s.mu.Lock(); s.cmd=cmd; s.processDone=done; s.mu.Unlock()
-	go func(){ done<-cmd.Wait() }()
+	go func(){
+		processErr:=cmd.Wait()
+		done<-processErr
+		close(done)
+		s.mu.Lock()
+		if s.cmd==cmd { s.cmd=nil; s.processDone=nil }
+		s.mu.Unlock()
+	}()
 
 	deadline:=time.Now().Add(25*time.Second)
 	doneChannel:=(<-chan error)(done)
