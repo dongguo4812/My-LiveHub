@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 )
 
 type Service interface { Start(context.Context) error; Stop(context.Context) error }
@@ -32,11 +33,24 @@ func(m *Manager)Acquire(ctx context.Context,consumer string)error{
 	started:=[]int{}
 	for i:=range m.services{
 		state:=&m.services[i];if state.running{continue}
-		if err:=state.service.Start(ctx);err!=nil{
-			startErr:=fmt.Errorf("start shared service %q: %w",state.name,err);var rollbackErr error
-			if stopErr:=state.service.Stop(context.WithoutCancel(ctx));stopErr!=nil{rollbackErr=errors.Join(rollbackErr,fmt.Errorf("cleanup failed shared service %q: %w",state.name,stopErr))}
-			for j:=len(started)-1;j>=0;j--{prev:=&m.services[started[j]];if stopErr:=prev.service.Stop(context.WithoutCancel(ctx));stopErr!=nil{rollbackErr=errors.Join(rollbackErr,fmt.Errorf("rollback shared service %q: %w",prev.name,stopErr))}else{prev.running=false;prev.stopCount++}}
-			return errors.Join(startErr,rollbackErr)
+		if err := state.service.Start(ctx); err != nil {
+			startErr := fmt.Errorf("start shared service %q: %w", state.name, err)
+			var rollbackErr error
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+			defer cleanupCancel()
+			if stopErr := state.service.Stop(cleanupCtx); stopErr != nil {
+				rollbackErr = errors.Join(rollbackErr, fmt.Errorf("cleanup failed shared service %q: %w", state.name, stopErr))
+			}
+			for j := len(started) - 1; j >= 0; j-- {
+				prev := &m.services[started[j]]
+				if stopErr := prev.service.Stop(cleanupCtx); stopErr != nil {
+					rollbackErr = errors.Join(rollbackErr, fmt.Errorf("rollback shared service %q: %w", prev.name, stopErr))
+				} else {
+					prev.running = false
+					prev.stopCount++
+				}
+			}
+			return errors.Join(startErr, rollbackErr)
 		}
 		state.running=true;state.startCount++;started=append(started,i)
 	}
