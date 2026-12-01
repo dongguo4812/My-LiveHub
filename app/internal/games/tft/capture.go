@@ -178,6 +178,10 @@ func (s *TFTService) recognizeSelectedScreenshot(ctx context.Context, sourcePath
 	defer s.captureMu.Unlock()
 	generationAtStart := s.captureGeneration
 	defer os.Remove(sourcePath)
+	s.mu.RLock()
+	matchEnded := s.matchEnded
+	s.mu.RUnlock()
+	if matchEnded { return TFTAugmentRecognition{}, errors.New("TFT 对局已结束，忽略延迟到达的截图") }
 	data,err:=os.ReadFile(sourcePath)
 	if err!=nil{return TFTAugmentRecognition{},fmt.Errorf("读取共享截图失败：%w",err)}
 	config,_,decodeErr:=image.DecodeConfig(bytes.NewReader(data))
