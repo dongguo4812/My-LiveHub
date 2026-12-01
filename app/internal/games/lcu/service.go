@@ -21,7 +21,7 @@ type Credentials struct { Port int; Token string; Source string }
 type HTTPResult struct { Status int; Body []byte; ContentType string }
 type GameflowEvent struct { Previous string; Phase string; At time.Time }
 type Snapshot struct {
-	SessionGeneration uint64
+	SessionGeneration uint64 `json:"session_generation,omitempty"`
 	Available bool `json:"available"`
 	Source string `json:"source,omitempty"`
 	Account string `json:"account,omitempty"`
