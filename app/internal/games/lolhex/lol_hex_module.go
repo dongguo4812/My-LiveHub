@@ -37,7 +37,7 @@ func (m *LOLHexModule) Start(ctx context.Context) error {
 		}
 		return errors.Join(startErr, m.shared.Release(context.WithoutCancel(ctx), "hex"))
 	}
-	status, err := m.service.Start()
+	status, err := m.service.StartWithContext(ctx)
 	if err != nil {
 		// Startup may time out while the child is still initializing. Keep the
 		// shared reference until the owned process has completed its cleanup.
@@ -58,7 +58,7 @@ func (m *LOLHexModule) Stop(ctx context.Context) error {
 	}
 	// Release the shared dependencies only after the Hex process has completed
 	// its own shutdown. A failed Hex shutdown must retain its shared reference.
-	if err := m.service.StopIfOwned(); err != nil {
+	if err := m.service.StopIfOwnedWithContext(ctx); err != nil {
 		return err
 	}
 	if m.shared != nil {
