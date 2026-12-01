@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 )
@@ -43,5 +44,23 @@ func TestLOLHexServiceRefusesToStopExternalRuntime(t *testing.T) {
 	}
 	if !service.health() {
 		t.Fatal("external runtime was terminated by Stop")
+	}
+}
+
+
+func TestHexRuntimeCloseUnstartedReleasesLogFile(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "hex-runtime-*.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := &HexRuntime{logFile: file}
+	if err := runtime.CloseUnstarted(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write([]byte("after close")); err == nil {
+		t.Fatal("unstarted runtime log file remained open")
+	}
+	if runtime.logFile != nil {
+		t.Fatal("unstarted runtime retained a closed log file")
 	}
 }
