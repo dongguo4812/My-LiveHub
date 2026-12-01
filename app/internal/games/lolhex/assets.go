@@ -63,8 +63,13 @@ func NewAssetManager(dataDir string, logger interface{ Printf(string, ...any) })
 		client: &http.Client{Timeout: 30 * time.Second}, logger: logger,
 	}
 	if data, err := os.ReadFile(manager.indexPath); err == nil {
-		if err := json.Unmarshal(data, &manager.index); err != nil {
-			return nil, fmt.Errorf("decode cached LOL Hex assets: %w", err)
+		if decodeErr := json.Unmarshal(data, &manager.index); decodeErr != nil {
+			backupPath := fmt.Sprintf("%s.corrupt-%d", manager.indexPath, time.Now().UnixNano())
+			if backupErr := os.WriteFile(backupPath, data, 0600); backupErr != nil {
+				return nil, fmt.Errorf("decode cached LOL Hex assets: %w (preserve corrupt backup: %v)", decodeErr, backupErr)
+			}
+			manager.logger.Printf("[LOL Hex] 缓存索引损坏，已备份并等待后台重建：%v", decodeErr)
+			manager.index = make(map[string]HexAsset)
 		}
 		if manager.index == nil {
 			manager.index = make(map[string]HexAsset)
