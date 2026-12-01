@@ -183,3 +183,44 @@ func TestHexCardStoreRecoversCorruptStateWithBackup(t *testing.T) {
 		t.Fatalf("corrupt backup changed: %q", backup)
 	}
 }
+
+func TestHexCardStoreLazyLoadPreservesCorruptStateBackup(t *testing.T) {
+	root := t.TempDir()
+	statePath := filepath.Join(root, "data", "state.json")
+	screenshotDir := filepath.Join(root, "screenshots")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := []byte(`{"cards":[`)
+	if err := os.WriteFile(statePath, corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewHexCardStore(statePath, screenshotDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Append(HexCard{Key: "new", Filename: "GameShot_new.png"}); err != nil {
+		t.Fatal(err)
+	}
+	backups, err := filepath.Glob(statePath + ".corrupt-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(backups) != 1 {
+		t.Fatalf("lazy-load corrupt state backup count = %d, want 1", len(backups))
+	}
+	backup, err := os.ReadFile(backups[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(backup) != string(corrupt) {
+		t.Fatalf("lazy-load corrupt backup changed: %q", backup)
+	}
+	state, err := store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != 1 || state.Cards[0].Key != "new" {
+		t.Fatalf("card store did not recover for append: %#v", state.Cards)
+	}
+}
