@@ -19,6 +19,7 @@ import (
 
 type Credentials struct { Port int; Token string; Source string }
 type HTTPResult struct { Status int; Body []byte; ContentType string }
+type GameflowEvent struct { Previous string; Phase string; At time.Time }
 type Snapshot struct {
 	Available bool `json:"available"`
 	Source string `json:"source,omitempty"`
@@ -39,6 +40,9 @@ type Service struct {
 	scanDone chan struct{}
 	server *http.Server
 	listener net.Listener
+	gameflowDone chan struct{}
+	gameflowPhase string
+	gameflowSubscribers map[chan GameflowEvent]struct{}
 	clientPath string
 	bridgeToken string
 	bridgeURL string
@@ -46,7 +50,7 @@ type Service struct {
 // NewService accepts the client installation path from the application host;
 // the shared LCU package does not read or depend on a Hex-specific config file.
 func NewService(clientPath string) *Service {
-	return &Service{clientPath:strings.TrimSpace(clientPath),snapshot:Snapshot{Message:"正在识别英雄联盟客户端"}}
+	return &Service{clientPath:strings.TrimSpace(clientPath),snapshot:Snapshot{Message:"正在识别英雄联盟客户端"},gameflowSubscribers:make(map[chan GameflowEvent]struct{})}
 }
 func (s *Service) Start(parent context.Context) error {
 	if s==nil{return errors.New("LCU 共享服务不可用")};if parent==nil{return errors.New("LCU 启动上下文不可用")}
@@ -56,18 +60,20 @@ func (s *Service) Start(parent context.Context) error {
 	ctx,cancel:=context.WithCancel(context.WithoutCancel(parent))
 	client:=&http.Client{Transport:&http.Transport{Proxy:nil,TLSClientConfig:&tls.Config{InsecureSkipVerify:true,MinVersion:tls.VersionTLS12}},Timeout:8*time.Second} // #nosec G402 -- LCU is restricted to loopback.
 	srv:=&http.Server{Handler:http.HandlerFunc(s.handleBridge),ReadHeaderTimeout:3*time.Second}
-	s.mu.Lock();s.client,s.ctx,s.cancel,s.done=client,ctx,cancel,make(chan struct{});s.listener,s.server=listener,srv;s.bridgeToken=hex.EncodeToString(secret);s.bridgeURL="http://"+listener.Addr().String();s.credentials=Credentials{};s.riotClientCredentials=RiotClientCredentials{};s.snapshot=Snapshot{Message:"正在识别英雄联盟客户端"};done:=s.done;scanDone:=make(chan struct{});s.scanDone=scanDone;s.mu.Unlock()
+	s.mu.Lock();s.client,s.ctx,s.cancel,s.done=client,ctx,cancel,make(chan struct{});s.listener,s.server=listener,srv;s.gameflowDone=make(chan struct{});s.gameflowPhase="";s.bridgeToken=hex.EncodeToString(secret);s.bridgeURL="http://"+listener.Addr().String();s.credentials=Credentials{};s.riotClientCredentials=RiotClientCredentials{};s.snapshot=Snapshot{Message:"正在识别英雄联盟客户端"};done:=s.done;scanDone:=make(chan struct{});s.scanDone=scanDone;s.mu.Unlock()
 	go func(){defer close(done);_ = srv.Serve(listener)}()
 	go func(){defer close(scanDone);s.discoveryLoop(ctx)}()
+	go s.gameflowLoop(ctx,s.gameflowDone)
 	return nil
 }
 func(s *Service)Stop(ctx context.Context)error{
 	if s==nil{return nil};if ctx==nil{return errors.New("LCU shutdown context is required")}
-	s.startMu.Lock();defer s.startMu.Unlock();s.mu.Lock();cancel,srv,done,scanDone,client:=s.cancel,s.server,s.done,s.scanDone,s.client;if cancel==nil{s.mu.Unlock();return nil};cancel();s.mu.Unlock()
+	s.startMu.Lock();defer s.startMu.Unlock();s.mu.Lock();cancel,srv,done,scanDone,gameflowDone,client:=s.cancel,s.server,s.done,s.scanDone,s.gameflowDone,s.client;if cancel==nil{s.mu.Unlock();return nil};cancel();s.mu.Unlock()
 	var stopErr error;if srv!=nil{if err:=srv.Shutdown(ctx);err!=nil{stopErr=errors.Join(stopErr,err);_ = srv.Close()}}
 	select{case<-done:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
 	select{case<-scanDone:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
-	s.mu.Lock();if stopErr==nil{s.client,s.credentials,s.riotClientCredentials,s.ctx,s.cancel,s.done,s.scanDone=nil,Credentials{},RiotClientCredentials{},nil,nil,nil,nil;s.server,s.listener,s.bridgeToken,s.bridgeURL=nil,nil,"","";s.snapshot=Snapshot{Message:"LCU 共享服务已停止"}};s.mu.Unlock()
+	select{case<-gameflowDone:case<-ctx.Done():stopErr=errors.Join(stopErr,ctx.Err())}
+	s.mu.Lock();if stopErr==nil{s.client,s.credentials,s.riotClientCredentials,s.ctx,s.cancel,s.done,s.scanDone,s.gameflowDone=nil,Credentials{},RiotClientCredentials{},nil,nil,nil,nil,nil;s.server,s.listener,s.bridgeToken,s.bridgeURL=nil,nil,"","";s.gameflowPhase="";s.snapshot=Snapshot{Message:"LCU 共享服务已停止"}};s.mu.Unlock()
 	if client!=nil&&stopErr==nil{client.CloseIdleConnections()};return stopErr
 }
 func(s *Service)discoveryLoop(ctx context.Context){ticker:=time.NewTicker(5*time.Second);defer ticker.Stop();s.scanOnce();for{select{case<-ctx.Done():return;case<-ticker.C:s.scanOnce()}}}
@@ -144,6 +150,58 @@ func (s *Service) refreshRiotClientCredentials(client *http.Client, clientPath s
 	s.mu.Lock()
 	if s.client == client { s.riotClientCredentials = credentials }
 	s.mu.Unlock()
+}
+
+func (s *Service) SubscribeGameflow(buffer int) (<-chan GameflowEvent, func()) {
+	if s == nil { closed := make(chan GameflowEvent); close(closed); return closed, func() {} }
+	if buffer < 1 { buffer = 1 }
+	channel := make(chan GameflowEvent, buffer)
+	s.mu.Lock()
+	s.gameflowSubscribers[channel] = struct{}{}
+	s.mu.Unlock()
+	var once sync.Once
+	cancel := func() { once.Do(func() { s.mu.Lock(); if _, ok := s.gameflowSubscribers[channel]; ok { delete(s.gameflowSubscribers, channel); close(channel) }; s.mu.Unlock() }) }
+	return channel, cancel
+}
+
+func (s *Service) GameflowPhase() string {
+	if s == nil { return "" }
+	s.mu.RLock(); defer s.mu.RUnlock()
+	return s.gameflowPhase
+}
+
+func (s *Service) gameflowLoop(ctx context.Context, done chan struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		if s.Snapshot().Available {
+			if result, err := s.Get(ctx, "/lol-gameflow/v1/gameflow-phase"); err == nil {
+				var phase string
+				if json.Unmarshal(result.Body, &phase) == nil {
+					phase = strings.TrimSpace(phase)
+					if strings.EqualFold(phase, "none") { phase = "None" }
+					s.publishGameflowPhase(phase)
+				}
+			}
+		} else {
+			s.publishGameflowPhase("")
+		}
+		select { case <-ctx.Done(): return; case <-ticker.C: }
+	}
+}
+
+func (s *Service) publishGameflowPhase(phase string) {
+	s.mu.Lock(); defer s.mu.Unlock()
+	if phase == s.gameflowPhase { return }
+	event := GameflowEvent{Previous:s.gameflowPhase, Phase:phase, At:time.Now()}
+	s.gameflowPhase = phase
+	for subscriber := range s.gameflowSubscribers {
+		select { case subscriber <- event: default:
+			select { case <-subscriber: default: }
+			select { case subscriber <- event: default: }
+		}
+	}
 }
 
 func(s *Service)Snapshot()Snapshot{if s==nil{return Snapshot{Message:"LCU 共享服务不可用"}};s.mu.RLock();defer s.mu.RUnlock();return s.snapshot}
