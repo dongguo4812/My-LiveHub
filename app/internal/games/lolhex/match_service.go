@@ -195,13 +195,10 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context, done chan s
 	events, cancel := s.lcu.SubscribeGameflow(4)
 	defer cancel()
 	tracker := &matchGameflowTracker{}
+	initialSnapshot := s.lcu.Snapshot()
+	tracker.Observe(initialSnapshot.Available, initialSnapshot.SessionGeneration, initialSnapshot.Account, s.lcu.GameflowPhase())
 	var chaseDeadline time.Time
 	for {
-		snapshot := s.lcu.Snapshot()
-		if tracker.Observe(snapshot.Available, snapshot.SessionGeneration, snapshot.Account, s.lcu.GameflowPhase()) {
-			chaseDeadline = time.Now().Add(barChaseWindow)
-			s.logger.Printf("[LOL 战绩条] 检测到离开对局：立即刷新并开启 5 分钟追赶窗口")
-		}
 		_, _, hasNew := s.refresh(ctx, false)
 		if hasNew && !chaseDeadline.IsZero() {
 			chaseDeadline = time.Time{}
@@ -249,6 +246,11 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context, done chan s
 				select { case <-timer.C: default: }
 			}
 		case <-timer.C:
+			snapshot := s.lcu.Snapshot()
+			if tracker.Observe(snapshot.Available, snapshot.SessionGeneration, snapshot.Account, s.lcu.GameflowPhase()) {
+				chaseDeadline = time.Now().Add(barChaseWindow)
+				s.logger.Printf("[LOL 战绩条] 检测到离开对局：立即刷新并开启 5 分钟追赶窗口")
+			}
 		}
 	}
 }
