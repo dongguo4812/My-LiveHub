@@ -25,6 +25,7 @@ type Snapshot struct {
 	Available bool `json:"available"`
 	Source string `json:"source,omitempty"`
 	Account string `json:"account,omitempty"`
+	LobbyMemberCount *int `json:"lobby_member_count,omitempty"`
 	CheckedAt time.Time `json:"checked_at,omitempty"`
 	Message string `json:"message"`
 }
@@ -177,20 +178,62 @@ func (s *Service) GameflowPhase() string {
 
 func (s *Service) gameflowLoop(ctx context.Context, done chan struct{}) {
 	defer close(done)
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
 	for {
 		if s.Snapshot().Available {
-			if result, err := s.Get(ctx, "/lol-gameflow/v1/gameflow-phase"); err == nil {
+			result, err := s.Get(ctx, "/lol-gameflow/v1/gameflow-phase")
+			if err == nil {
 				var phase string
 				if json.Unmarshal(result.Body, &phase) == nil {
-					phase = strings.TrimSpace(phase)
-					if strings.EqualFold(phase, "none") { phase = "None" }
+					if isLobbyMemberCountPhase(phase) {
+						lobby, lobbyErr := s.Get(ctx, "/lol-lobby/v2/lobby")
+						if lobbyErr == nil {
+							if count, valid := parseLobbyMemberCount(lobby.Body); valid {
+								s.publishLobbyMemberCount(count)
+							}
+						}
+					} else {
+						s.publishLobbyMemberCount(nil)
+					}
 					s.publishGameflowPhase(phase)
 				}
 			}
 		}
-		select { case <-ctx.Done(): return; case <-ticker.C: }
+		timer := time.NewTimer(10 * time.Second)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() { select { case <-timer.C: default: } }
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+func (s *Service) publishLobbyMemberCount(count *int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if equalLobbyCount(s.snapshot.LobbyMemberCount,count) { return }
+	if count==nil { s.snapshot.LobbyMemberCount=nil } else { value:=*count; s.snapshot.LobbyMemberCount=&value }
+}
+
+func equalLobbyCount(left,right *int) bool {
+	if left==nil||right==nil { return left==nil&&right==nil }
+	return *left==*right
+}
+
+func parseLobbyMemberCount(body []byte) (*int,bool) {
+	var payload struct { Members []json.RawMessage `json:"members"` }
+	if err:=json.Unmarshal(body,&payload);err!=nil { return nil,false }
+	if len(payload.Members)==0 { return nil,true }
+	count:=len(payload.Members)
+	return &count,true
+}
+
+func isLobbyMemberCountPhase(phase string) bool {
+	switch phase {
+	case "Lobby","Matchmaking","ReadyCheck","ChampSelect":
+		return true
+	default:
+		return false
 	}
 }
 
