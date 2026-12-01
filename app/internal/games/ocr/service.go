@@ -98,7 +98,18 @@ func(s *Service)Stop(ctx context.Context)error{
 	request,_:=http.NewRequestWithContext(ctx,http.MethodPost,s.baseURL+"/shutdown",nil)
 	if request!=nil{request.Header.Set("Authorization","Bearer "+s.token);if response,err:=s.client.Do(request);err==nil{_ = response.Body.Close()}}
 	select{case err:=<-s.done:s.command,s.done,s.baseURL,s.token=nil,nil,"","";if err!=nil{var exitErr *exec.ExitError;if !errors.As(err,&exitErr)||exitErr.ExitCode()!=0{return fmt.Errorf("OCR worker exit: %w",err)}};return nil
-	case<-ctx.Done():if s.command.Process!=nil{_ = s.command.Process.Kill()};select{case<-s.done:case<-time.After(2*time.Second):};s.command,s.done,s.baseURL,s.token=nil,nil,"","";return ctx.Err()}
+	case <-ctx.Done():
+		if s.command.Process != nil {
+			_ = s.command.Process.Kill()
+		}
+		select {
+		case <-s.done:
+			s.command, s.done, s.baseURL, s.token = nil, nil, "", ""
+		case <-time.After(2 * time.Second):
+			// Keep the process handle and done channel so a later Stop can
+			// retry cleanup instead of losing ownership of a slow worker.
+		}
+		return ctx.Err()}
 }
 func (s *Service) reapExitedLocked() (bool, error) {
 	if s == nil || s.command == nil || s.done == nil {
