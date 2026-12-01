@@ -405,7 +405,7 @@ async function load() {
             alt="卡片">
         </div>
         <div class="info">
-		<h2>${c.name ? (/^已质变\s*[:：]/.test((c.ocr_text || '').trim()) ? '已质变：' : '') + esc(c.name) : '未匹配到海克斯名称'}</h2>
+		<h2>${c.name ? ((c.is_mutated === true || /^已质变\s*[:：]/.test((c.ocr_text || '').trim())) ? '已质变：' : '') + esc(c.name) : '未匹配到海克斯名称'}</h2>
 		<p>OCR：${esc((c.ocr_text || '（无文字）').replace(/^已质变\s*[:：]\s*/, '').trim())}</p>
           <p>${esc(c.filename)} · ${esc(c.created_at)}</p>
           ${c.reason ? `<p class="reason">${esc(c.reason)}</p>` : ''}
