@@ -197,6 +197,36 @@ func (s *HexCardStore) Move(key string, delta int) (HexCardState, error) {
 	return cloneHexCardState(s.state), nil
 }
 
+func (s *HexCardStore) UpdateLevels(assets map[string]HexAsset) (HexCardState, error) {
+	if s == nil {
+		return HexCardState{}, errors.New("LOL Hex card store unavailable")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ensureLoadedLocked(); err != nil {
+		return HexCardState{}, err
+	}
+	next := cloneHexCardState(s.state)
+	changed := false
+	for i := range next.Cards {
+		asset, ok := assets[next.Cards[i].AugmentID]
+		if !ok {
+			continue
+		}
+		if asset.Level != "kSilver" && asset.Level != "kGold" && asset.Level != "kPrismatic" {
+			continue
+		}
+		if next.Cards[i].Level != asset.Level {
+			next.Cards[i].Level = asset.Level
+			changed = true
+		}
+	}
+	if !changed {
+		return cloneHexCardState(s.state), nil
+	}
+	return s.commitLocked(next)
+}
+
 func (s *HexCardStore) Clear() (HexCardState, error) {
 	if s == nil {
 		return HexCardState{}, errors.New("LOL Hex card store unavailable")
