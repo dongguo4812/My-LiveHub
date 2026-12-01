@@ -177,6 +177,26 @@ func (r *HexRuntime) Status() HexRuntimeStatus {
 	r.mu.Lock();defer r.mu.Unlock();return r.status
 }
 
+// CloseUnstarted releases resources allocated during construction when startup
+// fails before the runtime owns any goroutines or listeners.
+func (r *HexRuntime) CloseUnstarted() error {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	if r.cancel != nil || r.listener != nil || r.server != nil {
+		r.mu.Unlock()
+		return errors.New("cannot close a running LOL Hex runtime as unstarted")
+	}
+	file := r.logFile
+	r.logFile = nil
+	r.mu.Unlock()
+	if file != nil {
+		return file.Close()
+	}
+	return nil
+}
+
 func (r *HexRuntime) UpdateStatus() HexAssetUpdateStatus {
 	if r==nil{return HexAssetUpdateStatus{Message:"LOL Hex runtime unavailable"}}
 	r.updateMu.Lock();defer r.updateMu.Unlock();return r.updateStatus
