@@ -131,9 +131,14 @@ func (r *HexRuntime) Start(parent context.Context) error {
 	r.mu.Unlock()
 
 	if err:=r.matchHistory.Start(ctx);err!=nil { cancel();_ = listener.Close();r.resetStartState();return err }
-	if err:=r.champions.Start(ctx);err!=nil {
-		stopCtx,stopCancel:=context.WithTimeout(context.Background(),3*time.Second);_ = r.matchHistory.Stop(stopCtx);stopCancel()
-		cancel();_ = listener.Close();r.resetStartState();return err
+	if err := r.champions.Start(ctx); err != nil {
+		stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
+		stopErr := r.matchHistory.Stop(stopCtx)
+		stopCancel()
+		cancel()
+		_ = listener.Close()
+		r.resetStartState()
+		return errors.Join(err, stopErr)
 	}
 	r.wg.Add(5)
 	go func(){defer r.wg.Done();if err:=r.pipeline.Run(ctx,r.screenshot);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Printf("[LOL Hex] 截图识别流水线退出：%v",err)}}()
