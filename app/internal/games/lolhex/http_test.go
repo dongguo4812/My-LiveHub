@@ -150,3 +150,50 @@ func TestHexHTTPDeleteMissingCardReturnsNotFound(t *testing.T) {
 		t.Fatalf("delete missing card status = %d, want %d; body=%s", response.Code, http.StatusNotFound, response.Body.String())
 	}
 }
+
+func TestHexHTTPAssetUpdateBusyResponsesRemainCompatible(t *testing.T) {
+	runtime := newHTTPTestRuntime(t)
+	defer runtime.cancel()
+	runtime.assetTaskMu.Lock()
+	defer runtime.assetTaskMu.Unlock()
+
+	normal := httptest.NewRecorder()
+	runtime.routes().ServeHTTP(normal, httptest.NewRequest(http.MethodPost, "/api/update-assets", nil))
+	if normal.Code != http.StatusAccepted {
+		t.Fatalf("normal update while busy status = %d, want %d", normal.Code, http.StatusAccepted)
+	}
+	var normalPayload map[string]any
+	if err := json.Unmarshal(normal.Body.Bytes(), &normalPayload); err != nil {
+		t.Fatal(err)
+	}
+	if normalPayload["ok"] != true || normalPayload["running"] != true {
+		t.Fatalf("normal update busy response = %#v", normalPayload)
+	}
+
+	reset := httptest.NewRecorder()
+	runtime.routes().ServeHTTP(reset, httptest.NewRequest(http.MethodPost, "/api/reset-update-assets", nil))
+	if reset.Code != http.StatusConflict {
+		t.Fatalf("reset update while busy status = %d, want %d", reset.Code, http.StatusConflict)
+	}
+	var resetPayload map[string]any
+	if err := json.Unmarshal(reset.Body.Bytes(), &resetPayload); err != nil {
+		t.Fatal(err)
+	}
+	if resetPayload["ok"] != false || resetPayload["running"] != true {
+		t.Fatalf("reset update busy response = %#v", resetPayload)
+	}
+}
+
+func TestHexHTTPAssetUpdateRejectsStoppingRuntime(t *testing.T) {
+	runtime := newHTTPTestRuntime(t)
+	defer runtime.cancel()
+	runtime.mu.Lock()
+	runtime.stopping = true
+	runtime.mu.Unlock()
+
+	response := httptest.NewRecorder()
+	runtime.routes().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/update-assets", nil))
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("asset update while stopping status = %d, want %d", response.Code, http.StatusServiceUnavailable)
+	}
+}
