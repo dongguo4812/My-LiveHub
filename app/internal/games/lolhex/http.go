@@ -127,7 +127,7 @@ func (r *HexRuntime) apiUpdateAssets(w http.ResponseWriter,req *http.Request) {
 func (r *HexRuntime) apiResetUpdateAssets(w http.ResponseWriter,req *http.Request) {
 	if !requireMethod(w,req,http.MethodPost){return}
 	if !r.startAssetUpdate(true) { writeJSON(w,http.StatusConflict,map[string]any{"ok":false,"running":true,"message":"海克斯索引更新任务正在执行"});return }
-	writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"running":true,"message":"已开始清空并重建海克斯索引"})
+	writeJSON(w,http.StatusAccepted,map[string]any{"ok":true,"running":true,"message":"已开始强制重建海克斯索引，成功后替换旧索引"})
 }
 func (r *HexRuntime) startAssetUpdate(reset bool) bool {
 	r.mu.Lock()
@@ -137,7 +137,7 @@ func (r *HexRuntime) startAssetUpdate(reset bool) bool {
 	r.mu.Unlock()
 	r.updateMu.Lock()
 	message:="正在检查腾讯与 CommunityDragon 海克斯数据源…"
-	if reset { message="正在清空并重建海克斯索引…" }
+	if reset { message="正在强制重建海克斯索引…" }
 	r.updateStatus=HexAssetUpdateStatus{Running:true,Message:message,UpdatedAt:float64(time.Now().UnixNano())/1e9}
 	r.updateMu.Unlock()
 	go func(){
