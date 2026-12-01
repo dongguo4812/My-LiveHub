@@ -181,3 +181,41 @@ func TestRecognitionPipelineDeleteDoesNotDiscardOtherPendingScreenshot(t *testin
 		t.Fatalf("pending screenshot was not preserved: %#v", state.Cards)
 	}
 }
+
+
+func TestRecognitionPipelineIgnoresOldScreenshotThatSurvivesClear(t *testing.T) {
+	recognizer := &fakeSharedOCR{started: make(chan struct{}), release: make(chan struct{})}
+	pipeline, screenshotDir := newRecognitionTestPipeline(t, recognizer)
+	path := filepath.Join(screenshotDir, "GameShot_stale.png")
+	if err := os.WriteFile(path, []byte("old capture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pipeline.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a file that could not be removed during cleanup and is still
+	// present when the directory watcher retries it.
+	if err := os.WriteFile(path, []byte("old capture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	done, err := pipeline.Process(context.Background(), path)
+	if err != nil || !done {
+		t.Fatalf("stale screenshot should be ignored: done=%v err=%v", done, err)
+	}
+	select {
+	case <-recognizer.started:
+		t.Fatal("stale screenshot was sent to OCR after cleanup")
+	default:
+	}
+	state, err := pipeline.store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cards) != 0 {
+		t.Fatalf("stale screenshot was persisted after cleanup: %#v", state.Cards)
+	}
+}
