@@ -114,3 +114,18 @@ func TestMatchHistoryServiceDiscardsChangedLCUSession(t *testing.T) {
 	if err!=nil { t.Fatal(err) }
 	if active.PUUID!="" { t.Fatalf("account cache was committed across LCU session change: %+v",active) }
 }
+
+func TestMatchHistoryServiceConsumesSharedLobbyCountWithoutLCURequest(t *testing.T) {
+	store,err:=NewMatchHistoryStore(t.TempDir())
+	if err!=nil { t.Fatal(err) }
+	count:=4
+	client:=&fakeMatchHistoryLCU{snapshot:lcu.Snapshot{Available:true,LobbyMemberCount:&count},phase:"Lobby"}
+	service,err:=NewMatchHistoryService(store,client,nil)
+	if err!=nil { t.Fatal(err) }
+	service.refreshLobbyCount()
+	if got:=service.LobbyMemberCount();got==nil||*got!=4 { t.Fatalf("shared lobby count not consumed: %v",got) }
+	if client.summonerCalls!=0 { t.Fatalf("lobby count triggered unexpected LCU requests: %d",client.summonerCalls) }
+	client.snapshot.LobbyMemberCount=nil
+	service.refreshLobbyCount()
+	if got:=service.LobbyMemberCount();got!=nil { t.Fatalf("stale lobby count was not cleared: %d",*got) }
+}
