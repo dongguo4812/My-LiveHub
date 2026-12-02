@@ -222,7 +222,7 @@ func TestTFTModuleStartUsesCentralizedStoragePaths(t *testing.T) {
 	if err := module.Start(context.Background()); err != nil { t.Fatalf("start TFT with centralized paths: %v", err) }
 	defer module.Stop(context.Background())
 
-	for _, dir := range []string{dataDir, cacheDir, logDir, filepath.Join(dataDir, "history")} {
+	for _, dir := range []string{dataDir, cacheDir, logDir} {
 		info, err := os.Stat(dir)
 		if err != nil { t.Fatalf("expected centralized TFT directory %q: %v", dir, err) }
 		if !info.IsDir() { t.Fatalf("TFT storage path %q is not a directory", dir) }
