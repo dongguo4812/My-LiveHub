@@ -118,7 +118,7 @@ def main(argv=None) -> int:
             thread.join(timeout=10.0)
             if thread.is_alive():
                 failure_message = failure_message or "截图选择线程未能在 10 秒内结束"
-        final_status = {"state": "failed", "message": failure_message} if failure_message else {"state": "stopped", "pid": os.getpid(), "launcher_pid": args.launcher_pid}
+        final_status = {"state": "failed", "message": failure_message, "pid": os.getpid(), "launcher_pid": args.launcher_pid} if failure_message else {"state": "stopped", "pid": os.getpid(), "launcher_pid": args.launcher_pid}
         _write_json(args.status_file, final_status)
     return 1 if failure_message else 0
 
