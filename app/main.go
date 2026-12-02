@@ -295,14 +295,12 @@ func main() {
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}
-	// Keep TFT runtime files inside its own module in development, matching
-	// the module-local data/cache/logs layout. Packaged builds keep writable
-	// runtime files beside the executable under modules/tft.
+	// TFT source code stays under app/internal/games/tft. Its writable
+	// runtime data is kept outside the source tree in the development data
+	// directory; packaged builds retain their existing modules/tft location.
 	tftDataRoot := filepath.Join(applicationRoot, "modules", "tft")
 	if environment == config.EnvironmentDevelopment {
-		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			tftDataRoot = filepath.Join(workingDir, "internal", "games", "tft")
-		}
+		tftDataRoot = filepath.Join(dataDir, "tft")
 	}
 	tftLogRetentionDays := appConfig.Logging.RetentionDays
 	if tftLogRetentionDays == 0 { tftLogRetentionDays = config.DefaultLogRetentionDays }
