@@ -44,24 +44,20 @@ func TestResolveScreenshotDirectoryUsesRuntimeRoot(t *testing.T) {
 	if info,err:=os.Stat(path);err!=nil || !info.IsDir() { t.Fatalf("screenshot directory missing: %v",err) }
 }
 
-func TestResolveHexDataRootUsesPackagedPageResourceDirectory(t *testing.T) {
+func TestResolveHexDataRootDoesNotDependOnExternalPageResources(t *testing.T) {
 	root := t.TempDir()
-	packagedRoot := filepath.Join(root, "dist", "lol_hex_display")
-	if err := os.MkdirAll(packagedRoot, 0755); err != nil {
+	legacyPages := filepath.Join(root, "dist", "lol_hex_display", "templates")
+	if err := os.MkdirAll(legacyPages, 0755); err != nil {
 		t.Fatal(err)
 	}
-	templates := filepath.Join(packagedRoot, "templates")
-	if err := os.MkdirAll(templates, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(templates, "manager.html"), []byte("page"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(legacyPages, "manager.html"), []byte("legacy page"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	resolved, err := ResolveHexDataRoot(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved != packagedRoot {
-		t.Fatalf("data root=%q, want %q", resolved, packagedRoot)
+	if resolved != root {
+		t.Fatalf("data root=%q, want unchanged runtime root %q", resolved, root)
 	}
 }
