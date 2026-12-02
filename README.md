@@ -135,48 +135,125 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 
 应用内更新器可从系统托盘菜单的“检查更新”入口启动，检查 GitHub 最新正式版、展示版本说明和下载进度，并通过 `SHA256SUMS` 校验更新文件。更新完成后按提示重启应用以完成替换。
 
-正式版可写数据保存在 EXE 所在目录：
+正式版可写数据根目录因安装方式而异：解压版位于 EXE 所在目录；安装版位于当前用户的 `%APPDATA%/My-LiveHub/`。两者均使用以下目录：
 
 | 数据 | 路径 |
 |---|---|
 | 本机配置 | `config/local/` |
-| 缓存 | `cache/` |
+| 缓存及模块数据 | `cache/` |
 | 日志 | `logs/` |
-| 登录凭据 | `secure/` |
+| 临时文件 | `cache/temp/` |
+| 登录凭据 | `cache/secure/` |
 
-更新或手动替换程序时，请保留上述运行数据目录。卸载安装版也会保留用户数据目录；如需彻底清除数据，请在确认备份后自行处理对应目录。
+更新程序时请保留对应数据根目录。卸载安装版也会保留用户数据目录；如需彻底清除数据，请在确认备份后自行处理对应目录。
 
 ## 目录结构与运行路径规范
 
-开发环境和正式环境遵循同一套目录职责规范，区别仅在于运行数据根目录。所有运行时可写目录必须位于同一层级，禁止将 `config/` 或 `logs/` 放进 `cache/`，也禁止将模块运行数据写入源码目录。
+开发环境源码目录与正式环境程序目录是两套不同的目录结构，必须分别维护，不能将源码路径直接复制为正式环境路径，也不能把正式环境的程序目录反写成源码目录。
 
-| 用途 | 开发环境 | 正式环境 |
-|---|---|---|
-| 默认配置 | `app/config/default/`（随源码维护） | Go 内嵌默认资源 |
-| 本机覆盖配置 | `app/config/local/` | 程序运行目录 `config/local/` |
-| 缓存 | `app/cache/` | 程序运行目录 `cache/` |
-| 日志 | `app/logs/` | 程序运行目录 `logs/` |
-| 长期业务数据 | `app/data/` | 程序运行目录 `data/` |
-| 临时文件 | `app/temp/` | 程序运行目录 `temp/` |
-| 敏感凭据 | `app/secure/` | 程序运行目录 `secure/` |
+### 开发环境运行目录
+
+开发环境以 `app/` 为工作区根目录。默认配置随源码维护；运行时可写目录由统一路径服务管理：
+
+| 用途 | 开发环境路径 |
+|---|---|
+| 默认配置 | `app/config/default/` |
+| 本机覆盖配置 | `app/config/local/` |
+| 缓存及模块长期数据 | `app/cache/` |
+| 日志 | `app/logs/` |
+| 临时文件 | `app/cache/temp/` |
+| 敏感凭据 | `app/cache/secure/` |
+
+### 正式环境运行目录
+
+正式环境默认配置从程序内嵌资源读取。解压版以 EXE 所在目录为数据根目录；安装版以当前用户的 `%APPDATA%/My-LiveHub/` 为数据根目录。两种正式环境的数据目录职责一致：
+
+| 用途 | 正式环境相对数据根目录的路径 |
+|---|---|
+| 本机覆盖配置 | `config/local/` |
+| 缓存及模块长期数据 | `cache/` |
+| 日志 | `logs/` |
+| 临时文件 | `cache/temp/` |
+| 敏感凭据 | `cache/secure/` |
 
 目录职责：
 
 - `config/`：本机配置覆盖；默认配置由源码或内嵌资源提供。新增默认配置项必须在启动时补入本机配置并立即持久化，不要求用户手动保存。
-- `cache/`：可重新生成的数据，例如图片、临时下载资源和计算缓存；不得存放配置、日志或唯一业务数据。
+- `cache/`：可重新生成的数据及模块持久化数据；模块按统一路径服务分配独立子目录。
 - `logs/`：应用统一日志。所有内置模块共用主程序日志系统，不按模块拆分独立日志文件或日志目录。
-- `data/`：不能简单重建的长期业务数据。
-- `temp/`：可安全清理的临时工作文件。
-- `secure/`：Cookie、令牌等敏感凭据；Windows 环境使用项目实现的系统保护机制。
+- `cache/temp/`：可安全清理的临时工作文件。
+- `cache/secure/`：Cookie、令牌等敏感凭据；Windows 环境使用项目实现的系统保护机制。
 
-模块源码与运行目录必须区分：
+### 开发环境源码模块目录
 
-- **Go 业务层**：Go 源码统一位于 `app/internal/`，按职责组织桌面基础设施、业务服务和游戏模块；游戏相关模块统一归入 `app/internal/games/`。业务源码目录不存放 Vue 页面或前端样式资源。
-- **前端表现层**：所有应用内页面统一由 `app/frontend/` 管理。Vue 页面放在 `app/frontend/src/views/`，可复用 UI 放在 `app/frontend/src/components/`，前端服务与 API 调用封装放在 `app/frontend/src/services/`。按业务领域组织文件时，也必须遵循前端自身的目录层级，不得把页面资源放回 `app/internal/<模块>/`。
-- **前后端边界**：前端页面通过 Wails 绑定或明确的本地 API 调用 Go 业务服务；页面路由、页面生命周期和 UI 状态由前端管理，业务规则和数据处理由 Go 服务管理。不得为内置业务模块另建一套独立 HTML 页面、静态资源目录或 iframe 管理界面来绕开统一前端。
-- **程序模块**：游戏相关程序模块统一位于 `app/internal/games/`。Go 服务代码、Python Worker 和共享 Python 工具按模块职责放在各自子目录；不另行臆造仓库根目录 `modules/`。
-- 模块需要持久化数据、缓存或日志时，必须通过统一路径服务写入上述对应目录，不得在模块源码目录下自行创建 `data/`、`cache/`、`logs/` 等运行目录。
-- 新增目录前必须先确认其职责、生命周期和所属根路径；不得为兼容旧目录而保留双路径、fallback 或重复存储实现。
+Go 源码统一位于 `app/internal/`。桌面宿主、LOL Hex、TFT 和共享能力均作为同级模块组织；Vue 页面统一位于 `app/frontend/`。
+
+```text
+app/
+├── internal/
+│   ├── config/
+│   ├── core/
+│   ├── danmaku/
+│   ├── desktop/
+│   ├── events/
+│   ├── logging/
+│   ├── lolhex/
+│   ├── media/
+│   ├── music/
+│   ├── platform/
+│   ├── shared/
+│   ├── singleinstance/
+│   ├── storage/
+│   ├── tft/
+│   └── voice/
+└── frontend/
+    └── src/
+        ├── views/
+        ├── components/
+        └── services/
+```
+
+### 正式环境程序模块目录
+
+正式环境发布包不包含 Go 源码目录。Go 业务服务（包括桌面宿主、LCU、LOL Hex、TFT 及 OCR 服务）编译进主程序；需要独立执行或随包提供的模块资源按发布工作流放入 `modules/`：
+
+```text
+My-LiveHub/
+├── My-LiveHub.exe
+├── lxqjs.dll
+└── modules/
+    ├── lol_hex_display/
+    │   └── dist/
+    │       └── lol_hex_display/
+    │           ├── templates/
+    │           └── static/
+    ├── ocr/
+    │   └── dist/
+    │       └── ocr_worker/
+    │           ├── ocr_worker.exe
+    │           └── _internal/
+    └── shared/
+        └── screenshot_selector/
+            └── dist/
+                └── screenshot_selector.exe
+```
+
+- `modules/lol_hex_display/`：LOL Hex 展示模块的模板和静态资源。
+- `modules/ocr/`：由 TFT 和 LOL Hex 共用的独立 OCR Worker 运行时，发布时必须包含完整的 PyInstaller `_internal/` 目录。
+- `modules/shared/`：正式环境共用的独立辅助程序；截图选择器位于 `screenshot_selector/`。
+- LCU、LOL Hex、TFT 和 OCR 的 Go 服务代码编译在 `My-LiveHub.exe` 中，不在正式环境中保留 Go 源码目录。
+- 正式环境的程序模块目录由 Release 工作流组装；不得用开发环境源码目录代替正式环境程序目录。
+
+### 前端目录
+
+所有 Vue 页面统一放在 `app/frontend/src/views/`，公共组件和服务分别放在 `app/frontend/src/components/`、`app/frontend/src/services/`。不得在 Go 源码或独立辅助程序目录中另建 Vue 页面来绕开统一前端。
+
+### 目录维护规则
+
+- 开发环境目录以源码模块职责为准；正式环境目录以 Release 实际组装结果为准，两者分别描述。
+- 模块需要持久化数据、缓存或临时文件时，必须通过统一路径服务写入对应目录，不得在模块源码目录下自行创建运行数据目录。
+- 新增目录前必须先确认其职责、生命周期和所属环境；不得重新引入已经废弃的目录命名或旧目录兼容实现。
+- 目录调整时，必须在用户确认目录设计后再实施源码迁移；迁移时同步检查 Go import、Python 调用路径、前端路由与资源引用、Task/CI/Release 脚本、打包校验、ignore 规则和相关文档。
 
 ## 配置与安全
 
@@ -252,26 +329,27 @@ CI 工作流位于 `.github/workflows/desktop-validation.yml`。当前验证范�
 
 ## 仓库结构
 
+仓库目录按开发环境源码和正式环境程序分别说明。以下两棵目录树不能混用：开发环境描述源码归属，正式环境描述 Release 发布包中的实际文件。
 
-### 源码模块目录
-
-Go 源码统一位于 `app/internal/`，按基础设施和业务职责组织；Vue 前端统一位于 `app/frontend/`。
+### 开发环境源码模块目录
 
 ```text
 app/
 ├── internal/
-│   ├── desktop/
 │   ├── config/
 │   ├── core/
 │   ├── danmaku/
+│   ├── desktop/
 │   ├── events/
-│   ├── games/
 │   ├── logging/
+│   ├── lolhex/
 │   ├── media/
 │   ├── music/
 │   ├── platform/
+│   ├── shared/
 │   ├── singleinstance/
 │   ├── storage/
+│   ├── tft/
 │   └── voice/
 └── frontend/
     └── src/
@@ -280,30 +358,28 @@ app/
         └── services/
 ```
 
-### 程序模块目录
-
-游戏相关模块统一放在 `app/internal/games/`，Go 业务模块与需要独立执行的辅助程序按职责归入各自子目录：
+### 正式环境程序模块目录
 
 ```text
-app/internal/games/
-├── lolhex/                       # LOL Hex Go 业务模块
-├── tft/                          # TFT Go 业务模块
-├── lcu/                          # LCU 连接与游戏状态服务（Go）
-├── ocr/                          # OCR 服务（Go）
-│   └── runtime/
-│       └── worker.py             # OCR Python Worker
-└── shared/
-    └── screenshot_selector/      # 共享截图选择器 Python 程序
+My-LiveHub/
+├── My-LiveHub.exe
+├── lxqjs.dll
+└── modules/
+    ├── lol_hex_display/
+    │   └── dist/lol_hex_display/
+    │       ├── templates/
+    │       └── static/
+    ├── ocr/
+    │   └── dist/ocr_worker/
+    │       ├── ocr_worker.exe
+    │       └── _internal/
+    └── shared/
+        └── screenshot_selector/
+            └── dist/
+                └── screenshot_selector.exe
 ```
 
-目录职责：
-- `app/internal/games/lolhex/`、`app/internal/games/tft/`：各自的 Go 游戏业务模块；
-- `app/internal/games/lcu/`：LCU 发现、进程与对局状态相关 Go 服务；
-- `app/internal/games/ocr/`：Go 侧 OCR 服务；`runtime/` 中包含独立执行的 Python Worker；
-- `app/internal/games/shared/`：游戏模块共用的程序与资源；截图选择器位于其 `screenshot_selector/` 子目录；
-- `app/frontend/src/views/`：所有 Vue 页面；公共组件和服务分别位于 `components/`、`services/`。
-
-这里的“源码模块目录”描述 Go 与前端源码的组织层级；“程序模块目录”描述游戏业务及其辅助运行程序的归属。两者都以仓库实际路径为准，不把 Python Worker 或截图选择器错误地放到仓库根目录的 `modules/shared/`。
+正式环境的 Go 服务编译进主程序；`modules/` 仅放置需要独立执行的辅助程序及随包资源。该目录树以 Release 工作流的打包结果为准，不表示源码位置。
 
 ## 项目文档
 
