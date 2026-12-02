@@ -62,9 +62,7 @@ func migrateDevelopmentStorage(paths config.Paths) {
 
 	// Merge the remaining former top-level data directories into cache after
 	// module-specific legacy paths have been migrated.
-	moveDir(filepath.Join(paths.DataDir, "config", "local"), paths.LocalDir)
 	moveDir(filepath.Join(paths.DataDir, "data"), paths.CacheDir)
-	moveDir(filepath.Join(paths.DataDir, "logs"), paths.LogsDir)
 	moveDir(filepath.Join(paths.DataDir, "secure"), paths.SecureDir)
 	moveDir(filepath.Join(paths.DataDir, "temp"), paths.TempDir)
 	removeEmptyDirectory(filepath.Join(paths.CacheDir, "live2d"))
