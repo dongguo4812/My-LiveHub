@@ -36,6 +36,7 @@ func RunUpdateHelper(taskPath string) error {
 	task.TempDir, err = filepath.Abs(task.TempDir); if err != nil { return err }
 	if task.PID <= 0 || task.PackageType != "portable" && task.PackageType != "installer" || task.TargetVersion == "" { return errors.New("更新任务参数无效") }
 	if !pathWithin(task.Root, task.Exe) || !pathWithin(task.TempDir, task.Package) { return errors.New("更新任务路径越界") }
+	if task.PackageType == "installer" && !isUpdateProcessElevated() { return errors.New("安装更新辅助进程未获得管理员权限，已取消更新") }
 	logPath := filepath.Join(task.TempDir, "update-helper.log")
 	logf := func(format string, args ...any) { f, e := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); if e == nil { _, _ = fmt.Fprintf(f, "[%s] %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format,args...)); _ = f.Close() } }
 	logf("Updater started: version=%s type=%s", task.TargetVersion, task.PackageType)
