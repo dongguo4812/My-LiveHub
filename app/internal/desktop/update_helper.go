@@ -126,7 +126,8 @@ func applyPortableUpdate(task updateTask, logf func(string,...any)) error {
 	stagedExe:=filepath.Join(task.TempDir,"My-LiveHub.new.exe")
 	if err:=copyUpdateFile(filepath.Join(sourceRoot,"My-LiveHub.exe"),stagedExe);err!=nil{rollback();return err}
 	if err:=replaceUpdateFile(stagedExe,task.Exe);err!=nil{rollback();return fmt.Errorf("替换主程序失败: %w",err)}
-	logf("Portable files replaced")
+	if err:=verifyUpdatedExecutable(task.Exe,task.TargetVersion,task.TempDir);err!=nil{rollback();return fmt.Errorf("免安装更新版本验证失败，已回滚: %w",err)}
+	logf("Portable files replaced and verified")
 	return nil
 }
 
@@ -146,8 +147,9 @@ func applyInstallerUpdate(task updateTask, logf func(string,...any)) error {
 	cmd:=exec.Command(task.Package,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-", "/DIR="+task.Root)
 	if err:=configureUpdateProcess(cmd);err!=nil{return err}
 	output,err:=cmd.CombinedOutput()
+	if err==nil { err=verifyUpdatedExecutable(task.Exe,task.TargetVersion,task.TempDir) }
 	if err==nil{return nil}
-	logf("Installer failed: %v %s",err,strings.TrimSpace(string(output)))
+	logf("Installer failed or verification failed: %v %s",err,strings.TrimSpace(string(output)))
 	_ = filepath.WalkDir(task.Root,func(path string,d os.DirEntry,e error) error {
 		if e!=nil{return nil}; if d.IsDir()||pathWithin(task.TempDir,path){return nil}
 		rel,_:=filepath.Rel(task.Root,path); if isUpdatePreserved(rel){return nil}; _=os.Remove(path); return nil
