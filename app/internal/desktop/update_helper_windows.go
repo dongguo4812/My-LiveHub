@@ -118,7 +118,7 @@ func runInstallerPackage(packagePath, installDir string) error {
 	directory, _ := syscall.UTF16PtrFromString(filepath.Dir(packagePath))
 	info := updateShellExecuteInfo{
 		Size: uint32(unsafe.Sizeof(updateShellExecuteInfo{})),
-		Mask: 0x00000040, // SEE_MASK_NOCLOSEPROCESS
+		Mask: 0x00000040 | 0x00000400, // SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI
 		Verb: verb, File: file, Parameters: parameterPtr, Directory: directory, Show: 0,
 	}
 	ok, _, callErr := updateShellExecuteEx.Call(uintptr(unsafe.Pointer(&info)))
