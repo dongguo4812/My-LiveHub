@@ -35,7 +35,7 @@ var (
 )
 
 const (
-	tftSRCCOPY = 0x00CC0020
+	tftSRCCOPY = 0x00CC0020 | 0x40000000
 	tftDIBRGBColors = 0
 	tftBI_RGB = 0
 )
@@ -78,7 +78,8 @@ func captureTFTScreen(ctx context.Context, region TFTCaptureRegion, path string)
 
 	previous, _, _ := tftSelectObject.Call(memoryDC, bitmap)
 	if previous == 0 || previous == ^uintptr(0) { return errors.New("选择 TFT 截图位图失败") }
-	defer tftSelectObject.Call(memoryDC, previous)
+	selected := true
+	defer func() { if selected { tftSelectObject.Call(memoryDC, previous) } }()
 
 	if err := ctx.Err(); err != nil { return err }
 	copied, _, _ := tftBitBlt.Call(memoryDC, 0, 0, uintptr(region.Width), uintptr(region.Height), screenDC, uintptr(region.X), uintptr(region.Y), tftSRCCOPY)
@@ -92,6 +93,9 @@ func captureTFTScreen(ctx context.Context, region TFTCaptureRegion, path string)
 		BitCount: 32,
 		Compression: tftBI_RGB,
 	}}
+	// GetDIBits requires the bitmap to be deselected from every device context.
+	tftSelectObject.Call(memoryDC, previous)
+	selected = false
 	pixels := make([]byte, region.Width*region.Height*4)
 	scanLines, _, _ := tftGetDIBits.Call(memoryDC, bitmap, 0, uintptr(region.Height), uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&info)), tftDIBRGBColors)
 	runtime.KeepAlive(pixels)
