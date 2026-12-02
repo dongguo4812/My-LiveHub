@@ -100,43 +100,19 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 		return Credentials{}, "", false, errors.New("未检测到正在运行的 LeagueClientUx 进程；不会使用残留日志或 lockfile 冒充当前会话")
 	}
 
-	// The live LeagueClientUx process command line is authoritative for the
-	// current session. Session logs can be stale (especially with multiple
-	// Riot/League installations), so only use them when the live process
-	// command line cannot be read.
-	type credentialCandidate struct {
-		credentials Credentials
-		source      string
-	}
-	candidates := make([]credentialCandidate, 0, 5)
-	if credentials, ok := parseProcessCredentials(processOutput); ok {
-		candidates = append(candidates, credentialCandidate{
-			credentials: credentials,
-			source:      "process_command_line",
-		})
-	}
-	for _, credentials := range readClientLogCredentials(installDirs) {
-		candidates = append(candidates, credentialCandidate{
-			credentials: credentials,
-			source:      "client_log",
-		})
-	}
-
+	candidates := readLatestClientLogCredentials(installDirs)
 	var lastValidationErr error
 	var lastPort int
-	lastSource := "当前客户端会话"
-	for _, candidate := range candidates {
-		credentials := candidate.credentials
+	for _, credentials := range candidates {
 		lastPort = credentials.Port
-		lastSource = candidate.source
 		if err := validateCredentialsDetailed(client, credentials); err != nil {
 			lastValidationErr = err
 			continue
 		}
-		return credentials, candidate.source, true, nil
+		return credentials, "client_log", true, nil
 	}
 	if lastValidationErr != nil {
-		return Credentials{}, "", true, fmt.Errorf("已从%s读取 LCU 凭据（动态端口：%d），但验证失败：%w", lastSource, lastPort, lastValidationErr)
+		return Credentials{}, "", true, fmt.Errorf("已从当前客户端会话日志读取 LCU 凭据（动态端口：%d），但验证失败：%w", lastPort, lastValidationErr)
 	}
 	return Credentials{}, "", true, errors.New("已确认 LeagueClientUx 正在运行，但最新客户端会话日志中尚无可验证的 LCU 凭据")
 }
