@@ -67,7 +67,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize application data paths: %v", err)
 	}
-	dataDir := paths.DataDir
 	if environment == config.EnvironmentDevelopment {
 		migrateDevelopmentStorage(paths)
 	}
@@ -132,7 +131,7 @@ func main() {
 		log.Fatalf("initialize core application: %v", err)
 	}
 
-	credentialStore, err := bilibili.NewDPAPICredentialStore(dataDir)
+	credentialStore, err := bilibili.NewDPAPICredentialStoreAt(paths.SecureDir)
 	if err != nil {
 		log.Fatalf("initialize Bilibili credential store: %v", err)
 	}
@@ -264,15 +263,15 @@ func main() {
 		// Wails development/release builds place the executable in app/bin.
 		applicationRoot = filepath.Dir(applicationRoot)
 	}
-	runtimeRoot := filepath.Join(applicationRoot, "modules", "lol_hex_display")
+	hexResourceRoot := filepath.Join(applicationRoot, "modules", "lol_hex_display")
 	if environment == config.EnvironmentDevelopment {
 		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			runtimeRoot = filepath.Join(workingDir, "internal", "games", "lolhex")
+			hexResourceRoot = filepath.Join(workingDir, "internal", "games", "lolhex")
 		}
 	}
 	// Read the built-in LOL Hex worker's daily files as part of diagnostics.
-	lolHexLogDir := filepath.Join(runtimeRoot, "logs")
-	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := filepath.Join(runtimeRoot,"data"), filepath.Join(runtimeRoot,"data"), filepath.Join(runtimeRoot,"logs"), runtimeRoot
+	lolHexLogDir := filepath.Join(hexResourceRoot, "logs")
+	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := filepath.Join(hexResourceRoot,"data"), filepath.Join(hexResourceRoot,"data"), filepath.Join(hexResourceRoot,"logs"), hexResourceRoot
 	if environment == config.EnvironmentDevelopment {
 		hexPaths, pathErr := paths.ForModule("lolhex")
 		if pathErr != nil { log.Fatalf("resolve LOL Hex paths: %v", pathErr) }
@@ -310,7 +309,7 @@ func main() {
 		hexScreenshotDir, err = lolhex.ResolveScreenshotDirectory(hexImportsDir, screenshotRelativeDir)
 		if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
 	}
-	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
@@ -321,9 +320,9 @@ func main() {
 	}
 	var lolHexService *lolhex.LOLHexService
 	if environment == config.EnvironmentDevelopment {
-		lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
+		lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
 	} else {
-		lolHexService, err = lolhex.NewLOLHexServiceWithSharedServices(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
+		lolHexService, err = lolhex.NewLOLHexServiceWithSharedServices(hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
 	}
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)

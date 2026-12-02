@@ -150,7 +150,7 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 
 配置分为随程序发布的默认配置和本机覆盖配置：
 
-- **开发环境**：默认配置位于 `app/config/default/`，本机覆盖配置位于 `app/config/local/`。
+- **开发环境**：默认配置位于 `app/config/default/`，本机覆盖配置位于 `app/config/local/`。开发环境可写目录统一分类：`app/cache/`（可重建缓存）、`app/logs/`（日志）、`app/data/`（长期数据）、`app/imports/`（用户导入文件）、`app/temp/`（临时文件）和 `app/secure/`（DPAPI 凭据）；各模块不再把运行数据写入源码目录或 `modules/`。
 - **正式环境**：默认配置由程序内嵌资源提供，本机覆盖配置位于程序所在目录的 `config/local/`。
 
 正式运行不依赖源码目录。日志、缓存和登录凭据分别保存在程序目录下的 `logs/`、`cache/` 和 `secure/`。

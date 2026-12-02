@@ -12,7 +12,12 @@ func NewDPAPICredentialStore(applicationDir string) (*DPAPICredentialStore, erro
 	if applicationDir == "" {
 		return nil, errors.New("application data directory is unavailable")
 	}
-	return &DPAPICredentialStore{path: filepath.Join(applicationDir, "secure", "bilibili-auth.dat")}, nil
+	return NewDPAPICredentialStoreAt(filepath.Join(applicationDir, "secure"))
+}
+
+func NewDPAPICredentialStoreAt(secureDir string) (*DPAPICredentialStore, error) {
+	if secureDir == "" { return nil, errors.New("secure credential directory is unavailable") }
+	return &DPAPICredentialStore{path: filepath.Join(secureDir, "bilibili-auth.dat")}, nil
 }
 
 func (s *DPAPICredentialStore) Save(data []byte) error {
