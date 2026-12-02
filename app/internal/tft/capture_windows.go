@@ -60,8 +60,10 @@ type tftBitmapInfo struct {
 }
 
 func captureTFTScreen(ctx context.Context, region TFTCaptureRegion, path string) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if err := ctx.Err(); err != nil { return err }
-	if region.Width <= 0 || region.Height <= 0 || region.Width > 16384 || region.Height > 16384 {
+	if region.Width <= 0 || region.Height <= 0 || region.Width > 8192 || region.Height > 8192 || int64(region.Width)*int64(region.Height) > 64*1024*1024 {
 		return fmt.Errorf("TFT 截图区域尺寸无效: %dx%d", region.Width, region.Height)
 	}
 	screenDC, _, _ := tftGetDC.Call(0)
@@ -121,7 +123,7 @@ func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	widthValue, _, _ := tftGetSystemMetrics.Call(0)
 	heightValue, _, _ := tftGetSystemMetrics.Call(1)
 	width, height := int(widthValue), int(heightValue)
-	if width < 80 || height < 80 || width > 16384 || height > 16384 {
+	if width < 80 || height < 80 || width > 8192 || height > 8192 || int64(width)*int64(height) > 64*1024*1024 {
 		return nil, 0, 0, errors.New("无法获取主显示器分辨率")
 	}
 	window, _, _ := tftGetForegroundWindow.Call()
