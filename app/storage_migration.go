@@ -71,3 +71,56 @@ func removeEmptyDirectory(path string) {
 	if err != nil || len(entries) != 0 { return }
 	_ = os.Remove(path)
 }
+
+
+// migrateProductionStorage moves data from pre-centralized installer releases
+// beside the executable into the per-user AppData root. Conflicts are never
+// overwritten; they remain in the legacy directory and are reported in logs.
+func migrateProductionStorage(paths config.Paths) {
+	if paths.LegacyDir == "" || filepath.Clean(paths.LegacyDir) == filepath.Clean(paths.DataDir) { return }
+	moveDir := func(source, destination string) {
+		moved, conflicts, err := storage.MoveDirectoryContents(source, destination)
+		if err != nil { log.Printf("migrate installer storage %q -> %q: %v", source, destination, err); return }
+		if moved > 0 || conflicts > 0 { log.Printf("installer storage migration %q -> %q: moved=%d conflicts=%d", source, destination, moved, conflicts) }
+	}
+	moveFile := func(source, destination string) {
+		moved, conflict, err := storage.MoveFileIfMissing(source, destination)
+		if err != nil { log.Printf("migrate installer file %q -> %q: %v", source, destination, err); return }
+		if moved || conflict { log.Printf("installer storage file migration %q -> %q: moved=%t conflict=%t", source, destination, moved, conflict) }
+	}
+
+	// Application-level settings, credentials, persistent records, imports and
+	// historical logs are retained. Disposable cache and temporary files are
+	// intentionally rebuilt rather than copied.
+	for _, name := range []string{"config/local", "data", "imports", "logs", "secure"} {
+		moveDir(filepath.Join(paths.LegacyDir, filepath.FromSlash(name)), filepath.Join(paths.DataDir, filepath.FromSlash(name)))
+	}
+
+	tftPaths, err := paths.ForModule("tft")
+	if err != nil { log.Printf("resolve installer TFT migration paths: %v", err); return }
+	legacyTFT := filepath.Join(paths.LegacyDir, "modules", "tft")
+	moveDir(filepath.Join(legacyTFT, "data"), tftPaths.DataDir)
+	moveDir(filepath.Join(legacyTFT, "cache"), tftPaths.CacheDir)
+	moveDir(filepath.Join(legacyTFT, "logs"), tftPaths.LogsDir)
+
+	hexPaths, err := paths.ForModule("lolhex")
+	if err != nil { log.Printf("resolve installer Hex migration paths: %v", err); return }
+	for _, legacyRoot := range []string{
+		filepath.Join(paths.LegacyDir, "modules", "lol_hex_display"),
+		filepath.Join(paths.LegacyDir, "modules", "lol_hex_display", "dist", "lol_hex_display"),
+	} {
+		legacyData := filepath.Join(legacyRoot, "data")
+		moveFile(filepath.Join(legacyData, "state.json"), filepath.Join(hexPaths.DataDir, "state.json"))
+		moveDir(filepath.Join(legacyData, "bar_accounts"), filepath.Join(hexPaths.DataDir, "bar_accounts"))
+		moveFile(filepath.Join(legacyData, "bar_active_account.json"), filepath.Join(hexPaths.DataDir, "bar_active_account.json"))
+		moveFile(filepath.Join(legacyData, "bar_config.json"), filepath.Join(paths.LocalDir, "lol_hex_bar.json"))
+		moveFile(filepath.Join(legacyData, "hex_assets.json"), filepath.Join(hexPaths.CacheDir, "hex_assets.json"))
+		moveFile(filepath.Join(legacyData, "hex_icon_sources.json"), filepath.Join(hexPaths.CacheDir, "hex_icon_sources.json"))
+		moveDir(filepath.Join(legacyData, "hex_icons"), filepath.Join(hexPaths.CacheDir, "hex_icons"))
+		moveDir(filepath.Join(legacyData, "bar_champion_icons"), filepath.Join(hexPaths.CacheDir, "bar_champion_icons"))
+		moveDir(filepath.Join(legacyRoot, "logs"), hexPaths.LogsDir)
+		moveDir(filepath.Join(legacyRoot, "screenshots"), filepath.Join(hexPaths.ImportsDir, "screenshots"))
+	}
+	moveDir(filepath.Join(paths.LegacyDir, "cache", "media-resources"), filepath.Join(paths.PersistentDir, "media-resources"))
+	moveDir(filepath.Join(paths.LegacyDir, "cache", "live2d", "models"), filepath.Join(paths.ImportsDir, "live2d", "models"))
+}

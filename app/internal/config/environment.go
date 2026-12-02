@@ -58,15 +58,18 @@ func (p Paths) ConfigPath(filename string) (string, error) {
 type Paths struct {
 	// DataDir is the environment root retained for compatibility with existing
 	// application-scoped stores (for example DPAPI credentials).
-	DataDir    string
-	DefaultDir string
-	LocalDir   string
-	CacheDir   string
-	LogsDir    string
+	DataDir       string
+	DefaultDir    string
+	LocalDir      string
+	CacheDir      string
+	LogsDir       string
 	PersistentDir string
-	ImportsDir string
-	TempDir    string
-	SecureDir  string
+	ImportsDir    string
+	TempDir       string
+	SecureDir     string
+	// LegacyDir is the former writable application directory used by installer
+	// releases. It is empty for portable packages and development builds.
+	LegacyDir string
 }
 
 // ResolvePaths calculates configuration locations without creating directories.
@@ -106,20 +109,58 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 	}
 }
 
-// ResolveRuntimePaths keeps writable runtime data beside the application
-// executable in production, and inside the current workspace in development.
+const (
+	ProductionPackageInstaller = "installer"
+	ProductionPackagePortable  = "portable"
+)
+
+// ResolveProductionPaths keeps portable data beside the executable, while
+// installer data lives in the per-user roaming profile and survives app updates.
+func ResolveProductionPaths(applicationDir, userConfigDir, packageType string) (Paths, error) {
+	dataRoot := applicationDir
+	if packageType == ProductionPackageInstaller {
+		if strings.TrimSpace(userConfigDir) == "" {
+			return Paths{}, fmt.Errorf("user configuration directory is unavailable")
+		}
+		dataRoot = filepath.Join(userConfigDir, "My-LiveHub")
+	} else if packageType != ProductionPackagePortable {
+		return Paths{}, fmt.Errorf("unsupported production package type %q", packageType)
+	}
+	paths, err := ResolvePaths(EnvironmentProduction, "", dataRoot)
+	if err != nil {
+		return Paths{}, err
+	}
+	if packageType == ProductionPackageInstaller {
+		paths.LegacyDir = applicationDir
+	}
+	return paths, nil
+}
+
+// ResolveRuntimePaths keeps development data in the workspace. Portable
+// production builds remain self-contained; installer builds use AppData.
 func ResolveRuntimePaths(env Environment) (Paths, error) {
 	workingDir, err := os.Getwd()
 	if err != nil && env == EnvironmentDevelopment {
 		return Paths{}, fmt.Errorf("resolve development workspace: %w", err)
 	}
-	applicationDir := ""
-	if env == EnvironmentProduction {
-		executable, executableErr := os.Executable()
-		if executableErr != nil {
-			return Paths{}, fmt.Errorf("resolve application executable: %w", executableErr)
-		}
-		applicationDir = filepath.Dir(executable)
+	if env == EnvironmentDevelopment {
+		return ResolvePaths(env, workingDir, "")
 	}
-	return ResolvePaths(env, workingDir, applicationDir)
+	if env != EnvironmentProduction {
+		return Paths{}, fmt.Errorf("unsupported environment %q", env)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return Paths{}, fmt.Errorf("resolve application executable: %w", err)
+	}
+	applicationDir := filepath.Dir(executable)
+	packageType := ProductionPackagePortable
+	if _, markerErr := os.Stat(filepath.Join(applicationDir, ".my-livehub-installed")); markerErr == nil {
+		packageType = ProductionPackageInstaller
+	}
+	userConfigDir, err := os.UserConfigDir()
+	if err != nil && packageType == ProductionPackageInstaller {
+		return Paths{}, fmt.Errorf("resolve user configuration directory: %w", err)
+	}
+	return ResolveProductionPaths(applicationDir, userConfigDir, packageType)
 }

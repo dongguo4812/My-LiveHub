@@ -39,3 +39,33 @@ func TestResolveProductionPathsRemainApplicationRelative(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if paths.DataDir != root || paths.LocalDir != filepath.Join(root,"config","local") { t.Fatalf("legacy production roots changed: %+v", paths) }
 }
+
+
+func TestResolveProductionInstallerPathsUseUserProfile(t *testing.T) {
+	applicationDir := filepath.Join("users", "tester", "AppData", "Local", "Programs", "My-LiveHub")
+	userConfigDir := filepath.Join("users", "tester", "AppData", "Roaming")
+	paths, err := ResolveProductionPaths(applicationDir, userConfigDir, ProductionPackageInstaller)
+	if err != nil { t.Fatal(err) }
+	root := filepath.Join(userConfigDir, "My-LiveHub")
+	if paths.DataDir != root || paths.LocalDir != filepath.Join(root, "config", "local") ||
+		paths.CacheDir != filepath.Join(root, "cache") || paths.PersistentDir != filepath.Join(root, "data") ||
+		paths.ImportsDir != filepath.Join(root, "imports") || paths.SecureDir != filepath.Join(root, "secure") {
+		t.Fatalf("unexpected installer paths: %+v", paths)
+	}
+	if paths.LegacyDir != applicationDir { t.Fatalf("legacy directory = %q, want %q", paths.LegacyDir, applicationDir) }
+}
+
+func TestResolveProductionPortablePathsStayBesideExecutable(t *testing.T) {
+	applicationDir := filepath.Join("portable", "My-LiveHub")
+	paths, err := ResolveProductionPaths(applicationDir, "unused", ProductionPackagePortable)
+	if err != nil { t.Fatal(err) }
+	if paths.DataDir != applicationDir || paths.LocalDir != filepath.Join(applicationDir, "config", "local") || paths.LegacyDir != "" {
+		t.Fatalf("unexpected portable paths: %+v", paths)
+	}
+}
+
+func TestResolveProductionPathsRejectUnknownPackageType(t *testing.T) {
+	if _, err := ResolveProductionPaths("app", "profile", "unknown"); err == nil {
+		t.Fatal("expected unknown package type to fail")
+	}
+}

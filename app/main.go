@@ -69,6 +69,8 @@ func main() {
 	}
 	if environment == config.EnvironmentDevelopment {
 		migrateDevelopmentStorage(paths)
+	} else {
+		migrateProductionStorage(paths)
 	}
 	logDirectory := paths.LogsDir
 	applicationLogger, loggerErr := applogging.New(logDirectory)
@@ -175,10 +177,7 @@ func main() {
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
 	videoQueueService.SetRequestNoticeBroker(requestNoticeBroker)
 	cacheDir := paths.CacheDir
-	mediaCatalogRoot := filepath.Join(cacheDir, "media-resources")
-	if environment == config.EnvironmentDevelopment {
-		mediaCatalogRoot = filepath.Join(paths.PersistentDir, "media-resources")
-	}
+	mediaCatalogRoot := filepath.Join(paths.PersistentDir, "media-resources")
 	mediaCatalog, catalogErr := resource.NewPersistentCatalog(mediaCatalogRoot)
 	if catalogErr != nil {
 		log.Printf("load local media resource catalog: %v", catalogErr)
@@ -227,12 +226,9 @@ func main() {
 	if err := coreApp.Modules().Register("video", desktop.NewVideoModule(videoQueueService)); err != nil {
 		log.Fatalf("register video module: %v", err)
 	}
-	live2DModelRoot := filepath.Join(cacheDir, "live2d", "models")
-	if environment == config.EnvironmentDevelopment {
-		live2DPaths, pathErr := paths.ForModule("live2d")
-		if pathErr != nil { log.Fatalf("resolve Live2D paths: %v", pathErr) }
-		live2DModelRoot = filepath.Join(live2DPaths.ImportsDir, "models")
-	}
+	live2DPaths, pathErr := paths.ForModule("live2d")
+	if pathErr != nil { log.Fatalf("resolve Live2D paths: %v", pathErr) }
+	live2DModelRoot := filepath.Join(live2DPaths.ImportsDir, "models")
 	live2dService := desktop.NewLive2DService(configManager, live2dConfig, live2DModelRoot)
 	if err := coreApp.Modules().Register("live2d", desktop.NewLive2DModule(live2dService)); err != nil {
 		log.Fatalf("register Live2D module: %v", err)
@@ -271,13 +267,10 @@ func main() {
 	}
 	// Read the built-in LOL Hex worker's daily files as part of diagnostics.
 	lolHexLogDir := filepath.Join(hexResourceRoot, "logs")
-	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := filepath.Join(hexResourceRoot,"data"), filepath.Join(hexResourceRoot,"data"), filepath.Join(hexResourceRoot,"logs"), hexResourceRoot
-	if environment == config.EnvironmentDevelopment {
-		hexPaths, pathErr := paths.ForModule("lolhex")
-		if pathErr != nil { log.Fatalf("resolve LOL Hex paths: %v", pathErr) }
-		hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir = hexPaths.DataDir, hexPaths.CacheDir, hexPaths.LogsDir, hexPaths.ImportsDir
-		lolHexLogDir = hexLogDir
-	}
+	hexPaths, pathErr := paths.ForModule("lolhex")
+	if pathErr != nil { log.Fatalf("resolve LOL Hex paths: %v", pathErr) }
+	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := hexPaths.DataDir, hexPaths.CacheDir, hexPaths.LogsDir, hexPaths.ImportsDir
+	lolHexLogDir = hexLogDir
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
@@ -301,14 +294,11 @@ func main() {
 			sharedScreenshotRuntimeRoot = filepath.Join(workingDir, "internal", "games", "shared", "screenshot_selector")
 		}
 	}
-	hexScreenshotDir, screenshotTempRoot := "", ""
-	if environment == config.EnvironmentDevelopment {
-		screenshotTempRoot = paths.TempDir
-		screenshotRelativeDir := "screenshots/inbox"
-		if configured, ok := lolHexConfig["screenshot_dir"].(string); ok && configured != "" { screenshotRelativeDir = configured }
-		hexScreenshotDir, err = lolhex.ResolveScreenshotDirectory(hexImportsDir, screenshotRelativeDir)
-		if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
-	}
+	screenshotTempRoot := paths.TempDir
+	screenshotRelativeDir := "screenshots/inbox"
+	if configured, ok := lolHexConfig["screenshot_dir"].(string); ok && configured != "" { screenshotRelativeDir = configured }
+	hexScreenshotDir, err := lolhex.ResolveScreenshotDirectory(hexImportsDir, screenshotRelativeDir)
+	if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
 	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
@@ -319,27 +309,19 @@ func main() {
 		log.Fatalf("configure shared game services: %v", err)
 	}
 	var lolHexService *lolhex.LOLHexService
-	if environment == config.EnvironmentDevelopment {
-		lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
-	} else {
-		lolHexService, err = lolhex.NewLOLHexServiceWithSharedServices(hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
-	}
+	lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}
 	// TFT source code stays under app/internal/games/tft. Its writable
 	// runtime data is kept outside the source tree in the development data
 	// directory; packaged builds retain their existing modules/tft location.
-	tftDataRoot := filepath.Join(applicationRoot, "modules", "tft")
-	if environment == config.EnvironmentDevelopment {
-		tftDataRoot = filepath.Join(paths.PersistentDir, "tft")
-	}
+	tftPaths, pathErr := paths.ForModule("tft")
+	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
+	tftDataRoot := tftPaths.DataDir
 	tftLogRetentionDays := appConfig.Logging.RetentionDays
 	if tftLogRetentionDays == 0 { tftLogRetentionDays = config.DefaultLogRetentionDays }
-	tftLogDir := filepath.Join(tftDataRoot, "logs")
-	if environment == config.EnvironmentDevelopment {
-		tftLogDir = filepath.Join(paths.LogsDir, "tft")
-	}
+	tftLogDir := tftPaths.LogsDir
 	tftLogger, tftLoggerErr := applogging.New(tftLogDir, tftLogRetentionDays)
 	if tftLoggerErr != nil {
 		log.Printf("initialize TFT file logging: %v", tftLoggerErr)
@@ -347,13 +329,7 @@ func main() {
 		defer func() { if closeErr := tftLogger.Close(); closeErr != nil { log.Printf("close TFT file logging: %v", closeErr) } }()
 		log.Printf("TFT logging initialized; file=%s", tftLogger.Path())
 	}
-	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftDataRoot, lcuService, ocrService, configManager)
-	if environment == config.EnvironmentDevelopment {
-		tftPaths, pathErr := paths.ForModule("tft")
-		if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
-		tftService = tft.NewTFTServiceWithPaths(tftConfig, tftPaths.DataDir, tftPaths.CacheDir, tftPaths.LogsDir, lcuService, ocrService, configManager)
-		tftDataRoot = tftPaths.DataDir
-	}
+	tftService := tft.NewTFTServiceWithPaths(tftConfig, tftPaths.DataDir, tftPaths.CacheDir, tftPaths.LogsDir, lcuService, ocrService, configManager)
 	tftService.SetScreenshotSelector(screenshotSelectorService)
 	if tftLogger != nil { tftService.SetLogger(log.New(tftLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile)) }
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
@@ -396,8 +372,7 @@ func main() {
 		wailsLogLevel = slog.LevelDebug
 	}
 	wailsLogger := slog.New(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel}))
-	updateTempRoot := ""
-	if environment == config.EnvironmentDevelopment { updateTempRoot = paths.TempDir }
+	updateTempRoot := paths.TempDir
 	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
 	app := application.New(application.Options{
 		Logger: wailsLogger,

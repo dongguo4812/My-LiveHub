@@ -482,6 +482,9 @@ try {
     function Is-Preserved([string]$relative) {
       $p = $relative.Replace([string][char]92,'/').ToLowerInvariant()
       return $p -eq 'config/local' -or $p.StartsWith('config/local/') -or
+        $p -eq 'data' -or $p.StartsWith('data/') -or
+        $p -eq 'imports' -or $p.StartsWith('imports/') -or
+        $p -eq 'temp' -or $p.StartsWith('temp/') -or
         $p -eq 'cache' -or $p.StartsWith('cache/') -or
         $p -eq 'logs' -or $p.StartsWith('logs/') -or
         $p -eq 'secure' -or $p.StartsWith('secure/') -or
@@ -576,6 +579,9 @@ try {
         function Is-Preserved([string]$relative) {
       $p = $relative.Replace([string][char]92,'/').ToLowerInvariant()
       return $p -eq 'config/local' -or $p.StartsWith('config/local/') -or
+        $p -eq 'data' -or $p.StartsWith('data/') -or
+        $p -eq 'imports' -or $p.StartsWith('imports/') -or
+        $p -eq 'temp' -or $p.StartsWith('temp/') -or
         $p -eq 'cache' -or $p.StartsWith('cache/') -or
         $p -eq 'logs' -or $p.StartsWith('logs/') -or
         $p -eq 'secure' -or $p.StartsWith('secure/') -or

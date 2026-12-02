@@ -211,3 +211,17 @@ func TestUpdateProgressReportsDownloadedPercentage(t *testing.T) {
 		t.Fatalf("unexpected update progress: %+v", progress)
 	}
 }
+
+
+func TestPortableUpdaterPreservesCentralizedUserData(t *testing.T) {
+	portableStart := strings.LastIndex(updatePowerShellScript, "function Is-Preserved([string]$relative)")
+	if portableStart < 0 { t.Fatal("portable updater preservation function was not found") }
+	portableEnd := strings.Index(updatePowerShellScript[portableStart:], "$newFiles =")
+	if portableEnd < 0 { t.Fatal("portable updater preservation function boundary was not found") }
+	block := updatePowerShellScript[portableStart : portableStart+portableEnd]
+	for _, path := range []string{"data", "imports", "temp", "secure", "config/local", "cache", "logs"} {
+		if !strings.Contains(block, "$p -eq '"+path+"'") || !strings.Contains(block, "$p.StartsWith('"+path+"/')") {
+			t.Errorf("portable updater does not preserve %s and its contents", path)
+		}
+	}
+}
