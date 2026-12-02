@@ -35,7 +35,8 @@ const (
 
 func isUpdateProcessElevated() bool {
 	var token uintptr
-	ok, _, _ := updateOpenProcessToken.Call(updateGetCurrentProcess.Call(), updateTokenQuery, uintptr(unsafe.Pointer(&token)))
+	process, _, _ := updateGetCurrentProcess.Call()
+	ok, _, _ := updateOpenProcessToken.Call(process, updateTokenQuery, uintptr(unsafe.Pointer(&token)))
 	if ok == 0 { return false }
 	defer updateCloseHandle.Call(token)
 	var elevation uint32
