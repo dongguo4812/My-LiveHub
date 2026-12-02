@@ -267,6 +267,14 @@ func main() {
 	}
 	// Read the built-in LOL Hex worker's daily files as part of diagnostics.
 	lolHexLogDir := filepath.Join(runtimeRoot, "logs")
+	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := filepath.Join(runtimeRoot,"data"), filepath.Join(runtimeRoot,"data"), filepath.Join(runtimeRoot,"logs"), runtimeRoot
+	if environment == config.EnvironmentDevelopment {
+		hexPersistentDir = filepath.Join(paths.PersistentDir, "lolhex")
+		hexCacheDir = filepath.Join(paths.CacheDir, "lolhex")
+		hexLogDir = filepath.Join(paths.LogsDir, "lolhex")
+		hexImportsDir = filepath.Join(paths.ImportsDir, "lolhex")
+		lolHexLogDir = hexLogDir
+	}
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
@@ -290,7 +298,12 @@ func main() {
 			sharedScreenshotRuntimeRoot = filepath.Join(workingDir, "internal", "games", "shared", "screenshot_selector")
 		}
 	}
-	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
+	hexScreenshotDir := ""
+	if environment == config.EnvironmentDevelopment {
+		hexScreenshotDir, err = lolhex.ResolveScreenshotDirectory(hexImportsDir, "screenshots/inbox")
+		if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
+	}
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir)
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
@@ -299,7 +312,12 @@ func main() {
 	if err := sharedServices.SetServiceNames("LCU", "OCR", "截图选择器"); err != nil {
 		log.Fatalf("configure shared game services: %v", err)
 	}
-	lolHexService, err := lolhex.NewLOLHexServiceWithSharedServices(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
+	var lolHexService *lolhex.LOLHexService
+	if environment == config.EnvironmentDevelopment {
+		lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
+	} else {
+		lolHexService = lolhex.NewLOLHexServiceWithSharedServices(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
+	}
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}

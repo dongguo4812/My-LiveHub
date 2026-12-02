@@ -25,6 +25,7 @@ type ScreenshotSelectorService struct {
 	processDone <-chan error
 	workDir string
 	outputDir string
+	hexScreenshotDir string
 	statusFile string
 	stopFile string
 	triggerFile string
@@ -35,7 +36,7 @@ type ScreenshotSelectorService struct {
 	watchDone chan struct{}
 }
 
-func NewScreenshotSelectorService(runtimeDir, hexRuntimeDir, configPath string) (*ScreenshotSelectorService, error) {
+func NewScreenshotSelectorService(runtimeDir, hexRuntimeDir, configPath string, hexScreenshotDir ...string) (*ScreenshotSelectorService, error) {
 	if strings.TrimSpace(runtimeDir) == "" {
 		return nil, errors.New("shared screenshot runtime directory is empty")
 	}
@@ -45,6 +46,7 @@ func NewScreenshotSelectorService(runtimeDir, hexRuntimeDir, configPath string) 
 	return &ScreenshotSelectorService{
 		runtimeDir: runtimeDir, hexRuntimeDir: hexRuntimeDir,
 		configPath: strings.TrimSpace(configPath),
+		hexScreenshotDir: func() string { if len(hexScreenshotDir)>0 { return strings.TrimSpace(hexScreenshotDir[0]) }; return "" }(),
 		events: make(chan string, 16), logger: log.Default(),
 	}, nil
 }
@@ -129,7 +131,9 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	s.triggerFile=filepath.Join(workDir,"trigger")
 	s.eventDir=filepath.Join(workDir,"events")
 	if err=os.MkdirAll(s.eventDir,0700);err!=nil { s.mu.Unlock(); _=os.RemoveAll(workDir); return err }
-	if consumer=="hex" {
+	if consumer=="hex" && s.hexScreenshotDir != "" {
+		s.outputDir = s.hexScreenshotDir
+	} else if consumer=="hex" {
 		hexRoot := s.hexRuntimeDir
 		if _, statErr := os.Stat(filepath.Join(s.hexRuntimeDir, "dist", "lol_hex_display")); statErr == nil {
 			hexRoot = filepath.Join(s.hexRuntimeDir, "dist", "lol_hex_display")

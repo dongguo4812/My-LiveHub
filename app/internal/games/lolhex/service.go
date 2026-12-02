@@ -30,6 +30,10 @@ type BridgeConfigProvider interface {
 type LOLHexService struct {
 	runtimeDir string
 	configPath string
+	persistentDir string
+	cacheDir string
+	logDir string
+	importsDir string
 	host       string
 	port       int
 
@@ -114,7 +118,13 @@ func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,erro
 	if s.lcu==nil||s.ocr==nil||s.screenshot==nil {
 		return LOLHexStatus{},errors.New("LOL Hex 缺少主程序共享 LCU、OCR 或 F1 截图服务")
 	}
-	runtimeInstance,err:=NewHexRuntime(s.runtimeDir,s.configPath,s.lcu,s.ocr,s.screenshot,nil)
+	var runtimeInstance *HexRuntime
+	var err error
+	if s.persistentDir != "" && s.cacheDir != "" && s.logDir != "" && s.importsDir != "" {
+		runtimeInstance, err = NewHexRuntimeWithStoragePaths(s.runtimeDir, s.configPath, s.persistentDir, s.cacheDir, s.logDir, s.importsDir, s.lcu, s.ocr, s.screenshot, nil)
+	} else {
+		runtimeInstance, err = NewHexRuntime(s.runtimeDir,s.configPath,s.lcu,s.ocr,s.screenshot,nil)
+	}
 	if err!=nil { s.lastErr=err.Error();return LOLHexStatus{},err }
 	if err := runtimeInstance.Start(ctx); err != nil {
 		closeErr := runtimeInstance.CloseUnstarted()

@@ -303,7 +303,7 @@ func (r *HexRuntime) assetHex(w http.ResponseWriter,req *http.Request) {
 	name:=strings.TrimPrefix(req.URL.Path,"/asset/hex/")
 	id:=strings.TrimSuffix(name,".png")
 	if !strings.HasSuffix(name,".png")||!safeAssetID(id){http.NotFound(w,req);return}
-	path:=filepath.Join(r.dataRoot,"data","hex_icons",id+".png")
+	path:=filepath.Join(r.cacheDir,"hex_icons",id+".png")
 	serveHexImage(w,req,path,"image/png")
 }
 func (r *HexRuntime) assetScreenshot(w http.ResponseWriter,req *http.Request) {
