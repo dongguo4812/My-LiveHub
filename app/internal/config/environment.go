@@ -40,7 +40,7 @@ func (p Paths) ForModule(name string) (ModulePaths, error) {
 		return ModulePaths{}, fmt.Errorf("invalid module path segment %q", name)
 	}
 	return ModulePaths{
-		DataDir: filepath.Join(p.CacheDir, name, "data"),
+		DataDir: filepath.Join(p.CacheDir, name),
 		CacheDir: filepath.Join(p.CacheDir, name),
 		LogsDir: filepath.Join(p.LogsDir, name),
 		ImportsDir: filepath.Join(p.CacheDir, name),
