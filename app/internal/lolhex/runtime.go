@@ -69,8 +69,8 @@ func NewHexRuntime(runtimeDir, configPath string, client MatchHistoryLCU, recogn
 	return NewHexRuntimeWithStoragePaths(runtimeDir, configPath, "", filepath.Join(runtimeDir, "data"), filepath.Join(runtimeDir, "data"), filepath.Join(runtimeDir, "logs"), runtimeDir, client, recognizer, screenshot, logger)
 }
 
-// NewHexRuntimeWithStoragePaths separates packaged/source assets from persistent
-// state, disposable cache, logs, and user-owned screenshots.
+// NewHexRuntimeWithStoragePaths uses centralized paths for persistent state,
+// cache, logs, and user-owned screenshots. Immutable web assets are embedded.
 func NewHexRuntimeWithStoragePaths(_ string, configPath, barConfigPath, persistentDir, cacheDir, logDir, importsDir string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger *log.Logger) (*HexRuntime, error) {
 	if client == nil || recognizer == nil || screenshot == nil {
 		return nil, errors.New("LOL Hex requires shared LCU, shared OCR and shared screenshot selector services")

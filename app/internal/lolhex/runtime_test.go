@@ -97,7 +97,7 @@ func TestHexRuntimeStartsAndStopsWithSharedServices(t *testing.T) {
 
 func TestHexRuntimeWithStoragePathsSeparatesWritableDirectories(t *testing.T) {
 	root := t.TempDir()
-	resourceDir := filepath.Join(root, "internal", "games", "lolhex")
+	resourceDir := filepath.Join(root, "internal", "lolhex")
 	if err := os.MkdirAll(resourceDir, 0o700); err != nil { t.Fatal(err) }
 	configDir := filepath.Join(root, "config", "local")
 	configPath := filepath.Join(configDir, "lol_hex_display.json")
