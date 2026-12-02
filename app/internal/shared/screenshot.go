@@ -197,8 +197,14 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 		case processErr:=<-doneChannel:
 			doneChannel=nil
 			if processErr!=nil {
+				message := ""
+				if statusBytes, readErr := os.ReadFile(statusFile); readErr == nil {
+					var status struct { State string `json:"state"`; Message string `json:"message"` }
+					if json.Unmarshal(statusBytes, &status) == nil && status.State == "failed" { message = strings.TrimSpace(status.Message) }
+				}
 				s.mu.Lock(); s.cmd=nil; s.processDone=nil; s.mu.Unlock()
 				s.cleanupWorkDir()
+				if message != "" { return fmt.Errorf("shared screenshot selector startup failed: %s", message) }
 				return fmt.Errorf("shared screenshot selector launcher exited before startup: %w",processErr)
 			}
 		default:
@@ -208,6 +214,12 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 			var status struct{ State string `json:"state"`; Message string `json:"message"`; PID int `json:"pid"`; LauncherPID int `json:"launcher_pid"` }
 			if json.Unmarshal(data,&status)==nil {
 				if status.State == "ready" {
+					elevated, elevationErr := processIsElevated(status.PID)
+					if elevationErr != nil || !elevated {
+						_ = s.Stop(context.Background())
+						if elevationErr != nil { return fmt.Errorf("verify screenshot selector administrator token: %w", elevationErr) }
+						return errors.New("shared screenshot selector started without administrator privileges")
+					}
 					s.mu.Lock()
 					s.workerPID, s.launcherPID = status.PID, status.LauncherPID
 					s.mu.Unlock()
