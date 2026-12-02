@@ -214,9 +214,10 @@ jobs:
           # Package only Hex's runtime resources; Go source files stay out of the release.
           $hexPageTarget = "$moduleTarget/dist/lol_hex_display"
           New-Item -ItemType Directory -Force -Path $hexPageTarget | Out-Null
+          # The rewritten Hex runtime creates writable data, cache, log, and screenshot directories itself.
+          # Only immutable page templates and styles belong in the release package.
           Copy-Item -Recurse -Force "$moduleSource/templates" "$hexPageTarget/templates"
           Copy-Item -Recurse -Force "$moduleSource/static" "$hexPageTarget/static"
-          Copy-Item -Recurse -Force "$moduleSource/data" "$hexPageTarget/data"
 
       - name: Export standalone Windows executable and runtime
         shell: pwsh
