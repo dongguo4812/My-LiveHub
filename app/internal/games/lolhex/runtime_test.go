@@ -105,6 +105,7 @@ func TestHexRuntimeWithStoragePathsSeparatesWritableDirectories(t *testing.T) {
 	dataDir := filepath.Join(root, "data", "lolhex")
 	cacheDir := filepath.Join(root, "cache", "lolhex")
 	logDir := filepath.Join(root, "logs")
+	if err := os.MkdirAll(logDir, 0o700); err != nil { t.Fatal(err) }
 	importsDir := filepath.Join(root, "imports", "lolhex")
 	client := &fakeMatchHistoryLCU{snapshot: lcu.Snapshot{Available: false}, phase: "None"}
 	screenshot := fakeHexScreenshot{events: make(chan string, 1), running: true}
