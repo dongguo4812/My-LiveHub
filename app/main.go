@@ -42,6 +42,9 @@ var assets embed.FS
 var embeddedDefaultConfig embed.FS
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "--lcu-query-helper" {
+		os.Exit(lcu.RunElevatedQueryHelper(os.Args))
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--apply-update" {
 		if err := desktop.RunUpdateHelper(os.Args[2]); err != nil {
 			fmt.Fprintf(os.Stderr, "apply update: %v\\n", err)
