@@ -222,11 +222,6 @@ My-LiveHub/
 ├── My-LiveHub.exe
 ├── lxqjs.dll
 └── modules/
-    ├── lol_hex_display/
-    │   └── dist/
-    │       └── lol_hex_display/
-    │           ├── templates/
-    │           └── static/
     ├── ocr/
     │   └── dist/
     │       └── ocr_worker/
@@ -238,7 +233,7 @@ My-LiveHub/
                 └── screenshot_selector.exe
 ```
 
-- `modules/lol_hex_display/`：LOL Hex 展示模块的模板和静态资源。
+- LOL Hex 的模板和静态资源随主程序内嵌发布，不再单独打包为外置模块目录。
 - `modules/ocr/`：由 TFT 和 LOL Hex 共用的独立 OCR Worker 运行时，发布时必须包含完整的 PyInstaller `_internal/` 目录。
 - `modules/shared/`：正式环境共用的独立辅助程序；截图选择器位于 `screenshot_selector/`。
 - LCU、LOL Hex、TFT 和 OCR 的 Go 服务代码编译在 `My-LiveHub.exe` 中，不在正式环境中保留 Go 源码目录。
@@ -365,10 +360,6 @@ My-LiveHub/
 ├── My-LiveHub.exe
 ├── lxqjs.dll
 └── modules/
-    ├── lol_hex_display/
-    │   └── dist/lol_hex_display/
-    │       ├── templates/
-    │       └── static/
     ├── ocr/
     │   └── dist/ocr_worker/
     │       ├── ocr_worker.exe
