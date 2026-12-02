@@ -32,31 +32,21 @@ jobs:
           cache: true
           cache-dependency-path: app/go.sum
 
-      - name: Set up MSYS2 UCRT64 toolchain for production QuickJS
+      - name: Set up MSYS2 tools to validate the bundled QuickJS DLL
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: false
           path-type: inherit
           install: >-
-            git
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-binutils
 
-      - name: Build pinned QuickJS-NG production DLL
+      - name: Validate bundled QuickJS-NG production DLL
         shell: msys2 {0}
         run: |
-          WORKSPACE="$(cygpath -u "$GITHUB_WORKSPACE")"
-          TEMP_DIR="$(cygpath -u "$RUNNER_TEMP")"
-          git clone --depth 1 --branch v0.18.0 https://github.com/quickjs-ng/quickjs.git "$TEMP_DIR/quickjs-ng"
-          cmake -S "$WORKSPACE/app/internal/music/lxruntime/native" -B "$TEMP_DIR/lx-quickjs-production-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$TEMP_DIR/quickjs-ng"
-          cmake --build "$TEMP_DIR/lx-quickjs-production-build" --config Release
-          DLL="$(find "$TEMP_DIR/lx-quickjs-production-build" -type f -iname 'lxqjs.dll' -print -quit)"
-          test -n "$DLL"
+          DLL="$GITHUB_WORKSPACE/app/bin/lxqjs.dll"
+          test -s "$DLL"
           objdump -p "$DLL" | grep -q 'lxqjs_eval_timed'
-          mkdir -p "$WORKSPACE/app/bin"
-          cp "$DLL" "$WORKSPACE/app/bin/lxqjs.dll"
 
       - name: Configure production QuickJS runtime
         shell: pwsh
