@@ -3,8 +3,7 @@ $ErrorActionPreference = "Stop"
 $packageRoot = (Resolve-Path "bin/package").Path
 $installerPath = (Resolve-Path "bin/My-LiveHub-Setup.exe").Path
 $portableZip = (Resolve-Path "bin/My-LiveHub-Portable.zip").Path
-$standaloneExe = (Resolve-Path "bin/My-LiveHub-windows-amd64.exe").Path
-$standaloneDLL = (Resolve-Path "bin/lxqjs.dll").Path
+$standaloneZip = (Resolve-Path "bin/My-LiveHub-windows-amd64.zip").Path
 $checksumFile = (Resolve-Path "bin/SHA256SUMS").Path
 
 function Assert-RequiredFiles {
@@ -43,6 +42,28 @@ function Assert-NoLegacyHexModuleDirectory {
     }
 }
 
+function Assert-DirectoryMatches {
+    param([string]$ExpectedRoot, [string]$ActualRoot, [string]$PackageName)
+
+    $expectedPrefix = (Resolve-Path -LiteralPath $ExpectedRoot).Path.TrimEnd([char]92) + [char]92
+    $actualPrefix = (Resolve-Path -LiteralPath $ActualRoot).Path.TrimEnd([char]92) + [char]92
+    $expectedFiles = @(Get-ChildItem -LiteralPath $ExpectedRoot -Recurse -File -Force |
+        ForEach-Object { $_.FullName.Substring($expectedPrefix.Length) } | Sort-Object)
+    $actualFiles = @(Get-ChildItem -LiteralPath $ActualRoot -Recurse -File -Force |
+        ForEach-Object { $_.FullName.Substring($actualPrefix.Length) } | Sort-Object)
+
+    if (($expectedFiles -join "`n") -cne ($actualFiles -join "`n")) {
+        throw "$PackageName runtime file list does not match the assembled modules directory"
+    }
+    foreach ($relativePath in $expectedFiles) {
+        $expectedHash = (Get-FileHash (Join-Path $ExpectedRoot $relativePath) -Algorithm SHA256).Hash
+        $actualHash = (Get-FileHash (Join-Path $ActualRoot $relativePath) -Algorithm SHA256).Hash
+        if ($expectedHash -ne $actualHash) {
+            throw "$PackageName runtime file differs from the assembled modules directory: $relativePath"
+        }
+    }
+}
+
 function Assert-OCRRuntime {
     param([string]$Root, [string]$PackageName)
 
@@ -65,20 +86,10 @@ Assert-RequiredFiles -Root $packageRoot -RelativePaths $requiredPackageFiles -Pa
 Assert-OCRRuntime -Root $packageRoot -PackageName "Assembled package"
 Assert-NoLegacyHexModuleDirectory -Root $packageRoot -PackageName "Assembled package"
 
-if ((Get-FileHash (Join-Path $packageRoot "lxqjs.dll") -Algorithm SHA256).Hash -ne
-    (Get-FileHash $standaloneDLL -Algorithm SHA256).Hash) {
-    throw "Standalone lxqjs.dll does not match the packaged runtime"
-}
-if ((Get-FileHash (Join-Path $packageRoot "My-LiveHub.exe") -Algorithm SHA256).Hash -ne
-    (Get-FileHash $standaloneExe -Algorithm SHA256).Hash) {
-    throw "Standalone executable does not match the packaged executable"
-}
-
 $expectedAssets = @(
     "My-LiveHub-Portable.zip",
     "My-LiveHub-Setup.exe",
-    "My-LiveHub-windows-amd64.exe",
-    "lxqjs.dll"
+    "My-LiveHub-windows-amd64.zip"
 )
 $checksumLines = Get-Content -LiteralPath $checksumFile
 if ($checksumLines.Count -ne $expectedAssets.Count) {
@@ -111,6 +122,26 @@ try {
     Assert-OCRRuntime -Root $portableAppRoot -PackageName "Portable ZIP"
     Assert-NoLegacyHexModuleDirectory -Root $portableAppRoot -PackageName "Portable ZIP"
 
+    $standaloneExtractRoot = Join-Path $tempRoot "standalone"
+    New-Item -ItemType Directory -Force -Path $standaloneExtractRoot | Out-Null
+    Expand-Archive -LiteralPath $standaloneZip -DestinationPath $standaloneExtractRoot -Force
+    $standaloneAppRoot = Join-Path $standaloneExtractRoot "My-LiveHub"
+    if (!(Test-Path -LiteralPath (Join-Path $standaloneAppRoot ".my-livehub-standalone") -PathType Leaf)) {
+        throw "Standalone runtime ZIP is missing its package marker or has an unexpected root directory"
+    }
+    Assert-RequiredFiles -Root $standaloneAppRoot -RelativePaths $requiredPackageFiles -PackageName "Standalone runtime ZIP"
+    Assert-OCRRuntime -Root $standaloneAppRoot -PackageName "Standalone runtime ZIP"
+    Assert-NoLegacyHexModuleDirectory -Root $standaloneAppRoot -PackageName "Standalone runtime ZIP"
+    Assert-DirectoryMatches -ExpectedRoot (Join-Path $packageRoot "modules") -ActualRoot (Join-Path $standaloneAppRoot "modules") -PackageName "Standalone runtime ZIP"
+    if ((Get-FileHash (Join-Path $packageRoot "My-LiveHub.exe") -Algorithm SHA256).Hash -ne
+        (Get-FileHash (Join-Path $standaloneAppRoot "My-LiveHub.exe") -Algorithm SHA256).Hash) {
+        throw "Standalone ZIP executable does not match the assembled executable"
+    }
+    if ((Get-FileHash (Join-Path $packageRoot "lxqjs.dll") -Algorithm SHA256).Hash -ne
+        (Get-FileHash (Join-Path $standaloneAppRoot "lxqjs.dll") -Algorithm SHA256).Hash) {
+        throw "Standalone ZIP QuickJS runtime does not match the assembled runtime"
+    }
+
     $installProcess = Start-Process -FilePath $installerPath -ArgumentList @(
         "/VERYSILENT",
         "/SUPPRESSMSGBOXES",
@@ -129,7 +160,7 @@ try {
         throw "Installer did not complete its post-install marker step"
     }
 
-    Write-Host "Release package validation passed: assembled directory, portable ZIP, installer contents, and SHA256SUMS."
+    Write-Host "Release package validation passed: assembled directory, portable ZIP, standalone runtime ZIP, installer contents, and SHA256SUMS."
 }
 finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
