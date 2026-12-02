@@ -56,6 +56,7 @@ func replaceUpdateFile(source,destination string) error {
 
 func startUpdatedApplication(executable string) error {
 	command:=exec.Command(executable)
+	command.Dir=filepath.Dir(executable)
 	_ = configureUpdateProcess(command)
 	return command.Start()
 }
@@ -128,8 +129,7 @@ func runInstallerPackage(packagePath, installDir string) error {
 	}
 	if info.Process == 0 { return fmt.Errorf("安装程序已启动，但 Windows 未返回进程句柄") }
 	defer updateCloseHandle.Call(info.Process)
-	result, _, waitErr := updateWaitForSingleObject.Call(info.Process, 30*60*1000)
-	if result == 0x102 { return fmt.Errorf("安装程序运行超过 30 分钟，等待超时") }
+	result, _, waitErr := updateWaitForSingleObject.Call(info.Process, 0xFFFFFFFF) // INFINITE: never roll back while the installer is still running.
 	if result != 0 { return fmt.Errorf("等待安装程序退出失败: %v", waitErr) }
 	var exitCode uint32
 	if ok, _, err := updateGetExitCodeProcess.Call(info.Process, uintptr(unsafe.Pointer(&exitCode))); ok == 0 {
