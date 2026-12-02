@@ -320,7 +320,7 @@ func main() {
 	if environment == config.EnvironmentDevelopment {
 		lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
 	} else {
-		lolHexService = lolhex.NewLOLHexServiceWithSharedServices(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
+		lolHexService, err = lolhex.NewLOLHexServiceWithSharedServices(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
 	}
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)

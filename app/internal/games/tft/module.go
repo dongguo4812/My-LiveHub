@@ -83,6 +83,14 @@ func NewTFTServiceWithSharedServices(cfg config.TFTConfig, dataRoot string, lcuS
 	return NewTFTServiceWithConfigManager(cfg, dataRoot, lcuService, ocrService, nil)
 }
 
+func NewTFTServiceWithPaths(cfg config.TFTConfig, dataDir, cacheDir, logDir string, lcuService *lcu.Service, ocrService *ocr.Service, manager *config.Manager) *TFTService {
+	service := NewTFTService(cfg, dataDir)
+	service.dataDir, service.cacheDir, service.logDir = strings.TrimSpace(dataDir), strings.TrimSpace(cacheDir), strings.TrimSpace(logDir)
+	service.configManager, service.lcuService, service.ocrService = manager, lcuService, ocrService
+	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(service.dataDir, "history"))
+	return service
+}
+
 func NewTFTServiceWithConfigManager(cfg config.TFTConfig, dataRoot string, lcuService *lcu.Service, ocrService *ocr.Service, manager *config.Manager) *TFTService {
 	service := NewTFTService(cfg, dataRoot)
 	service.configManager = manager

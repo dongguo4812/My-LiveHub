@@ -49,6 +49,15 @@ func NewLOLHexService(runtimeDir, configPath string) (*LOLHexService, error) {
 	return newLOLHexService(runtimeDir, configPath, nil, nil, nil)
 }
 
+func NewLOLHexServiceWithStoragePaths(runtimeDir, configPath, persistentDir, cacheDir, logDir, importsDir string, lcuProvider, ocrProvider BridgeConfigProvider, screenshotSources ...ScreenshotEventSource) (*LOLHexService, error) {
+	var selector HexScreenshotSelector
+	if len(screenshotSources) > 0 { selector, _ = screenshotSources[0].(HexScreenshotSelector) }
+	service, err := newLOLHexService(runtimeDir, configPath, lcuProvider, ocrProvider, selector)
+	if err != nil { return nil, err }
+	service.persistentDir, service.cacheDir, service.logDir, service.importsDir = persistentDir, cacheDir, logDir, importsDir
+	return service, nil
+}
+
 func NewLOLHexServiceWithSharedServices(runtimeDir, configPath string, lcuProvider, ocrProvider BridgeConfigProvider, screenshotSources ...ScreenshotEventSource) (*LOLHexService, error) {
 	var selector HexScreenshotSelector
 	if len(screenshotSources) > 0 {
