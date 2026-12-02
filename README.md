@@ -147,7 +147,7 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 
 更新程序时请保留对应数据根目录。卸载安装版也会保留用户数据目录；如需彻底清除数据，请在确认备份后自行处理对应目录。
 
-## 目录结构与运行路径规范
+## 目录结构与说明
 
 开发环境源码目录与正式环境程序目录是两套不同的目录结构，必须分别维护，不能将源码路径直接复制为正式环境路径，也不能把正式环境的程序目录反写成源码目录。
 
@@ -321,56 +321,6 @@ CI 工作流位于 `.github/workflows/desktop-validation.yml`。当前验证范�
 - Windows 应用资源嵌入与可执行文件构建。
 
 外部平台服务和真实直播环境可能受账号、网络及上游服务影响。CI 自动化通过不等于所有第三方平台在任意用户环境下始终可用。
-
-## 仓库结构
-
-仓库目录按开发环境源码和正式环境程序分别说明。以下两棵目录树不能混用：开发环境描述源码归属，正式环境描述 Release 发布包中的实际文件。
-
-### 开发环境源码模块目录
-
-```text
-app/
-├── internal/
-│   ├── config/
-│   ├── core/
-│   ├── danmaku/
-│   ├── desktop/
-│   ├── events/
-│   ├── logging/
-│   ├── lolhex/
-│   ├── media/
-│   ├── music/
-│   ├── platform/
-│   ├── shared/
-│   ├── singleinstance/
-│   ├── storage/
-│   ├── tft/
-│   └── voice/
-└── frontend/
-    └── src/
-        ├── views/
-        ├── components/
-        └── services/
-```
-
-### 正式环境程序模块目录
-
-```text
-My-LiveHub/
-├── My-LiveHub.exe
-├── lxqjs.dll
-└── modules/
-    ├── ocr/
-    │   └── dist/ocr_worker/
-    │       ├── ocr_worker.exe
-    │       └── _internal/
-    └── shared/
-        └── screenshot_selector/
-            └── dist/
-                └── screenshot_selector.exe
-```
-
-正式环境的 Go 服务编译进主程序；`modules/` 仅放置需要独立执行的辅助程序及随包资源。该目录树以 Release 工作流的打包结果为准，不表示源码位置。
 
 ## 项目文档
 
