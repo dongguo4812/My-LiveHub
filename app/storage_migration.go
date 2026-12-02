@@ -30,6 +30,9 @@ func migrateDevelopmentStorage(paths config.Paths) {
 
 	// Merge the former imports directory into the single cache root.
 	moveDir(filepath.Join(paths.DataDir, "imports"), paths.CacheDir)
+	// Restore config and logs accidentally nested by the previous path layout.
+	moveDir(filepath.Join(paths.CacheDir, "config", "local"), paths.LocalDir)
+	moveDir(filepath.Join(paths.CacheDir, "logs"), paths.LogsDir)
 
 	// TFT used both the old source-relative runtime root and the interim
 	// workspace/tft root. Only its known writable subdirectories are moved.
@@ -90,6 +93,8 @@ func migrateProductionStorage(paths config.Paths) {
 			{"logs", paths.LogsDir}, {"secure", paths.SecureDir},
 			{"temp", paths.TempDir}, {"imports", paths.CacheDir},
 		} { moveDir(filepath.Join(paths.DataDir, filepath.FromSlash(item.old)), item.destination) }
+		moveDir(filepath.Join(paths.CacheDir, "config", "local"), paths.LocalDir)
+		moveDir(filepath.Join(paths.CacheDir, "logs"), paths.LogsDir)
 		return
 	}
 	moveDir := func(source, destination string) {
@@ -102,6 +107,8 @@ func migrateProductionStorage(paths config.Paths) {
 		if err != nil { log.Printf("migrate installer file %q -> %q: %v", source, destination, err); return }
 		if moved || conflict { log.Printf("installer storage file migration %q -> %q: moved=%t conflict=%t", source, destination, moved, conflict) }
 	}
+	moveDir(filepath.Join(paths.DataDir, "cache", "config", "local"), paths.LocalDir)
+	moveDir(filepath.Join(paths.DataDir, "cache", "logs"), paths.LogsDir)
 
 	// Application-level settings, credentials, persistent records, and historical
 	// logs are retained. The former imports directory is merged into cache below.
