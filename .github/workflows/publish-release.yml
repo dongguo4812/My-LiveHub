@@ -206,10 +206,6 @@ jobs:
           if ($ocrCopyExitCode -ge 8) { throw "Copying OCR Worker runtime failed with exit code $ocrCopyExitCode" }
           $global:LASTEXITCODE = 0
 
-          $moduleSource = "internal/lolhex"
-          $moduleTarget = "$package/modules/lol_hex_display"
-          New-Item -ItemType Directory -Force -Path $moduleTarget | Out-Null
-
           # The F1 screenshot selector is an application-scoped shared runtime.
           $selectorSource = "internal/shared/screenshot_selector/dist/screenshot_selector.exe"
           $selectorTarget = "$package/modules/shared/screenshot_selector/dist"
@@ -217,13 +213,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $selectorTarget | Out-Null
           Copy-Item -Force $selectorSource "$selectorTarget/screenshot_selector.exe"
 
-          # Package only Hex's runtime resources; Go source files stay out of the release.
-          $hexPageTarget = "$moduleTarget/dist/lol_hex_display"
-          New-Item -ItemType Directory -Force -Path $hexPageTarget | Out-Null
-          # The rewritten Hex runtime creates writable data, cache, log, and screenshot directories itself.
-          # Only immutable page templates and styles belong in the release package.
-          Copy-Item -Recurse -Force "$moduleSource/templates" "$hexPageTarget/templates"
-          Copy-Item -Recurse -Force "$moduleSource/static" "$hexPageTarget/static"
+          # LOL Hex templates and styles are embedded in My-LiveHub.exe; no external Hex module is packaged.
 
       - name: Export standalone Windows executable and runtime
         shell: pwsh
