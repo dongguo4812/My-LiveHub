@@ -2,6 +2,7 @@
 #define PackageDir RepoRoot + "\app\bin\package"
 #define IconPath RepoRoot + "\app\build\icon.ico"
 #define AppVersion GetEnv("APP_VERSION")
+#define InstallerVersion GetEnv("INSTALLER_VERSION")
 
 [Setup]
 AppId={{7C2B5A42-7B9D-4C68-9E43-7E6B5C7E1A21}
@@ -25,7 +26,7 @@ SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
 Uninstallable=yes
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#InstallerVersion}
 VersionInfoProductName=My-LiveHub
 VersionInfoDescription=My-LiveHub Windows Installer
 
