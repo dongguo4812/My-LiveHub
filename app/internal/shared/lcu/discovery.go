@@ -87,10 +87,9 @@ func validateRiotClientCredentials(client *http.Client, credentials RiotClientCr
 func discoverCredentials(client *http.Client, configuredPath string) (Credentials, string, bool, error) {
 	installDirs := findInstallDirs(configuredPath)
 
-	// Confirm the active LeagueClientUx process using the native Windows
-	// process snapshot. Do not launch PowerShell or request elevation during
-	// periodic discovery; credentials are read from the newest session log.
-	processContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Read the active LeagueClientUx command line using the original elevated
+	// query path first. Validate its credentials before considering log fallback.
+	processContext, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	processOutput, processErr := queryLeagueClientProcess(processContext)
 	cancel()
 	if processErr != nil {
@@ -98,6 +97,13 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 	}
 	if !hasProcessRecord(processOutput) {
 		return Credentials{}, "", false, errors.New("未检测到正在运行的 LeagueClientUx 进程；不会使用残留日志或 lockfile 冒充当前会话")
+	}
+	if credentials, ok := parseProcessCredentials(processOutput); ok {
+		if err := validateCredentialsDetailed(client, credentials); err == nil {
+			return credentials, "process_command_line", true, nil
+		} else {
+			return Credentials{}, "", true, fmt.Errorf("已读取当前 LeagueClientUx 命令行凭据（动态端口：%d），但验证失败：%w", credentials.Port, err)
+		}
 	}
 
 	candidates := readLatestClientLogCredentials(installDirs)
