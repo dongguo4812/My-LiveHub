@@ -353,6 +353,3 @@ func (r *HexRuntime) gameflowWorker(ctx context.Context) {
 	}
 }
 
-func filepath.Join(parts ...string) string {
-	return filepath.Join(parts...)
-}
