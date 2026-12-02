@@ -42,7 +42,6 @@ type TFTService struct {
 	rootDir string
 	dataDir string
 	cacheDir string
-	logDir string
 	lcuService *lcu.Service
 	ocrService *ocr.Service
 	historyService *TFTHistoryService
@@ -68,7 +67,6 @@ func NewTFTService(cfg config.TFTConfig, dataRoot string) *TFTService {
 		rootDir: strings.TrimSpace(dataRoot),
 		dataDir: filepath.Join(strings.TrimSpace(dataRoot), "data"),
 		cacheDir: filepath.Join(strings.TrimSpace(dataRoot), "cache"),
-		logDir: filepath.Join(strings.TrimSpace(dataRoot), "logs"),
 		captureResults: make(chan tftCaptureResult, 1),
 		health: TFTHealthSnapshot{
 			Status:     "stopped",
@@ -85,7 +83,7 @@ func NewTFTServiceWithSharedServices(cfg config.TFTConfig, dataRoot string, lcuS
 
 func NewTFTServiceWithPaths(cfg config.TFTConfig, dataDir, cacheDir, logDir string, lcuService *lcu.Service, ocrService *ocr.Service, manager *config.Manager) *TFTService {
 	service := NewTFTService(cfg, dataDir)
-	service.dataDir, service.cacheDir, service.logDir = strings.TrimSpace(dataDir), strings.TrimSpace(cacheDir), strings.TrimSpace(logDir)
+	service.dataDir, service.cacheDir = strings.TrimSpace(dataDir), strings.TrimSpace(cacheDir)
 	service.configManager, service.lcuService, service.ocrService = manager, lcuService, ocrService
 	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(service.dataDir, "history"))
 	return service
@@ -101,7 +99,7 @@ func NewTFTServiceWithConfigManager(cfg config.TFTConfig, dataRoot string, lcuSe
 }
 
 
- // SetLogger routes TFT diagnostics to its dedicated daily log file.
+ // SetLogger routes TFT diagnostics to the shared application log file.
 func (s *TFTService) SetScreenshotSelector(selector *shared.ScreenshotSelectorService) {
 	if s == nil { return }
 	s.mu.Lock()
@@ -281,7 +279,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 	}
 
 	s.mu.Lock()
-	s.health = TFTHealthSnapshot{Status: "starting", RankedMode: s.config.RankedMode}
+	s.health = TFTHealthSnapshot{Status: "starting", RankedMode: s.config.RankedMode, LogDirectoryReady: true}
 	s.mu.Unlock()
 
 	directories := []struct {
@@ -290,7 +288,6 @@ func (s *TFTService) Start(ctx context.Context) error {
 	}{
 		{s.dataDir, func(h *TFTHealthSnapshot) { h.DataDirectoryReady = true }},
 		{s.cacheDir, func(h *TFTHealthSnapshot) { h.CacheDirectoryReady = true }},
-		{s.logDir, func(h *TFTHealthSnapshot) { h.LogDirectoryReady = true }},
 	}
 	for _, directory := range directories {
 		if err := os.MkdirAll(directory.path, 0o700); err != nil {

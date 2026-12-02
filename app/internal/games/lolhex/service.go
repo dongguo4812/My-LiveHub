@@ -1,6 +1,7 @@
 package lolhex
 
 import (
+	"log"
 	"context"
 	"errors"
 	"fmt"
@@ -33,7 +34,6 @@ type LOLHexService struct {
 	configPath string
 	persistentDir string
 	cacheDir string
-	logDir string
 	importsDir string
 	host       string
 	port       int
@@ -44,6 +44,7 @@ type LOLHexService struct {
 	lcu        MatchHistoryLCU
 	ocr        SharedOCRRecognizer
 	screenshot HexScreenshotSelector
+	logger *log.Logger
 }
 
 func NewLOLHexService(runtimeDir, configPath string) (*LOLHexService, error) {
@@ -55,7 +56,7 @@ func NewLOLHexServiceWithStoragePaths(runtimeDir, configPath, persistentDir, cac
 	if len(screenshotSources) > 0 { selector, _ = screenshotSources[0].(HexScreenshotSelector) }
 	service, err := newLOLHexService(runtimeDir, configPath, lcuProvider, ocrProvider, selector)
 	if err != nil { return nil, err }
-	service.persistentDir, service.cacheDir, service.logDir, service.importsDir = persistentDir, cacheDir, logDir, importsDir
+	service.persistentDir, service.cacheDir, service.importsDir = persistentDir, cacheDir, importsDir
 	return service, nil
 }
 
@@ -86,6 +87,13 @@ func newLOLHexService(runtimeDir, configPath string, lcuProvider, ocrProvider Br
 	service.lcu, _ = lcuProvider.(MatchHistoryLCU)
 	service.ocr, _ = ocrProvider.(SharedOCRRecognizer)
 	return service, nil
+}
+
+func (s *LOLHexService) SetLogger(logger *log.Logger) {
+	if s == nil || logger == nil { return }
+	s.mu.Lock()
+	s.logger = logger
+	s.mu.Unlock()
 }
 
 func (s *LOLHexService) baseURL() string {
@@ -130,10 +138,10 @@ func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,erro
 	}
 	var runtimeInstance *HexRuntime
 	var err error
-	if s.persistentDir != "" && s.cacheDir != "" && s.logDir != "" && s.importsDir != "" {
-		runtimeInstance, err = NewHexRuntimeWithStoragePaths(s.runtimeDir, s.configPath, filepath.Join(filepath.Dir(s.configPath), "lol_hex_bar.json"), s.persistentDir, s.cacheDir, s.logDir, s.importsDir, s.lcu, s.ocr, s.screenshot, nil)
+	if s.persistentDir != "" && s.cacheDir != "" && s.importsDir != "" {
+		runtimeInstance, err = NewHexRuntimeWithStoragePaths(s.runtimeDir, s.configPath, filepath.Join(filepath.Dir(s.configPath), "lol_hex_bar.json"), s.persistentDir, s.cacheDir, "", s.importsDir, s.lcu, s.ocr, s.screenshot, s.logger)
 	} else {
-		runtimeInstance, err = NewHexRuntime(s.runtimeDir,s.configPath,s.lcu,s.ocr,s.screenshot,nil)
+		runtimeInstance, err = NewHexRuntime(s.runtimeDir,s.configPath,s.lcu,s.ocr,s.screenshot,s.logger)
 	}
 	if err!=nil { s.lastErr=err.Error();return LOLHexStatus{},err }
 	if err := runtimeInstance.Start(ctx); err != nil {

@@ -3,6 +3,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -73,35 +74,18 @@ func TestGetRecentLogsReturnsNewestFirst(t *testing.T) {
 	}
 }
 
-func TestGetLogsByDateMergesExtensionLogsNewestFirst(t *testing.T) {
-	mainDir := t.TempDir()
-	extensionDir := t.TempDir()
-	writeMonitorTestLog(t, filepath.Join(mainDir, "my-livehub-2026-11-15.log"),
-		"2026/11/15 08:00:00.000000 main-log",
-	)
-	writeMonitorTestLog(t, filepath.Join(extensionDir, "2026-11-15.log"),
-		"2026-11-15 08:05:00 [WARNING] [lol_hex_display] extension-log",
-	)
-
-	service := NewMonitorService(mainDir, extensionDir)
+func TestGetLogsByDateReadsOnlySharedApplicationLog(t *testing.T) {
+	mainDir, moduleDir := t.TempDir(), t.TempDir()
+	writeMonitorTestLog(t, filepath.Join(mainDir, "my-livehub-2026-11-15.log"), "2026/11/15 08:00:00.000000 [TFT] main-log")
+	writeMonitorTestLog(t, filepath.Join(moduleDir, "my-livehub-2026-11-15.log"), "2026/11/15 08:05:00.000000 [LOL Hex] separate-module-log")
+	writeMonitorTestLog(t, filepath.Join(moduleDir, "2026-11-15.log"), "2026-11-15 08:10:00 [WARNING] legacy-extension-log")
+	service := NewMonitorService(mainDir, moduleDir)
 	dates := service.GetLogDates()
-	if len(dates) != 1 || dates[0] != "2026-11-15" {
-		t.Fatalf("dates = %#v, want one merged date", dates)
-	}
+	if len(dates) != 1 || dates[0] != "2026-11-15" { t.Fatalf("dates = %#v", dates) }
 	entries := service.GetLogsByDate("2026-11-15")
-	if len(entries) != 2 {
-		t.Fatalf("got %d entries, want 2: %#v", len(entries), entries)
-	}
-	if entries[0].Message == "" || entries[0].Time != "2026-11-15 08:05:00" || entries[0].Level != "WARN" {
-		t.Fatalf("newest extension entry = %#v", entries[0])
-	}
-	if entries[1].Message == "" || entries[1].Time != "2026/11/15 08:00:00.000000" {
-		t.Fatalf("older main entry = %#v", entries[1])
-	}
+	if len(entries) != 1 || !strings.Contains(entries[0].Message, "[TFT] main-log") { t.Fatalf("entries = %#v; module logs must be ignored", entries) }
 	recent := service.GetRecentLogs(10)
-	if len(recent) != 2 || recent[0].Time != entries[0].Time || recent[1].Time != entries[1].Time {
-		t.Fatalf("recent merged logs = %#v, want same newest-first order as date view", recent)
-	}
+	if len(recent) != 1 || recent[0].Time != entries[0].Time { t.Fatalf("recent logs = %#v", recent) }
 }
 
 

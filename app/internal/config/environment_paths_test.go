@@ -27,7 +27,7 @@ func TestPathsForModuleUsesUnifiedCacheRoot(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	module, err := paths.ForModule("tft")
 	if err != nil { t.Fatal(err) }
-	if module.DataDir != filepath.Join("workspace","cache","tft") || module.CacheDir != filepath.Join("workspace","cache","tft") || module.LogsDir != filepath.Join("workspace","logs","tft") || module.ImportsDir != filepath.Join("workspace","cache","tft") || module.TempDir != filepath.Join("workspace","cache","temp","tft") {
+	if module.DataDir != filepath.Join("workspace","cache","tft") || module.CacheDir != filepath.Join("workspace","cache","tft") || module.LogsDir != filepath.Join("workspace","logs") || module.ImportsDir != filepath.Join("workspace","cache","tft") || module.TempDir != filepath.Join("workspace","cache","temp","tft") {
 		t.Fatalf("unexpected module paths: %+v", module)
 	}
 	if _, err := paths.ForModule("../outside"); err == nil { t.Fatal("expected invalid module path to fail") }

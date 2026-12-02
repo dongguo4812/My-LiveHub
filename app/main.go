@@ -78,6 +78,7 @@ func main() {
 		log.Printf("initialize application file logging at %q: %v", logDirectory, loggerErr)
 	} else {
 		log.SetOutput(applicationLogger.Output())
+		log.SetPrefix("[主程序] ")
 		log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds | log.Lshortfile)
 		log.Printf("application logging initialized; file=%s", applicationLogger.Path())
 		defer func() {
@@ -312,6 +313,8 @@ func main() {
 	lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
+	} else {
+		lolHexService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
 	}
 	// TFT source code stays under app/internal/games/tft. Its writable
 	// runtime data uses the centralized module storage paths in every environment.
@@ -320,16 +323,9 @@ func main() {
 	tftLogRetentionDays := appConfig.Logging.RetentionDays
 	if tftLogRetentionDays == 0 { tftLogRetentionDays = config.DefaultLogRetentionDays }
 	tftLogDir := tftPaths.LogsDir
-	tftLogger, tftLoggerErr := applogging.New(tftLogDir, tftLogRetentionDays)
-	if tftLoggerErr != nil {
-		log.Printf("initialize TFT file logging: %v", tftLoggerErr)
-	} else {
-		defer func() { if closeErr := tftLogger.Close(); closeErr != nil { log.Printf("close TFT file logging: %v", closeErr) } }()
-		log.Printf("TFT logging initialized; file=%s", tftLogger.Path())
-	}
 	tftService := tft.NewTFTServiceWithPaths(tftConfig, tftPaths.DataDir, tftPaths.CacheDir, tftPaths.LogsDir, lcuService, ocrService, configManager)
 	tftService.SetScreenshotSelector(screenshotSelectorService)
-	if tftLogger != nil { tftService.SetLogger(log.New(tftLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile)) }
+	tftService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
 		log.Fatalf("register TFT module: %v", err)
 	}
@@ -369,7 +365,7 @@ func main() {
 	if environment == config.EnvironmentDevelopment {
 		wailsLogLevel = slog.LevelDebug
 	}
-	wailsLogger := slog.New(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel}))
+	wailsLogger := slog.New(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel})).With("module", "主程序")
 	updateTempRoot := paths.TempDir
 	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
 	app := application.New(application.Options{

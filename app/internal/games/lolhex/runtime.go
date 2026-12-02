@@ -43,7 +43,6 @@ type HexRuntime struct {
 	lcu           MatchHistoryLCU
 	screenshot    HexScreenshotSelector
 	logger        *log.Logger
-	logFile       *os.File
 
 	store       *HexCardStore
 	assets      *AssetManager
@@ -86,15 +85,7 @@ func NewHexRuntimeWithStoragePaths(runtimeDir, configPath, barConfigPath, persis
 	if err!=nil{return nil,err}
 	if strings.TrimSpace(persistentDir)=="" || strings.TrimSpace(cacheDir)=="" || strings.TrimSpace(logDir)=="" || strings.TrimSpace(importsDir)=="" { return nil, errors.New("LOL Hex storage paths are incomplete") }
 	dataDir:=persistentDir
-	var logFile *os.File
-	if logger==nil {
-		if err:=os.MkdirAll(logDir,0755);err!=nil{return nil,err}
-		logFile,err=os.OpenFile(filepath.Join(logDir,"lol_hex_go.log"),os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600)
-		if err!=nil{return nil,err}
-		logger=log.New(logFile,"",log.LstdFlags)
-	}
-	constructed:=false
-	defer func(){if !constructed&&logFile!=nil{_ = logFile.Close()}}()
+	if logger == nil { logger = log.Default() }
 	store,err:=NewHexCardStore(filepath.Join(dataDir,"state.json"),screenshotDir)
 	if err!=nil{return nil,err}
 	if _,err:=store.Load();err!=nil{return nil,err}
@@ -118,10 +109,9 @@ func NewHexRuntimeWithStoragePaths(runtimeDir, configPath, barConfigPath, persis
 	runtime:=&HexRuntime{
 		runtimeDir:runtimeDir,dataRoot:dataRoot,cacheDir:cacheDir,config:config,screenshotDir:screenshotDir,
 		lcu:client,screenshot:screenshot,logger:logger,store:store,assets:assets,
-		pipeline:pipeline,matchHistory:history,champions:champions,logFile:logFile,
+		pipeline:pipeline,matchHistory:history,champions:champions,
 		updateStatus:HexAssetUpdateStatus{Message:"等待海克斯索引检查"},
 	}
-	constructed=true
 	return runtime,nil
 }
 
@@ -186,7 +176,6 @@ func (r *HexRuntime) Stop(ctx context.Context) error {
 		r.status=HexRuntimeStatus{Port:r.config.Port}
 		r.mu.Unlock()
 		r.logger.Printf("[LOL Hex] Go 服务已停止")
-		if r.logFile!=nil { _=r.logFile.Close();r.logFile=nil }
 	}
 	return stopErr
 }
@@ -207,12 +196,7 @@ func (r *HexRuntime) CloseUnstarted() error {
 		r.mu.Unlock()
 		return errors.New("cannot close a running LOL Hex runtime as unstarted")
 	}
-	file := r.logFile
-	r.logFile = nil
 	r.mu.Unlock()
-	if file != nil {
-		return file.Close()
-	}
 	return nil
 }
 
@@ -223,7 +207,7 @@ func (r *HexRuntime) UpdateStatus() HexAssetUpdateStatus {
 
 func (r *HexRuntime) resetStartState() {
 	r.mu.Lock();r.ctx,r.cancel,r.listener,r.server=nil,nil,nil,nil;r.stopping=false;r.status=HexRuntimeStatus{Port:r.config.Port};r.mu.Unlock()
-	if r.logFile!=nil { _=r.logFile.Close();r.logFile=nil }
+
 }
 
 func (r *HexRuntime) setRuntimeError(err error) {

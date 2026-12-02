@@ -42,7 +42,7 @@ func (p Paths) ForModule(name string) (ModulePaths, error) {
 	return ModulePaths{
 		DataDir: filepath.Join(p.CacheDir, name),
 		CacheDir: filepath.Join(p.CacheDir, name),
-		LogsDir: filepath.Join(p.LogsDir, name),
+		LogsDir: p.LogsDir,
 		ImportsDir: filepath.Join(p.CacheDir, name),
 		TempDir: filepath.Join(p.TempDir, name),
 	}, nil

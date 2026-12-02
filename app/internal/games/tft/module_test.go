@@ -42,7 +42,7 @@ func TestTFTModuleStartCreatesIndependentStorageAndStopCancelsRuntime(t *testing
 	if got, active := service.runtimeContext(); !active || got != runtimeCtx {
 		t.Fatal("repeated Start must not replace the active runtime")
 	}
-	for _, name := range []string{"data", "cache", "logs"} {
+	for _, name := range []string{"data", "cache"} {
 		info, err := os.Stat(filepath.Join(root, name))
 		if err != nil {
 			t.Fatalf("TFT %s directory was not created: %v", name, err)
@@ -222,7 +222,7 @@ func TestTFTModuleStartUsesCentralizedStoragePaths(t *testing.T) {
 	if err := module.Start(context.Background()); err != nil { t.Fatalf("start TFT with centralized paths: %v", err) }
 	defer module.Stop(context.Background())
 
-	for _, dir := range []string{dataDir, cacheDir, logDir} {
+	for _, dir := range []string{dataDir, cacheDir} {
 		info, err := os.Stat(dir)
 		if err != nil { t.Fatalf("expected centralized TFT directory %q: %v", dir, err) }
 		if !info.IsDir() { t.Fatalf("TFT storage path %q is not a directory", dir) }
