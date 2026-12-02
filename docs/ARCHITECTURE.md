@@ -205,7 +205,7 @@ Runtime、脚本队列、定时器、HTTP Transport、空闲连接和媒体任�
 配置系统区分随程序发布的默认配置和本机覆盖配置。业务模块通过统一配置管理器读取和保存配置，不自行拼接路径或实现另一套配置合并规则。
 
 当前约定：
-- 开发模式显式使用 `dev` 参数，默认配置从工作区 `app/config/default/` 读取，本机覆盖配置从工作区 `app/config/local/` 读取。开发环境的可写路径由统一 `config.Paths` 管理：配置 `config/local/`、缓存 `cache/`、日志 `logs/`、长期数据 `data/`、用户导入文件 `imports/`、临时文件 `temp/` 和 DPAPI 凭据 `secure/`。模块通过 `Paths.ForModule` 获取独立的 data/cache/logs/imports/temp 子目录。
+- 开发模式显式使用 `dev` 参数，默认配置从工作区 `app/config/default/` 读取，本机覆盖配置从工作区 `app/config/local/` 读取。开发环境的可写路径由统一 `config.Paths` 管理：配置 `config/local/`、缓存 `cache/`、日志 `logs/`、长期数据 `data/`、临时文件 `temp/` 和 DPAPI 凭据 `secure/`。模块通过 `Paths.ForModule` 获取独立的 data/cache/logs/temp 子目录。
 - 正式模式不传入 `dev` 参数；默认配置从程序内嵌资源读取，本机覆盖配置放在程序所在目录的 `config/local/`。
 - 正式版的日志、缓存和凭据分别使用程序目录下的 `logs/`、`cache/` 和 `secure/`；本阶段不改变正式版既有路径。
 - 洛雪音源脚本及其缓存通过配置管理器持久化为本机数据，不应将用户脚本、凭据或运行数据提交到 Git；仓库根目录 `lx-js/` 中的固定样本仅用于兼容性回归测试。
