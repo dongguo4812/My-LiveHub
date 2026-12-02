@@ -41,6 +41,8 @@ func TestMigrateProductionStorageMovesLegacyInstallerData(t *testing.T) {
 	writeMigrationFixture(t, legacyRoot, "modules/lol_hex_display/screenshots/inbox/game.png", "screenshot")
 	writeMigrationFixture(t, legacyRoot, "cache/media-resources/catalog.json", "media-catalog")
 	writeMigrationFixture(t, legacyRoot, "cache/live2d/models/legacy/model.json", "legacy-model")
+	writeMigrationFixture(t, legacyRoot, "cache/config/local/accidental.json", "misplaced-config")
+	writeMigrationFixture(t, legacyRoot, "cache/logs/accidental.log", "misplaced-log")
 	writeMigrationFixture(t, legacyRoot, "cache/disposable.bin", "disposable")
 
 	migrateProductionStorage(paths)
@@ -51,6 +53,8 @@ func TestMigrateProductionStorageMovesLegacyInstallerData(t *testing.T) {
 		filepath.Join(paths.PersistentDir, "library", "index.json"): "persistent",
 		filepath.Join(paths.CacheDir, "live2d", "custom", "model.json"): "model",
 		filepath.Join(paths.LogsDir, "my-livehub-2026-12-01.log"): "log",
+		filepath.Join(paths.LocalDir, "accidental.json"): "misplaced-config",
+		filepath.Join(paths.LogsDir, "accidental.log"): "misplaced-log",
 		filepath.Join(paths.CacheDir, "tft", "data", "history", "matches.json"): "tft-history",
 		filepath.Join(paths.CacheDir, "tft", "icons", "index.json"): "tft-cache",
 		filepath.Join(paths.LogsDir, "tft", "tft.log"): "tft-log",
