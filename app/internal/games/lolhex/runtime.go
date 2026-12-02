@@ -69,12 +69,12 @@ type HexRuntime struct {
 func NewHexRuntime(runtimeDir, configPath string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger *log.Logger) (*HexRuntime, error) {
 	dataRoot, err := ResolveHexDataRoot(runtimeDir)
 	if err != nil { return nil, err }
-	return NewHexRuntimeWithStoragePaths(runtimeDir, configPath, filepath.Join(dataRoot, "data"), filepath.Join(dataRoot, "data"), filepath.Join(dataRoot, "logs"), dataRoot, client, recognizer, screenshot, logger)
+	return NewHexRuntimeWithStoragePaths(runtimeDir, configPath, "", filepath.Join(dataRoot, "data"), filepath.Join(dataRoot, "data"), filepath.Join(dataRoot, "logs"), dataRoot, client, recognizer, screenshot, logger)
 }
 
 // NewHexRuntimeWithStoragePaths separates packaged/source assets from persistent
 // state, disposable cache, logs, and user-owned screenshots.
-func NewHexRuntimeWithStoragePaths(runtimeDir, configPath, persistentDir, cacheDir, logDir, importsDir string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger *log.Logger) (*HexRuntime, error) {
+func NewHexRuntimeWithStoragePaths(runtimeDir, configPath, barConfigPath, persistentDir, cacheDir, logDir, importsDir string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger *log.Logger) (*HexRuntime, error) {
 	if client == nil || recognizer == nil || screenshot == nil {
 		return nil, errors.New("LOL Hex requires shared LCU, shared OCR and shared screenshot selector services")
 	}
@@ -104,8 +104,13 @@ func NewHexRuntimeWithStoragePaths(runtimeDir, configPath, persistentDir, cacheD
 	pipeline,err:=NewRecognitionPipeline(store,recognizer,screenshotDir,assets.Snapshot,logger)
 	if err!=nil{return nil,err}
 	pipeline.SetScanInterval(time.Duration(config.ScanInterval*float64(time.Second)))
-	historyStore,err:=NewMatchHistoryStore(dataDir)
-	if err!=nil{return nil,err}
+	var historyStore *MatchHistoryStore
+	if strings.TrimSpace(barConfigPath) != "" {
+		historyStore, err = NewMatchHistoryStoreWithConfigPath(dataDir, barConfigPath)
+	} else {
+		historyStore, err = NewMatchHistoryStore(dataDir)
+	}
+	if err != nil { return nil, err }
 	history,err:=NewMatchHistoryService(historyStore,client,logger)
 	if err!=nil{return nil,err}
 	champions,err:=NewChampionIconManager(cacheDir,client)

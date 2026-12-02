@@ -130,7 +130,7 @@ func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,erro
 	var runtimeInstance *HexRuntime
 	var err error
 	if s.persistentDir != "" && s.cacheDir != "" && s.logDir != "" && s.importsDir != "" {
-		runtimeInstance, err = NewHexRuntimeWithStoragePaths(s.runtimeDir, s.configPath, s.persistentDir, s.cacheDir, s.logDir, s.importsDir, s.lcu, s.ocr, s.screenshot, nil)
+		runtimeInstance, err = NewHexRuntimeWithStoragePaths(s.runtimeDir, s.configPath, filepath.Join(filepath.Dir(s.configPath), "lol_hex_bar.json"), s.persistentDir, s.cacheDir, s.logDir, s.importsDir, s.lcu, s.ocr, s.screenshot, nil)
 	} else {
 		runtimeInstance, err = NewHexRuntime(s.runtimeDir,s.configPath,s.lcu,s.ocr,s.screenshot,nil)
 	}

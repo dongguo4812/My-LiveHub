@@ -99,14 +99,21 @@ type MatchHistoryStore struct {
 }
 
 func NewMatchHistoryStore(dataDir string) (*MatchHistoryStore, error) {
+	return NewMatchHistoryStoreWithConfigPath(dataDir, filepath.Join(dataDir, "bar_config.json"))
+}
+
+func NewMatchHistoryStoreWithConfigPath(dataDir, configPath string) (*MatchHistoryStore, error) {
 	if strings.TrimSpace(dataDir) == "" {
 		return nil, errors.New("LOL match history data directory is required")
+	}
+	if strings.TrimSpace(configPath) == "" {
+		return nil, errors.New("LOL match history config path is required")
 	}
 	store := &MatchHistoryStore{
 		dataDir: dataDir,
 		accountsDir: filepath.Join(dataDir, "bar_accounts"),
 		activePath: filepath.Join(dataDir, "bar_active_account.json"),
-		configPath: filepath.Join(dataDir, "bar_config.json"),
+		configPath: configPath,
 	}
 	if err := os.MkdirAll(store.accountsDir, 0755); err != nil {
 		return nil, fmt.Errorf("create per-account match cache directory: %w", err)

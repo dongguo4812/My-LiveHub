@@ -27,9 +27,15 @@ func TestResolvePaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Paths{
-		DataDir:    filepath.Join("work", "app"),
+		DataDir: filepath.Join("work", "app"),
 		DefaultDir: filepath.Join("work", "app", "config", "default"),
 		LocalDir: filepath.Join("work", "app", "config", "local"),
+		CacheDir: filepath.Join("work", "app", "cache"),
+		LogsDir: filepath.Join("work", "app", "logs"),
+		PersistentDir: filepath.Join("work", "app", "data"),
+		ImportsDir: filepath.Join("work", "app", "imports"),
+		TempDir: filepath.Join("work", "app", "temp"),
+		SecureDir: filepath.Join("work", "app", "secure"),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("development paths = %#v, want %#v", got, want)
