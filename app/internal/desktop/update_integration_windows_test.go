@@ -7,23 +7,25 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 const updaterTestProgram = `package main
 import("os")
-var version="1.0.2"
+var version="__VERSION__"
 func main(){
  a:=os.Args[1:]
  if len(a)==2 && a[0]=="--write-version" { if err:=os.WriteFile(a[1],[]byte(version),0600);err!=nil{os.Exit(2)};return }
 }
 `
 
-func buildUpdaterTestExecutable(t *testing.T, dir string) (string, []byte) {
+func buildUpdaterTestExecutable(t *testing.T, dir, version string) (string, []byte) {
 	t.Helper()
 	source:=filepath.Join(dir,"fixture.go")
 	executable:=filepath.Join(dir,"fixture.exe")
-	if err:=os.WriteFile(source,[]byte(updaterTestProgram),0600);err!=nil{t.Fatal(err)}
+	fixtureSource:=strings.ReplaceAll(updaterTestProgram,"__VERSION__",version)
+	if err:=os.WriteFile(source,[]byte(fixtureSource),0600);err!=nil{t.Fatal(err)}
 	cmd:=exec.Command("go","build","-o",executable,source)
 	if output,err:=cmd.CombinedOutput();err!=nil{t.Fatalf("build updater fixture: %v\\n%s",err,output)}
 	data,err:=os.ReadFile(executable);if err!=nil{t.Fatal(err)}
@@ -46,7 +48,7 @@ func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 	root:=t.TempDir()
 	temp:=filepath.Join(root,".update-work")
 	if err:=os.MkdirAll(temp,0700);err!=nil{t.Fatal(err)}
-	_,newExecutable:=buildUpdaterTestExecutable(t,temp)
+	_,newExecutable:=buildUpdaterTestExecutable(t,temp,"1.0.2")
 	exe:=filepath.Join(root,"My-LiveHub.exe")
 	if err:=os.WriteFile(exe,[]byte("old executable"),0700);err!=nil{t.Fatal(err)}
 	for name,value:=range map[string]string{
@@ -82,6 +84,30 @@ func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 	}
 	actual,err:=os.ReadFile(exe);if err!=nil{t.Fatal(err)}
 	if string(actual)!=string(newExecutable){t.Fatal("portable updater did not install the verified executable")}
+}
+
+
+func TestPortableUpdaterRollsBackVersionMismatch(t *testing.T) {
+	root:=t.TempDir()
+	temp:=filepath.Join(root,".update-work")
+	if err:=os.MkdirAll(temp,0700);err!=nil{t.Fatal(err)}
+	_,wrongExecutable:=buildUpdaterTestExecutable(t,temp,"1.0.1")
+	exe:=filepath.Join(root,"My-LiveHub.exe")
+	oldExecutable:=[]byte("known-good executable")
+	if err:=os.WriteFile(exe,oldExecutable,0700);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(root,"support.dll"),[]byte("old support"),0600);err!=nil{t.Fatal(err)}
+	archive:=filepath.Join(temp,"update.zip")
+	writeUpdateArchive(t,archive,map[string][]byte{
+		"My-LiveHub/My-LiveHub.exe":wrongExecutable,
+		"My-LiveHub/support.dll":[]byte("new support"),
+		"My-LiveHub/new-file.dll":[]byte("new file"),
+	})
+	task:=updateTask{Root:root,Exe:exe,Package:archive,PackageType:"portable",TargetVersion:"1.0.2",TempDir:temp}
+	if err:=applyPortableUpdate(task,func(string,...any){});err==nil{t.Fatal("expected version mismatch")}
+	actual,err:=os.ReadFile(exe);if err!=nil{t.Fatal(err)}
+	if string(actual)!=string(oldExecutable){t.Fatal("version mismatch did not restore old executable")}
+	support,err:=os.ReadFile(filepath.Join(root,"support.dll"));if err!=nil||string(support)!="old support"{t.Fatalf("support rollback = %q, %v",support,err)}
+	if _,err:=os.Stat(filepath.Join(root,"new-file.dll"));!os.IsNotExist(err){t.Fatalf("new file remained after rollback: %v",err)}
 }
 
 func TestPortableUpdaterRejectsZipTraversal(t *testing.T) {
