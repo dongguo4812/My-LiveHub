@@ -63,9 +63,9 @@ func queryLeagueClientProcess(ctx context.Context) ([]byte, error) {
 	record := processInfo{Name: "LeagueClientUx.exe", ProcessID: pid}
 	if commandLine, commandErr := getLeagueClientCommandLine(pid); commandErr == nil {
 		record.CommandLine = commandLine
-	} else {
-		return nil, fmt.Errorf("以管理员权限读取 LeagueClientUx 命令行失败：%w", commandErr)
 	}
+	// Preserve the established log fallback when UAC is declined or Windows
+	// denies access; the failed PID result is cached to avoid repeated prompts.
 	return json.Marshal([]processInfo{record})
 }
 
