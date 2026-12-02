@@ -300,10 +300,12 @@ func main() {
 	}
 	hexScreenshotDir := ""
 	if environment == config.EnvironmentDevelopment {
-		hexScreenshotDir, err = lolhex.ResolveScreenshotDirectory(hexImportsDir, "screenshots/inbox")
+		screenshotRelativeDir := "screenshots/inbox"
+		if configured, ok := lolHexConfig["screenshot_dir"].(string); ok && configured != "" { screenshotRelativeDir = configured }
+		hexScreenshotDir, err = lolhex.ResolveScreenshotDirectory(hexImportsDir, screenshotRelativeDir)
 		if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
 	}
-	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir)
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, paths.TempDir)
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {

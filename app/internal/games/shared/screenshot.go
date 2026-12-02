@@ -26,6 +26,7 @@ type ScreenshotSelectorService struct {
 	workDir string
 	outputDir string
 	hexScreenshotDir string
+	tempRoot string
 	statusFile string
 	stopFile string
 	triggerFile string
@@ -36,7 +37,7 @@ type ScreenshotSelectorService struct {
 	watchDone chan struct{}
 }
 
-func NewScreenshotSelectorService(runtimeDir, hexRuntimeDir, configPath string, hexScreenshotDir ...string) (*ScreenshotSelectorService, error) {
+func NewScreenshotSelectorService(runtimeDir, hexRuntimeDir, configPath string, storageRoots ...string) (*ScreenshotSelectorService, error) {
 	if strings.TrimSpace(runtimeDir) == "" {
 		return nil, errors.New("shared screenshot runtime directory is empty")
 	}
@@ -46,7 +47,8 @@ func NewScreenshotSelectorService(runtimeDir, hexRuntimeDir, configPath string, 
 	return &ScreenshotSelectorService{
 		runtimeDir: runtimeDir, hexRuntimeDir: hexRuntimeDir,
 		configPath: strings.TrimSpace(configPath),
-		hexScreenshotDir: func() string { if len(hexScreenshotDir)>0 { return strings.TrimSpace(hexScreenshotDir[0]) }; return "" }(),
+		hexScreenshotDir: func() string { if len(storageRoots)>0 { return strings.TrimSpace(storageRoots[0]) }; return "" }(),
+		tempRoot: func() string { if len(storageRoots)>1 { return strings.TrimSpace(storageRoots[1]) }; return "" }(),
 		events: make(chan string, 16), logger: log.Default(),
 	}, nil
 }
@@ -123,7 +125,10 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	s.events = make(chan string, 16)
 	consumer:=s.consumer
 	if consumer=="" { consumer="tft" }
-	workDir,err:=os.MkdirTemp("","my-livehub-shared-selector-")
+	if s.tempRoot != "" {
+		if err := os.MkdirAll(s.tempRoot, 0o700); err != nil { s.mu.Unlock(); return fmt.Errorf("create shared screenshot selector temp root: %w", err) }
+	}
+	workDir,err:=os.MkdirTemp(s.tempRoot,"my-livehub-shared-selector-")
 	if err!=nil { s.mu.Unlock(); return err }
 	s.workDir=workDir
 	s.statusFile=filepath.Join(workDir,"status.json")
