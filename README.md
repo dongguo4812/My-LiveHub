@@ -157,7 +157,7 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 | 缓存 | `app/cache/` | 程序运行目录 `cache/` |
 | 日志 | `app/logs/` | 程序运行目录 `logs/` |
 | 长期业务数据 | `app/data/` | 程序运行目录 `data/` |
-| 用户导入文件 | `app/imports/` | 程序运行目录 `imports/` |
+| 用户导入文件 | `app/cache/imports/` | 程序运行目录 `cache/imports/` |
 | 临时文件 | `app/temp/` | 程序运行目录 `temp/` |
 | 敏感凭据 | `app/secure/` | 程序运行目录 `secure/` |
 
@@ -167,7 +167,7 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 - `cache/`：可重新生成的数据，例如图片、临时下载资源和计算缓存；不得存放配置、日志或唯一业务数据。
 - `logs/`：应用统一日志。所有内置模块共用主程序日志系统，不按模块拆分独立日志文件或日志目录。
 - `data/`：不能简单重建的长期业务数据。
-- `imports/`：用户主动导入且需要保留的文件。
+- `cache/imports/`：用户主动导入且需要保留的文件，统一归入缓存根目录下的导入文件子目录；开发环境为 `app/cache/imports/`，正式环境为程序运行目录 `cache/imports/`。
 - `temp/`：可安全清理的临时工作文件。
 - `secure/`：Cookie、令牌等敏感凭据；Windows 环境使用项目实现的系统保护机制。
 
