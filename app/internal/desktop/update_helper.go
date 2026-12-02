@@ -39,7 +39,6 @@ func RunUpdateHelper(taskPath string) error {
 	logPath := filepath.Join(task.TempDir, "update-helper.log")
 	logf := func(format string, args ...any) { f, e := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); if e == nil { _, _ = fmt.Fprintf(f, "[%s] %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format,args...)); _ = f.Close() } }
 	logf("Updater started: version=%s type=%s", task.TargetVersion, task.PackageType)
-	if task.PackageType == "installer" && !isUpdateProcessElevated() { return updateFailure(task, logf, errors.New("安装更新辅助进程未获得管理员权限，已取消更新")) }
 	if err := waitForUpdateProcess(task.PID, 180*time.Second); err != nil { return updateFailure(task, logf, fmt.Errorf("等待主程序退出失败: %w",err)) }
 	logf("Application exited; applying update")
 	var applyErr error
@@ -144,12 +143,10 @@ func applyInstallerUpdate(task updateTask, logf func(string,...any)) error {
 	})
 	if err!=nil{return fmt.Errorf("备份安装目录失败: %w",err)}
 	if err:=copyUpdateFile(task.Exe,filepath.Join(backup,filepath.Base(task.Exe)));err!=nil{return err}
-	cmd:=exec.Command(task.Package,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-", "/DIR="+task.Root)
-	if err:=configureUpdateProcess(cmd);err!=nil{return err}
-	output,err:=cmd.CombinedOutput()
+	err = runInstallerPackage(task.Package, task.Root)
 	if err==nil { err=verifyUpdatedExecutable(task.Exe,task.TargetVersion,task.TempDir) }
 	if err==nil{return nil}
-	logf("Installer failed or verification failed: %v %s",err,strings.TrimSpace(string(output)))
+	logf("Installer failed or verification failed: %v",err)
 	_ = filepath.WalkDir(task.Root,func(path string,d os.DirEntry,e error) error {
 		if e!=nil{return nil}; if d.IsDir()||pathWithin(task.TempDir,path){return nil}
 		rel,_:=filepath.Rel(task.Root,path); if isUpdatePreserved(rel){return nil}; _=os.Remove(path); return nil
