@@ -28,6 +28,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/bilibili"
 	"github.com/dongguo4812/My-LiveHub/app/internal/singleinstance"
+	"github.com/dongguo4812/My-LiveHub/app/internal/storage"
 	"github.com/dongguo4812/My-LiveHub/app/internal/voice"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -68,6 +69,9 @@ func main() {
 		log.Fatalf("initialize application data paths: %v", err)
 	}
 	dataDir := paths.DataDir
+	if environment == config.EnvironmentDevelopment {
+		migrateDevelopmentStorage(paths)
+	}
 	logDirectory := paths.LogsDir
 	applicationLogger, loggerErr := applogging.New(logDirectory)
 	if loggerErr != nil {
