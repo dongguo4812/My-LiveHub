@@ -255,7 +255,7 @@ My-LiveHub/
 
 - [总体架构](docs/ARCHITECTURE.md)：项目定位、模块边界、服务生命周期、音乐与 QuickJS 运行时架构。
 - [应用工程说明](app/README.md)：应用工程开发环境、构建和配置路径。
-- [第三方许可证文件](app/third_party/licenses/)；[Live2D Runtime 第三方声明](app/frontend/public/live2d-runtime/THIRD-PARTY-NOTICES.md)。
+- [Live2D Runtime 第三方声明](app/frontend/public/live2d-runtime/THIRD-PARTY-NOTICES.md)。
 
 ## 开发约定
 
