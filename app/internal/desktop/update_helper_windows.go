@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
