@@ -29,13 +29,13 @@ func TestResolvePaths(t *testing.T) {
 	want := Paths{
 		DataDir: filepath.Join("work", "app"),
 		DefaultDir: filepath.Join("work", "app", "config", "default"),
-		LocalDir: filepath.Join("work", "app", "config", "local"),
+		LocalDir: filepath.Join("work", "app", "cache", "config", "local"),
 		CacheDir: filepath.Join("work", "app", "cache"),
-		LogsDir: filepath.Join("work", "app", "logs"),
-		PersistentDir: filepath.Join("work", "app", "data"),
-		ImportsDir: filepath.Join("work", "app", "imports"),
-		TempDir: filepath.Join("work", "app", "temp"),
-		SecureDir: filepath.Join("work", "app", "secure"),
+		LogsDir: filepath.Join("work", "app", "cache", "logs"),
+		PersistentDir: filepath.Join("work", "app", "cache", "data"),
+		ImportsDir: filepath.Join("work", "app", "cache"),
+		TempDir: filepath.Join("work", "app", "cache", "temp"),
+		SecureDir: filepath.Join("work", "app", "cache", "secure"),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("development paths = %#v, want %#v", got, want)
@@ -47,13 +47,13 @@ func TestResolvePaths(t *testing.T) {
 	}
 	want = Paths{
 		DataDir: filepath.Join("install", "My-LiveHub"),
-		LocalDir: filepath.Join("install", "My-LiveHub", "config", "local"),
+		LocalDir: filepath.Join("install", "My-LiveHub", "cache", "config", "local"),
 		CacheDir: filepath.Join("install", "My-LiveHub", "cache"),
-		LogsDir: filepath.Join("install", "My-LiveHub", "logs"),
-		PersistentDir: filepath.Join("install", "My-LiveHub", "data"),
-		ImportsDir: filepath.Join("install", "My-LiveHub", "imports"),
-		TempDir: filepath.Join("install", "My-LiveHub", "temp"),
-		SecureDir: filepath.Join("install", "My-LiveHub", "secure"),
+		LogsDir: filepath.Join("install", "My-LiveHub", "cache", "logs"),
+		PersistentDir: filepath.Join("install", "My-LiveHub", "cache", "data"),
+		ImportsDir: filepath.Join("install", "My-LiveHub", "cache"),
+		TempDir: filepath.Join("install", "My-LiveHub", "cache", "temp"),
+		SecureDir: filepath.Join("install", "My-LiveHub", "cache", "secure"),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("production paths = %#v, want %#v", got, want)
