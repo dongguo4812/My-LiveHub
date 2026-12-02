@@ -78,7 +78,7 @@ func(s *Service)Start(ctx context.Context)error{
 	token:=hex.EncodeToString(secret)
 	worker.Dir=s.runtimeDir
 	configureBackgroundProcess(worker)
-	worker.Env=append(os.Environ(),"MY_LIVEHUB_OCR_WORKER_HOST=127.0.0.1",fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PORT=%d",port),"MY_LIVEHUB_OCR_WORKER_TOKEN="+token,"PYTHONUNBUFFERED=1")
+	worker.Env=append(os.Environ(),"MY_LIVEHUB_OCR_WORKER_HOST=127.0.0.1",fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PORT=%d",port),"MY_LIVEHUB_OCR_WORKER_TOKEN="+token,fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PARENT_PID=%d",os.Getpid()),"PYTHONUNBUFFERED=1")
 	worker.Stdout,worker.Stderr=log.Writer(),log.Writer()
 	if err:=worker.Start();err!=nil{return fmt.Errorf("start shared OCR worker: %w",err)}
 	done:=make(chan error,1);go func(){done<-worker.Wait()}()
