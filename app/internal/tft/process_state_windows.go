@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -46,6 +47,26 @@ type tftNativeProcessRecord struct {
 	WindowTitle  string
 }
 
+var (
+	tftWindowEnumMu sync.Mutex
+	tftWindowPIDIndex map[uint32]int
+	tftWindowRecords []tftNativeProcessRecord
+	tftEnumWindowsCallback = syscall.NewCallback(func(hwnd, _ uintptr, _ uintptr, _ uintptr) uintptr {
+		var pid uint32
+		tftGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		index, exists := tftWindowPIDIndex[pid]
+		if !exists { return 1 }
+		visible, _, _ := tftIsWindowVisible.Call(hwnd)
+		if visible == 0 { return 1 }
+		title := make([]uint16, 512)
+		length, _, _ := tftGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&title[0])), uintptr(len(title)))
+		if length == 0 { return 1 }
+		tftWindowRecords[index].WindowHandle = hwnd
+		tftWindowRecords[index].WindowTitle = syscall.UTF16ToString(title[:length])
+		return 1
+	})
+)
+
 func queryTFTProcessState(ctx context.Context) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -77,30 +98,14 @@ func queryTFTProcessState(ctx context.Context) ([]byte, error) {
 		return json.Marshal([]tftNativeProcessRecord{})
 	}
 
-	byPID := make(map[uint32]int, len(records))
-	for i := range records {
-		byPID[records[i].ProcessId] = i
-	}
-	callback := syscall.NewCallback(func(hwnd, _ uintptr, _ uintptr, _ uintptr) uintptr {
-		var pid uint32
-		tftGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		index, exists := byPID[pid]
-		if !exists {
-			return 1
-		}
-		visible, _, _ := tftIsWindowVisible.Call(hwnd)
-		if visible == 0 {
-			return 1
-		}
-		title := make([]uint16, 512)
-		length, _, _ := tftGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&title[0])), uintptr(len(title)))
-		if length == 0 {
-			return 1
-		}
-		records[index].WindowHandle = hwnd
-		records[index].WindowTitle = syscall.UTF16ToString(title[:length])
-		return 1
-	})
-	tftEnumWindows.Call(callback, 0)
-	return json.Marshal(records)
+	tftWindowEnumMu.Lock()
+	defer tftWindowEnumMu.Unlock()
+	tftWindowPIDIndex = make(map[uint32]int, len(records))
+	tftWindowRecords = records
+	for i := range records { tftWindowPIDIndex[records[i].ProcessId] = i }
+	tftEnumWindows.Call(tftEnumWindowsCallback, 0)
+	result := tftWindowRecords
+	tftWindowRecords = nil
+	tftWindowPIDIndex = nil
+	return json.Marshal(result)
 }
