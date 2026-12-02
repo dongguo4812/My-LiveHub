@@ -167,7 +167,7 @@ onUnmounted(() => {
       </el-card>
       <el-card shadow="never">
         <template #header><div class="card-heading"><strong>LOL Hex</strong><el-tag :type="hex?.running ? 'success' : 'info'" size="small">{{ hex?.state ?? '读取中' }}</el-tag></div></template>
-        <div class="hex-details"><span>服务端口：{{ hex?.port ?? '—' }}</span><span>进程 PID：{{ hex?.pid ?? '—' }}</span><span>运行归属：{{ hex?.owned ? 'My-LiveHub 托管' : hex?.external ? '外部启动' : '未运行' }}</span></div>
+        <div class="hex-details"><span>服务端口：{{ hex?.port ?? '—' }}</span><span>运行归属：{{ hex?.owned ? 'My-LiveHub 托管' : '未运行' }}</span></div>
         <p v-if="hex?.error" class="error-text">{{ hex.error }}</p>
       </el-card>
     </div>
