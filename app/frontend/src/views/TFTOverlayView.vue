@@ -173,7 +173,7 @@ html, body, #app {
 .matches-panel { grid-area: matches; display: flex; flex-direction: column; min-width: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
 
 .placement-list { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); align-items: center; gap: 5px; width: 385px; max-width: 100%; box-sizing: border-box; }
-.placement { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.placement { display: grid; place-items: center; width: 100%; min-width: 0; height: 36px; border-radius: 6px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .placement-1 { color: #422006; background: linear-gradient(135deg,#fde047,#eab308); }
 .placement-2 { color: #172554; background: linear-gradient(135deg,#bfdbfe,#3b82f6); }
 .placement-3 { color: #fff; background: linear-gradient(135deg,#a16207,#713f12); }
