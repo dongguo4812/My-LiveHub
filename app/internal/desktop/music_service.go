@@ -124,7 +124,7 @@ func NewMusicServiceWithDependencies(manager *config.Manager, value config.Music
 	if len(buffers) > 0 { buffer = buffers[0] }
 	if value.PlaylistPlaybackMode == "" { value.PlaylistPlaybackMode = "sequential" }
 	service := &MusicService{
-		manager: manager, buffer: buffer, value: cloneMusicConfig(value), playlistPlaybackMode: value.PlaylistPlaybackMode,
+		manager: manager, buffer: buffer, value: value, playlistPlaybackMode: value.PlaylistPlaybackMode,
 		engine: engine, queue: music.NewQueue(value.QueueCapacity),
 		scriptRuntime: newLXScriptRuntime(manager), 	lyricsCache: make(map[string]string), lyricsRequests: make(map[string]lyricsRequest), lyricsTasks: make(map[uint64]context.CancelFunc), playbackResourceCache: music.NewPlaybackResourceCache(2*time.Minute, 512), playbackRefreshResults: make(map[string]music.PlaybackResource), requestCooldowns: make(map[string]time.Time),
 	}
@@ -184,7 +184,7 @@ func (s *MusicService) SetVolume(volume float64) error {
 
 	s.mu.RLock()
 	engine, manager := s.engine, s.manager
-	candidate := cloneMusicConfig(s.value)
+	candidate := s.value
 	s.mu.RUnlock()
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("当前播放引擎不支持音量调节") }
@@ -787,7 +787,7 @@ func (s *MusicService) GetConfig() config.MusicConfig {
 	if s == nil { return config.MusicConfig{} }
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return cloneMusicConfig(s.value)
+	return s.value
 }
 
 func (s *MusicService) SaveConfig(value config.MusicConfig) error {
@@ -802,7 +802,7 @@ func (s *MusicService) SaveConfig(value config.MusicConfig) error {
 	s.mu.Lock()
 	wasEnabled := s.value.Enabled
 	wasLoudnessNormalization := s.value.LoudnessNormalization
-	s.value = cloneMusicConfig(value)
+	s.value = value
 	s.playlistPlaybackMode = value.PlaylistPlaybackMode
 	s.mu.Unlock()
 	if bridge, ok := s.engine.(*htmlAudioPlaybackEngine); ok && wasLoudnessNormalization != value.LoudnessNormalization {
@@ -1688,4 +1688,3 @@ func (s *MusicService) advanceAfterPlaybackEnd(_ music.PlaybackSnapshot, _ *musi
 	return nil
 }
 
-func cloneMusicConfig(value config.MusicConfig) config.MusicConfig { return value }
