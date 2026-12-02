@@ -3,8 +3,22 @@ name: Build Windows release packages
 on:
   workflow_dispatch:
   push:
+    branches:
+      - dev
     tags:
       - 'v*'
+    paths:
+      - 'app/internal/shared/**'
+      - 'app/internal/tft/**'
+      - 'app/internal/desktop/update*.go'
+      - 'app/main.go'
+      - 'app/go.mod'
+      - 'app/go.sum'
+      - 'app/frontend/**'
+      - 'app/build/**'
+      - 'app/config/**'
+      - 'app/modules/**'
+      - 'modules/**'
 
 permissions:
   contents: write
@@ -14,7 +28,8 @@ jobs:
     name: Build Windows release packages
     if: >-
       (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/dev')
     runs-on: windows-latest
     defaults:
       run:
@@ -282,10 +297,10 @@ jobs:
         run: ./scripts/validate-release-package.ps1
 
       - name: Upload Windows build artifacts
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
         uses: actions/upload-artifact@v4
         with:
-          name: My-LiveHub-Windows-build-${{ github.run_number }}
+          name: My-LiveHub-Windows-test-${{ github.run_number }}
           path: |
             app/bin/My-LiveHub-Portable.zip
             app/bin/My-LiveHub-Setup.exe

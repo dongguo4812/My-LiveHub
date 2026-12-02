@@ -42,6 +42,13 @@ var assets embed.FS
 var embeddedDefaultConfig embed.FS
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--apply-update" {
+		if err := desktop.RunUpdateHelper(os.Args[2]); err != nil {
+			fmt.Fprintf(os.Stderr, "apply update: %v\\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	// The updater invokes this lightweight mode to verify the version of the
 	// executable after replacement without starting Wails or touching user data.
 	if len(os.Args) == 3 && os.Args[1] == "--write-version" {

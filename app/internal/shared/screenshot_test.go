@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"strings"
 	"path/filepath"
 	"testing"
 	"time"
@@ -187,5 +188,26 @@ func TestScreenshotSelectorStopsElevatedWorkerAfterLauncherExits(t *testing.T) {
 	<-workerDone
 	if _, err := os.Stat(workDir); !os.IsNotExist(err) {
 		t.Fatalf("selector work directory was not cleaned up: %v", err)
+	}
+}
+
+func TestScreenshotSelectorReturnsWorkerFailureAfterCleaningWorkDir(t *testing.T) {
+	workDir := t.TempDir()
+	statusFile := filepath.Join(workDir, "status.json")
+	if err := os.WriteFile(statusFile, []byte(`{"state":"failed","message":"selector thread failed"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	service := &ScreenshotSelectorService{
+		workDir: workDir,
+		statusFile: statusFile,
+		stopFile: filepath.Join(workDir, "stop"),
+		events: make(chan string, 1),
+	}
+	err := service.Stop(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "selector thread failed") {
+		t.Fatalf("Stop error = %v, want worker failure", err)
+	}
+	if _, statErr := os.Stat(workDir); !os.IsNotExist(statErr) {
+		t.Fatalf("work directory should be removed after worker exit, stat error = %v", statErr)
 	}
 }

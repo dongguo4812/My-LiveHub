@@ -1,11 +1,13 @@
 """Standalone application-scoped RapidOCR worker; no game-specific imports."""
 from __future__ import annotations
 
+import ctypes
 import hmac
 import json
 import logging
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -95,6 +97,44 @@ class Handler(BaseHTTPRequestHandler):
         log.info("%s - %s", self.address_string(), fmt % args)
 
 
+def _parent_is_running(pid: int) -> bool:
+    if pid <= 0:
+        return True
+    if os.name == "nt":
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER means the PID exited
+        exit_code = wintypes.DWORD()
+        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
+        kernel32.CloseHandle(handle)
+        return not ok or exit_code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _watch_parent_process(pid: int, stop_event: threading.Event) -> None:
+    if pid <= 0:
+        return
+    while not stop_event.wait(0.25):
+        if not _parent_is_running(pid):
+            log.warning("parent application exited; terminating orphaned OCR worker")
+            # No parent remains to receive a graceful response. Exit the
+            # worker process so its OS handles and listener socket are closed.
+            os._exit(0)
+
+
 def main() -> int:
     global _ENGINE, _TOKEN
     host = os.environ.get("MY_LIVEHUB_OCR_WORKER_HOST", "")
@@ -102,18 +142,31 @@ def main() -> int:
     _TOKEN = os.environ.get("MY_LIVEHUB_OCR_WORKER_TOKEN", "")
     if host != "127.0.0.1" or not 1 <= port <= 65535 or not _TOKEN:
         raise RuntimeError("invalid OCR worker startup settings")
-    from rapidocr_onnxruntime import RapidOCR
-    cpu_count = os.cpu_count() or 1
-    intra = min(cpu_count, max(1, int(os.environ.get("MY_LIVEHUB_OCR_INTRA_THREADS", "2"))))
-    inter = min(cpu_count, max(1, int(os.environ.get("MY_LIVEHUB_OCR_INTER_THREADS", "1"))))
-    _ENGINE = RapidOCR(intra_op_num_threads=intra, inter_op_num_threads=inter)
-    server = ThreadingHTTPServer((host, port), Handler)
-    server.daemon_threads = True
-    log.info("shared RapidOCR engine ready on 127.0.0.1:%d", port)
+    parent_pid = int(os.environ.get("MY_LIVEHUB_OCR_WORKER_PARENT_PID", "0"))
+    parent_watch_stop = threading.Event()
+    parent_watch = threading.Thread(
+        target=_watch_parent_process,
+        args=(parent_pid, parent_watch_stop),
+        name="my-livehub-ocr-parent-watch",
+        daemon=True,
+    )
+    parent_watch.start()
+    server = None
     try:
+        from rapidocr_onnxruntime import RapidOCR
+        cpu_count = os.cpu_count() or 1
+        intra = min(cpu_count, max(1, int(os.environ.get("MY_LIVEHUB_OCR_INTRA_THREADS", "2"))))
+        inter = min(cpu_count, max(1, int(os.environ.get("MY_LIVEHUB_OCR_INTER_THREADS", "1"))))
+        _ENGINE = RapidOCR(intra_op_num_threads=intra, inter_op_num_threads=inter)
+        server = ThreadingHTTPServer((host, port), Handler)
+        server.daemon_threads = False
+        log.info("shared RapidOCR engine ready on 127.0.0.1:%d", port)
         server.serve_forever(poll_interval=0.2)
     finally:
-        server.server_close()
+        parent_watch_stop.set()
+        parent_watch.join(timeout=1.0)
+        if server is not None:
+            server.server_close()
     return 0
 
 

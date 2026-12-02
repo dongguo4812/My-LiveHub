@@ -23,6 +23,8 @@ type ScreenshotSelectorService struct {
 	consumer string
 	cmd *exec.Cmd
 	processDone <-chan error
+	workerPID int
+	launcherPID int
 	workDir string
 	outputDir string
 	hexScreenshotDir string
@@ -131,6 +133,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	workDir,err:=os.MkdirTemp(s.tempRoot,"my-livehub-shared-selector-")
 	if err!=nil { s.mu.Unlock(); return err }
 	s.workDir=workDir
+	s.workerPID, s.launcherPID = 0, 0
 	s.statusFile=filepath.Join(workDir,"status.json")
 	s.stopFile=filepath.Join(workDir,"stop")
 	s.triggerFile=filepath.Join(workDir,"trigger")
@@ -173,6 +176,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 		cmd.Dir=s.runtimeDir
 	}
 	cmd.Stdout=log.Writer(); cmd.Stderr=log.Writer()
+	configureBackgroundProcess(cmd)
 	if err=cmd.Start();err!=nil { s.cleanupWorkDir(); return fmt.Errorf("start shared screenshot selector: %w",err) }
 	done:=make(chan error,1)
 	s.mu.Lock(); s.cmd=cmd; s.processDone=done; s.mu.Unlock()
@@ -193,17 +197,32 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 		case processErr:=<-doneChannel:
 			doneChannel=nil
 			if processErr!=nil {
+				message := ""
+				if statusBytes, readErr := os.ReadFile(statusFile); readErr == nil {
+					var status struct { State string `json:"state"`; Message string `json:"message"` }
+					if json.Unmarshal(statusBytes, &status) == nil && status.State == "failed" { message = strings.TrimSpace(status.Message) }
+				}
 				s.mu.Lock(); s.cmd=nil; s.processDone=nil; s.mu.Unlock()
 				s.cleanupWorkDir()
+				if message != "" { return fmt.Errorf("shared screenshot selector startup failed: %s", message) }
 				return fmt.Errorf("shared screenshot selector launcher exited before startup: %w",processErr)
 			}
 		default:
 		}
 		data,readErr:=os.ReadFile(statusFile)
 		if readErr==nil {
-			var status struct{ State string `json:"state"`; Message string `json:"message"` }
+			var status struct{ State string `json:"state"`; Message string `json:"message"`; PID int `json:"pid"`; LauncherPID int `json:"launcher_pid"` }
 			if json.Unmarshal(data,&status)==nil {
 				if status.State == "ready" {
+					elevated, elevationErr := processIsElevated(status.PID)
+					if elevationErr != nil || !elevated {
+						_ = s.Stop(context.Background())
+						if elevationErr != nil { return fmt.Errorf("verify screenshot selector administrator token: %w", elevationErr) }
+						return errors.New("shared screenshot selector started without administrator privileges")
+					}
+					s.mu.Lock()
+					s.workerPID, s.launcherPID = status.PID, status.LauncherPID
+					s.mu.Unlock()
 					watchCtx, cancel := context.WithCancel(context.Background())
 					watchDone := make(chan struct{})
 					s.mu.Lock()
@@ -279,6 +298,7 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 	if ctx == nil { ctx = context.Background() }
 	s.mu.Lock()
 	cmd, stopFile, workDir, processDone := s.cmd, s.stopFile, s.workDir, s.processDone
+	workerPID, launcherPID := s.workerPID, s.launcherPID
 	s.mu.Unlock()
 	if workDir == "" {
 		s.cleanupWorkDir()
@@ -288,19 +308,30 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 		return errors.New("shared screenshot selector stop signal is unavailable")
 	}
 	if err := os.WriteFile(stopFile, []byte("stop"), 0600); err != nil && !errors.Is(err, os.ErrNotExist) { return err }
-	deadline := time.NewTimer(8 * time.Second)
+	deadline := time.NewTimer(20 * time.Second)
 	defer deadline.Stop()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	stopped := false
+	workerFailure := ""
+	var processExitErr error
 	for !stopped {
 		data, err := os.ReadFile(filepath.Join(workDir, "status.json"))
 		if err == nil {
-			var status struct { State string `json:"state"` }
+			var status struct { State string `json:"state"`; Message string `json:"message"`; PID int `json:"pid"`; LauncherPID int `json:"launcher_pid"` }
 			if json.Unmarshal(data, &status) == nil && (status.State == "stopped" || status.State == "failed") {
+				if status.State == "failed" { workerFailure = strings.TrimSpace(status.Message); if workerFailure == "" { workerFailure = "worker reported an unspecified shutdown failure" } }
+				if status.PID > 0 { workerPID = status.PID }
+				if status.LauncherPID > 0 { launcherPID = status.LauncherPID }
+				s.mu.Lock(); s.workerPID, s.launcherPID = workerPID, launcherPID; s.mu.Unlock()
 				stopped = true
 				break
 			}
+		}
+		if workerPID > 0 && !processIsRunning(workerPID) {
+			if workerFailure == "" { workerFailure = "screenshot selector worker exited without a final shutdown status" }
+			stopped = true
+			break
 		}
 		select {
 		case <-ctx.Done(): return ctx.Err()
@@ -311,11 +342,12 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 	if processDone != nil {
 		select {
 		case processErr, open := <-processDone:
-			if open && processErr != nil { return fmt.Errorf("shared screenshot selector exited with error: %w", processErr) }
+			if open && processErr != nil { processExitErr = fmt.Errorf("shared screenshot selector exited with error: %w", processErr) }
 		case <-ctx.Done(): return ctx.Err()
 		case <-deadline.C: return errors.New("shared screenshot selector process did not exit; ownership retained")
 		}
 	}
+	if err := waitForSelectorProcesses(ctx, deadline.C, workerPID, launcherPID); err != nil { return err }
 	s.mu.Lock()
 	watchCancel, watchDone := s.watchCancel, s.watchDone
 	s.mu.Unlock()
@@ -335,6 +367,7 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 		s.processDone = nil
 	}
 	s.watchCancel, s.watchDone = nil, nil
+	s.workerPID, s.launcherPID = 0, 0
 	s.workDir = ""
 	s.eventDir = ""
 	s.outputDir = ""
@@ -346,7 +379,10 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 		case <-s.events:
 		default:
 			s.mu.Unlock()
-			return os.RemoveAll(workDir)
+			if cleanupErr := os.RemoveAll(workDir); cleanupErr != nil { return cleanupErr }
+			if processExitErr != nil { return processExitErr }
+			if workerFailure != "" { return fmt.Errorf("shared screenshot selector worker shutdown failed: %s", workerFailure) }
+			return nil
 		}
 	}
 }
@@ -355,6 +391,8 @@ func (s *ScreenshotSelectorService) cleanupWorkDir() {
 	s.mu.Lock()
 	dir := s.workDir
 	cancel, done := s.watchCancel, s.watchDone
+	cmd, processDone := s.cmd, s.processDone
+	workerPID, launcherPID := s.workerPID, s.launcherPID
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -362,21 +400,49 @@ func (s *ScreenshotSelectorService) cleanupWorkDir() {
 	if done != nil {
 		<-done
 	}
+	// Never remove IPC files while the elevated worker or its PyInstaller
+	// onefile bootloader can still be using them.
+	if cmd != nil || processDone != nil || processIsRunning(workerPID) || processIsRunning(launcherPID) {
+		return
+	}
 	s.mu.Lock()
 	if s.watchDone == done {
 		s.watchCancel, s.watchDone = nil, nil
 	}
-	if s.cmd == nil {
-		s.workDir = ""
-		s.outputDir = ""
-		s.statusFile = ""
-		s.stopFile = ""
-		s.triggerFile = ""
-		s.eventDir = ""
-		s.processDone = nil
-	}
+	s.workDir = ""
+	s.outputDir = ""
+	s.statusFile = ""
+	s.stopFile = ""
+	s.triggerFile = ""
+	s.eventDir = ""
+	s.processDone = nil
+	s.workerPID, s.launcherPID = 0, 0
 	s.mu.Unlock()
 	if dir != "" {
 		_ = os.RemoveAll(dir)
+	}
+}
+
+func waitForSelectorProcesses(ctx context.Context, deadline <-chan time.Time, pids ...int) error {
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		running := false
+		for _, pid := range pids {
+			if processIsRunning(pid) {
+				running = true
+				break
+			}
+		}
+		if !running {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline:
+			return errors.New("shared screenshot selector or PyInstaller bootloader is still exiting; ownership retained")
+		case <-ticker.C:
+		}
 	}
 }

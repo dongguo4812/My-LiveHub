@@ -55,48 +55,26 @@ func TestDetectUpdatePackageType(t *testing.T) {
 	}
 }
 
-func TestUpdaterVerifiesTargetExecutableVersion(t *testing.T) {
-	if !strings.Contains(updatePowerShellScript, "Assert-ExecutableVersion $exe") {
-		t.Fatal("updater does not verify the installed executable version")
+func TestUpdaterPreservesUserAndModuleData(t *testing.T) {
+	for _, path := range []string{
+		"config/local/settings.json", "data/item", "imports/model", "temp/item",
+		"cache/item", "logs/app.log", "secure/token", 
+		"modules/lol_hex_display/data/user.db",
+		"modules/lol_hex_display/screenshots/one.png",
+		"modules/lol_hex_display/logs/app.log",
+		"modules/lol_hex_display/dist/lol_hex_display/data/user.db",
+	} {
+		if !isUpdatePreserved(filepath.FromSlash(path)) { t.Errorf("path %q should be preserved",path) }
 	}
-	if !strings.Contains(updatePowerShellScript, "Wait-Process -Id $pidToWait -Timeout 180") {
-		t.Fatal("updater does not wait for the old application process")
-	}
-}
-
-func TestPortableUpdaterPreservesBuiltInLOLHexData(t *testing.T) {
-	preservedPaths := []string{
-		"modules/lol_hex_display/data",
-		"modules/lol_hex_display/screenshots",
-		"modules/lol_hex_display/logs",
-		"modules/lol_hex_display/dist/lol_hex_display/data",
-		"modules/lol_hex_display/dist/lol_hex_display/screenshots",
-		"modules/lol_hex_display/dist/lol_hex_display/logs",
-	}
-	portableStart := strings.LastIndex(updatePowerShellScript, "function Is-Preserved([string]$relative)")
-	if portableStart < 0 {
-		t.Fatal("portable updater preservation function was not found")
-	}
-	portableEnd := strings.Index(updatePowerShellScript[portableStart:], "$newFiles =")
-	if portableEnd < 0 {
-		t.Fatal("portable updater preservation function boundary was not found")
-	}
-	portableBlock := updatePowerShellScript[portableStart : portableStart+portableEnd]
-	for _, path := range preservedPaths {
-		if !strings.Contains(portableBlock, "$p -eq '"+path+"'") ||
-			!strings.Contains(portableBlock, "$p.StartsWith('"+path+"/')") {
-			t.Errorf("portable updater does not preserve %s and its contents", path)
-		}
+	for _, path := range []string{"frontend/index.html","modules/tft/main.go","My-LiveHub.exe"} {
+		if isUpdatePreserved(filepath.FromSlash(path)) { t.Errorf("path %q should be replaceable",path) }
 	}
 }
 
-func TestInstallerRollbackExcludesActiveUpdateWorkspace(t *testing.T) {
-	if !strings.Contains(updatePowerShellScript, "$oldFiles = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force | Where-Object") {
-		t.Fatal("installer backup must exclude the active update workspace")
-	}
-	if !strings.Contains(updatePowerShellScript, "Where-Object { !$_.FullName.StartsWith(($temp.TrimEnd([char]92)") {
-		t.Fatal("installer rollback cleanup must not delete the active update workspace")
-	}
+func TestUpdaterRejectsPathsOutsideRoots(t *testing.T) {
+	root:=t.TempDir()
+	if pathWithin(root,filepath.Join(root,"..","outside")) { t.Fatal("pathWithin accepted a path outside the root") }
+	if !pathWithin(root,filepath.Join(root,"inside","file")) { t.Fatal("pathWithin rejected a child path") }
 }
 
 func TestUpdateWorkspaceIsCreatedBesideApplication(t *testing.T) {
@@ -209,19 +187,5 @@ func TestUpdateProgressReportsDownloadedPercentage(t *testing.T) {
 	progress := service.GetUpdateProgress()
 	if progress.Stage != "downloading" || progress.Downloaded != 42 || progress.Total != 100 || progress.Percentage != 42 {
 		t.Fatalf("unexpected update progress: %+v", progress)
-	}
-}
-
-
-func TestPortableUpdaterPreservesCentralizedUserData(t *testing.T) {
-	portableStart := strings.LastIndex(updatePowerShellScript, "function Is-Preserved([string]$relative)")
-	if portableStart < 0 { t.Fatal("portable updater preservation function was not found") }
-	portableEnd := strings.Index(updatePowerShellScript[portableStart:], "$newFiles =")
-	if portableEnd < 0 { t.Fatal("portable updater preservation function boundary was not found") }
-	block := updatePowerShellScript[portableStart : portableStart+portableEnd]
-	for _, path := range []string{"data", "imports", "temp", "secure", "config/local", "cache", "logs"} {
-		if !strings.Contains(block, "$p -eq '"+path+"'") || !strings.Contains(block, "$p.StartsWith('"+path+"/')") {
-			t.Errorf("portable updater does not preserve %s and its contents", path)
-		}
 	}
 }
