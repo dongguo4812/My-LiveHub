@@ -110,6 +110,9 @@ func migrateProductionStorage(paths config.Paths) {
 	}
 	moveDir(filepath.Join(paths.DataDir, "cache", "config", "local"), paths.LocalDir)
 	moveDir(filepath.Join(paths.DataDir, "cache", "logs"), paths.LogsDir)
+	// Earlier installer builds may also have written the misplaced paths beside the executable.
+	moveDir(filepath.Join(paths.LegacyDir, "cache", "config", "local"), paths.LocalDir)
+	moveDir(filepath.Join(paths.LegacyDir, "cache", "logs"), paths.LogsDir)
 
 	// Application-level settings, credentials, persistent records, and historical
 	// logs are retained. The former imports directory is merged into cache below.
