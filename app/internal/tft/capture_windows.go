@@ -3,45 +3,115 @@
 package tft
 
 import (
-	"fmt"
-	"image"
-	_ "image/png"
 	"context"
 	"errors"
+	"fmt"
+	"image"
+	"image/png"
 	"os"
-	"os/exec"
-	"strconv"
+	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
 )
 
-var tftUser32 = syscall.NewLazyDLL("user32.dll")
+var (
+	tftUser32 = syscall.NewLazyDLL("user32.dll")
+	tftGDI32 = syscall.NewLazyDLL("gdi32.dll")
+	tftGetSystemMetrics = tftUser32.NewProc("GetSystemMetrics")
+	tftGetForegroundWindow = tftUser32.NewProc("GetForegroundWindow")
+	tftShowWindow = tftUser32.NewProc("ShowWindow")
+	tftSetForegroundWindow = tftUser32.NewProc("SetForegroundWindow")
+	tftGetWindowThreadProcessID = tftUser32.NewProc("GetWindowThreadProcessId")
+	tftGetDC = tftUser32.NewProc("GetDC")
+	tftReleaseDC = tftUser32.NewProc("ReleaseDC")
+	tftCreateCompatibleDC = tftGDI32.NewProc("CreateCompatibleDC")
+	tftDeleteDC = tftGDI32.NewProc("DeleteDC")
+	tftCreateCompatibleBitmap = tftGDI32.NewProc("CreateCompatibleBitmap")
+	tftDeleteObject = tftGDI32.NewProc("DeleteObject")
+	tftSelectObject = tftGDI32.NewProc("SelectObject")
+	tftBitBlt = tftGDI32.NewProc("BitBlt")
+	tftGetDIBits = tftGDI32.NewProc("GetDIBits")
+)
+
+const (
+	tftSRCCOPY = 0x00CC0020
+	tftDIBRGBColors = 0
+	tftBI_RGB = 0
+)
+
+type tftBitmapInfoHeader struct {
+	Size          uint32
+	Width         int32
+	Height        int32
+	Planes        uint16
+	BitCount      uint16
+	Compression   uint32
+	SizeImage     uint32
+	XPelsPerMeter int32
+	YPelsPerMeter int32
+	ClrUsed       uint32
+	ClrImportant  uint32
+}
+
+type tftBitmapInfo struct {
+	Header tftBitmapInfoHeader
+	Colors [1]uint32
+}
+
 func captureTFTScreen(ctx context.Context, region TFTCaptureRegion, path string) error {
-	// CreateTemp leaves an empty file behind. Remove it before GDI+ saves the
-	// PNG; saving over that pre-created file can produce an unreadable image
-	// on some Windows/GDI+ combinations.
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("准备 TFT 截图文件失败: %w", err)
+	if err := ctx.Err(); err != nil { return err }
+	if region.Width <= 0 || region.Height <= 0 || region.Width > 16384 || region.Height > 16384 {
+		return fmt.Errorf("TFT 截图区域尺寸无效: %dx%d", region.Width, region.Height)
 	}
-	script := "Add-Type -AssemblyName System.Drawing; $b=New-Object System.Drawing.Bitmap("+strconv.Itoa(region.Width)+","+strconv.Itoa(region.Height)+"); $g=[System.Drawing.Graphics]::FromImage($b); try { $g.CopyFromScreen("+strconv.Itoa(region.X)+","+strconv.Itoa(region.Y)+",0,0,$b.Size); $b.Save($args[0],[System.Drawing.Imaging.ImageFormat]::Png) } finally { $g.Dispose(); $b.Dispose() }"
-	cmd:=exec.CommandContext(ctx,"powershell.exe","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-Command",script,path)
-	if output,err:=cmd.CombinedOutput();err!=nil{return errors.New("TFT 屏幕截图失败: "+string(output)+": "+err.Error())}
-	file, err := os.Open(path)
-	if err != nil { return fmt.Errorf("TFT 截图文件未生成: %w", err) }
-	config, _, decodeErr := image.DecodeConfig(file)
-	_ = file.Close()
-	if decodeErr != nil { return fmt.Errorf("TFT 截图文件不是有效 PNG: %w", decodeErr) }
-	if config.Width != region.Width || config.Height != region.Height {
-		return fmt.Errorf("TFT 截图尺寸异常: 实际 %dx%d，预期 %dx%d", config.Width, config.Height, region.Width, region.Height)
+	screenDC, _, _ := tftGetDC.Call(0)
+	if screenDC == 0 { return errors.New("获取 Windows 屏幕设备上下文失败") }
+	defer tftReleaseDC.Call(0, screenDC)
+
+	memoryDC, _, _ := tftCreateCompatibleDC.Call(screenDC)
+	if memoryDC == 0 { return errors.New("创建 TFT 截图内存设备上下文失败") }
+	defer tftDeleteDC.Call(memoryDC)
+
+	bitmap, _, _ := tftCreateCompatibleBitmap.Call(screenDC, uintptr(region.Width), uintptr(region.Height))
+	if bitmap == 0 { return errors.New("创建 TFT 截图位图失败") }
+	defer tftDeleteObject.Call(bitmap)
+
+	previous, _, _ := tftSelectObject.Call(memoryDC, bitmap)
+	if previous == 0 || previous == ^uintptr(0) { return errors.New("选择 TFT 截图位图失败") }
+	defer tftSelectObject.Call(memoryDC, previous)
+
+	if err := ctx.Err(); err != nil { return err }
+	copied, _, _ := tftBitBlt.Call(memoryDC, 0, 0, uintptr(region.Width), uintptr(region.Height), screenDC, uintptr(region.X), uintptr(region.Y), tftSRCCOPY)
+	if copied == 0 { return errors.New("BitBlt 复制 TFT 屏幕区域失败") }
+
+	info := tftBitmapInfo{Header: tftBitmapInfoHeader{
+		Size: uint32(unsafe.Sizeof(tftBitmapInfoHeader{})),
+		Width: int32(region.Width),
+		Height: -int32(region.Height), // top-down DIB
+		Planes: 1,
+		BitCount: 32,
+		Compression: tftBI_RGB,
+	}}
+	pixels := make([]byte, region.Width*region.Height*4)
+	scanLines, _, _ := tftGetDIBits.Call(memoryDC, bitmap, 0, uintptr(region.Height), uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&info)), tftDIBRGBColors)
+	runtime.KeepAlive(pixels)
+	if scanLines != uintptr(region.Height) { return fmt.Errorf("读取 TFT 截图像素失败: 仅获取 %d/%d 行", scanLines, region.Height) }
+
+	rgba := image.NewRGBA(image.Rect(0, 0, region.Width, region.Height))
+	for i := 0; i < len(pixels); i += 4 {
+		rgba.Pix[i+0] = pixels[i+2]
+		rgba.Pix[i+1] = pixels[i+1]
+		rgba.Pix[i+2] = pixels[i+0]
+		rgba.Pix[i+3] = 0xff
 	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil { return fmt.Errorf("创建 TFT PNG 文件失败: %w", err) }
+	encodeErr := png.Encode(file, rgba)
+	closeErr := file.Close()
+	if encodeErr != nil { _ = os.Remove(path); return fmt.Errorf("编码 TFT PNG 失败: %w", encodeErr) }
+	if closeErr != nil { _ = os.Remove(path); return fmt.Errorf("关闭 TFT PNG 文件失败: %w", closeErr) }
 	return nil
 }
-var tftGetSystemMetrics = tftUser32.NewProc("GetSystemMetrics")
-var tftGetForegroundWindow = tftUser32.NewProc("GetForegroundWindow")
-var tftShowWindow = tftUser32.NewProc("ShowWindow")
-var tftSetForegroundWindow = tftUser32.NewProc("SetForegroundWindow")
-var tftGetWindowThreadProcessID = tftUser32.NewProc("GetWindowThreadProcessId")
 
 func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	widthValue, _, _ := tftGetSystemMetrics.Call(0)
@@ -50,19 +120,12 @@ func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	if width < 80 || height < 80 || width > 16384 || height > 16384 {
 		return nil, 0, 0, errors.New("无法获取主显示器分辨率")
 	}
-	// Hide the active My-LiveHub window briefly so the preview contains the game
-	// behind it rather than the TFT settings page itself.
 	window, _, _ := tftGetForegroundWindow.Call()
 	var foregroundPID uint32
-	if window != 0 {
-		tftGetWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&foregroundPID)))
-	}
+	if window != 0 { tftGetWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&foregroundPID))) }
 	if window != 0 && foregroundPID == uint32(os.Getpid()) {
-		tftShowWindow.Call(window, 0) // SW_HIDE
-		defer func() {
-			tftShowWindow.Call(window, 5) // SW_SHOW
-			tftSetForegroundWindow.Call(window)
-		}()
+		tftShowWindow.Call(window, 0)
+		defer func() { tftShowWindow.Call(window, 5); tftSetForegroundWindow.Call(window) }()
 		time.Sleep(350 * time.Millisecond)
 	}
 	temp, err := os.CreateTemp("", "my-livehub-tft-preview-*.png")
@@ -70,7 +133,7 @@ func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	path := temp.Name()
 	if err := temp.Close(); err != nil { _ = os.Remove(path); return nil, 0, 0, err }
 	defer os.Remove(path)
-	if err := captureTFTScreen(ctx, TFTCaptureRegion{X:0,Y:0,Width:width,Height:height}, path); err != nil {
+	if err := captureTFTScreen(ctx, TFTCaptureRegion{X: 0, Y: 0, Width: width, Height: height}, path); err != nil {
 		return nil, 0, 0, err
 	}
 	data, err := os.ReadFile(path)
