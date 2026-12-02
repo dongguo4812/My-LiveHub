@@ -314,11 +314,9 @@ func main() {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	}
 	// TFT source code stays under app/internal/games/tft. Its writable
-	// runtime data is kept outside the source tree in the development data
-	// directory; packaged builds retain their existing modules/tft location.
+	// runtime data uses the centralized module storage paths in every environment.
 	tftPaths, pathErr := paths.ForModule("tft")
 	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
-	tftDataRoot := tftPaths.DataDir
 	tftLogRetentionDays := appConfig.Logging.RetentionDays
 	if tftLogRetentionDays == 0 { tftLogRetentionDays = config.DefaultLogRetentionDays }
 	tftLogDir := tftPaths.LogsDir
