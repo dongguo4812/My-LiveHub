@@ -45,7 +45,7 @@ type Live2DService struct {
 }
 
 func NewLive2DService(manager *config.Manager, current config.Live2DConfig, modelRoot string) *Live2DService {
-	if modelRoot != "" { _ = os.MkdirAll(modelRoot, 0o700) }
+	// Imported models are user data, not disposable cache. The directory is created lazily by import operations.
 	return &Live2DService{manager: manager, current: current, modelRoot: modelRoot}
 }
 

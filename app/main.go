@@ -68,7 +68,7 @@ func main() {
 		log.Fatalf("initialize application data paths: %v", err)
 	}
 	dataDir := paths.DataDir
-	logDirectory := filepath.Join(dataDir, "logs")
+	logDirectory := paths.LogsDir
 	applicationLogger, loggerErr := applogging.New(logDirectory)
 	if loggerErr != nil {
 		log.Printf("initialize application file logging at %q: %v", logDirectory, loggerErr)
@@ -172,8 +172,8 @@ func main() {
 	if err != nil { log.Fatalf("initialize Bilibili video queue service: %v", err) }
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
 	videoQueueService.SetRequestNoticeBroker(requestNoticeBroker)
-	cacheDir := filepath.Join(dataDir, "cache")
-	mediaCatalog, catalogErr := resource.NewPersistentCatalog(filepath.Join(cacheDir, "media-resources"))
+	cacheDir := paths.CacheDir
+	mediaCatalog, catalogErr := resource.NewPersistentCatalog(filepath.Join(paths.PersistentDir, "media-resources"))
 	if catalogErr != nil {
 		log.Printf("load local media resource catalog: %v", catalogErr)
 	}
@@ -221,7 +221,7 @@ func main() {
 	if err := coreApp.Modules().Register("video", desktop.NewVideoModule(videoQueueService)); err != nil {
 		log.Fatalf("register video module: %v", err)
 	}
-	live2dService := desktop.NewLive2DService(configManager, live2dConfig, filepath.Join(cacheDir, "live2d", "models"))
+	live2dService := desktop.NewLive2DService(configManager, live2dConfig, filepath.Join(paths.ImportsDir, "live2d", "models"))
 	if err := coreApp.Modules().Register("live2d", desktop.NewLive2DModule(live2dService)); err != nil {
 		log.Fatalf("register Live2D module: %v", err)
 	}
@@ -300,11 +300,11 @@ func main() {
 	// directory; packaged builds retain their existing modules/tft location.
 	tftDataRoot := filepath.Join(applicationRoot, "modules", "tft")
 	if environment == config.EnvironmentDevelopment {
-		tftDataRoot = filepath.Join(dataDir, "tft")
+		tftDataRoot = filepath.Join(paths.PersistentDir, "tft")
 	}
 	tftLogRetentionDays := appConfig.Logging.RetentionDays
 	if tftLogRetentionDays == 0 { tftLogRetentionDays = config.DefaultLogRetentionDays }
-	tftLogger, tftLoggerErr := applogging.New(filepath.Join(tftDataRoot, "logs"), tftLogRetentionDays)
+	tftLogger, tftLoggerErr := applogging.New(filepath.Join(paths.LogsDir, "tft"), tftLogRetentionDays)
 	if tftLoggerErr != nil {
 		log.Printf("initialize TFT file logging: %v", tftLoggerErr)
 	} else {

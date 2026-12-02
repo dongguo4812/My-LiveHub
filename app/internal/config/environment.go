@@ -25,9 +25,17 @@ func ResolveEnvironment(args []string) Environment {
 }
 
 type Paths struct {
+	// DataDir is the environment root retained for compatibility with existing
+	// application-scoped stores (for example DPAPI credentials).
 	DataDir    string
 	DefaultDir string
 	LocalDir   string
+	CacheDir   string
+	LogsDir    string
+	PersistentDir string
+	ImportsDir string
+	TempDir    string
+	SecureDir  string
 }
 
 // ResolvePaths calculates configuration locations without creating directories.
@@ -38,17 +46,29 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 			return Paths{}, fmt.Errorf("development workspace directory is empty")
 		}
 		return Paths{
-			DataDir:    workingDir,
-			DefaultDir: filepath.Join(workingDir, "config", "default"),
-			LocalDir:   filepath.Join(workingDir, "config", "local"),
+			DataDir:       workingDir,
+			DefaultDir:    filepath.Join(workingDir, "config", "default"),
+			LocalDir:      filepath.Join(workingDir, "config", "local"),
+			CacheDir:      filepath.Join(workingDir, "cache"),
+			LogsDir:       filepath.Join(workingDir, "logs"),
+			PersistentDir: filepath.Join(workingDir, "data"),
+			ImportsDir:    filepath.Join(workingDir, "imports"),
+			TempDir:       filepath.Join(workingDir, "temp"),
+			SecureDir:     filepath.Join(workingDir, "secure"),
 		}, nil
 	case EnvironmentProduction:
 		if applicationDir == "" {
 			return Paths{}, fmt.Errorf("application directory is unavailable")
 		}
 		return Paths{
-			DataDir:  applicationDir,
-			LocalDir: filepath.Join(applicationDir, "config", "local"),
+			DataDir:       applicationDir,
+			LocalDir:      filepath.Join(applicationDir, "config", "local"),
+			CacheDir:      filepath.Join(applicationDir, "cache"),
+			LogsDir:       filepath.Join(applicationDir, "logs"),
+			PersistentDir: filepath.Join(applicationDir, "data"),
+			ImportsDir:    filepath.Join(applicationDir, "imports"),
+			TempDir:       filepath.Join(applicationDir, "temp"),
+			SecureDir:     filepath.Join(applicationDir, "secure"),
 		}, nil
 	default:
 		return Paths{}, fmt.Errorf("unsupported environment %q", env)
