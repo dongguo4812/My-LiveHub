@@ -84,9 +84,9 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 		return Paths{
 			DataDir:       workingDir,
 			DefaultDir:    filepath.Join(workingDir, "config", "default"),
-			LocalDir:      filepath.Join(workingDir, "cache", "config", "local"),
+			LocalDir:      filepath.Join(workingDir, "config", "local"),
 			CacheDir:      filepath.Join(workingDir, "cache"),
-			LogsDir:       filepath.Join(workingDir, "cache", "logs"),
+			LogsDir:       filepath.Join(workingDir, "logs"),
 			PersistentDir: filepath.Join(workingDir, "cache"),
 			ImportsDir:    filepath.Join(workingDir, "cache"),
 			TempDir:       filepath.Join(workingDir, "cache", "temp"),
@@ -98,9 +98,9 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 		}
 		return Paths{
 			DataDir:       applicationDir,
-			LocalDir:      filepath.Join(applicationDir, "cache", "config", "local"),
+			LocalDir:      filepath.Join(applicationDir, "config", "local"),
 			CacheDir:      filepath.Join(applicationDir, "cache"),
-			LogsDir:       filepath.Join(applicationDir, "cache", "logs"),
+			LogsDir:       filepath.Join(applicationDir, "logs"),
 			PersistentDir: filepath.Join(applicationDir, "cache"),
 			ImportsDir:    filepath.Join(applicationDir, "cache"),
 			TempDir:       filepath.Join(applicationDir, "cache", "temp"),
