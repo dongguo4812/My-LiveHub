@@ -22,6 +22,17 @@ func TestResolveDevelopmentPaths(t *testing.T) {
 	for key, expected := range want { if got[key] != expected { t.Errorf("%s path = %q, want %q", key, got[key], expected) } }
 }
 
+func TestPathsForModuleSeparatesStorageCategories(t *testing.T) {
+	paths, err := ResolvePaths(EnvironmentDevelopment, "workspace", "")
+	if err != nil { t.Fatal(err) }
+	module, err := paths.ForModule("tft")
+	if err != nil { t.Fatal(err) }
+	if module.DataDir != filepath.Join("workspace","data","tft") || module.CacheDir != filepath.Join("workspace","cache","tft") || module.LogsDir != filepath.Join("workspace","logs","tft") || module.ImportsDir != filepath.Join("workspace","imports","tft") || module.TempDir != filepath.Join("workspace","temp","tft") {
+		t.Fatalf("unexpected module paths: %+v", module)
+	}
+	if _, err := paths.ForModule("../outside"); err == nil { t.Fatal("expected invalid module path to fail") }
+}
+
 func TestResolveProductionPathsRemainApplicationRelative(t *testing.T) {
 	root := filepath.Clean(filepath.Join("release", "My-LiveHub"))
 	paths, err := ResolvePaths(EnvironmentProduction, "", root)

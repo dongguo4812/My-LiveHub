@@ -227,7 +227,9 @@ func main() {
 	}
 	live2DModelRoot := filepath.Join(cacheDir, "live2d", "models")
 	if environment == config.EnvironmentDevelopment {
-		live2DModelRoot = filepath.Join(paths.ImportsDir, "live2d", "models")
+		live2DPaths, pathErr := paths.ForModule("live2d")
+		if pathErr != nil { log.Fatalf("resolve Live2D paths: %v", pathErr) }
+		live2DModelRoot = filepath.Join(live2DPaths.ImportsDir, "models")
 	}
 	live2dService := desktop.NewLive2DService(configManager, live2dConfig, live2DModelRoot)
 	if err := coreApp.Modules().Register("live2d", desktop.NewLive2DModule(live2dService)); err != nil {
@@ -269,10 +271,9 @@ func main() {
 	lolHexLogDir := filepath.Join(runtimeRoot, "logs")
 	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := filepath.Join(runtimeRoot,"data"), filepath.Join(runtimeRoot,"data"), filepath.Join(runtimeRoot,"logs"), runtimeRoot
 	if environment == config.EnvironmentDevelopment {
-		hexPersistentDir = filepath.Join(paths.PersistentDir, "lolhex")
-		hexCacheDir = filepath.Join(paths.CacheDir, "lolhex")
-		hexLogDir = filepath.Join(paths.LogsDir, "lolhex")
-		hexImportsDir = filepath.Join(paths.ImportsDir, "lolhex")
+		hexPaths, pathErr := paths.ForModule("lolhex")
+		if pathErr != nil { log.Fatalf("resolve LOL Hex paths: %v", pathErr) }
+		hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir = hexPaths.DataDir, hexPaths.CacheDir, hexPaths.LogsDir, hexPaths.ImportsDir
 		lolHexLogDir = hexLogDir
 	}
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
@@ -346,7 +347,10 @@ func main() {
 	}
 	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftDataRoot, lcuService, ocrService, configManager)
 	if environment == config.EnvironmentDevelopment {
-		tftService = tft.NewTFTServiceWithPaths(tftConfig, tftDataRoot, filepath.Join(paths.CacheDir, "tft"), filepath.Join(paths.LogsDir, "tft"), lcuService, ocrService, configManager)
+		tftPaths, pathErr := paths.ForModule("tft")
+		if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
+		tftService = tft.NewTFTServiceWithPaths(tftConfig, tftPaths.DataDir, tftPaths.CacheDir, tftPaths.LogsDir, lcuService, ocrService, configManager)
+		tftDataRoot = tftPaths.DataDir
 	}
 	tftService.SetScreenshotSelector(screenshotSelectorService)
 	if tftLogger != nil { tftService.SetLogger(log.New(tftLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile)) }
@@ -390,7 +394,9 @@ func main() {
 		wailsLogLevel = slog.LevelDebug
 	}
 	wailsLogger := slog.New(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel}))
-	updateService := desktop.NewUpdateService(currentVersion, applicationPath, func() { if wailsApp != nil { wailsApp.Quit() } })
+	updateTempRoot := ""
+	if environment == config.EnvironmentDevelopment { updateTempRoot = paths.TempDir }
+	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
 	app := application.New(application.Options{
 		Logger: wailsLogger,
 		LogLevel: wailsLogLevel,

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type Environment string
@@ -22,6 +23,36 @@ func ResolveEnvironment(args []string) Environment {
 		}
 	}
 	return EnvironmentProduction
+}
+
+type ModulePaths struct {
+	DataDir string
+	CacheDir string
+	LogsDir string
+	ImportsDir string
+	TempDir string
+}
+
+func (p Paths) ForModule(name string) (ModulePaths, error) {
+	name = filepath.Clean(strings.TrimSpace(name))
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\") {
+		return ModulePaths{}, fmt.Errorf("invalid module path segment %q", name)
+	}
+	return ModulePaths{
+		DataDir: filepath.Join(p.PersistentDir, name),
+		CacheDir: filepath.Join(p.CacheDir, name),
+		LogsDir: filepath.Join(p.LogsDir, name),
+		ImportsDir: filepath.Join(p.ImportsDir, name),
+		TempDir: filepath.Join(p.TempDir, name),
+	}, nil
+}
+
+func (p Paths) ConfigPath(filename string) (string, error) {
+	filename = strings.TrimSpace(filename)
+	if filename == "" || filepath.Base(filename) != filename || !strings.HasSuffix(strings.ToLower(filename), ".json") {
+		return "", fmt.Errorf("invalid local configuration filename %q", filename)
+	}
+	return filepath.Join(p.LocalDir, filename), nil
 }
 
 type Paths struct {
