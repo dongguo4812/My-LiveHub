@@ -63,7 +63,7 @@ func captureTFTScreen(ctx context.Context, region TFTCaptureRegion, path string)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := ctx.Err(); err != nil { return err }
-	if region.Width <= 0 || region.Height <= 0 || region.Width > 8192 || region.Height > 8192 || int64(region.Width)*int64(region.Height) > 64*1024*1024 {
+	if region.Width <= 0 || region.Height <= 0 || region.Width > 8192 || region.Height > 8192 || int64(region.Width)*int64(region.Height) > 32*1024*1024 {
 		return fmt.Errorf("TFT 截图区域尺寸无效: %dx%d", region.Width, region.Height)
 	}
 	screenDC, _, _ := tftGetDC.Call(0)
@@ -98,16 +98,12 @@ func captureTFTScreen(ctx context.Context, region TFTCaptureRegion, path string)
 	// GetDIBits requires the bitmap to be deselected from every device context.
 	tftSelectObject.Call(memoryDC, previous)
 	selected = false
-	pixels := make([]byte, region.Width*region.Height*4)
-	scanLines, _, _ := tftGetDIBits.Call(memoryDC, bitmap, 0, uintptr(region.Height), uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&info)), tftDIBRGBColors)
-	runtime.KeepAlive(pixels)
-	if scanLines != uintptr(region.Height) { return fmt.Errorf("读取 TFT 截图像素失败: 仅获取 %d/%d 行", scanLines, region.Height) }
-
 	rgba := image.NewRGBA(image.Rect(0, 0, region.Width, region.Height))
-	for i := 0; i < len(pixels); i += 4 {
-		rgba.Pix[i+0] = pixels[i+2]
-		rgba.Pix[i+1] = pixels[i+1]
-		rgba.Pix[i+2] = pixels[i+0]
+	scanLines, _, _ := tftGetDIBits.Call(memoryDC, bitmap, 0, uintptr(region.Height), uintptr(unsafe.Pointer(&rgba.Pix[0])), uintptr(unsafe.Pointer(&info)), tftDIBRGBColors)
+	runtime.KeepAlive(rgba)
+	if scanLines != uintptr(region.Height) { return fmt.Errorf("读取 TFT 截图像素失败: 仅获取 %d/%d 行", scanLines, region.Height) }
+	for i := 0; i < len(rgba.Pix); i += 4 {
+		rgba.Pix[i+0], rgba.Pix[i+2] = rgba.Pix[i+2], rgba.Pix[i+0]
 		rgba.Pix[i+3] = 0xff
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
@@ -123,7 +119,7 @@ func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	widthValue, _, _ := tftGetSystemMetrics.Call(0)
 	heightValue, _, _ := tftGetSystemMetrics.Call(1)
 	width, height := int(widthValue), int(heightValue)
-	if width < 80 || height < 80 || width > 8192 || height > 8192 || int64(width)*int64(height) > 64*1024*1024 {
+	if width < 80 || height < 80 || width > 8192 || height > 8192 || int64(width)*int64(height) > 32*1024*1024 {
 		return nil, 0, 0, errors.New("无法获取主显示器分辨率")
 	}
 	window, _, _ := tftGetForegroundWindow.Call()
