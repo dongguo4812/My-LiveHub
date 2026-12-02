@@ -19,6 +19,9 @@ var (
 	updateOpenProcess = updateKernel32.NewProc("OpenProcess")
 	updateWaitForSingleObject = updateKernel32.NewProc("WaitForSingleObject")
 	updateCloseHandle = updateKernel32.NewProc("CloseHandle")
+	updateGetCurrentProcess = updateKernel32.NewProc("GetCurrentProcess")
+	updateOpenProcessToken = updateKernel32.NewProc("OpenProcessToken")
+	updateGetTokenInformation = updateKernel32.NewProc("GetTokenInformation")
 	updateMoveFileEx = updateKernel32.NewProc("MoveFileExW")
 	updateShellExecute = updateShell32.NewProc("ShellExecuteW")
 )
@@ -26,7 +29,20 @@ var (
 const (
 	updateSynchronize = 0x00100000
 	updateMoveDelayUntilReboot = 0x4
+	updateTokenQuery = 0x0008
+	updateTokenElevation = 20
 )
+
+func isUpdateProcessElevated() bool {
+	var token uintptr
+	ok, _, _ := updateOpenProcessToken.Call(updateGetCurrentProcess.Call(), updateTokenQuery, uintptr(unsafe.Pointer(&token)))
+	if ok == 0 { return false }
+	defer updateCloseHandle.Call(token)
+	var elevation uint32
+	var returned uint32
+	ok, _, _ = updateGetTokenInformation.Call(token, updateTokenElevation, uintptr(unsafe.Pointer(&elevation)), unsafe.Sizeof(elevation), uintptr(unsafe.Pointer(&returned)))
+	return ok != 0 && elevation != 0
+}
 
 func waitForUpdateProcess(pid int, timeout time.Duration) error {
 	handle, _, callErr := updateOpenProcess.Call(updateSynchronize, 0, uintptr(uint32(pid)))
@@ -67,7 +83,7 @@ func launchUpdateHelper(taskPath string) error {
 	if err!=nil{return fmt.Errorf("创建独立更新程序文件失败: %w",err)}
 	helperPath:=tempFile.Name()
 	if err:=tempFile.Close();err!=nil{return err}
-	if err:=copyUpdateFile(current,helperPath);err!=nil{return fmt.Errorf("准备独立更新进程失败: %w",err)}
+	if err:=copyUpdateFile(current,helperPath);err!=nil{_ = os.Remove(helperPath);return fmt.Errorf("准备独立更新进程失败: %w",err)}
 	if task.PackageType=="installer" {
 		verb,_:=syscall.UTF16PtrFromString("runas")
 		file,_:=syscall.UTF16PtrFromString(helperPath)
