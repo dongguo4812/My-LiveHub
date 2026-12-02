@@ -324,6 +324,9 @@ func main() {
 		log.Printf("TFT logging initialized; file=%s", tftLogger.Path())
 	}
 	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftDataRoot, lcuService, ocrService, configManager)
+	if environment == config.EnvironmentDevelopment {
+		tftService = tft.NewTFTServiceWithPaths(tftConfig, tftDataRoot, filepath.Join(paths.CacheDir, "tft"), filepath.Join(paths.LogsDir, "tft"), lcuService, ocrService, configManager)
+	}
 	tftService.SetScreenshotSelector(screenshotSelectorService)
 	if tftLogger != nil { tftService.SetLogger(log.New(tftLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile)) }
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {

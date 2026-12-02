@@ -40,6 +40,9 @@ type TFTService struct {
 	config  config.TFTConfig
 	configManager *config.Manager
 	rootDir string
+	dataDir string
+	cacheDir string
+	logDir string
 	lcuService *lcu.Service
 	ocrService *ocr.Service
 	historyService *TFTHistoryService
@@ -63,6 +66,9 @@ func NewTFTService(cfg config.TFTConfig, dataRoot string) *TFTService {
 	return &TFTService{
 		config:  cfg,
 		rootDir: strings.TrimSpace(dataRoot),
+		dataDir: filepath.Join(strings.TrimSpace(dataRoot), "data"),
+		cacheDir: filepath.Join(strings.TrimSpace(dataRoot), "cache"),
+		logDir: filepath.Join(strings.TrimSpace(dataRoot), "logs"),
 		captureResults: make(chan tftCaptureResult, 1),
 		health: TFTHealthSnapshot{
 			Status:     "stopped",
@@ -82,7 +88,7 @@ func NewTFTServiceWithConfigManager(cfg config.TFTConfig, dataRoot string, lcuSe
 	service.configManager = manager
 	service.lcuService = lcuService
 	service.ocrService = ocrService
-	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(dataRoot, "data", "history"))
+	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(service.dataDir, "history"))
 	return service
 }
 
@@ -274,9 +280,9 @@ func (s *TFTService) Start(ctx context.Context) error {
 		path string
 		mark func(*TFTHealthSnapshot)
 	}{
-		{filepath.Join(s.rootDir, "data"), func(h *TFTHealthSnapshot) { h.DataDirectoryReady = true }},
-		{filepath.Join(s.rootDir, "cache"), func(h *TFTHealthSnapshot) { h.CacheDirectoryReady = true }},
-		{filepath.Join(s.rootDir, "logs"), func(h *TFTHealthSnapshot) { h.LogDirectoryReady = true }},
+		{s.dataDir, func(h *TFTHealthSnapshot) { h.DataDirectoryReady = true }},
+		{s.cacheDir, func(h *TFTHealthSnapshot) { h.CacheDirectoryReady = true }},
+		{s.logDir, func(h *TFTHealthSnapshot) { h.LogDirectoryReady = true }},
 	}
 	for _, directory := range directories {
 		if err := os.MkdirAll(directory.path, 0o700); err != nil {
