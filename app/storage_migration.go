@@ -84,6 +84,7 @@ func removeEmptyDirectory(path string) {
 func migrateProductionStorage(paths config.Paths) {
 	if paths.LegacyDir == "" || filepath.Clean(paths.LegacyDir) == filepath.Clean(paths.DataDir) {
 		moveDir := func(source, destination string) {
+			if filepath.Clean(source) == filepath.Clean(destination) { return }
 			moved, conflicts, err := storage.MoveDirectoryContents(source, destination)
 			if err != nil { log.Printf("migrate production storage %q -> %q: %v", source, destination, err); return }
 			if moved > 0 || conflicts > 0 { log.Printf("production storage migration %q -> %q: moved=%d conflicts=%d", source, destination, moved, conflicts) }
