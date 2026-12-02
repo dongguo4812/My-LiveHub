@@ -174,6 +174,13 @@ app/
 │   ├── music/
 │   ├── platform/
 │   ├── shared/
+│   │   ├── ocr/
+│   │   │   ├── diagnostics.go
+│   │   │   ├── service.go
+│   │   │   └── runtime/
+│   │   │       ├── worker.py
+│   │   │       ├── requirements.txt
+│   │   │       └── build.bat
 │   │   ├── lcu/
 │   │   │   ├── discovery.go
 │   │   │   ├── process_other.go
@@ -218,6 +225,8 @@ app/
 | `app/internal/music/` | 音乐模块。 |
 | `app/internal/platform/` | 直播平台适配。 |
 | `app/internal/shared/` | 开发环境共享代码根目录，包含 LCU 服务、游戏模块生命周期管理、截图服务及截图选择器源码；与正式环境的 `modules/shared/` 是不同目录。 |
+| `app/internal/shared/ocr/` | Hex 和 TFT 共用的 OCR 服务；Go 层负责管理 Worker，Python Worker 负责实际图像识别。 |
+| `app/internal/shared/ocr/runtime/` | OCR Python Worker 源码、依赖清单及构建脚本；正式环境打包为 `modules/ocr/dist/ocr_worker/` 独立程序。 |
 | `app/internal/shared/lcu/` | LOL 客户端 LCU 发现、认证信息管理、Gameflow 状态监控及本地 IPC 服务，供 LOL Hex 和 TFT 共用。 |
 | `app/internal/shared/screenshot_selector/` | Hex 和 TFT 共用的截图选择器 Python Worker 源码、启动器、依赖清单及构建脚本。 |
 | `app/internal/shared/lifecycle.go` | 管理共享游戏服务的启动、停止、占用和模块间互斥生命周期。 |
