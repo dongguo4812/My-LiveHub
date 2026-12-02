@@ -10,9 +10,9 @@ func TestResolveDevelopmentPaths(t *testing.T) {
 	paths, err := ResolvePaths(EnvironmentDevelopment, root, "")
 	if err != nil { t.Fatal(err) }
 	want := map[string]string{
-		"config": filepath.Join(root, "cache", "config", "local"),
+		"config": filepath.Join(root, "config", "local"),
 		"cache": filepath.Join(root, "cache"),
-		"logs": filepath.Join(root, "cache", "logs"),
+		"logs": filepath.Join(root, "logs"),
 		"data": filepath.Join(root, "cache"),
 		"imports": filepath.Join(root, "cache"),
 		"temp": filepath.Join(root, "cache", "temp"),
@@ -27,7 +27,7 @@ func TestPathsForModuleSeparatesStorageCategories(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	module, err := paths.ForModule("tft")
 	if err != nil { t.Fatal(err) }
-	if module.DataDir != filepath.Join("workspace","cache","tft","data") || module.CacheDir != filepath.Join("workspace","cache","tft") || module.LogsDir != filepath.Join("workspace","cache","logs","tft") || module.ImportsDir != filepath.Join("workspace","cache","tft") || module.TempDir != filepath.Join("workspace","cache","temp","tft") {
+	if module.DataDir != filepath.Join("workspace","cache","tft","data") || module.CacheDir != filepath.Join("workspace","cache","tft") || module.LogsDir != filepath.Join("workspace","logs","tft") || module.ImportsDir != filepath.Join("workspace","cache","tft") || module.TempDir != filepath.Join("workspace","cache","temp","tft") {
 		t.Fatalf("unexpected module paths: %+v", module)
 	}
 	if _, err := paths.ForModule("../outside"); err == nil { t.Fatal("expected invalid module path to fail") }
@@ -47,8 +47,8 @@ func TestResolveProductionInstallerPathsUseUserProfile(t *testing.T) {
 	paths, err := ResolveProductionPaths(applicationDir, userConfigDir, ProductionPackageInstaller)
 	if err != nil { t.Fatal(err) }
 	root := filepath.Join(userConfigDir, "My-LiveHub")
-	if paths.DataDir != root || paths.LocalDir != filepath.Join(root, "cache", "config", "local") ||
-		paths.CacheDir != filepath.Join(root, "cache") || paths.PersistentDir != filepath.Join(root, "cache", "data") ||
+	if paths.DataDir != root || paths.LocalDir != filepath.Join(root, "config", "local") ||
+		paths.CacheDir != filepath.Join(root, "cache") || paths.PersistentDir != filepath.Join(root, "cache") ||
 		paths.ImportsDir != filepath.Join(root, "cache") || paths.SecureDir != filepath.Join(root, "cache", "secure") {
 		t.Fatalf("unexpected installer paths: %+v", paths)
 	}
