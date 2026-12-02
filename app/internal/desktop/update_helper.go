@@ -25,6 +25,7 @@ type updateTask struct {
 
 // RunUpdateHelper is the standalone updater entry point used by app/main.go.
 func RunUpdateHelper(taskPath string) error {
+	defer scheduleUpdateHelperRemoval()
 	data, err := os.ReadFile(taskPath)
 	if err != nil { return fmt.Errorf("读取更新任务失败: %w", err) }
 	var task updateTask
