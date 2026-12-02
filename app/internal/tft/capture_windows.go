@@ -22,7 +22,7 @@ var (
 	tftGetForegroundWindow = tftUser32.NewProc("GetForegroundWindow")
 	tftShowWindow = tftUser32.NewProc("ShowWindow")
 	tftSetForegroundWindow = tftUser32.NewProc("SetForegroundWindow")
-	tftGetWindowThreadProcessID = tftUser32.NewProc("GetWindowThreadProcessId")
+	tftCaptureGetWindowThreadProcessID = tftUser32.NewProc("GetWindowThreadProcessId")
 	tftGetDC = tftUser32.NewProc("GetDC")
 	tftReleaseDC = tftUser32.NewProc("ReleaseDC")
 	tftCreateCompatibleDC = tftGDI32.NewProc("CreateCompatibleDC")
@@ -124,7 +124,7 @@ func captureTFTScreenPreview(ctx context.Context) ([]byte, int, int, error) {
 	}
 	window, _, _ := tftGetForegroundWindow.Call()
 	var foregroundPID uint32
-	if window != 0 { tftGetWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&foregroundPID))) }
+	if window != 0 { tftCaptureGetWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&foregroundPID))) }
 	if window != 0 && foregroundPID == uint32(os.Getpid()) {
 		tftShowWindow.Call(window, 0)
 		defer func() { tftShowWindow.Call(window, 5); tftSetForegroundWindow.Call(window) }()
