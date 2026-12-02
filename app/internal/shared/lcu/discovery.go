@@ -124,9 +124,11 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 
 	var lastValidationErr error
 	var lastPort int
+	lastSource := "当前客户端会话"
 	for _, candidate := range candidates {
 		credentials := candidate.credentials
 		lastPort = credentials.Port
+		lastSource = candidate.source
 		if err := validateCredentialsDetailed(client, credentials); err != nil {
 			lastValidationErr = err
 			continue
@@ -134,7 +136,7 @@ func discoverCredentials(client *http.Client, configuredPath string) (Credential
 		return credentials, candidate.source, true, nil
 	}
 	if lastValidationErr != nil {
-		return Credentials{}, "", true, fmt.Errorf("已从当前客户端会话日志读取 LCU 凭据（动态端口：%d），但验证失败：%w", lastPort, lastValidationErr)
+		return Credentials{}, "", true, fmt.Errorf("已从%s读取 LCU 凭据（动态端口：%d），但验证失败：%w", lastSource, lastPort, lastValidationErr)
 	}
 	return Credentials{}, "", true, errors.New("已确认 LeagueClientUx 正在运行，但最新客户端会话日志中尚无可验证的 LCU 凭据")
 }
