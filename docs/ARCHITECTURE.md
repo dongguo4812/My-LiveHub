@@ -254,54 +254,45 @@ OBS 连接管理、展示页面、扩展管理及其他模块应以当前实现�
 
 ## 13. 目录职责
 
-Go 内置业务模块、Vue 前端和独立运行程序必须按职责分层。共享目录名称相同不代表属于同一运行层：`app/internal/shared/` 是 Go 代码目录，`modules/shared/` 是独立程序目录。
+Go 源码、Vue 前端按实际源码职责组织。当前明确的源码目录层级如下：
 
-### 13.1 统一源码目录树
+### 13.1 Go 源码目录
 
 ```text
-My-LiveHub/
-├── app/
-│   ├── internal/
-│   │   ├── desktop/             # Go 桌面宿主与桌面服务
-│   │   ├── shared/              # Go 共享基础代码
-│   │   ├── lolhex/              # Hex Go 业务模块
-│   │   └── tft/                 # TFT Go 业务模块
-│   └── frontend/
-│       └── src/
-│           ├── views/           # 所有 Vue 页面
-│           ├── components/      # 可复用前端组件
-│           └── services/        # 前端服务与 API 封装
-└── modules/
-    └── shared/                  # 独立运行的共享程序
-        ├── ocr/                 # OCR Python Worker
-        ├── lcu/                 # LCU Python 程序
-        └── screenshot_selector/ # 独立截图选择器程序
+app/
+└── internal/
+    ├── desktop/
+    ├── shared/
+    └── ...                       # 其他 Go 源码目录
 ```
 
-### 13.2 目录职责
+- `app/internal/desktop/`：Go 桌面宿主与桌面服务；
+- `app/internal/shared/`：Go 源码中的共享代码目录；
+- `app/internal/` 下还可以包含其他业务或基础设施目录；上面的省略号表示目录树并不完整，不得据此认定只有两个子目录。
 
-- `app/internal/desktop`：Wails 桌面服务、前后端桥接和桌面业务；
-- `app/internal/shared`：Go 共享基础代码。共享能力不得因为被多个业务模块使用而复制到各业务目录；
-- `app/internal/lolhex`、`app/internal/tft`：各自独立的 Go 业务模块；
-- `app/frontend/src/views`：所有应用内 Vue 页面，包括管理页、OBS 展示页和覆盖层页面；
-- `app/frontend/src/components`：可复用 UI 组件；
-- `app/frontend/src/services`：前端服务和 API 调用封装；
-- `modules/shared/ocr`：独立运行的 OCR Python Worker；
-- `modules/shared/lcu`：独立运行的 LCU Python 程序；
-- `modules/shared/screenshot_selector`：独立运行的截图选择器程序；
-- `app/internal/config`、`app/internal/core`、`app/internal/events`、`app/internal/platform`、`app/internal/music`、`app/internal/voice`：各自领域的 Go 基础设施和业务实现，按实际代码组织。
+### 13.2 前端目录
+
+```text
+app/
+└── frontend/
+    └── src/
+        ├── views/                # 所有 Vue 页面
+        ├── components/           # 可复用前端组件
+        └── services/             # 前端服务与 API 封装
+```
+
+所有 Vue 页面统一放在 `app/frontend/src/views/`，公共组件和服务分别放在 `components/`、`services/`。不得在 Go 源码目录中另建一套 Vue 页面来绕开统一前端。
 
 ### 13.3 强制组织规则
 
-1. Go 内置业务模块放在 `app/internal/` 下，按业务领域作为一级目录；不得将 Go 业务包放入仓库根目录 `modules/`。
-2. 独立 Python 程序集中放在 `modules/shared/`，当前包括 OCR、LCU 和 screenshot_selector；不得把这些 Python 程序误记为 Go 包。
-3. 所有 Vue 页面统一放在 `app/frontend/src/views/`，公共组件和服务分别放在 `components/`、`services/`；不得在 Go 模块或 Python 程序目录中保留另一套应用页面。
+1. `shared/` 的实际路径是 `app/internal/shared/`，不得写成仓库根目录下的 `modules/shared/`。
+2. `app/internal/` 下的目录应按实际源码结构完整记录；示例目录树不得被解释为完整清单，也不得擅自删减其他目录。
+3. 所有 Vue 页面统一放在 `app/frontend/src/views/`，公共组件和服务分别放在 `components/`、`services/`。
 4. 开发环境和正式环境采用相同的运行目录职责：配置、缓存、日志、长期数据、临时文件和敏感凭据分别位于同一运行根目录下的 `config/`、`cache/`、`logs/`、`data/`、`temp/`、`secure/`；`logs/` 由所有内置模块共用。
 5. 模块持久化数据、缓存和临时文件必须通过统一路径服务写入对应模块子目录；不得在源码目录下创建运行数据目录。
 6. 不创建 `imports/` 专用目录，不保留旧目录迁移、双路径、兼容或 fallback 实现。
 7. 目录移动必须同步更新 Go import、Python 调用路径、前端路由与资源引用、Task/CI/Release 脚本、打包校验、ignore 规则和相关文档。
-
-
+ 
 ## 14. 维护与演进原则
 
 当前版本的功能范围以代码、默认配置、发布包和自动化验收为准。后续维护按实际问题和明确需求开展：
