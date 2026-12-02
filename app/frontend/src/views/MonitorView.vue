@@ -4,7 +4,6 @@ import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/a
 import * as PlatformService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/platformservice.js'
 import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
 import * as VideoQueueService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/videoqueueservice.js'
-import * as LOLHexService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/lolhex/lolhexservice.js'
 import * as MonitorService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
 import * as GameServicesMonitorService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/gameservicesmonitorservice.js'
 
@@ -15,7 +14,6 @@ type LiveEvent = Awaited<ReturnType<typeof PlatformService.GetEvents>>[number]
 type MusicQueue = Awaited<ReturnType<typeof MusicService.GetQueue>>
 type MusicPlayback = Awaited<ReturnType<typeof MusicService.GetPlaybackStatus>>
 type VideoSnapshot = Awaited<ReturnType<typeof VideoQueueService.GetSnapshot>>
-type HexStatus = Awaited<ReturnType<typeof LOLHexService.GetStatus>>
 type Metrics = Awaited<ReturnType<typeof MonitorService.GetSystemMetrics>>
 type WebView2Instance = Awaited<ReturnType<typeof MonitorService.GetWebView2Instances>>[number]
 type GameServicesSnapshot = Awaited<ReturnType<typeof GameServicesMonitorService.GetSnapshot>>
@@ -27,7 +25,6 @@ const events = ref<LiveEvent[]>([])
 const musicQueue = ref<MusicQueue | null>(null)
 const musicPlayback = ref<MusicPlayback | null>(null)
 const video = ref<VideoSnapshot | null>(null)
-const hex = ref<HexStatus | null>(null)
 const metrics = ref<Metrics | null>(null)
 const webView2Instances = ref<WebView2Instance[]>([])
 const gameServices = ref<GameServicesSnapshot | null>(null)
@@ -86,7 +83,6 @@ async function refreshAll() {
     ['事件流', async () => { events.value = await PlatformService.GetEvents() }],
     ['音乐播放', async () => { musicQueue.value = await MusicService.GetQueue(); try { musicPlayback.value = await MusicService.GetPlaybackStatus() } catch { musicPlayback.value = null } }],
     ['视频点播', async () => { video.value = await VideoQueueService.GetSnapshot() }],
-    ['LOL Hex', async () => { hex.value = await LOLHexService.GetStatus() }],
     ['系统资源', async () => { metrics.value = await MonitorService.GetSystemMetrics() }],
     ['WebView2 实例', async () => { webView2Instances.value = await MonitorService.GetWebView2Instances() }],
     ['游戏共享服务', async () => { gameServices.value = await GameServicesMonitorService.GetSnapshot() }],
@@ -164,11 +160,6 @@ onUnmounted(() => {
         <div v-if="video?.current" class="now-playing"><strong>{{ video.current.title || video.current.bvid }}</strong><span>{{ video.current.bvid }} · 点播人：{{ video.current.requester }}</span></div>
         <el-empty v-else description="当前没有正在播放的视频" :image-size="56" />
         <div class="queue-meta"><span>待播视频</span><strong>{{ video?.queue_count ?? 0 }}</strong></div>
-      </el-card>
-      <el-card shadow="never">
-        <template #header><div class="card-heading"><strong>LOL Hex</strong><el-tag :type="hex?.running ? 'success' : 'info'" size="small">{{ hex?.state ?? '读取中' }}</el-tag></div></template>
-        <div class="hex-details"><span>服务端口：{{ hex?.port ?? '—' }}</span><span>运行归属：{{ hex?.owned ? 'My-LiveHub 托管' : '未运行' }}</span></div>
-        <p v-if="hex?.error" class="error-text">{{ hex.error }}</p>
       </el-card>
     </div>
 
@@ -256,7 +247,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.monitor-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 8px;color:var(--el-color-primary);font-size:11px;letter-spacing:.15em}.page-heading h2{margin:0;font-size:25px}.muted,.hint{color:var(--el-text-color-secondary);font-size:13px}.muted{margin:8px 0 0}.refresh-meta{display:flex;align-items:flex-end;flex-direction:column;gap:7px;color:var(--el-text-color-secondary);font-size:12px}.summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric-card{min-width:0}.metric-card span,.system-grid span{display:block;color:var(--el-text-color-secondary);font-size:12px}.metric-card strong{display:block;margin:13px 0 6px;font-size:22px}.metric-card small{color:var(--el-text-color-secondary);font-size:11px}.content-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card-heading{display:flex;align-items:center;justify-content:space-between}.now-playing{display:flex;flex-direction:column;gap:6px;min-height:58px}.now-playing span{color:var(--el-text-color-secondary);font-size:12px}.queue-meta{display:flex;justify-content:space-between;align-items:center;padding-top:12px;margin-top:12px;border-top:1px solid var(--el-border-color-lighter);font-size:13px}.shared-health-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:16px}.shared-health-grid span,.shared-health-grid small{display:block;color:var(--el-text-color-secondary);font-size:12px}.shared-health-grid strong{display:block;margin:7px 0}.hex-details{display:flex;flex-direction:column;gap:9px;font-size:13px}.error-text{color:var(--el-color-danger);font-size:12px}.system-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.system-grid strong{display:block;margin-top:7px;font-size:18px;font-variant-numeric:tabular-nums}.hint{margin:16px 0 0;font-size:12px}.refresh-meta span{white-space:nowrap}
+.monitor-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 8px;color:var(--el-color-primary);font-size:11px;letter-spacing:.15em}.page-heading h2{margin:0;font-size:25px}.muted,.hint{color:var(--el-text-color-secondary);font-size:13px}.muted{margin:8px 0 0}.refresh-meta{display:flex;align-items:flex-end;flex-direction:column;gap:7px;color:var(--el-text-color-secondary);font-size:12px}.summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric-card{min-width:0}.metric-card span,.system-grid span{display:block;color:var(--el-text-color-secondary);font-size:12px}.metric-card strong{display:block;margin:13px 0 6px;font-size:22px}.metric-card small{color:var(--el-text-color-secondary);font-size:11px}.content-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card-heading{display:flex;align-items:center;justify-content:space-between}.now-playing{display:flex;flex-direction:column;gap:6px;min-height:58px}.now-playing span{color:var(--el-text-color-secondary);font-size:12px}.queue-meta{display:flex;justify-content:space-between;align-items:center;padding-top:12px;margin-top:12px;border-top:1px solid var(--el-border-color-lighter);font-size:13px}.shared-health-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:16px}.shared-health-grid span,.shared-health-grid small{display:block;color:var(--el-text-color-secondary);font-size:12px}.shared-health-grid strong{display:block;margin:7px 0}.error-text{color:var(--el-color-danger);font-size:12px}.system-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.system-grid strong{display:block;margin-top:7px;font-size:18px;font-variant-numeric:tabular-nums}.hint{margin:16px 0 0;font-size:12px}.refresh-meta span{white-space:nowrap}
 @media(max-width:1100px){.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.content-grid{grid-template-columns:1fr}.system-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.page-heading{flex-direction:column}.refresh-meta{align-items:flex-start}.summary-grid{grid-template-columns:1fr 1fr}.system-grid{grid-template-columns:1fr 1fr}}
 </style>
