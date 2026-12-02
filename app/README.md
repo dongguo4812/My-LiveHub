@@ -49,14 +49,26 @@ task build
 
 ## 目录结构约定
 
-Go 源码统一位于 `app/internal/`。其中 `desktop/` 和 `shared/` 是该目录的直接子目录；其他源码目录按实际业务继续并列组织，不得将这两个目录误解为完整目录清单。
+源码模块和程序模块分别说明，避免把 Go 源码包、Python Worker 与前端页面混在同一层级。
+
+### 源码模块目录
 
 ```text
 app/
 ├── internal/
 │   ├── desktop/
-│   ├── shared/
-│   └── ...                       # 其他 Go 源码目录
+│   ├── config/
+│   ├── core/
+│   ├── danmaku/
+│   ├── events/
+│   ├── games/
+│   ├── logging/
+│   ├── media/
+│   ├── music/
+│   ├── platform/
+│   ├── singleinstance/
+│   ├── storage/
+│   └── voice/
 └── frontend/
     └── src/
         ├── views/
@@ -64,10 +76,24 @@ app/
         └── services/
 ```
 
-- `app/internal/shared/` 位于 `app/internal/` 下，不是仓库根目录下的 `modules/shared/`。
-- Vue 页面统一位于 `app/frontend/src/views/`；组件和前端服务分别位于 `components/`、`services/`。
-- 本目录树仅说明已确认的层级关系，不表示 `app/internal/` 只有 `desktop/` 和 `shared/` 两个目录。
-- OCR、LCU、截图选择器等源码的具体子目录以仓库实际结构为准，文档不预设其位置。
-- 不为旧目录保留迁移、兼容或 fallback 路径；目录调整时同步更新全部引用、构建脚本、发布打包和文档。
+### 程序模块目录
+
+```text
+app/internal/games/
+├── lolhex/                       # LOL Hex Go 业务模块
+├── tft/                          # TFT Go 业务模块
+├── lcu/                          # LCU Go 服务
+├── ocr/                          # OCR Go 服务
+│   └── runtime/
+│       └── worker.py             # OCR Python Worker
+└── shared/
+    └── screenshot_selector/      # 共享截图选择器 Python 程序
+```
+
+- `app/internal/games/` 是游戏相关模块的统一归属目录。
+- `lcu/`、`ocr/` 中的 Go 代码由桌面应用宿主管理；OCR Python Worker 位于 `ocr/runtime/worker.py`。
+- `shared/` 位于 `app/internal/games/` 下，截图选择器位于 `app/internal/games/shared/screenshot_selector/`。
+- 所有 Vue 页面统一位于 `app/frontend/src/views/`；公共组件和前端服务分别位于 `components/`、`services/`。
+- 目录树按当前仓库实际结构列出；调整目录时必须同步更新代码引用、启动调用、构建脚本、发布打包和文档。
 
 正式运行不依赖源码目录。不要将个人配置、Cookie、令牌或密钥提交到 Git。

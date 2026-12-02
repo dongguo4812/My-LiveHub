@@ -254,45 +254,74 @@ OBS 连接管理、展示页面、扩展管理及其他模块应以当前实现�
 
 ## 13. 目录职责
 
-Go 源码、Vue 前端按实际源码职责组织。当前明确的源码目录层级如下：
+源码模块目录与程序模块目录分别管理。Go 源码按职责组织在 `app/internal/`，游戏相关业务及其辅助运行程序统一归入 `app/internal/games/`；Vue 页面统一位于 `app/frontend/`。
 
-### 13.1 Go 源码目录
+### 13.1 源码模块目录
 
 ```text
 app/
 └── internal/
+    ├── config/
+    ├── core/
+    ├── danmaku/
     ├── desktop/
-    ├── shared/
-    └── ...                       # 其他 Go 源码目录
+    ├── events/
+    ├── games/
+    ├── logging/
+    ├── media/
+    ├── music/
+    ├── platform/
+    ├── singleinstance/
+    ├── storage/
+    └── voice/
 ```
 
-- `app/internal/desktop/`：Go 桌面宿主与桌面服务；
-- `app/internal/shared/`：Go 源码中的共享代码目录；
-- `app/internal/` 下还可以包含其他业务或基础设施目录；上面的省略号表示目录树并不完整，不得据此认定只有两个子目录。
+这些目录均属于 Go 源码层，按配置、核心协调、事件、桌面宿主、游戏、媒体、平台接入、存储和语音等职责划分。不得把源码目录树误写成仓库根目录下的 `modules/`。
 
-### 13.2 前端目录
+### 13.2 程序模块目录
+
+```text
+app/internal/games/
+├── lcu/                          # LCU Go 服务
+├── lolhex/                       # LOL Hex Go 业务模块
+├── ocr/                          # OCR Go 服务
+│   └── runtime/
+│       └── worker.py             # OCR Python Worker
+├── shared/
+│   └── screenshot_selector/      # 共享截图选择器 Python 程序
+└── tft/                          # TFT Go 业务模块
+```
+
+- `lcu/`：LCU 发现、进程检测和游戏状态相关 Go 服务。
+- `lolhex/`、`tft/`：各自独立的 Go 游戏业务模块。
+- `ocr/`：Go 侧 OCR 服务；`runtime/worker.py` 是由服务调用的 Python Worker。
+- `shared/`：游戏模块共用的辅助程序；截图选择器位于 `shared/screenshot_selector/`。
+- Python Worker 和截图选择器属于程序模块中的辅助执行单元，不是 Go package；其启动方式、依赖和打包要求必须由对应模块统一管理。
+
+### 13.3 前端目录
 
 ```text
 app/
 └── frontend/
     └── src/
         ├── views/                # 所有 Vue 页面
-        ├── components/           # 可复用前端组件
+        ├── components/           # 可复用组件
         └── services/             # 前端服务与 API 封装
 ```
 
-所有 Vue 页面统一放在 `app/frontend/src/views/`，公共组件和服务分别放在 `components/`、`services/`。不得在 Go 源码目录中另建一套 Vue 页面来绕开统一前端。
+所有 Vue 页面统一放在 `app/frontend/src/views/`，公共组件和服务分别放在 `components/`、`services/`。不得在 Go 源码或 Python 程序目录中另建一套 Vue 页面来绕开统一前端。
 
-### 13.3 强制组织规则
+### 13.4 强制组织规则
 
-1. `shared/` 的实际路径是 `app/internal/shared/`，不得写成仓库根目录下的 `modules/shared/`。
-2. `app/internal/` 下的目录应按实际源码结构完整记录；示例目录树不得被解释为完整清单，也不得擅自删减其他目录。
-3. 所有 Vue 页面统一放在 `app/frontend/src/views/`，公共组件和服务分别放在 `components/`、`services/`。
-4. 开发环境和正式环境采用相同的运行目录职责：配置、缓存、日志、长期数据、临时文件和敏感凭据分别位于同一运行根目录下的 `config/`、`cache/`、`logs/`、`data/`、`temp/`、`secure/`；`logs/` 由所有内置模块共用。
-5. 模块持久化数据、缓存和临时文件必须通过统一路径服务写入对应模块子目录；不得在源码目录下创建运行数据目录。
-6. 不创建 `imports/` 专用目录，不保留旧目录迁移、双路径、兼容或 fallback 实现。
-7. 目录移动必须同步更新 Go import、Python 调用路径、前端路由与资源引用、Task/CI/Release 脚本、打包校验、ignore 规则和相关文档。
- 
+1. Go 源码统一位于 `app/internal/`，按职责划分目录；游戏相关模块统一位于 `app/internal/games/`。
+2. `app/internal/games/shared/` 是游戏模块内部的共享程序目录，不是仓库根目录的 `modules/shared/`，也不是 `app/internal/shared/`。
+3. OCR Worker 和截图选择器等辅助程序必须归属明确的程序模块目录，并由对应模块负责调用、依赖、生命周期和打包。
+4. 所有 Vue 页面统一放在 `app/frontend/src/views/`，公共组件和服务分别放在 `components/`、`services/`。
+5. 开发环境和正式环境采用相同的运行目录职责：配置、缓存、日志、长期数据、临时文件和敏感凭据分别位于同一运行根目录下的 `config/`、`cache/`、`logs/`、`data/`、`temp/`、`secure/`；`logs/` 由所有内置模块共用。
+6. 模块持久化数据、缓存和临时文件必须通过统一路径服务写入对应模块子目录；不得在源码目录下创建运行数据目录。
+7. 不创建 `imports/` 专用目录，不保留旧目录迁移、双路径、兼容或 fallback 实现。
+8. 目录移动必须同步更新 Go import、Python 调用路径、前端路由与资源引用、Task/CI/Release 脚本、打包校验、ignore 规则和相关文档。
+
 ## 14. 维护与演进原则
 
 当前版本的功能范围以代码、默认配置、发布包和自动化验收为准。后续维护按实际问题和明确需求开展：

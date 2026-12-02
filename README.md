@@ -171,10 +171,10 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 
 模块源码与运行目录必须区分：
 
-- **Go 业务层**：内置业务模块统一放在 `app/internal/` 下，按领域作为一级目录并列组织，例如 `desktop/`、`lolhex/`、`tft/`、`music/`。业务模块负责领域逻辑、服务和数据处理，不在 Go 模块目录中存放 Vue 页面、HTML 页面或前端样式资源。
+- **Go 业务层**：Go 源码统一位于 `app/internal/`，按职责组织桌面基础设施、业务服务和游戏模块；游戏相关模块统一归入 `app/internal/games/`。业务源码目录不存放 Vue 页面或前端样式资源。
 - **前端表现层**：所有应用内页面统一由 `app/frontend/` 管理。Vue 页面放在 `app/frontend/src/views/`，可复用 UI 放在 `app/frontend/src/components/`，前端服务与 API 调用封装放在 `app/frontend/src/services/`。按业务领域组织文件时，也必须遵循前端自身的目录层级，不得把页面资源放回 `app/internal/<模块>/`。
 - **前后端边界**：前端页面通过 Wails 绑定或明确的本地 API 调用 Go 业务服务；页面路由、页面生命周期和 UI 状态由前端管理，业务规则和数据处理由 Go 服务管理。不得为内置业务模块另建一套独立 HTML 页面、静态资源目录或 iframe 管理界面来绕开统一前端。
-- **独立运行程序**：其源码目录按仓库中的实际组织方式记录，不根据运行语言或是否独立运行而擅自归入仓库根目录 `modules/`。Go 内置代码的共享目录位于 `app/internal/shared/`。
+- **程序模块**：游戏相关程序模块统一位于 `app/internal/games/`。Go 服务代码、Python Worker 和共享 Python 工具按模块职责放在各自子目录；不另行臆造仓库根目录 `modules/`。
 - 模块需要持久化数据、缓存或日志时，必须通过统一路径服务写入上述对应目录，不得在模块源码目录下自行创建 `data/`、`cache/`、`logs/` 等运行目录。
 - 新增目录前必须先确认其职责、生命周期和所属根路径；不得为兼容旧目录而保留双路径、fallback 或重复存储实现。
 
@@ -253,16 +253,26 @@ CI 工作流位于 `.github/workflows/desktop-validation.yml`。当前验证范�
 ## 仓库结构
 
 
-### 源码目录约定
+### 源码模块目录
 
-Go 源码统一位于 `app/internal/`，其中 `desktop/` 与 `shared/` 均为其直接子目录；其他业务目录按仓库实际结构并列组织。Vue 前端统一位于 `app/frontend/`。
+Go 源码统一位于 `app/internal/`，按基础设施和业务职责组织；Vue 前端统一位于 `app/frontend/`。
 
 ```text
 app/
 ├── internal/
 │   ├── desktop/
-│   ├── shared/
-│   └── ...                       # 其他 Go 源码目录
+│   ├── config/
+│   ├── core/
+│   ├── danmaku/
+│   ├── events/
+│   ├── games/
+│   ├── logging/
+│   ├── media/
+│   ├── music/
+│   ├── platform/
+│   ├── singleinstance/
+│   ├── storage/
+│   └── voice/
 └── frontend/
     └── src/
         ├── views/
@@ -270,14 +280,30 @@ app/
         └── services/
 ```
 
-目录职责：
-- `app/internal/desktop/`：Go 桌面宿主与桌面服务；
-- `app/internal/shared/`：位于 Go 源码根目录下的共享代码；
-- `app/frontend/src/views/`：所有 Vue 页面；
-- `app/frontend/src/components/`：可复用前端组件；
-- `app/frontend/src/services/`：前端服务与 API 封装。
+### 程序模块目录
 
-本目录树只明确记录已确认的目录关系，不代表 `app/internal/` 仅包含上述两个目录。OCR、LCU、截图选择器等具体源码位置应以仓库实际目录为准，不在文档中臆定路径。
+游戏相关模块统一放在 `app/internal/games/`，Go 业务模块与需要独立执行的辅助程序按职责归入各自子目录：
+
+```text
+app/internal/games/
+├── lolhex/                       # LOL Hex Go 业务模块
+├── tft/                          # TFT Go 业务模块
+├── lcu/                          # LCU 连接与游戏状态服务（Go）
+├── ocr/                          # OCR 服务（Go）
+│   └── runtime/
+│       └── worker.py             # OCR Python Worker
+└── shared/
+    └── screenshot_selector/      # 共享截图选择器 Python 程序
+```
+
+目录职责：
+- `app/internal/games/lolhex/`、`app/internal/games/tft/`：各自的 Go 游戏业务模块；
+- `app/internal/games/lcu/`：LCU 发现、进程与对局状态相关 Go 服务；
+- `app/internal/games/ocr/`：Go 侧 OCR 服务；`runtime/` 中包含独立执行的 Python Worker；
+- `app/internal/games/shared/`：游戏模块共用的程序与资源；截图选择器位于其 `screenshot_selector/` 子目录；
+- `app/frontend/src/views/`：所有 Vue 页面；公共组件和服务分别位于 `components/`、`services/`。
+
+这里的“源码模块目录”描述 Go 与前端源码的组织层级；“程序模块目录”描述游戏业务及其辅助运行程序的归属。两者都以仓库实际路径为准，不把 Python Worker 或截图选择器错误地放到仓库根目录的 `modules/shared/`。
 
 ## 项目文档
 
