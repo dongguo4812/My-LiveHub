@@ -40,7 +40,7 @@ func (p Paths) ForModule(name string) (ModulePaths, error) {
 		return ModulePaths{}, fmt.Errorf("invalid module path segment %q", name)
 	}
 	return ModulePaths{
-		DataDir: filepath.Join(p.PersistentDir, name),
+		DataDir: filepath.Join(p.CacheDir, name, "data"),
 		CacheDir: filepath.Join(p.CacheDir, name),
 		LogsDir: filepath.Join(p.LogsDir, name),
 		ImportsDir: filepath.Join(p.CacheDir, name),
@@ -57,8 +57,8 @@ func (p Paths) ConfigPath(filename string) (string, error) {
 }
 
 type Paths struct {
-	// DataDir is the environment root retained for compatibility with existing
-	// application-scoped stores (for example DPAPI credentials).
+	// DataDir is the environment root used to locate legacy data during migration;
+	// writable application data is stored under CacheDir.
 	DataDir       string
 	DefaultDir    string
 	LocalDir      string
@@ -87,7 +87,7 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 			LocalDir:      filepath.Join(workingDir, "cache", "config", "local"),
 			CacheDir:      filepath.Join(workingDir, "cache"),
 			LogsDir:       filepath.Join(workingDir, "cache", "logs"),
-			PersistentDir: filepath.Join(workingDir, "cache", "data"),
+			PersistentDir: filepath.Join(workingDir, "cache"),
 			ImportsDir:    filepath.Join(workingDir, "cache"),
 			TempDir:       filepath.Join(workingDir, "cache", "temp"),
 			SecureDir:     filepath.Join(workingDir, "cache", "secure"),
@@ -101,7 +101,7 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 			LocalDir:      filepath.Join(applicationDir, "cache", "config", "local"),
 			CacheDir:      filepath.Join(applicationDir, "cache"),
 			LogsDir:       filepath.Join(applicationDir, "cache", "logs"),
-			PersistentDir: filepath.Join(applicationDir, "cache", "data"),
+			PersistentDir: filepath.Join(applicationDir, "cache"),
 			ImportsDir:    filepath.Join(applicationDir, "cache"),
 			TempDir:       filepath.Join(applicationDir, "cache", "temp"),
 			SecureDir:     filepath.Join(applicationDir, "cache", "secure"),

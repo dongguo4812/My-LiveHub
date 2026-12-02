@@ -63,11 +63,10 @@ func migrateDevelopmentStorage(paths config.Paths) {
 	// Merge the remaining former top-level data directories into cache after
 	// module-specific legacy paths have been migrated.
 	moveDir(filepath.Join(paths.DataDir, "config", "local"), paths.LocalDir)
-	moveDir(filepath.Join(paths.DataDir, "data"), paths.PersistentDir)
+	moveDir(filepath.Join(paths.DataDir, "data"), paths.CacheDir)
 	moveDir(filepath.Join(paths.DataDir, "logs"), paths.LogsDir)
 	moveDir(filepath.Join(paths.DataDir, "secure"), paths.SecureDir)
 	moveDir(filepath.Join(paths.DataDir, "temp"), paths.TempDir)
-	moveDir(filepath.Join(paths.CacheDir, "media-resources"), filepath.Join(paths.PersistentDir, "media-resources"))
 	removeEmptyDirectory(filepath.Join(paths.CacheDir, "live2d"))
 }
 
@@ -89,12 +88,11 @@ func migrateProductionStorage(paths config.Paths) {
 			if moved > 0 || conflicts > 0 { log.Printf("production storage migration %q -> %q: moved=%d conflicts=%d", source, destination, moved, conflicts) }
 		}
 		for _, item := range []struct{ old, destination string }{
-			{"config/local", paths.LocalDir}, {"data", paths.PersistentDir},
+			{"config/local", paths.LocalDir}, {"data", paths.CacheDir},
 			{"logs", paths.LogsDir}, {"secure", paths.SecureDir},
 			{"temp", paths.TempDir}, {"imports", paths.CacheDir},
 		} { moveDir(filepath.Join(paths.DataDir, filepath.FromSlash(item.old)), item.destination) }
-		moveDir(filepath.Join(paths.CacheDir, "media-resources"), filepath.Join(paths.PersistentDir, "media-resources"))
-		return
+				return
 	}
 	moveDir := func(source, destination string) {
 		moved, conflicts, err := storage.MoveDirectoryContents(source, destination)
@@ -145,6 +143,6 @@ func migrateProductionStorage(paths config.Paths) {
 		moveDir(filepath.Join(legacyRoot, "logs"), hexPaths.LogsDir)
 		moveDir(filepath.Join(legacyRoot, "screenshots"), filepath.Join(hexPaths.ImportsDir, "screenshots"))
 	}
-	moveDir(filepath.Join(paths.LegacyDir, "cache", "media-resources"), filepath.Join(paths.PersistentDir, "media-resources"))
+	moveDir(filepath.Join(paths.LegacyDir, "cache", "media-resources"), filepath.Join(paths.CacheDir, "media-resources"))
 	moveDir(filepath.Join(paths.LegacyDir, "cache", "live2d", "models"), filepath.Join(paths.ImportsDir, "live2d", "models"))
 }

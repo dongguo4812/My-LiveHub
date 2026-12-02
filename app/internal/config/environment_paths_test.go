@@ -13,7 +13,7 @@ func TestResolveDevelopmentPaths(t *testing.T) {
 		"config": filepath.Join(root, "cache", "config", "local"),
 		"cache": filepath.Join(root, "cache"),
 		"logs": filepath.Join(root, "cache", "logs"),
-		"data": filepath.Join(root, "cache", "data"),
+		"data": filepath.Join(root, "cache"),
 		"imports": filepath.Join(root, "cache"),
 		"temp": filepath.Join(root, "cache", "temp"),
 		"secure": filepath.Join(root, "cache", "secure"),
@@ -27,7 +27,7 @@ func TestPathsForModuleSeparatesStorageCategories(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	module, err := paths.ForModule("tft")
 	if err != nil { t.Fatal(err) }
-	if module.DataDir != filepath.Join("workspace","cache","data","tft") || module.CacheDir != filepath.Join("workspace","cache","tft") || module.LogsDir != filepath.Join("workspace","cache","logs","tft") || module.ImportsDir != filepath.Join("workspace","cache","tft") || module.TempDir != filepath.Join("workspace","cache","temp","tft") {
+	if module.DataDir != filepath.Join("workspace","cache","tft","data") || module.CacheDir != filepath.Join("workspace","cache","tft") || module.LogsDir != filepath.Join("workspace","cache","logs","tft") || module.ImportsDir != filepath.Join("workspace","cache","tft") || module.TempDir != filepath.Join("workspace","cache","temp","tft") {
 		t.Fatalf("unexpected module paths: %+v", module)
 	}
 	if _, err := paths.ForModule("../outside"); err == nil { t.Fatal("expected invalid module path to fail") }
