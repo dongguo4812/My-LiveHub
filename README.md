@@ -149,105 +149,131 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 
 ## 目录结构与说明
 
-开发环境和正式环境分别使用独立的目录结构。下面按环境展示完整目录，并在对应目录旁说明其用途；源码目录、发布程序目录和运行时数据目录不混用。
+开发环境和正式环境分别使用独立的目录结构。每个环境先展示完整目录树，再用表格逐项说明目录和文件的用途。
 
 ### 开发环境
-
-开发环境以仓库中的 `app/` 为应用工作区根目录。源码、前端、配置、缓存和日志都在这棵目录树中，各自职责如下：
 
 ```text
 app/
 ├── config/
-│   ├── default/             # 随源码维护的默认配置
-│   └── local/               # 本机配置覆盖
-├── cache/                   # 缓存及模块长期数据
-│   ├── secure/               # Cookie、令牌等敏感凭据
-│   └── temp/                 # 临时工作文件
-├── logs/                    # 应用统一日志
-├── internal/                # Go 后端源码
-│   ├── config/               # 配置加载与路径管理
-│   ├── core/                 # 核心服务与基础能力
-│   ├── danmaku/              # 弹幕相关服务
-│   ├── desktop/              # Wails 桌面宿主
-│   ├── events/               # 互动事件处理与分发
-│   ├── logging/              # 日志基础设施
-│   ├── lolhex/               # LOL Hex 模块
-│   ├── media/                # 媒体服务
-│   ├── music/                # 音乐模块
-│   ├── platform/             # 直播平台适配
-│   ├── shared/               # 后端共享模块
-│   ├── singleinstance/       # 单实例控制
-│   ├── storage/              # 本地存储
-│   ├── tft/                  # TFT 模块
-│   └── voice/                # 语音服务
-└── frontend/                # Vue 前端源码
+│   ├── default/
+│   └── local/
+├── cache/
+│   ├── secure/
+│   └── temp/
+├── logs/
+├── internal/
+│   ├── config/
+│   ├── core/
+│   ├── danmaku/
+│   ├── desktop/
+│   ├── events/
+│   ├── logging/
+│   ├── lolhex/
+│   ├── media/
+│   ├── music/
+│   ├── platform/
+│   ├── shared/
+│   ├── singleinstance/
+│   ├── storage/
+│   ├── tft/
+│   └── voice/
+└── frontend/
     └── src/
-        ├── views/            # 页面
-        ├── components/       # 公共组件
-        └── services/         # 前端服务
+        ├── views/
+        ├── components/
+        └── services/
 ```
 
-- `app/internal/desktop/`、`app/internal/lolhex/`、`app/internal/tft/` 和 `app/internal/shared/` 是同级目录；Hex 与 TFT 不归入额外的 games 子目录。
-- 所有 Vue 页面、公共组件和前端服务分别放在 `app/frontend/src/views/`、`app/frontend/src/components/` 和 `app/frontend/src/services/`，不在 Go 模块或辅助程序目录中另建前端页面。
-- `app/config/default/` 保存默认配置，`app/config/local/` 保存本机覆盖配置。新增默认配置项必须在启动时补入本机配置并立即持久化，不要求用户手动保存。
-- `app/cache/` 保存可重新生成的缓存及模块持久化数据；模块通过统一路径服务使用独立子目录。`secure/` 用于敏感凭据，`temp/` 用于可安全清理的临时文件。
-- `app/logs/` 保存应用统一日志。内置模块共用主程序日志系统，不按模块拆分独立日志文件或日志目录。
+| 目录 | 用途 |
+|---|---|
+| `app/config/default/` | 随源码维护并随应用提供的默认配置。 |
+| `app/config/local/` | 当前开发环境的本机配置覆盖；新增默认配置项必须在启动时自动补入并立即持久化。 |
+| `app/cache/` | 开发环境缓存及模块长期数据的统一根目录。 |
+| `app/cache/secure/` | Cookie、令牌等敏感凭据。 |
+| `app/cache/temp/` | 可安全清理的临时工作文件。 |
+| `app/logs/` | 应用统一日志；内置模块共用主程序日志系统。 |
+| `app/internal/config/` | 配置加载与路径管理。 |
+| `app/internal/core/` | 核心服务与基础能力。 |
+| `app/internal/danmaku/` | 弹幕相关服务。 |
+| `app/internal/desktop/` | Wails 桌面宿主。 |
+| `app/internal/events/` | 互动事件处理与分发。 |
+| `app/internal/logging/` | 日志基础设施。 |
+| `app/internal/lolhex/` | LOL Hex 模块。 |
+| `app/internal/media/` | 媒体服务。 |
+| `app/internal/music/` | 音乐模块。 |
+| `app/internal/platform/` | 直播平台适配。 |
+| `app/internal/shared/` | 开发环境 Go 后端共享模块；与正式环境的 `modules/shared/` 是不同目录。 |
+| `app/internal/singleinstance/` | 单实例控制。 |
+| `app/internal/storage/` | 本地存储。 |
+| `app/internal/tft/` | TFT 模块。 |
+| `app/internal/voice/` | 语音服务。 |
+| `app/frontend/src/views/` | Vue 页面。 |
+| `app/frontend/src/components/` | Vue 公共组件。 |
+| `app/frontend/src/services/` | 前端服务。 |
+
+`app/internal/desktop/`、`app/internal/lolhex/`、`app/internal/tft/` 和 `app/internal/shared/` 是同级目录。Hex 与 TFT 不归入额外的 games 子目录。模块的缓存、持久化数据和临时文件必须通过统一路径服务写入 `app/cache/`，不得在模块源码目录下自行创建运行数据目录。
 
 ### 正式环境
 
-正式环境需要区分**发布程序目录**和**运行时数据目录**。Go 业务服务（包括桌面宿主、LCU、LOL Hex、TFT 及 OCR 服务）编译进主程序，不在发布包中保留 Go 源码目录。
+正式环境分为发布程序目录和运行时数据目录。发布程序目录包含应用运行所需的主程序、原生运行时和独立辅助程序；运行时数据目录保存本机配置、缓存和日志。两者是不同用途的目录树。
 
 #### 发布程序目录
 
 ```text
 My-LiveHub/
-├── My-LiveHub.exe            # 主程序，包含 Go 业务服务
-├── lxqjs.dll                 # QuickJS-NG 原生运行时
-└── modules/                  # 随包提供的独立程序及资源
+├── My-LiveHub.exe
+├── lxqjs.dll
+└── modules/
     ├── ocr/
     │   └── dist/
     │       └── ocr_worker/
     │           ├── ocr_worker.exe
-    │           └── _internal/ # PyInstaller 完整运行时依赖
+    │           └── _internal/
     └── shared/
         └── screenshot_selector/
             └── dist/
                 └── screenshot_selector.exe
 ```
 
-- `My-LiveHub.exe`：主程序；LCU、LOL Hex、TFT 和 OCR 的 Go 服务代码编译在其中。
-- `lxqjs.dll`：音源脚本使用的 QuickJS-NG 原生运行时。
-- `modules/ocr/`：TFT 和 LOL Hex 共用的独立 OCR Worker；发布时必须包含完整的 PyInstaller `_internal/` 目录。
-- `modules/shared/`：正式环境共用的独立辅助程序；截图选择器位于 `screenshot_selector/`。
-- LOL Hex 的模板和静态资源随主程序内嵌发布，不再作为外置模块目录打包。
+| 目录或文件 | 用途 |
+|---|---|
+| `My-LiveHub.exe` | 主程序；桌面宿主以及 LCU、LOL Hex、TFT、OCR 等 Go 业务服务编译在其中。 |
+| `lxqjs.dll` | 音源脚本使用的 QuickJS-NG 原生运行时。 |
+| `modules/ocr/dist/ocr_worker/ocr_worker.exe` | TFT 和 LOL Hex 共用的独立 OCR Worker。 |
+| `modules/ocr/dist/ocr_worker/_internal/` | PyInstaller OCR Worker 的完整运行时依赖，发布包必须保留。 |
+| `modules/shared/screenshot_selector/dist/screenshot_selector.exe` | 正式环境共用的截图选择器辅助程序。 |
+
+LOL Hex 的模板和静态资源随主程序内嵌发布，不作为外置模块目录打包。Go 业务服务编译进主程序，正式发布包不保留 Go 源码目录。
 
 #### 运行时数据目录
 
-正式环境默认配置从程序内嵌资源读取。解压版以 EXE 所在目录为数据根目录；安装版以当前用户的 `%APPDATA%/My-LiveHub/` 为数据根目录。运行时数据目录与发布程序目录分开管理：
+解压版以 EXE 所在目录为数据根目录；安装版以当前用户的 `%APPDATA%/My-LiveHub/` 为数据根目录。以下是两种安装方式使用的相同目录结构：
 
 ```text
 <数据根目录>/
 ├── config/
-│   └── local/                # 本机配置覆盖
-├── cache/                    # 缓存及模块长期数据
-│   ├── secure/               # Cookie、令牌等敏感凭据
-│   └── temp/                 # 临时工作文件
-└── logs/                     # 应用统一日志
+│   └── local/
+├── cache/
+│   ├── secure/
+│   └── temp/
+└── logs/
 ```
 
-- `config/local/`：本机配置覆盖；默认配置由程序内嵌资源提供。新增默认配置项必须在启动时补入本机配置并立即持久化。
-- `cache/`：可重新生成的数据及模块持久化数据；模块按统一路径服务分配独立子目录。
-- `cache/secure/`：Cookie、令牌等敏感凭据；Windows 环境使用项目实现的系统保护机制。
-- `cache/temp/`：可安全清理的临时工作文件。
-- `logs/`：应用统一日志，与 `config/`、`cache/` 同级，不放在 `cache/` 内。
+| 目录 | 用途 |
+|---|---|
+| `config/local/` | 本机配置覆盖；默认配置由主程序内嵌资源提供。新增默认配置项必须在启动时自动补入并立即持久化。 |
+| `cache/` | 缓存及模块长期数据的统一根目录；模块通过统一路径服务使用各自的子目录。 |
+| `cache/secure/` | Cookie、令牌等敏感凭据；Windows 环境使用项目实现的系统保护机制。 |
+| `cache/temp/` | 可安全清理的临时工作文件。 |
+| `logs/` | 应用统一日志，与 `config/`、`cache/` 同级，不放在 `cache/` 内。 |
 
 解压版的运行时数据目录位于解压后的程序目录中；安装版的运行时数据目录位于用户的 `%APPDATA%/My-LiveHub/`，不与安装程序文件混放。更新应用时应保留运行时数据目录。
 
 ### 目录维护规则
 
-- 开发环境以源码模块职责组织目录；正式环境以发布包中的独立程序和资源组织目录；运行时数据按统一路径服务管理。
 - 开发环境和正式环境的共享模块目录分别为 `app/internal/shared/` 与 `modules/shared/`，不能混为同一棵目录。
-- 模块需要持久化数据、缓存或临时文件时，必须通过统一路径服务写入对应运行时数据目录，不得在模块源码目录下自行创建运行数据目录。
+- 模块需要持久化数据、缓存或临时文件时，必须通过统一路径服务写入对应环境的运行时数据目录，不得在模块源码目录下自行创建运行数据目录。
 - 新增目录前必须确认其职责、生命周期和所属环境，不得重新引入已经废弃的目录命名或旧目录兼容实现。
 - 目录调整必须先由用户验收目录设计，再实施源码迁移；迁移时同步检查 Go import、Python 调用路径、前端路由与资源引用、Task/CI/Release 脚本、打包校验、ignore 规则和相关文档。
 
