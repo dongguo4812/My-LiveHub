@@ -49,31 +49,25 @@ task build
 
 ## 目录结构约定
 
-应用源码按 Go 内置模块、Vue 前端和独立运行程序分层，目录结构统一如下：
+Go 源码统一位于 `app/internal/`。其中 `desktop/` 和 `shared/` 是该目录的直接子目录；其他源码目录按实际业务继续并列组织，不得将这两个目录误解为完整目录清单。
 
 ```text
-My-LiveHub/
-├── app/
-│   ├── internal/
-│   │   ├── desktop/             # Go 桌面宿主与桌面服务
-│   │   ├── shared/              # Go 共享基础代码
-│   │   ├── lolhex/              # Hex Go 业务模块
-│   │   └── tft/                 # TFT Go 业务模块
-│   └── frontend/src/
-│       ├── views/               # 所有 Vue 页面
-│       ├── components/          # 可复用组件
-│       └── services/            # 前端服务与 API 封装
-└── modules/
-    └── shared/                  # 独立运行的共享程序
-        ├── ocr/                 # OCR Python Worker
-        ├── lcu/                 # LCU Python 程序
-        └── screenshot_selector/ # 独立截图选择器程序
+app/
+├── internal/
+│   ├── desktop/
+│   ├── shared/
+│   └── ...                       # 其他 Go 源码目录
+└── frontend/
+    └── src/
+        ├── views/
+        ├── components/
+        └── services/
 ```
 
-- `app/internal/shared/` 存放 Go 共享基础代码；`modules/shared/` 存放独立运行的共享程序，两者用途不同。
-- OCR、LCU、截图选择器均为独立 Python 程序，统一归入 `modules/shared/`。
-- Hex、TFT 是 Go 内置业务模块，分别位于 `app/internal/lolhex/` 和 `app/internal/tft/`，不放入 `modules/`。
+- `app/internal/shared/` 位于 `app/internal/` 下，不是仓库根目录下的 `modules/shared/`。
 - Vue 页面统一位于 `app/frontend/src/views/`；组件和前端服务分别位于 `components/`、`services/`。
+- 本目录树仅说明已确认的层级关系，不表示 `app/internal/` 只有 `desktop/` 和 `shared/` 两个目录。
+- OCR、LCU、截图选择器等源码的具体子目录以仓库实际结构为准，文档不预设其位置。
 - 不为旧目录保留迁移、兼容或 fallback 路径；目录调整时同步更新全部引用、构建脚本、发布打包和文档。
 
 正式运行不依赖源码目录。不要将个人配置、Cookie、令牌或密钥提交到 Git。
