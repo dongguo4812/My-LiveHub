@@ -2,6 +2,7 @@
 #define PackageDir RepoRoot + "\app\bin\package"
 #define IconPath RepoRoot + "\app\build\icon.ico"
 #define AppVersion GetEnv("APP_VERSION")
+#define InstallerVersion GetEnv("INSTALLER_VERSION")
 
 [Setup]
 AppId={{7C2B5A42-7B9D-4C68-9E43-7E6B5C7E1A21}
@@ -25,28 +26,13 @@ SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
 Uninstallable=yes
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#InstallerVersion}
 VersionInfoProductName=My-LiveHub
 VersionInfoDescription=My-LiveHub Windows Installer
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加快捷方式："; Flags: unchecked
 
-[Dirs]
-Name: "{app}\config\local"; Flags: uninsneveruninstall
-Name: "{app}\cache"; Flags: uninsneveruninstall
-Name: "{app}\logs"; Flags: uninsneveruninstall
-Name: "{app}\secure"; Flags: uninsneveruninstall
-Name: "{app}\extensions\lol_hex_display\data"; Flags: uninsneveruninstall
-Name: "{app}\extensions\lol_hex_display\screenshots"; Flags: uninsneveruninstall
-Name: "{app}\extensions\lol_hex_display\logs"; Flags: uninsneveruninstall
-Name: "{app}\extensions\lol_hex_display\dist\lol_hex_display\logs"; Flags: uninsneveruninstall
-Name: "{app}\modules\lol_hex_display\data"; Flags: uninsneveruninstall
-Name: "{app}\modules\lol_hex_display\screenshots"; Flags: uninsneveruninstall
-Name: "{app}\modules\lol_hex_display\logs"; Flags: uninsneveruninstall
-Name: "{app}\modules\lol_hex_display\dist\lol_hex_display\data"; Flags: uninsneveruninstall
-Name: "{app}\modules\lol_hex_display\dist\lol_hex_display\screenshots"; Flags: uninsneveruninstall
-Name: "{app}\modules\lol_hex_display\dist\lol_hex_display\logs"; Flags: uninsneveruninstall
 
 [Files]
 Source: "{#PackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
