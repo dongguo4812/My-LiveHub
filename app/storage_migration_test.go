@@ -61,7 +61,7 @@ func TestMigrateProductionStorageMovesLegacyInstallerData(t *testing.T) {
 		filepath.Join(paths.LogsDir, "appdata-accidental.log"): "appdata-misplaced-log",
 		filepath.Join(paths.CacheDir, "tft", "history", "matches.json"): "tft-history",
 		filepath.Join(paths.CacheDir, "tft", "icons", "index.json"): "tft-cache",
-		filepath.Join(paths.LogsDir, "tft", "tft.log"): "tft-log",
+		filepath.Join(paths.LogsDir, "tft.log"): "tft-log",
 		filepath.Join(paths.CacheDir, "lolhex", "state.json"): "hex-state",
 		filepath.Join(paths.CacheDir, "lolhex", "screenshots", "inbox", "game.png"): "screenshot",
 		filepath.Join(paths.PersistentDir, "media-resources", "catalog.json"): "media-catalog",
@@ -79,7 +79,7 @@ func TestMigrateProductionStorageDoesNotOverwriteConflicts(t *testing.T) {
 	paths, err := config.ResolveProductionPaths(legacyRoot, profileRoot, config.ProductionPackageInstaller)
 	if err != nil { t.Fatal(err) }
 	legacy := writeMigrationFixture(t, legacyRoot, "secure/token.dat", "legacy")
-	current := writeMigrationFixture(t, paths.DataDir, "secure/token.dat", "current")
+	current := writeMigrationFixture(t, paths.SecureDir, "token.dat", "current")
 
 	migrateProductionStorage(paths)
 

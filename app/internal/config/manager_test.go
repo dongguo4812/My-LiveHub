@@ -29,9 +29,9 @@ func TestResolvePaths(t *testing.T) {
 	want := Paths{
 		DataDir: filepath.Join("work", "app"),
 		DefaultDir: filepath.Join("work", "app", "config", "default"),
-		LocalDir: filepath.Join("work", "app", "cache", "config", "local"),
+		LocalDir: filepath.Join("work", "app", "config", "local"),
 		CacheDir: filepath.Join("work", "app", "cache"),
-		LogsDir: filepath.Join("work", "app", "cache", "logs"),
+		LogsDir: filepath.Join("work", "app", "logs"),
 		PersistentDir: filepath.Join("work", "app", "cache"),
 		ImportsDir: filepath.Join("work", "app", "cache"),
 		TempDir: filepath.Join("work", "app", "cache", "temp"),
@@ -47,9 +47,9 @@ func TestResolvePaths(t *testing.T) {
 	}
 	want = Paths{
 		DataDir: filepath.Join("install", "My-LiveHub"),
-		LocalDir: filepath.Join("install", "My-LiveHub", "cache", "config", "local"),
+		LocalDir: filepath.Join("install", "My-LiveHub", "config", "local"),
 		CacheDir: filepath.Join("install", "My-LiveHub", "cache"),
-		LogsDir: filepath.Join("install", "My-LiveHub", "cache", "logs"),
+		LogsDir: filepath.Join("install", "My-LiveHub", "logs"),
 		PersistentDir: filepath.Join("install", "My-LiveHub", "cache"),
 		ImportsDir: filepath.Join("install", "My-LiveHub", "cache"),
 		TempDir: filepath.Join("install", "My-LiveHub", "cache", "temp"),

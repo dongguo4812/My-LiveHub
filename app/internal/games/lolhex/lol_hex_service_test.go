@@ -1,7 +1,8 @@
 package lolhex
 
 import (
-	"os"
+	"bytes"
+	"log"
 	"testing"
 	"time"
 )
@@ -20,19 +21,16 @@ func TestLOLHexServiceReportsStoppedWithoutOwnedRuntime(t *testing.T) {
 	}
 }
 
-func TestHexRuntimeCloseUnstartedReleasesLogFile(t *testing.T) {
-	file, err := os.CreateTemp(t.TempDir(), "hex-runtime-*.log")
-	if err != nil {
-		t.Fatal(err)
-	}
-	runtime := &HexRuntime{logFile: file}
+func TestHexRuntimeCloseUnstartedKeepsSharedLoggerUsable(t *testing.T) {
+	var output bytes.Buffer
+	logger := log.New(&output, "[LOL Hex] ", 0)
+	runtime := &HexRuntime{logger: logger}
 	if err := runtime.CloseUnstarted(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := file.Write([]byte("after close")); err == nil {
-		t.Fatal("unstarted runtime log file remained open")
-	}
-	if runtime.logFile != nil {
-		t.Fatal("unstarted runtime retained a closed log file")
+	runtime.logger.Printf("shared logger remains available")
+	if got := output.String(); got != "[LOL Hex] shared logger remains available
+" {
+		t.Fatalf("shared logger output = %q", got)
 	}
 }
