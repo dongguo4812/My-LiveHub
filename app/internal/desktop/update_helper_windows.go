@@ -63,11 +63,26 @@ func launchUpdateHelper(taskPath string) error {
 	var task updateTask
 	if err:=jsonUnmarshalUpdateTask(taskBytes,&task);err!=nil{return err}
 	current,err:=os.Executable();if err!=nil{return err}
-	helperPath:=filepath.Join(task.TempDir,"My-LiveHub-Updater.exe")
+	tempFile,err:=os.CreateTemp(os.TempDir(),"My-LiveHub-Updater-*.exe")
+	if err!=nil{return fmt.Errorf("创建独立更新程序文件失败: %w",err)}
+	helperPath:=tempFile.Name()
+	if err:=tempFile.Close();err!=nil{return err}
 	if err:=copyUpdateFile(current,helperPath);err!=nil{return fmt.Errorf("准备独立更新进程失败: %w",err)}
+	if task.PackageType=="installer" {
+		verb,_:=syscall.UTF16PtrFromString("runas")
+		file,_:=syscall.UTF16PtrFromString(helperPath)
+		params,_:=syscall.UTF16PtrFromString(syscall.EscapeArg("--apply-update")+" "+syscall.EscapeArg(taskPath))
+		result,_,callErr:=updateShellExecute.Call(0,uintptr(unsafe.Pointer(verb)),uintptr(unsafe.Pointer(file)),uintptr(unsafe.Pointer(params)),0,0)
+		if result<=32 {
+			_ = os.Remove(helperPath)
+			if callErr==syscall.Errno(1223){return fmt.Errorf("用户取消了更新所需的管理员权限确认")}
+			return fmt.Errorf("请求更新管理员权限失败: ShellExecute 返回 %d (%v)",result,callErr)
+		}
+		return nil
+	}
 	command:=exec.Command(helperPath,"--apply-update",taskPath)
 	_ = configureUpdateProcess(command)
-	if err:=command.Start();err!=nil{return err}
+	if err:=command.Start();err!=nil{_ = os.Remove(helperPath);return err}
 	return command.Process.Release()
 }
 
