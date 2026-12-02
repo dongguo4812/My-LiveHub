@@ -49,12 +49,12 @@ def _request_elevation(args: list[str]) -> int:
         return 0
 
     error_code = int(result or 0)
-    if error_code == 5:
-        _write_failure_status(args, "Windows 管理员权限请求失败")
-        return 1
     if ctypes.get_last_error() == 1223 or error_code == 1223:
         _write_failure_status(args, "用户取消了共享截图选择器的管理员权限请求")
         return 1223
+    if error_code == 5:
+        _write_failure_status(args, "Windows 管理员权限请求失败")
+        return 1
     _write_failure_status(args, f"Windows 管理员启动失败，ShellExecuteW 返回：{error_code}")
     return 1
 
