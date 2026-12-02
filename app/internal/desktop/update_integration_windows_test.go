@@ -5,17 +5,38 @@ package desktop
 import (
 	"archive/zip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
 
-func writeUpdateArchive(t *testing.T, archivePath string, files map[string]string) {
+const updaterTestProgram = `package main
+import("os")
+var version="1.0.2"
+func main(){
+ a:=os.Args[1:]
+ if len(a)==2 && a[0]=="--write-version" { if err:=os.WriteFile(a[1],[]byte(version),0600);err!=nil{os.Exit(2)};return }
+}
+`
+
+func buildUpdaterTestExecutable(t *testing.T, dir string) (string, []byte) {
+	t.Helper()
+	source:=filepath.Join(dir,"fixture.go")
+	executable:=filepath.Join(dir,"fixture.exe")
+	if err:=os.WriteFile(source,[]byte(updaterTestProgram),0600);err!=nil{t.Fatal(err)}
+	cmd:=exec.Command("go","build","-o",executable,source)
+	if output,err:=cmd.CombinedOutput();err!=nil{t.Fatalf("build updater fixture: %v\\n%s",err,output)}
+	data,err:=os.ReadFile(executable);if err!=nil{t.Fatal(err)}
+	return executable,data
+}
+
+func writeUpdateArchive(t *testing.T, archivePath string, files map[string][]byte) {
 	t.Helper()
 	f,err:=os.Create(archivePath);if err!=nil{t.Fatal(err)}
 	zw:=zip.NewWriter(f)
 	for name,value:=range files {
 		entry,err:=zw.Create(name);if err!=nil{t.Fatal(err)}
-		if _,err:=entry.Write([]byte(value));err!=nil{t.Fatal(err)}
+		if _,err:=entry.Write(value);err!=nil{t.Fatal(err)}
 	}
 	if err:=zw.Close();err!=nil{t.Fatal(err)}
 	if err:=f.Close();err!=nil{t.Fatal(err)}
@@ -25,6 +46,7 @@ func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 	root:=t.TempDir()
 	temp:=filepath.Join(root,".update-work")
 	if err:=os.MkdirAll(temp,0700);err!=nil{t.Fatal(err)}
+	_,newExecutable:=buildUpdaterTestExecutable(t,temp)
 	exe:=filepath.Join(root,"My-LiveHub.exe")
 	if err:=os.WriteFile(exe,[]byte("old executable"),0700);err!=nil{t.Fatal(err)}
 	for name,value:=range map[string]string{
@@ -39,16 +61,15 @@ func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 		if err:=os.WriteFile(path,[]byte(value),0600);err!=nil{t.Fatal(err)}
 	}
 	archive:=filepath.Join(temp,"update.zip")
-	writeUpdateArchive(t,archive,map[string]string{
-		"My-LiveHub/My-LiveHub.exe":"new executable",
-		"My-LiveHub/new-support.dll":"new file",
-		"My-LiveHub/config/local/settings.json":"must-not-overwrite",
-		"My-LiveHub/modules/lol_hex_display/data/user.db":"must-not-overwrite",
+	writeUpdateArchive(t,archive,map[string][]byte{
+		"My-LiveHub/My-LiveHub.exe":newExecutable,
+		"My-LiveHub/new-support.dll":[]byte("new file"),
+		"My-LiveHub/config/local/settings.json":[]byte("must-not-overwrite"),
+		"My-LiveHub/modules/lol_hex_display/data/user.db":[]byte("must-not-overwrite"),
 	})
-	task:=updateTask{Root:root,Exe:exe,Package:archive,PackageType:"portable",TargetVersion:"test",TempDir:temp}
+	task:=updateTask{Root:root,Exe:exe,Package:archive,PackageType:"portable",TargetVersion:"1.0.2",TempDir:temp}
 	if err:=applyPortableUpdate(task,func(string,...any){});err!=nil{t.Fatal(err)}
 	checks:=map[string]string{
-		"My-LiveHub.exe":"new executable",
 		"config/local/settings.json":"keep-config",
 		"cache/item.bin":"keep-cache",
 		"logs/app.log":"keep-log",
@@ -59,6 +80,8 @@ func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 		data,err:=os.ReadFile(filepath.Join(root,filepath.FromSlash(name)))
 		if err!=nil||string(data)!=want{t.Fatalf("%s = %q, %v; want %q",name,data,err,want)}
 	}
+	actual,err:=os.ReadFile(exe);if err!=nil{t.Fatal(err)}
+	if string(actual)!=string(newExecutable){t.Fatal("portable updater did not install the verified executable")}
 }
 
 func TestPortableUpdaterRejectsZipTraversal(t *testing.T) {
@@ -68,8 +91,8 @@ func TestPortableUpdaterRejectsZipTraversal(t *testing.T) {
 	exe:=filepath.Join(root,"My-LiveHub.exe")
 	if err:=os.WriteFile(exe,[]byte("old executable"),0700);err!=nil{t.Fatal(err)}
 	archive:=filepath.Join(temp,"update.zip")
-	writeUpdateArchive(t,archive,map[string]string{"../escape.txt":"must-not-write","My-LiveHub.exe":"new executable"})
-	task:=updateTask{Root:root,Exe:exe,Package:archive,PackageType:"portable",TargetVersion:"test",TempDir:temp}
+	writeUpdateArchive(t,archive,map[string][]byte{"../escape.txt":[]byte("must-not-write"),"My-LiveHub.exe":[]byte("new executable")})
+	task:=updateTask{Root:root,Exe:exe,Package:archive,PackageType:"portable",TargetVersion:"1.0.2",TempDir:temp}
 	if err:=applyPortableUpdate(task,func(string,...any){});err==nil{t.Fatal("expected traversal archive to be rejected")}
 	if _,err:=os.Stat(filepath.Join(filepath.Dir(root),"escape.txt"));!os.IsNotExist(err){t.Fatalf("traversal wrote outside target: %v",err)}
 }
