@@ -92,7 +92,7 @@ func migrateProductionStorage(paths config.Paths) {
 			{"logs", paths.LogsDir}, {"secure", paths.SecureDir},
 			{"temp", paths.TempDir}, {"imports", paths.CacheDir},
 		} { moveDir(filepath.Join(paths.DataDir, filepath.FromSlash(item.old)), item.destination) }
-				return
+		return
 	}
 	moveDir := func(source, destination string) {
 		moved, conflicts, err := storage.MoveDirectoryContents(source, destination)
