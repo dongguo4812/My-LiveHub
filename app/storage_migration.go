@@ -2,7 +2,6 @@ package main
 
 import (
 	"log"
-	"os"
 	"path/filepath"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
@@ -61,7 +60,3 @@ func migrateDevelopmentStorage(paths config.Paths) {
 	moveDir(filepath.Join(paths.CacheDir, "media-resources"), filepath.Join(paths.PersistentDir, "media-resources"))
 	moveDir(filepath.Join(paths.CacheDir, "live2d", "models"), filepath.Join(live2DPaths.ImportsDir, "models"))
 }
-
-// Keep this reference local to the main package so the migration remains
-// scoped to explicit development launches only.
-var _ = os.ErrNotExist
