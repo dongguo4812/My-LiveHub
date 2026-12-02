@@ -301,11 +301,14 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	stopped := false
+	workerFailure := ""
+	var processExitErr error
 	for !stopped {
 		data, err := os.ReadFile(filepath.Join(workDir, "status.json"))
 		if err == nil {
-			var status struct { State string `json:"state"`; PID int `json:"pid"`; LauncherPID int `json:"launcher_pid"` }
+			var status struct { State string `json:"state"`; Message string `json:"message"`; PID int `json:"pid"`; LauncherPID int `json:"launcher_pid"` }
 			if json.Unmarshal(data, &status) == nil && (status.State == "stopped" || status.State == "failed") {
+				if status.State == "failed" { workerFailure = strings.TrimSpace(status.Message); if workerFailure == "" { workerFailure = "worker reported an unspecified shutdown failure" } }
 				if status.PID > 0 { workerPID = status.PID }
 				if status.LauncherPID > 0 { launcherPID = status.LauncherPID }
 				s.mu.Lock(); s.workerPID, s.launcherPID = workerPID, launcherPID; s.mu.Unlock()
@@ -322,7 +325,7 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 	if processDone != nil {
 		select {
 		case processErr, open := <-processDone:
-			if open && processErr != nil { return fmt.Errorf("shared screenshot selector exited with error: %w", processErr) }
+			if open && processErr != nil { processExitErr = fmt.Errorf("shared screenshot selector exited with error: %w", processErr) }
 		case <-ctx.Done(): return ctx.Err()
 		case <-deadline.C: return errors.New("shared screenshot selector process did not exit; ownership retained")
 		}
@@ -359,7 +362,10 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 		case <-s.events:
 		default:
 			s.mu.Unlock()
-			return os.RemoveAll(workDir)
+			if cleanupErr := os.RemoveAll(workDir); cleanupErr != nil { return cleanupErr }
+			if processExitErr != nil { return processExitErr }
+			if workerFailure != "" { return fmt.Errorf("shared screenshot selector worker shutdown failed: %s", workerFailure) }
+			return nil
 		}
 	}
 }
