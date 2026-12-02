@@ -75,15 +75,6 @@ func LoadHexConfig(path string) (HexConfig,error) {
 	return config,nil
 }
 
-func ResolveHexDataRoot(runtimeDir string) (string,error) {
-	if strings.TrimSpace(runtimeDir)=="" {
-		return "", errors.New("LOL Hex data root is required")
-	}
-	// Immutable templates and styles are embedded in the Go executable.
-	// This path is retained only as the base for the legacy constructor's writable data.
-	return filepath.Clean(runtimeDir), nil
-}
-
 func ResolveScreenshotDirectory(dataRoot,configured string) (string,error) {
 	if strings.TrimSpace(dataRoot)=="" { return "",errors.New("LOL Hex data root is required") }
 	if strings.TrimSpace(configured)=="" { configured="screenshots/inbox" }

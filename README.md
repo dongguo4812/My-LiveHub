@@ -170,6 +170,8 @@ app/
 │   ├── events/
 │   ├── logging/
 │   ├── lolhex/
+│   │   ├── templates/
+│   │   └── static/
 │   ├── media/
 │   ├── music/
 │   ├── platform/
@@ -220,7 +222,9 @@ app/
 | `app/internal/desktop/` | Wails 桌面宿主。 |
 | `app/internal/events/` | 互动事件处理与分发。 |
 | `app/internal/logging/` | 日志基础设施。 |
-| `app/internal/lolhex/` | LOL Hex 模块。 |
+| `app/internal/lolhex/` | LOL Hex Go 业务模块；页面模板和样式通过 Go embed 随主程序编译。 |
+| `app/internal/lolhex/templates/` | LOL Hex 管理页、展示页和战绩条 HTML 模板源码。 |
+| `app/internal/lolhex/static/` | LOL Hex 页面样式源码。 |
 | `app/internal/media/` | 媒体服务。 |
 | `app/internal/music/` | 音乐模块。 |
 | `app/internal/platform/` | 直播平台适配。 |

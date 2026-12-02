@@ -34,8 +34,6 @@ type HexAssetUpdateStatus struct {
 }
 
 type HexRuntime struct {
-	runtimeDir    string
-	dataRoot      string
 	cacheDir      string
 	config        HexConfig
 	screenshotDir string
@@ -65,20 +63,19 @@ type HexRuntime struct {
 }
 
 func NewHexRuntime(runtimeDir, configPath string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger *log.Logger) (*HexRuntime, error) {
-	dataRoot, err := ResolveHexDataRoot(runtimeDir)
-	if err != nil { return nil, err }
-	return NewHexRuntimeWithStoragePaths(runtimeDir, configPath, "", filepath.Join(dataRoot, "data"), filepath.Join(dataRoot, "data"), filepath.Join(dataRoot, "logs"), dataRoot, client, recognizer, screenshot, logger)
+	if strings.TrimSpace(runtimeDir) == "" {
+		return nil, errors.New("LOL Hex data root is required")
+	}
+	return NewHexRuntimeWithStoragePaths(runtimeDir, configPath, "", filepath.Join(runtimeDir, "data"), filepath.Join(runtimeDir, "data"), filepath.Join(runtimeDir, "logs"), runtimeDir, client, recognizer, screenshot, logger)
 }
 
 // NewHexRuntimeWithStoragePaths separates packaged/source assets from persistent
 // state, disposable cache, logs, and user-owned screenshots.
-func NewHexRuntimeWithStoragePaths(runtimeDir, configPath, barConfigPath, persistentDir, cacheDir, logDir, importsDir string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger *log.Logger) (*HexRuntime, error) {
+func NewHexRuntimeWithStoragePaths(_ string, configPath, barConfigPath, persistentDir, cacheDir, logDir, importsDir string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger *log.Logger) (*HexRuntime, error) {
 	if client == nil || recognizer == nil || screenshot == nil {
 		return nil, errors.New("LOL Hex requires shared LCU, shared OCR and shared screenshot selector services")
 	}
 	config,err:=LoadHexConfig(configPath)
-	if err!=nil{return nil,err}
-	dataRoot,err:=ResolveHexDataRoot(runtimeDir)
 	if err!=nil{return nil,err}
 	screenshotDir,err:=ResolveScreenshotDirectory(importsDir,config.ScreenshotDir)
 	if err!=nil{return nil,err}
@@ -106,7 +103,7 @@ func NewHexRuntimeWithStoragePaths(runtimeDir, configPath, barConfigPath, persis
 	champions,err:=NewChampionIconManager(cacheDir,client)
 	if err!=nil{return nil,err}
 	runtime:=&HexRuntime{
-		runtimeDir:runtimeDir,dataRoot:dataRoot,cacheDir:cacheDir,config:config,screenshotDir:screenshotDir,
+		cacheDir:cacheDir,config:config,screenshotDir:screenshotDir,
 		lcu:client,screenshot:screenshot,logger:logger,store:store,assets:assets,
 		pipeline:pipeline,matchHistory:history,champions:champions,
 		updateStatus:HexAssetUpdateStatus{Message:"等待海克斯索引检查"},

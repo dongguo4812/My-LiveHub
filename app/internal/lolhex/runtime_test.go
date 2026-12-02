@@ -115,8 +115,8 @@ func TestHexRuntimeWithStoragePathsSeparatesWritableDirectories(t *testing.T) {
 	defer runtime.CloseUnstarted()
 
 	expectedScreenshotDir := filepath.Join(importsDir, "screenshots", "inbox")
-	if runtime.dataRoot != resourceDir || runtime.cacheDir != cacheDir || runtime.screenshotDir != expectedScreenshotDir {
-		t.Fatalf("Hex runtime roots were not separated: resource=%q cache=%q screenshots=%q", runtime.dataRoot, runtime.cacheDir, runtime.screenshotDir)
+	if runtime.cacheDir != cacheDir || runtime.screenshotDir != expectedScreenshotDir {
+		t.Fatalf("Hex runtime storage roots were not resolved: cache=%q screenshots=%q", runtime.cacheDir, runtime.screenshotDir)
 	}
 	if runtime.matchHistory == nil || runtime.matchHistory.store.configPath != barConfigPath {
 		t.Fatalf("Hex display configuration is not stored in config/local: %#v", runtime.matchHistory)

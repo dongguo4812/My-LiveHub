@@ -48,7 +48,7 @@ func newHTTPTestRuntime(t *testing.T) *HexRuntime {
 	if err!=nil{t.Fatal(err)}
 	ctx,cancel:=context.WithCancel(context.Background())
 	return &HexRuntime{
-		runtimeDir:root,dataRoot:root,config:DefaultHexConfig(),screenshotDir:screenshotDir,
+		config:DefaultHexConfig(),screenshotDir:screenshotDir,
 		lcu:client,screenshot:fakeHexScreenshot{events:make(chan string,1),running:true},
 		logger:log.New(io.Discard,"",0),store:store,assets:assets,pipeline:pipeline,
 		matchHistory:history,champions:champions,ctx:ctx,cancel:cancel,status:HexRuntimeStatus{Running:true},

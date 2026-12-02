@@ -44,20 +44,3 @@ func TestResolveScreenshotDirectoryUsesRuntimeRoot(t *testing.T) {
 	if info,err:=os.Stat(path);err!=nil || !info.IsDir() { t.Fatalf("screenshot directory missing: %v",err) }
 }
 
-func TestResolveHexDataRootDoesNotDependOnExternalPageResources(t *testing.T) {
-	root := t.TempDir()
-	legacyPages := filepath.Join(root, "dist", "lol_hex_display", "templates")
-	if err := os.MkdirAll(legacyPages, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(legacyPages, "manager.html"), []byte("legacy page"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := ResolveHexDataRoot(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolved != root {
-		t.Fatalf("data root=%q, want unchanged runtime root %q", resolved, root)
-	}
-}

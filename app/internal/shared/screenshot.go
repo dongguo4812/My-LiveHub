@@ -139,10 +139,6 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	if consumer=="hex" && s.hexScreenshotDir != "" {
 		s.outputDir = s.hexScreenshotDir
 	} else if consumer=="hex" {
-		hexRoot := s.hexRuntimeDir
-		if _, statErr := os.Stat(filepath.Join(s.hexRuntimeDir, "dist", "lol_hex_display")); statErr == nil {
-			hexRoot = filepath.Join(s.hexRuntimeDir, "dist", "lol_hex_display")
-		}
 		rawDir:="screenshots/inbox"
 		if s.configPath!="" {
 			if data,readErr:=os.ReadFile(s.configPath);readErr==nil {
@@ -152,7 +148,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 		}
 		rawDir=os.ExpandEnv(rawDir)
 		if strings.HasPrefix(rawDir,"~/") || strings.HasPrefix(rawDir,"~\\") { if home,homeErr:=os.UserHomeDir();homeErr==nil { rawDir=filepath.Join(home,rawDir[2:]) } }
-		if !filepath.IsAbs(rawDir) { rawDir=filepath.Join(hexRoot,rawDir) }
+		if !filepath.IsAbs(rawDir) { rawDir=filepath.Join(s.hexRuntimeDir,rawDir) }
 		s.outputDir=filepath.Clean(rawDir)
 	} else { s.outputDir=filepath.Join(workDir,"captures") }
 	if err=os.MkdirAll(s.outputDir,0700);err!=nil { s.mu.Unlock(); _=os.RemoveAll(workDir); return err }
