@@ -84,7 +84,7 @@ func main() {
 			}
 		}()
 	}
-	log.Printf("starting My-LiveHub (environment=%s, data=%s)", environment, dataDir)
+	log.Printf("starting My-LiveHub (environment=%s, workspace=%s)", environment, paths.DataDir)
 
 	var defaultConfigFS fs.FS
 	if environment == config.EnvironmentDevelopment {
