@@ -75,15 +75,6 @@ func LoadHexConfig(path string) (HexConfig,error) {
 	return config,nil
 }
 
-func ResolveHexDataRoot(runtimeDir string) (string,error) {
-	if strings.TrimSpace(runtimeDir)=="" { return "",errors.New("LOL Hex runtime directory is required") }
-	packaged:=filepath.Join(runtimeDir,"dist","lol_hex_display","templates","manager.html")
-	if _,err:=os.Stat(packaged);err==nil {
-		return filepath.Join(runtimeDir,"dist","lol_hex_display"),nil
-	} else if !errors.Is(err,os.ErrNotExist) { return "",err }
-	return runtimeDir,nil
-}
-
 func ResolveScreenshotDirectory(dataRoot,configured string) (string,error) {
 	if strings.TrimSpace(dataRoot)=="" { return "",errors.New("LOL Hex data root is required") }
 	if strings.TrimSpace(configured)=="" { configured="screenshots/inbox" }

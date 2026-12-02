@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared"
 )
 
 func TestLOLHexModuleReportsMissingBuiltInService(t *testing.T) {

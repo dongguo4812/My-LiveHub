@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/ocr"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/ocr"
 )
 
 type fakeSharedOCR struct {

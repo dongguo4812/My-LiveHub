@@ -16,11 +16,11 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/core"
 	"github.com/dongguo4812/My-LiveHub/app/internal/desktop"
-	lolhex "github.com/dongguo4812/My-LiveHub/app/internal/games/lolhex"
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/ocr"
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
-	tft "github.com/dongguo4812/My-LiveHub/app/internal/games/tft"
+	lolhex "github.com/dongguo4812/My-LiveHub/app/internal/lolhex"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/ocr"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared"
+	tft "github.com/dongguo4812/My-LiveHub/app/internal/tft"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	applogging "github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/imagecache"
@@ -260,18 +260,12 @@ func main() {
 		// Wails development/release builds place the executable in app/bin.
 		applicationRoot = filepath.Dir(applicationRoot)
 	}
-	hexResourceRoot := filepath.Join(applicationRoot, "modules", "lol_hex_display")
-	if environment == config.EnvironmentDevelopment {
-		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			hexResourceRoot = filepath.Join(workingDir, "internal", "games", "lolhex")
-		}
-	}
-	// Read the built-in LOL Hex worker's daily files as part of diagnostics.
-	lolHexLogDir := filepath.Join(hexResourceRoot, "logs")
 	hexPaths, pathErr := paths.ForModule("lolhex")
 	if pathErr != nil { log.Fatalf("resolve LOL Hex paths: %v", pathErr) }
 	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := hexPaths.DataDir, hexPaths.CacheDir, hexPaths.LogsDir, hexPaths.ImportsDir
-	lolHexLogDir = hexLogDir
+	// LOL Hex page templates and styles are embedded in the main executable.
+	// Its writable state, cache, logs, and screenshots use centralized paths.
+	lolHexLogDir := hexLogDir
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
@@ -282,7 +276,7 @@ func main() {
 	ocrRuntimeRoot := filepath.Join(applicationRoot, "modules", "ocr")
 	if environment == config.EnvironmentDevelopment {
 		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			ocrRuntimeRoot = filepath.Join(workingDir, "internal", "games", "ocr", "runtime")
+			ocrRuntimeRoot = filepath.Join(workingDir, "internal", "shared", "ocr", "runtime")
 		}
 	}
 	ocrService, err := ocr.NewService(ocrRuntimeRoot)
@@ -292,7 +286,7 @@ func main() {
 	sharedScreenshotRuntimeRoot := filepath.Join(applicationRoot, "modules", "shared", "screenshot_selector")
 	if environment == config.EnvironmentDevelopment {
 		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			sharedScreenshotRuntimeRoot = filepath.Join(workingDir, "internal", "games", "shared", "screenshot_selector")
+			sharedScreenshotRuntimeRoot = filepath.Join(workingDir, "internal", "shared", "screenshot_selector")
 		}
 	}
 	screenshotTempRoot := paths.TempDir
@@ -300,7 +294,7 @@ func main() {
 	if configured, ok := lolHexConfig["screenshot_dir"].(string); ok && configured != "" { screenshotRelativeDir = configured }
 	hexScreenshotDir, err := lolhex.ResolveScreenshotDirectory(hexImportsDir, screenshotRelativeDir)
 	if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
-	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, hexImportsDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
@@ -310,13 +304,13 @@ func main() {
 		log.Fatalf("configure shared game services: %v", err)
 	}
 	var lolHexService *lolhex.LOLHexService
-	lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
+	lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(hexImportsDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	} else {
 		lolHexService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
 	}
-	// TFT source code stays under app/internal/games/tft. Its writable
+	// TFT source code stays under app/internal/tft. Its writable
 	// runtime data uses the centralized module storage paths in every environment.
 	tftPaths, pathErr := paths.ForModule("tft")
 	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }

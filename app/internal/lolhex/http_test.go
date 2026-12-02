@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
 )
 
 type fakeHexScreenshot struct {
@@ -25,15 +25,11 @@ func (f fakeHexScreenshot) IsRunning() bool { return f.running }
 func newHTTPTestRuntime(t *testing.T) *HexRuntime {
 	t.Helper()
 	root:=t.TempDir()
-	for _,dir:=range []string{"templates","static","data","screenshots"} {
-		if err:=os.MkdirAll(filepath.Join(root,dir),0755);err!=nil{t.Fatal(err)}
+	for _, dir := range []string{"data", "screenshots"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for name,body:=range map[string]string{
-		"manager.html":"manager page","display.html":"display page","bar.html":"bar page",
-	} {
-		if err:=os.WriteFile(filepath.Join(root,"templates",name),[]byte(body),0600);err!=nil{t.Fatal(err)}
-	}
-	if err:=os.WriteFile(filepath.Join(root,"static","style.css"),[]byte("body{}"),0600);err!=nil{t.Fatal(err)}
 	screenshotDir:=filepath.Join(root,"screenshots")
 	store,err:=NewHexCardStore(filepath.Join(root,"data","state.json"),screenshotDir)
 	if err!=nil{t.Fatal(err)}
@@ -52,7 +48,7 @@ func newHTTPTestRuntime(t *testing.T) *HexRuntime {
 	if err!=nil{t.Fatal(err)}
 	ctx,cancel:=context.WithCancel(context.Background())
 	return &HexRuntime{
-		runtimeDir:root,dataRoot:root,config:DefaultHexConfig(),screenshotDir:screenshotDir,
+		config:DefaultHexConfig(),screenshotDir:screenshotDir,
 		lcu:client,screenshot:fakeHexScreenshot{events:make(chan string,1),running:true},
 		logger:log.New(io.Discard,"",0),store:store,assets:assets,pipeline:pipeline,
 		matchHistory:history,champions:champions,ctx:ctx,cancel:cancel,status:HexRuntimeStatus{Running:true},
@@ -62,11 +58,14 @@ func newHTTPTestRuntime(t *testing.T) *HexRuntime {
 func TestHexHTTPRoutesPreserveExistingPageAndAPIPaths(t *testing.T) {
 	runtime:=newHTTPTestRuntime(t)
 	defer runtime.cancel()
-	for path,want:=range map[string]string{"/":"manager page","/display":"display page","/bar":"bar page","/static/style.css":"body{}"} {
-		response:=httptest.NewRecorder()
-		runtime.routes().ServeHTTP(response,httptest.NewRequest(http.MethodGet,path,nil))
-		if response.Code!=http.StatusOK||response.Body.String()!=want {
-			t.Fatalf("GET %s: status=%d body=%q",path,response.Code,response.Body.String())
+	for _, path := range []string{"/", "/display", "/bar", "/static/style.css"} {
+		response := httptest.NewRecorder()
+		runtime.routes().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK || response.Body.Len() == 0 {
+			t.Fatalf("GET %s: status=%d body length=%d", path, response.Code, response.Body.Len())
+		}
+		if path == "/static/style.css" && response.Header().Get("Content-Type") == "" {
+			t.Fatalf("GET %s did not set a content type", path)
 		}
 	}
 	health:=httptest.NewRecorder()

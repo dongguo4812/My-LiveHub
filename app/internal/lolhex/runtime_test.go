@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
 )
 
 func TestHexRuntimeCriticalFailureCancelsWorkers(t *testing.T) {
@@ -97,7 +97,7 @@ func TestHexRuntimeStartsAndStopsWithSharedServices(t *testing.T) {
 
 func TestHexRuntimeWithStoragePathsSeparatesWritableDirectories(t *testing.T) {
 	root := t.TempDir()
-	resourceDir := filepath.Join(root, "internal", "games", "lolhex")
+	resourceDir := filepath.Join(root, "internal", "lolhex")
 	if err := os.MkdirAll(resourceDir, 0o700); err != nil { t.Fatal(err) }
 	configDir := filepath.Join(root, "config", "local")
 	configPath := filepath.Join(configDir, "lol_hex_display.json")
@@ -115,8 +115,8 @@ func TestHexRuntimeWithStoragePathsSeparatesWritableDirectories(t *testing.T) {
 	defer runtime.CloseUnstarted()
 
 	expectedScreenshotDir := filepath.Join(importsDir, "screenshots", "inbox")
-	if runtime.dataRoot != resourceDir || runtime.cacheDir != cacheDir || runtime.screenshotDir != expectedScreenshotDir {
-		t.Fatalf("Hex runtime roots were not separated: resource=%q cache=%q screenshots=%q", runtime.dataRoot, runtime.cacheDir, runtime.screenshotDir)
+	if runtime.cacheDir != cacheDir || runtime.screenshotDir != expectedScreenshotDir {
+		t.Fatalf("Hex runtime storage roots were not resolved: cache=%q screenshots=%q", runtime.cacheDir, runtime.screenshotDir)
 	}
 	if runtime.matchHistory == nil || runtime.matchHistory.store.configPath != barConfigPath {
 		t.Fatalf("Hex display configuration is not stored in config/local: %#v", runtime.matchHistory)

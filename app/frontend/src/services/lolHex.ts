@@ -1,4 +1,4 @@
-import * as LOLHexService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/lolhex/lolhexservice.js'
+import * as LOLHexService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/lolhex/lolhexservice.js'
 
 export interface LOLHexStatus {
   state: 'stopped' | 'starting' | 'running' | 'failed' | 'unavailable'

@@ -1,6 +1,6 @@
 # LOL Hex Go 内置模块
 
-LOL Hex 的业务运行时由 Go 接管。此目录只保留 Hex 自己的页面模板、样式和本地运行数据；共享 F1 截图选择器已迁移到 `app/internal/games/shared/screenshot_selector/`，不再在本目录存放或构建共享 Python 程序。
+LOL Hex 的业务运行时由 Go 接管。此目录只保留 Hex 自己的页面模板、样式和本地运行数据；共享 F1 截图选择器已迁移到 `app/internal/shared/screenshot_selector/`，不再在本目录存放或构建共享 Python 程序。
 
 ## 页面入口
 
@@ -15,7 +15,7 @@ LOL Hex 的业务运行时由 Go 接管。此目录只保留 Hex 自己的页面
 ## 共享服务
 
 - LCU、OCR 和 F1 截图选择器均由主程序统一管理。
-- F1 截图选择器由 `app/internal/games/shared/screenshot_selector/` 提供，Hex 和 TFT 共用同一实现，不由 Hex 单独启动或维护。
+- F1 截图选择器由 `app/internal/shared/screenshot_selector/` 提供，Hex 和 TFT 共用同一实现，不由 Hex 单独启动或维护。
 - 框选中再次按 F1 取消；不绑定 ESC。
 - Go 模块停止时释放共享服务租约。
 

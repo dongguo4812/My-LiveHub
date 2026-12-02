@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ func (r *HexRuntime) routes() http.Handler {
 	mux.HandleFunc("/",r.managerPage)
 	mux.HandleFunc("/display",r.displayPage)
 	mux.HandleFunc("/bar",r.barPage)
-	mux.Handle("/static/",http.StripPrefix("/static/",http.FileServer(http.Dir(filepath.Join(r.dataRoot,"static")))))
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(hexStaticAssets))))
 	mux.HandleFunc("/api/health",r.apiHealth)
 	mux.HandleFunc("/api/client-status",r.apiClientStatus)
 	mux.HandleFunc("/api/runtime-status",r.apiRuntimeStatus)
@@ -39,18 +40,23 @@ func (r *HexRuntime) routes() http.Handler {
 
 func (r *HexRuntime) managerPage(w http.ResponseWriter,req *http.Request) {
 	if req.URL.Path!="/" { http.NotFound(w,req);return }
-	serveHexPage(w,req,filepath.Join(r.dataRoot,"templates","manager.html"))
+	serveHexPage(w, req, "manager.html")
 }
 func (r *HexRuntime) displayPage(w http.ResponseWriter,req *http.Request) {
-	serveHexPage(w,req,filepath.Join(r.dataRoot,"templates","display.html"))
+	serveHexPage(w, req, "display.html")
 }
 func (r *HexRuntime) barPage(w http.ResponseWriter,req *http.Request) {
-	serveHexPage(w,req,filepath.Join(r.dataRoot,"templates","bar.html"))
+	serveHexPage(w, req, "bar.html")
 }
-func serveHexPage(w http.ResponseWriter,req *http.Request,path string) {
-	w.Header().Set("Content-Type","text/html; charset=utf-8")
-	w.Header().Set("Cache-Control","no-store")
-	http.ServeFile(w,req,path)
+func serveHexPage(w http.ResponseWriter, req *http.Request, name string) {
+	data, err := fs.ReadFile(hexTemplateAssets, name)
+	if err != nil {
+		http.NotFound(w, req)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
 }
 
 func (r *HexRuntime) apiHealth(w http.ResponseWriter,req *http.Request) {

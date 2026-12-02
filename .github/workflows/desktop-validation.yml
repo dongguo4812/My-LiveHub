@@ -76,27 +76,27 @@ jobs:
 
       - name: Install shared screenshot selector build dependencies
         shell: pwsh
-        run: python -m pip install -r internal/games/shared/screenshot_selector/requirements.txt
+        run: python -m pip install -r internal/shared/screenshot_selector/requirements.txt
 
       - name: Validate shared screenshot selector syntax and launcher isolation
         shell: pwsh
         run: |
-          python -m compileall -q internal/games/shared/screenshot_selector internal/games/ocr/runtime
+          python -m compileall -q internal/shared/screenshot_selector internal/shared/ocr/runtime
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m unittest discover -s internal/games/shared/screenshot_selector/tests -v
+          python -m unittest discover -s internal/shared/screenshot_selector/tests -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build and verify standalone shared screenshot selector
         shell: pwsh
         run: |
-          Push-Location internal/games/shared/screenshot_selector
+          Push-Location internal/shared/screenshot_selector
           try {
             cmd /c build.bat
             if ($LASTEXITCODE -ne 0) { throw "Shared screenshot selector build failed with exit code $LASTEXITCODE" }
           } finally {
             Pop-Location
           }
-          $selector = "internal/games/shared/screenshot_selector/dist/screenshot_selector.exe"
+          $selector = "internal/shared/screenshot_selector/dist/screenshot_selector.exe"
           if (!(Test-Path $selector -PathType Leaf)) { throw "Standalone shared screenshot selector executable was not produced" }
 
       - name: Build and verify standalone shared OCR Worker
@@ -104,17 +104,17 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if ($LASTEXITCODE -ne 0) { throw "Python pip upgrade failed" }
-          python -m pip install -r internal/games/ocr/runtime/requirements.txt
+          python -m pip install -r internal/shared/ocr/runtime/requirements.txt
           if ($LASTEXITCODE -ne 0) { throw "OCR Worker dependency installation failed" }
-          Push-Location internal/games/ocr/runtime
+          Push-Location internal/shared/ocr/runtime
           try {
             cmd /c build.bat
             if ($LASTEXITCODE -ne 0) { throw "OCR Worker build failed with exit code $LASTEXITCODE" }
           } finally {
             Pop-Location
           }
-          $worker = "internal/games/ocr/runtime/dist/ocr_worker/ocr_worker.exe"
-          $runtime = "internal/games/ocr/runtime/dist/ocr_worker/_internal"
+          $worker = "internal/shared/ocr/runtime/dist/ocr_worker/ocr_worker.exe"
+          $runtime = "internal/shared/ocr/runtime/dist/ocr_worker/_internal"
           if (!(Test-Path $worker -PathType Leaf)) { throw "OCR Worker executable was not produced" }
           if (!(Test-Path $runtime -PathType Container)) { throw "OCR Worker PyInstaller runtime directory is missing" }
           if (@(Get-ChildItem $runtime -Recurse -File -Filter "*.onnx").Count -lt 2) {

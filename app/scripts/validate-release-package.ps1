@@ -30,13 +30,18 @@ $requiredPackageFiles = @(
     "lxqjs.dll",
     "modules/ocr/dist/ocr_worker/ocr_worker.exe",
     "modules/ocr/dist/ocr_worker/_internal/onnxruntime/capi/onnxruntime_providers_shared.dll",
-    "modules/shared/screenshot_selector/dist/screenshot_selector.exe",
-    "modules/lol_hex_display/dist/lol_hex_display/templates/manager.html",
-    "modules/lol_hex_display/dist/lol_hex_display/templates/display.html",
-    "modules/lol_hex_display/dist/lol_hex_display/templates/bar.html",
-    "modules/lol_hex_display/dist/lol_hex_display/static/style.css"
+    "modules/shared/screenshot_selector/dist/screenshot_selector.exe"
 )
 
+
+function Assert-NoLegacyHexModuleDirectory {
+    param([string]$Root, [string]$PackageName)
+
+    $legacyPath = Join-Path $Root "modules/lol_hex_display"
+    if (Test-Path -LiteralPath $legacyPath) {
+        throw "$PackageName contains the obsolete external LOL Hex module directory"
+    }
+}
 
 function Assert-OCRRuntime {
     param([string]$Root, [string]$PackageName)
@@ -58,6 +63,7 @@ function Assert-OCRRuntime {
 
 Assert-RequiredFiles -Root $packageRoot -RelativePaths $requiredPackageFiles -PackageName "Assembled package"
 Assert-OCRRuntime -Root $packageRoot -PackageName "Assembled package"
+Assert-NoLegacyHexModuleDirectory -Root $packageRoot -PackageName "Assembled package"
 
 if ((Get-FileHash (Join-Path $packageRoot "lxqjs.dll") -Algorithm SHA256).Hash -ne
     (Get-FileHash $standaloneDLL -Algorithm SHA256).Hash) {
@@ -103,6 +109,7 @@ try {
     }
     Assert-RequiredFiles -Root $portableAppRoot -RelativePaths $requiredPackageFiles -PackageName "Portable ZIP"
     Assert-OCRRuntime -Root $portableAppRoot -PackageName "Portable ZIP"
+    Assert-NoLegacyHexModuleDirectory -Root $portableAppRoot -PackageName "Portable ZIP"
 
     $installProcess = Start-Process -FilePath $installerPath -ArgumentList @(
         "/VERYSILENT",
@@ -117,6 +124,7 @@ try {
 
     Assert-RequiredFiles -Root $installRoot -RelativePaths $requiredPackageFiles -PackageName "Installed application"
     Assert-OCRRuntime -Root $installRoot -PackageName "Installed application"
+    Assert-NoLegacyHexModuleDirectory -Root $installRoot -PackageName "Installed application"
     if (!(Test-Path -LiteralPath (Join-Path $installRoot ".my-livehub-installed") -PathType Leaf)) {
         throw "Installer did not complete its post-install marker step"
     }
