@@ -173,7 +173,11 @@ func main() {
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
 	videoQueueService.SetRequestNoticeBroker(requestNoticeBroker)
 	cacheDir := paths.CacheDir
-	mediaCatalog, catalogErr := resource.NewPersistentCatalog(filepath.Join(paths.PersistentDir, "media-resources"))
+	mediaCatalogRoot := filepath.Join(cacheDir, "media-resources")
+	if environment == config.EnvironmentDevelopment {
+		mediaCatalogRoot = filepath.Join(paths.PersistentDir, "media-resources")
+	}
+	mediaCatalog, catalogErr := resource.NewPersistentCatalog(mediaCatalogRoot)
 	if catalogErr != nil {
 		log.Printf("load local media resource catalog: %v", catalogErr)
 	}
@@ -221,7 +225,11 @@ func main() {
 	if err := coreApp.Modules().Register("video", desktop.NewVideoModule(videoQueueService)); err != nil {
 		log.Fatalf("register video module: %v", err)
 	}
-	live2dService := desktop.NewLive2DService(configManager, live2dConfig, filepath.Join(paths.ImportsDir, "live2d", "models"))
+	live2DModelRoot := filepath.Join(cacheDir, "live2d", "models")
+	if environment == config.EnvironmentDevelopment {
+		live2DModelRoot = filepath.Join(paths.ImportsDir, "live2d", "models")
+	}
+	live2dService := desktop.NewLive2DService(configManager, live2dConfig, live2DModelRoot)
 	if err := coreApp.Modules().Register("live2d", desktop.NewLive2DModule(live2dService)); err != nil {
 		log.Fatalf("register Live2D module: %v", err)
 	}
@@ -304,7 +312,11 @@ func main() {
 	}
 	tftLogRetentionDays := appConfig.Logging.RetentionDays
 	if tftLogRetentionDays == 0 { tftLogRetentionDays = config.DefaultLogRetentionDays }
-	tftLogger, tftLoggerErr := applogging.New(filepath.Join(paths.LogsDir, "tft"), tftLogRetentionDays)
+	tftLogDir := filepath.Join(tftDataRoot, "logs")
+	if environment == config.EnvironmentDevelopment {
+		tftLogDir = filepath.Join(paths.LogsDir, "tft")
+	}
+	tftLogger, tftLoggerErr := applogging.New(tftLogDir, tftLogRetentionDays)
 	if tftLoggerErr != nil {
 		log.Printf("initialize TFT file logging: %v", tftLoggerErr)
 	} else {
