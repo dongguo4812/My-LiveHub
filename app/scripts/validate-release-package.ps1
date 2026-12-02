@@ -28,13 +28,36 @@ function Assert-RequiredFiles {
 $requiredPackageFiles = @(
     "My-LiveHub.exe",
     "lxqjs.dll",
-    "modules/lol_hex_display/dist/lol_hex_display/lol_hex_display.exe",
-    "modules/lol_hex_display/dist/lol_hex_display/_internal/base_library.zip",
+    "modules/ocr/dist/ocr_worker/ocr_worker.exe",
+    "modules/ocr/dist/ocr_worker/_internal/onnxruntime/capi/onnxruntime_providers_shared.dll",
+    "modules/shared/screenshot_selector/dist/screenshot_selector.exe",
     "modules/lol_hex_display/dist/lol_hex_display/templates/manager.html",
+    "modules/lol_hex_display/dist/lol_hex_display/templates/display.html",
+    "modules/lol_hex_display/dist/lol_hex_display/templates/bar.html",
     "modules/lol_hex_display/dist/lol_hex_display/static/style.css"
 )
 
+
+function Assert-OCRRuntime {
+    param([string]$Root, [string]$PackageName)
+
+    $workerRoot = Join-Path $Root "modules/ocr/dist/ocr_worker"
+    $internalRoot = Join-Path $workerRoot "_internal"
+    if (!(Test-Path -LiteralPath $internalRoot -PathType Container)) {
+        throw "$PackageName is missing the OCR Worker PyInstaller runtime directory"
+    }
+    $models = @(Get-ChildItem -LiteralPath $internalRoot -Recurse -File -Filter "*.onnx")
+    if ($models.Count -lt 2) {
+        throw "$PackageName is missing the bundled OCR ONNX models"
+    }
+    $nativeRuntime = Join-Path $internalRoot "onnxruntime/capi/onnxruntime_providers_shared.dll"
+    if (!(Test-Path -LiteralPath $nativeRuntime -PathType Leaf)) {
+        throw "$PackageName is missing the ONNX Runtime native dependency"
+    }
+}
+
 Assert-RequiredFiles -Root $packageRoot -RelativePaths $requiredPackageFiles -PackageName "Assembled package"
+Assert-OCRRuntime -Root $packageRoot -PackageName "Assembled package"
 
 if ((Get-FileHash (Join-Path $packageRoot "lxqjs.dll") -Algorithm SHA256).Hash -ne
     (Get-FileHash $standaloneDLL -Algorithm SHA256).Hash) {
@@ -79,6 +102,7 @@ try {
         throw "Portable ZIP is missing its package marker or has an unexpected root directory"
     }
     Assert-RequiredFiles -Root $portableAppRoot -RelativePaths $requiredPackageFiles -PackageName "Portable ZIP"
+    Assert-OCRRuntime -Root $portableAppRoot -PackageName "Portable ZIP"
 
     $installProcess = Start-Process -FilePath $installerPath -ArgumentList @(
         "/VERYSILENT",
@@ -92,6 +116,7 @@ try {
     }
 
     Assert-RequiredFiles -Root $installRoot -RelativePaths $requiredPackageFiles -PackageName "Installed application"
+    Assert-OCRRuntime -Root $installRoot -PackageName "Installed application"
     if (!(Test-Path -LiteralPath (Join-Path $installRoot ".my-livehub-installed") -PathType Leaf)) {
         throw "Installer did not complete its post-install marker step"
     }

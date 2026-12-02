@@ -30,7 +30,7 @@ const (
 	ModuleFailed     ModuleStatus = "failed"
 )
 
-const moduleCleanupTimeout = 30 * time.Second
+const moduleCleanupTimeout = 90 * time.Second
 
 type ModuleSnapshot struct {
 	Name   string       `json:"name"`

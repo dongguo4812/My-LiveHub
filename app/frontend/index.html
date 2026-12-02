@@ -4,6 +4,24 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#12141b" />
+    <script>
+      if (/^#\/tft\/(?:overlay|augment-overlay)(?:\?|$)/.test(window.location.hash)) {
+        document.documentElement.classList.add('tft-transparent-startup');
+      }
+    </script>
+    <style>
+      html.tft-transparent-startup,
+      html.tft-transparent-startup body,
+      html.tft-transparent-startup #app {
+        background: transparent !important;
+      }
+      html.tft-transparent-startup .tft-overlay-root {
+        padding: 0;
+      }
+      html.tft-transparent-startup .tft-bar {
+        padding-top: 0;
+      }
+    </style>
     <title>My-LiveHub</title>
   </head>
   <body>

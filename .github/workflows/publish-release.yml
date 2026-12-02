@@ -72,12 +72,14 @@ jobs:
           cache: npm
           cache-dependency-path: app/frontend/package-lock.json
 
-      - name: Set up Python for built-in LOL Hex runtime
+      - name: Set up Python for shared game runtimes
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: pip
-          cache-dependency-path: app/internal/desktop/lolhex/runtime/requirements.txt
+          cache-dependency-path: |
+            app/internal/games/shared/screenshot_selector/requirements.txt
+            app/internal/games/ocr/runtime/requirements.txt
 
       - name: Add Go bin to PATH
         shell: pwsh
@@ -119,18 +121,41 @@ jobs:
           wails3 generate syso -manifest build/windows/My-LiveHub.manifest -icon build/icon.ico -arch amd64 -out rsrc_windows_amd64.syso
           if ($LASTEXITCODE -ne 0) { throw "Embedding Windows application manifest failed" }
 
-      - name: Build LOL Hex standalone extension
+      - name: Build standalone shared screenshot selector
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r internal/desktop/lolhex/runtime/requirements.txt
-          Push-Location internal/desktop/lolhex/runtime
+          python -m pip install -r internal/games/shared/screenshot_selector/requirements.txt
+          Push-Location internal/games/shared/screenshot_selector
           try {
             cmd /c build.bat
-            if ($LASTEXITCODE -ne 0) { throw "LOL Hex extension build failed with exit code $LASTEXITCODE" }
+            if ($LASTEXITCODE -ne 0) { throw "Shared screenshot selector build failed with exit code $LASTEXITCODE" }
           } finally {
             Pop-Location
           }
+
+      - name: Build standalone shared OCR Worker
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { throw "Python pip upgrade failed" }
+          python -m pip install -r internal/games/ocr/runtime/requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw "OCR Worker dependency installation failed" }
+          Push-Location internal/games/ocr/runtime
+          try {
+            cmd /c build.bat
+            if ($LASTEXITCODE -ne 0) { throw "OCR Worker build failed with exit code $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          $worker = "internal/games/ocr/runtime/dist/ocr_worker/ocr_worker.exe"
+          $runtime = "internal/games/ocr/runtime/dist/ocr_worker/_internal"
+          if (!(Test-Path $worker -PathType Leaf)) { throw "OCR Worker executable was not produced" }
+          if (!(Test-Path $runtime -PathType Container)) { throw "OCR Worker PyInstaller runtime directory is missing" }
+          $onnxModels = @(Get-ChildItem $runtime -Recurse -File -Filter "*.onnx")
+          if ($onnxModels.Count -lt 2) { throw "OCR Worker ONNX model files are missing from the packaged runtime" }
+          $onnxNative = @(Get-ChildItem $runtime -Recurse -File -Filter "onnxruntime_providers_shared.dll")
+          if ($onnxNative.Count -lt 1) { throw "OCR Worker ONNX Runtime native dependency is missing" }
 
       - name: Resolve application version
         shell: pwsh
@@ -151,17 +176,36 @@ jobs:
           Copy-Item -Force bin/lxqjs.dll "$package/lxqjs.dll"
           if (!(Test-Path "$package/lxqjs.dll")) { throw "Production QuickJS runtime was not packaged" }
 
-          $moduleSource = "internal/desktop/lolhex/runtime"
+          # OCR is an application-scoped shared runtime used by both TFT and LOL Hex.
+          # Copy the complete PyInstaller onedir output; the executable alone is not runnable.
+          $ocrSource = "internal/games/ocr/runtime/dist/ocr_worker"
+          $ocrTarget = "$package/modules/ocr/dist/ocr_worker"
+          if (!(Test-Path "$ocrSource/ocr_worker.exe") -or !(Test-Path "$ocrSource/_internal")) {
+            throw "Built OCR Worker runtime is incomplete"
+          }
+          New-Item -ItemType Directory -Force -Path $ocrTarget | Out-Null
+          robocopy $ocrSource $ocrTarget /E
+          $ocrCopyExitCode = $LASTEXITCODE
+          if ($ocrCopyExitCode -ge 8) { throw "Copying OCR Worker runtime failed with exit code $ocrCopyExitCode" }
+          $global:LASTEXITCODE = 0
+
+          $moduleSource = "internal/games/lolhex"
           $moduleTarget = "$package/modules/lol_hex_display"
           New-Item -ItemType Directory -Force -Path $moduleTarget | Out-Null
-          robocopy $moduleSource $moduleTarget /E /XD .venv build dist data screenshots logs __pycache__ /XF *.pid *.spec
-          $robocopyExitCode = $LASTEXITCODE
-          if ($robocopyExitCode -ge 8) { throw "Copying built-in LOL Hex runtime failed with exit code $robocopyExitCode" }
-          # Robocopy exit codes 0-7 indicate success (including copied files).
-          # Reset LASTEXITCODE so PowerShell does not report a successful copy as a failed step.
-          $global:LASTEXITCODE = 0
-          New-Item -ItemType Directory -Force -Path "$moduleTarget/dist" | Out-Null
-          Copy-Item -Recurse -Force "$moduleSource/dist/lol_hex_display" "$moduleTarget/dist/lol_hex_display"
+
+          # The F1 screenshot selector is an application-scoped shared runtime.
+          $selectorSource = "internal/games/shared/screenshot_selector/dist/screenshot_selector.exe"
+          $selectorTarget = "$package/modules/shared/screenshot_selector/dist"
+          if (!(Test-Path $selectorSource -PathType Leaf)) { throw "Standalone shared screenshot selector executable is missing" }
+          New-Item -ItemType Directory -Force -Path $selectorTarget | Out-Null
+          Copy-Item -Force $selectorSource "$selectorTarget/screenshot_selector.exe"
+
+          # Package only Hex's runtime resources; Go source files stay out of the release.
+          $hexPageTarget = "$moduleTarget/dist/lol_hex_display"
+          New-Item -ItemType Directory -Force -Path $hexPageTarget | Out-Null
+          Copy-Item -Recurse -Force "$moduleSource/templates" "$hexPageTarget/templates"
+          Copy-Item -Recurse -Force "$moduleSource/static" "$hexPageTarget/static"
+          Copy-Item -Recurse -Force "$moduleSource/data" "$hexPageTarget/data"
 
       - name: Export standalone Windows executable and runtime
         shell: pwsh

@@ -56,6 +56,17 @@ function lolHexDisplayURL(layer: Layer) {
   url.searchParams.set('content_scale', String(Math.max(25, Math.min(300, layer.content_scale ?? 100))))
   return url.toString()
 }
+function tftDisplayURL(layer: Layer) {
+  const page = layer.type === 'tft_bar' ? '/#/tft/overlay' : '/#/tft/augment-overlay'
+  const scale = Math.max(25, Math.min(300, layer.content_scale ?? 100))
+  return window.location.origin + page + '?content_scale=' + scale
+}
+function handleTFTFrameReady(event: MessageEvent) {
+  if (event.origin !== window.location.origin || event.data?.type !== 'tft-overlay-ready') return
+  const frame = Array.from(document.querySelectorAll<HTMLIFrameElement>('.tft-output-frame'))
+    .find(item => item.contentWindow === event.source)
+  if (frame) frame.dataset.ready = 'true'
+}
 function prepareLolHexFrames(currentScene: Scene) {
   const activeIDs = new Set<string>()
   for (const layer of currentScene.layers) {
@@ -535,6 +546,7 @@ onMounted(() => {
   mouthSyncPollTimer = setInterval(() => { void pollMouthSync() }, 500)
   void pollMouthSync()
   window.addEventListener('message', handleLive2DMessage)
+  window.addEventListener('message', handleTFTFrameReady)
   sceneRefreshTimer = setInterval(() => { void loadScene() }, 1000)
   musicRefreshTimer = setInterval(() => { void loadMusic() }, 500)
   musicQueueRefreshTimer = setInterval(() => { void loadMusicQueue() }, 1000)
@@ -575,6 +587,7 @@ onUnmounted(() => {
   if (musicConfigRefreshTimer) clearInterval(musicConfigRefreshTimer)
   if (live2DRefreshTimer) clearInterval(live2DRefreshTimer)
   window.removeEventListener('message', handleLive2DMessage)
+  window.removeEventListener('message', handleTFTFrameReady)
 })
 </script>
 
@@ -587,6 +600,7 @@ onUnmounted(() => {
       <span v-else-if="layer.type === 'text'">{{ layer.text }}</span>
       <img v-else-if="layer.type === 'image' && layer.url" :src="layer.url" alt="" />
       <iframe v-else-if="(layer.type === 'lol_hex_display' || layer.type === 'lol_hex_bar') && lolHexFrameURLs[layer.id]" class="lol-hex-output-frame" :src="lolHexDisplayURL(layer)" :title="layer.name" :style="{ width: '100%', height: '100%', border: '0', background: 'transparent', pointerEvents: 'none' }" />
+      <iframe v-else-if="layer.type === 'tft_bar' || layer.type === 'tft_augment_display'" :key="tftDisplayURL(layer)" class="tft-output-frame" :src="tftDisplayURL(layer)" :title="layer.name" :style="{ width: '100%', height: '100%', border: '0', background: 'transparent', pointerEvents: 'none' }" />
       <time v-else-if="layer.type === 'clock'">{{ formatClock() }}</time>
       <div v-else-if="layer.type === 'emoticon'" class="floating-emoticon-layer">
         <img
@@ -822,4 +836,5 @@ body{color:#fff;font-family:Inter,"Segoe UI","Microsoft YaHei",sans-serif}
 @media(max-width:300px){.music-widget{gap:5px}.music-main{height:84px}.music-cover-wrap{height:84px;width:84px;flex-basis:84px}.music-song-title{font-size:14px}.music-song-author{font-size:12px}.music-song-time{height:56px;padding:0 10px}.music-time{width:34px;flex-basis:34px;font-size:10px}}
 .scene-error{display:grid;place-items:center;width:100vw;height:100vh;background:transparent;color:#fff;font:16px "Microsoft YaHei",sans-serif}
 .output-layer iframe.live2d-output-frame{display:block;width:100%;height:100%;border:0;background:transparent!important;background-color:transparent!important;color-scheme:normal;pointer-events:none}
+.tft-output-frame:not([data-ready="true"]){visibility:hidden}
 </style>

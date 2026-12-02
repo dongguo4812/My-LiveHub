@@ -1,0 +1,67 @@
+package ocr
+
+import (
+	"errors"
+	"os/exec"
+	"testing"
+)
+
+func TestReapExitedWorkerClearsStaleProcessState(t *testing.T) {
+	processErr := errors.New("worker crashed")
+	done := make(chan error, 1)
+	done <- processErr
+	service := &Service{
+		command: &exec.Cmd{},
+		done:    done,
+		baseURL: "http://127.0.0.1:12345",
+		token:   "token",
+	}
+	service.mu.Lock()
+	exited, err := service.reapExitedLocked()
+	service.mu.Unlock()
+	if !exited || !errors.Is(err, processErr) {
+		t.Fatalf("reap result = exited:%v err:%v", exited, err)
+	}
+	if service.command != nil || service.done != nil || service.baseURL != "" || service.token != "" {
+		t.Fatalf("stale worker state was retained: %+v", service)
+	}
+}
+
+func TestReapExitedWorkerKeepsLiveProcessState(t *testing.T) {
+	done := make(chan error, 1)
+	command := &exec.Cmd{}
+	service := &Service{command: command, done: done, baseURL: "http://127.0.0.1:12345", token: "token"}
+	service.mu.Lock()
+	exited, err := service.reapExitedLocked()
+	service.mu.Unlock()
+	if exited || err != nil {
+		t.Fatalf("live worker reported exited: exited:%v err:%v", exited, err)
+	}
+	if service.command != command || service.done != done {
+		t.Fatal("live worker state was cleared")
+	}
+}
+
+
+func TestBridgeConfigDoesNotConsumeWorkerExitSignal(t *testing.T) {
+	processErr := errors.New("worker crashed")
+	done := make(chan error, 1)
+	done <- processErr
+	service := &Service{
+		command: &exec.Cmd{},
+		done:    done,
+		baseURL: "http://127.0.0.1:12345",
+		token:   "token",
+	}
+	if _, _, err := service.BridgeConfig(); !errors.Is(err, processErr) {
+		t.Fatalf("BridgeConfig error = %v, want worker exit", err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, processErr) {
+			t.Fatalf("preserved worker exit = %v, want %v", err, processErr)
+		}
+	default:
+		t.Fatal("BridgeConfig consumed the worker exit signal")
+	}
+}

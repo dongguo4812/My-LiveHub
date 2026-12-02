@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/tft"
+	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 )
 
 type testSceneMusicProvider struct {
@@ -97,6 +98,31 @@ func TestSceneMusicHandlers(t *testing.T) {
 	}
 }
 
+
+func TestValidateLayoutConfigSupportsTFTDisplayLayers(t *testing.T) {
+	for _, layerType := range []string{"tft_bar", "tft_augment_display"} {
+		t.Run(layerType, func(t *testing.T) {
+			layer := LayoutLayer{
+				ID: "tft", Type: layerType, Name: "TFT display",
+				Width: 1000, Height: 420, Visible: true, Opacity: 1, ContentScale: 125,
+			}
+			value := LayoutConfig{Scenes: []LayoutScene{{
+				ID: "main", Name: "Main", Width: 1920, Height: 1080,
+				Layers: []LayoutLayer{layer},
+			}}}
+			if err := validateLayoutConfig(value); err != nil {
+				t.Fatalf("valid TFT display layer rejected: %v", err)
+			}
+			data, err := json.Marshal(value)
+			if err != nil { t.Fatalf("marshal TFT layer: %v", err) }
+			var decoded LayoutConfig
+			if err := json.Unmarshal(data, &decoded); err != nil { t.Fatalf("unmarshal TFT layer: %v", err) }
+			if decoded.Scenes[0].Layers[0].Type != layerType || decoded.Scenes[0].Layers[0].ContentScale != 125 {
+				t.Fatalf("TFT layer settings were not preserved: %#v", decoded.Scenes[0].Layers[0])
+			}
+		})
+	}
+}
 
 func TestValidateLayoutConfigSupportsLOLHexDisplayLayers(t *testing.T) {
 	for _, layerType := range []string{"lol_hex_display", "lol_hex_bar"} {
@@ -259,4 +285,89 @@ func TestSceneLive2DDisplayFollowsModuleState(t *testing.T) {
 	if request() { t.Fatal("scene should hide Live2D after module stop") }
 	if err := service.Start(); err != nil { t.Fatal(err) }
 	if !request() { t.Fatal("scene should display Live2D after module restart") }
+}
+
+
+type testSceneTFTProvider struct {
+	health tft.TFTHealthSnapshot
+	cfg config.TFTConfig
+	snapshot tft.TFTHistorySnapshot
+	icon []byte
+	mode string
+}
+
+func (p *testSceneTFTProvider) GetHealth() tft.TFTHealthSnapshot { return p.health }
+func (p *testSceneTFTProvider) Config() config.TFTConfig { return p.cfg }
+func (p *testSceneTFTProvider) GetHistorySnapshot(mode string) (tft.TFTHistorySnapshot, error) {
+	p.mode = mode
+	return p.snapshot, nil
+}
+func (p *testSceneTFTProvider) GetRankIcon(tier string) ([]byte, bool) { if tier != "gold" { return nil, false }; return p.icon, len(p.icon) > 0 }
+
+func TestSceneTFTStatusHandler(t *testing.T) {
+	provider := &testSceneTFTProvider{health: tft.TFTHealthSnapshot{Status: "stopped"}}
+	service := &SceneService{tft: provider}
+	request := func() bool {
+		recorder := httptest.NewRecorder()
+		service.handleTFTStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/tft/status", nil))
+		if recorder.Code != http.StatusOK { t.Fatalf("status returned %d: %s", recorder.Code, recorder.Body.String()) }
+		var result map[string]bool
+		if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil { t.Fatal(err) }
+		return result["running"]
+	}
+	if request() { t.Fatal("stopped TFT module must not be displayed") }
+	provider.health.Status = "ready"
+	if !request() { t.Fatal("running TFT module must be displayed") }
+}
+
+func TestSceneTFTOverlayHandlers(t *testing.T) {
+	provider := &testSceneTFTProvider{
+		cfg: config.TFTConfig{RankedMode: config.TFTModeNormal, MaxGames: 7, BatchGapMin: 100000},
+		snapshot: tft.TFTHistorySnapshot{
+			Mode: config.TFTModeNormal, RankStatus: "ranked",
+			Ranked: tft.TFTRankedQueue{Tier: "GOLD", LeaguePoints: 42, Fields: []string{"leaguePoints"}},
+			Batch: tft.TFTBatchSummary{AveragePlacement: 3.5, CurrentBatchCount: 2},
+		},
+		icon: []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1},
+	}
+	service := &SceneService{tft: provider, baseURL: "http://127.0.0.1:18765"}
+
+	url, err := service.GetTFTBrowserSourceURL()
+	if err != nil || url != "http://127.0.0.1:18765/#/tft/overlay" {
+		t.Fatalf("unexpected TFT browser source URL %q, err=%v", url, err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/tft/overlay", nil)
+	response := httptest.NewRecorder()
+	service.handleTFTOverlay(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("TFT overlay returned %d: %s", response.Code, response.Body.String())
+	}
+	var payload struct {
+		Mode string `json:"mode"`
+		MaxGames int `json:"max_games"`
+		History tft.TFTHistorySnapshot `json:"history"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode TFT overlay: %v", err)
+	}
+	if provider.mode != config.TFTModeNormal || payload.Mode != config.TFTModeNormal || payload.MaxGames != 7 {
+		t.Fatalf("unexpected TFT overlay payload: %#v (requested mode %q)", payload, provider.mode)
+	}
+	if payload.History.Batch.CurrentBatchCount != 2 || payload.History.Ranked.Tier != "GOLD" {
+		t.Fatalf("unexpected TFT history in overlay: %#v", payload.History)
+	}
+
+	iconRequest := httptest.NewRequest(http.MethodGet, "/api/tft/rank-icon?tier=gold", nil)
+	iconResponse := httptest.NewRecorder()
+	service.handleTFTRankIcon(iconResponse, iconRequest)
+	if iconResponse.Code != http.StatusOK || iconResponse.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("TFT rank icon returned %d, headers=%v", iconResponse.Code, iconResponse.Header())
+	}
+	invalidIconRequest := httptest.NewRequest(http.MethodGet, "/api/tft/rank-icon?tier=../../secret", nil)
+	invalidIconResponse := httptest.NewRecorder()
+	service.handleTFTRankIcon(invalidIconResponse, invalidIconRequest)
+	if invalidIconResponse.Code != http.StatusNotFound {
+		t.Fatalf("invalid TFT rank icon tier returned %d", invalidIconResponse.Code)
+	}
 }

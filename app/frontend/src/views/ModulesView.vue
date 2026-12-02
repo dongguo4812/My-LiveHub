@@ -54,8 +54,20 @@ const info: Record<string, { title: string; description: string; controllable: b
   video: { title: '视频点播', description: '控制视频点播事件监听与待播队列。停止时清空待播队列，重新启动后可继续点播。', controllable: true },
   live2d: { title: 'Live2D', description: '控制 Live2D 模型资源服务及场景展示。', controllable: true },
   'lol-hex-display': { title: 'LOL Hex', description: '控制内置 LOL Hex 服务。启动后提供海克斯识别、战绩条和综合展示图层；应用启动时不会自动启动。', controllable: true },
+  tft: { title: 'LOL TFT', description: '独立 TFT 模块。启动后可读取当前账号段位与对局战绩。', controllable: true },
 }
-const modules = computed(() => coreModules.value.filter(item => info[item.name]?.controllable).map(item => ({ ...item, ...info[item.name] })))
+const modules = computed(() => {
+  const result = coreModules.value
+    .filter(item => info[item.name]?.controllable)
+    .map(item => ({ ...item, ...info[item.name] }))
+  const tftIndex = result.findIndex(item => item.name === 'tft')
+  const hexIndex = result.findIndex(item => item.name === 'lol-hex-display')
+  if (tftIndex >= 0 && hexIndex >= 0 && tftIndex !== hexIndex + 1) {
+    const [tft] = result.splice(tftIndex, 1)
+    result.splice(result.findIndex(item => item.name === 'lol-hex-display') + 1, 0, tft)
+  }
+  return result
+})
 const statusText = (s: string) => ({ registered: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' } as Record<string,string>)[s] ?? s
 const statusType = (s: string) => s === 'running' ? 'success' : s === 'failed' ? 'danger' : ['starting','stopping'].includes(s) ? 'warning' : 'info'
 function moduleErrorMessage(name: string, error: unknown) {
@@ -65,8 +77,10 @@ function moduleErrorMessage(name: string, error: unknown) {
     : message
 }
 async function refresh() {
-  try { coreModules.value = await CoreService.GetModules() }
-  catch (e) { ElMessage.error(e instanceof Error ? e.message : String(e)) }
+  try {
+    const moduleList = await CoreService.GetModules()
+    coreModules.value = moduleList
+  } catch (e) { ElMessage.error(e instanceof Error ? e.message : String(e)) }
 }
 
 async function initializeMicrophoneState() {
@@ -94,8 +108,11 @@ async function toggle(name: string, status: string) {
       if (name === 'live2d') stopLive2DMicrophone()
       await CoreService.StopModule(name)
     }
-    else await CoreService.StartModule(name)
-    await refresh()
+    else {
+      await CoreService.StartModule(name)
+      await refresh()
+    }
+    if (status === 'running') await refresh()
     ElMessage.success(status === 'running' ? '模块已停止' : '模块已启动')
   } catch (e) {
     await refresh()

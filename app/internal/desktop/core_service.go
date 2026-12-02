@@ -34,7 +34,7 @@ func (s *CoreService) StartModule(name string) error {
 }
 
 func (s *CoreService) StopModule(name string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	return s.app.Modules().StopModule(ctx, name)
 }
@@ -44,7 +44,7 @@ func (s *CoreService) ServiceStartup(ctx context.Context, _ application.ServiceO
 }
 
 func (s *CoreService) ServiceShutdown() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	return s.app.Shutdown(ctx)
 }

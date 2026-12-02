@@ -4,8 +4,9 @@ import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/a
 import * as PlatformService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/platformservice.js'
 import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
 import * as VideoQueueService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/videoqueueservice.js'
-import * as LOLHexService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/lolhexservice.js'
+import * as LOLHexService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/games/lolhex/lolhexservice.js'
 import * as MonitorService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
+import * as GameServicesMonitorService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/gameservicesmonitorservice.js'
 
 type CoreStatus = Awaited<ReturnType<typeof CoreService.GetStatus>>
 type ModuleStatus = Awaited<ReturnType<typeof CoreService.GetModules>>[number]
@@ -17,6 +18,7 @@ type VideoSnapshot = Awaited<ReturnType<typeof VideoQueueService.GetSnapshot>>
 type HexStatus = Awaited<ReturnType<typeof LOLHexService.GetStatus>>
 type Metrics = Awaited<ReturnType<typeof MonitorService.GetSystemMetrics>>
 type WebView2Instance = Awaited<ReturnType<typeof MonitorService.GetWebView2Instances>>[number]
+type GameServicesSnapshot = Awaited<ReturnType<typeof GameServicesMonitorService.GetSnapshot>>
 
 const core = ref<CoreStatus | null>(null)
 const modules = ref<ModuleStatus[]>([])
@@ -28,6 +30,7 @@ const video = ref<VideoSnapshot | null>(null)
 const hex = ref<HexStatus | null>(null)
 const metrics = ref<Metrics | null>(null)
 const webView2Instances = ref<WebView2Instance[]>([])
+const gameServices = ref<GameServicesSnapshot | null>(null)
 const errors = ref<Record<string, string>>({})
 const refreshing = ref(false)
 const lastUpdated = ref<Date | null>(null)
@@ -67,8 +70,12 @@ const formatDuration = (seconds?: number) => {
   const minutes = Math.floor(value / 60); const rest = value % 60
   return hours ? `${hours}小时${minutes}分` : minutes ? `${minutes}分${rest}秒` : `${rest}秒`
 }
-const moduleLabel = (id: string) => ({ 'platform-connections': '直播平台连接', voice: '语音播报', music: '音乐播放', video: '视频点播', live2d: 'Live2D', 'lol-hex-display': 'LOL Hex' } as Record<string, string>)[id] ?? id
+const moduleLabel = (id: string) => ({ 'platform-connections': '直播平台连接', voice: '语音播报', music: '音乐播放', video: '视频点播', live2d: 'Live2D', 'lol-hex-display': 'LOL Hex', tft: '云顶之弈' } as Record<string, string>)[id] ?? id
 const statusType = (status: string) => status === 'running' || status === 'connected' ? 'success' : status === 'failed' ? 'danger' : status === 'starting' || status === 'connecting' ? 'warning' : 'info'
+const consumerLabels = (consumers: unknown[] | undefined) => (consumers ?? []).map((consumer) => {
+  const name = String(consumer)
+  return name === 'hex' ? 'LOL Hex' : name === 'tft' ? '云顶之弈' : name
+}).join('、') || '无'
 
 async function refreshAll() {
   if (refreshing.value) return
@@ -82,6 +89,7 @@ async function refreshAll() {
     ['LOL Hex', async () => { hex.value = await LOLHexService.GetStatus() }],
     ['系统资源', async () => { metrics.value = await MonitorService.GetSystemMetrics() }],
     ['WebView2 实例', async () => { webView2Instances.value = await MonitorService.GetWebView2Instances() }],
+    ['游戏共享服务', async () => { gameServices.value = await GameServicesMonitorService.GetSnapshot() }],
   ] as const
   const results = await Promise.allSettled(tasks.map(([, run]) => run()))
   const nextErrors: Record<string, string> = {}
@@ -159,10 +167,39 @@ onUnmounted(() => {
       </el-card>
       <el-card shadow="never">
         <template #header><div class="card-heading"><strong>LOL Hex</strong><el-tag :type="hex?.running ? 'success' : 'info'" size="small">{{ hex?.state ?? '读取中' }}</el-tag></div></template>
-        <div class="hex-details"><span>服务端口：{{ hex?.port ?? '—' }}</span><span>进程 PID：{{ hex?.pid ?? '—' }}</span><span>运行归属：{{ hex?.owned ? 'My-LiveHub 托管' : hex?.external ? '外部启动' : '未运行' }}</span></div>
+        <div class="hex-details"><span>服务端口：{{ hex?.port ?? '—' }}</span><span>运行归属：{{ hex?.owned ? 'My-LiveHub 托管' : '未运行' }}</span></div>
         <p v-if="hex?.error" class="error-text">{{ hex.error }}</p>
       </el-card>
     </div>
+
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-heading">
+          <strong>LOL Hex / TFT 共享服务</strong>
+          <el-tag size="small" effect="plain">{{ gameServices?.shared_services?.filter(item => item.running).length ?? 0 }} / {{ gameServices?.shared_services?.length ?? 0 }} 项运行中</el-tag>
+        </div>
+      </template>
+      <el-table :data="gameServices?.shared_services ?? []" size="small" row-key="name" empty-text="暂无共享服务数据">
+        <el-table-column prop="name" label="共享服务" width="120" />
+        <el-table-column label="运行状态" width="110">
+          <template #default="{ row }"><el-tag :type="row.running ? 'success' : 'info'" size="small">{{ row.running ? '运行中' : '已停止' }}</el-tag></template>
+        </el-table-column>
+        <el-table-column prop="consumer_count" label="使用模块数" width="105" />
+        <el-table-column label="当前使用模块" min-width="150">
+          <template #default="{ row }">{{ consumerLabels(row.consumers) }}</template>
+        </el-table-column>
+        <el-table-column prop="start_count" label="累计启动" width="95" />
+        <el-table-column prop="stop_count" label="累计停止" width="95" />
+        <el-table-column label="Worker PID" width="105">
+          <template #default="{ row }">{{ row.name === 'OCR' ? (gameServices?.ocr?.pid || '—') : '—' }}</template>
+        </el-table-column>
+      </el-table>
+      <div class="shared-health-grid">
+        <div><span>LCU 客户端连接</span><strong><el-tag :type="gameServices?.lcu?.available ? 'success' : 'info'" size="small">{{ gameServices?.lcu?.available ? '已连接' : '未连接' }}</el-tag></strong><small>{{ gameServices?.lcu?.message ?? '读取中' }}</small></div>
+        <div><span>OCR Worker</span><strong><el-tag :type="gameServices?.ocr?.running ? 'success' : 'info'" size="small">{{ gameServices?.ocr?.running ? '运行中' : '已停止' }}</el-tag></strong><small>PID：{{ gameServices?.ocr?.pid || '—' }}</small></div>
+      </div>
+      <p class="hint">数据直接读取共享生命周期管理器及 LCU/OCR 服务状态；页面只读，不会启动或停止服务。启动次数和停止次数按成功的共享服务生命周期操作累计。</p>
+    </el-card>
 
     <el-card shadow="never">
       <template #header>
@@ -219,7 +256,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.monitor-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 8px;color:var(--el-color-primary);font-size:11px;letter-spacing:.15em}.page-heading h2{margin:0;font-size:25px}.muted,.hint{color:var(--el-text-color-secondary);font-size:13px}.muted{margin:8px 0 0}.refresh-meta{display:flex;align-items:flex-end;flex-direction:column;gap:7px;color:var(--el-text-color-secondary);font-size:12px}.summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric-card{min-width:0}.metric-card span,.system-grid span{display:block;color:var(--el-text-color-secondary);font-size:12px}.metric-card strong{display:block;margin:13px 0 6px;font-size:22px}.metric-card small{color:var(--el-text-color-secondary);font-size:11px}.content-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card-heading{display:flex;align-items:center;justify-content:space-between}.now-playing{display:flex;flex-direction:column;gap:6px;min-height:58px}.now-playing span{color:var(--el-text-color-secondary);font-size:12px}.queue-meta{display:flex;justify-content:space-between;align-items:center;padding-top:12px;margin-top:12px;border-top:1px solid var(--el-border-color-lighter);font-size:13px}.hex-details{display:flex;flex-direction:column;gap:9px;font-size:13px}.error-text{color:var(--el-color-danger);font-size:12px}.system-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.system-grid strong{display:block;margin-top:7px;font-size:18px;font-variant-numeric:tabular-nums}.hint{margin:16px 0 0;font-size:12px}.refresh-meta span{white-space:nowrap}
+.monitor-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 8px;color:var(--el-color-primary);font-size:11px;letter-spacing:.15em}.page-heading h2{margin:0;font-size:25px}.muted,.hint{color:var(--el-text-color-secondary);font-size:13px}.muted{margin:8px 0 0}.refresh-meta{display:flex;align-items:flex-end;flex-direction:column;gap:7px;color:var(--el-text-color-secondary);font-size:12px}.summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric-card{min-width:0}.metric-card span,.system-grid span{display:block;color:var(--el-text-color-secondary);font-size:12px}.metric-card strong{display:block;margin:13px 0 6px;font-size:22px}.metric-card small{color:var(--el-text-color-secondary);font-size:11px}.content-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card-heading{display:flex;align-items:center;justify-content:space-between}.now-playing{display:flex;flex-direction:column;gap:6px;min-height:58px}.now-playing span{color:var(--el-text-color-secondary);font-size:12px}.queue-meta{display:flex;justify-content:space-between;align-items:center;padding-top:12px;margin-top:12px;border-top:1px solid var(--el-border-color-lighter);font-size:13px}.shared-health-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:16px}.shared-health-grid span,.shared-health-grid small{display:block;color:var(--el-text-color-secondary);font-size:12px}.shared-health-grid strong{display:block;margin:7px 0}.hex-details{display:flex;flex-direction:column;gap:9px;font-size:13px}.error-text{color:var(--el-color-danger);font-size:12px}.system-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.system-grid strong{display:block;margin-top:7px;font-size:18px;font-variant-numeric:tabular-nums}.hint{margin:16px 0 0;font-size:12px}.refresh-meta span{white-space:nowrap}
 @media(max-width:1100px){.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.content-grid{grid-template-columns:1fr}.system-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.page-heading{flex-direction:column}.refresh-meta{align-items:flex-start}.summary-grid{grid-template-columns:1fr 1fr}.system-grid{grid-template-columns:1fr 1fr}}
 </style>
