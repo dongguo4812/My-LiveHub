@@ -328,6 +328,11 @@ func (s *ScreenshotSelectorService) Stop(ctx context.Context) error {
 				break
 			}
 		}
+		if workerPID > 0 && !processIsRunning(workerPID) {
+			if workerFailure == "" { workerFailure = "screenshot selector worker exited without a final shutdown status" }
+			stopped = true
+			break
+		}
 		select {
 		case <-ctx.Done(): return ctx.Err()
 		case <-deadline.C: return errors.New("shared screenshot selector did not stop cleanly; ownership retained")
