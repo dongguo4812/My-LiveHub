@@ -29,6 +29,7 @@ type ModulePaths struct {
 	DataDir string
 	CacheDir string
 	LogsDir string
+	// ImportsDir remains an alias of CacheDir for existing module constructors.
 	ImportsDir string
 	TempDir string
 }
@@ -42,7 +43,7 @@ func (p Paths) ForModule(name string) (ModulePaths, error) {
 		DataDir: filepath.Join(p.PersistentDir, name),
 		CacheDir: filepath.Join(p.CacheDir, name),
 		LogsDir: filepath.Join(p.LogsDir, name),
-		ImportsDir: filepath.Join(p.ImportsDir, name),
+		ImportsDir: filepath.Join(p.CacheDir, name),
 		TempDir: filepath.Join(p.TempDir, name),
 	}, nil
 }
@@ -64,6 +65,7 @@ type Paths struct {
 	CacheDir      string
 	LogsDir       string
 	PersistentDir string
+	// ImportsDir remains an alias of CacheDir for existing module constructors.
 	ImportsDir    string
 	TempDir       string
 	SecureDir     string
@@ -86,7 +88,7 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 			CacheDir:      filepath.Join(workingDir, "cache"),
 			LogsDir:       filepath.Join(workingDir, "logs"),
 			PersistentDir: filepath.Join(workingDir, "data"),
-			ImportsDir:    filepath.Join(workingDir, "imports"),
+			ImportsDir:    filepath.Join(workingDir, "cache"),
 			TempDir:       filepath.Join(workingDir, "temp"),
 			SecureDir:     filepath.Join(workingDir, "secure"),
 		}, nil
@@ -100,7 +102,7 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 			CacheDir:      filepath.Join(applicationDir, "cache"),
 			LogsDir:       filepath.Join(applicationDir, "logs"),
 			PersistentDir: filepath.Join(applicationDir, "data"),
-			ImportsDir:    filepath.Join(applicationDir, "imports"),
+			ImportsDir:    filepath.Join(applicationDir, "cache"),
 			TempDir:       filepath.Join(applicationDir, "temp"),
 			SecureDir:     filepath.Join(applicationDir, "secure"),
 		}, nil

@@ -49,15 +49,15 @@ func TestMigrateProductionStorageMovesLegacyInstallerData(t *testing.T) {
 		filepath.Join(paths.LocalDir, "app.json"): "config",
 		filepath.Join(paths.SecureDir, "bilibili.dat"): "credential",
 		filepath.Join(paths.PersistentDir, "library", "index.json"): "persistent",
-		filepath.Join(paths.ImportsDir, "live2d", "custom", "model.json"): "model",
+		filepath.Join(paths.CacheDir, "live2d", "custom", "model.json"): "model",
 		filepath.Join(paths.LogsDir, "my-livehub-2026-12-01.log"): "log",
 		filepath.Join(paths.PersistentDir, "tft", "history", "matches.json"): "tft-history",
 		filepath.Join(paths.CacheDir, "tft", "icons", "index.json"): "tft-cache",
 		filepath.Join(paths.LogsDir, "tft", "tft.log"): "tft-log",
 		filepath.Join(paths.PersistentDir, "lolhex", "state.json"): "hex-state",
-		filepath.Join(paths.ImportsDir, "lolhex", "screenshots", "inbox", "game.png"): "screenshot",
+		filepath.Join(paths.CacheDir, "lolhex", "screenshots", "inbox", "game.png"): "screenshot",
 		filepath.Join(paths.PersistentDir, "media-resources", "catalog.json"): "media-catalog",
-		filepath.Join(paths.ImportsDir, "live2d", "models", "legacy", "model.json"): "legacy-model",
+		filepath.Join(paths.CacheDir, "live2d", "models", "legacy", "model.json"): "legacy-model",
 	}
 	for path, want := range checks { assertMigrationFile(t, path, want) }
 	if _, err := os.Stat(filepath.Join(legacyRoot, "cache", "disposable.bin")); err != nil {
@@ -84,6 +84,8 @@ func TestMigrateProductionStorageSkipsPortablePackages(t *testing.T) {
 	paths, err := config.ResolveProductionPaths(root, "", config.ProductionPackagePortable)
 	if err != nil { t.Fatal(err) }
 	writeMigrationFixture(t, root, "config/local/app.json", "portable")
+	writeMigrationFixture(t, root, "imports/live2d/custom/model.json", "portable-model")
 	migrateProductionStorage(paths)
 	assertMigrationFile(t, filepath.Join(paths.LocalDir, "app.json"), "portable")
+	assertMigrationFile(t, filepath.Join(paths.CacheDir, "live2d", "custom", "model.json"), "portable-model")
 }

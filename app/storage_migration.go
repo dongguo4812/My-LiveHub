@@ -16,8 +16,6 @@ func migrateDevelopmentStorage(paths config.Paths) {
 	if err != nil { log.Printf("resolve legacy TFT storage paths: %v", err); return }
 	hexPaths, err := paths.ForModule("lolhex")
 	if err != nil { log.Printf("resolve legacy LOL Hex storage paths: %v", err); return }
-	live2DPaths, err := paths.ForModule("live2d")
-	if err != nil { log.Printf("resolve legacy Live2D storage paths: %v", err); return }
 
 	moveDir := func(source, destination string) {
 		moved, conflicts, moveErr := storage.MoveDirectoryContents(source, destination)
@@ -29,6 +27,9 @@ func migrateDevelopmentStorage(paths config.Paths) {
 		if moveErr != nil { log.Printf("migrate development file %q -> %q: %v", source, destination, moveErr); return }
 		if moved || conflict { log.Printf("development storage file migration %q -> %q: moved=%t conflict=%t", source, destination, moved, conflict) }
 	}
+
+	// Move the former imports directory into cache before module-specific migration.
+	moveDir(filepath.Join(paths.DataDir, "imports"), paths.CacheDir)
 
 	// TFT used both the old source-relative runtime root and the interim
 	// workspace/tft root. Only its known writable subdirectories are moved.
@@ -43,8 +44,8 @@ func migrateDevelopmentStorage(paths config.Paths) {
 	}
 	removeEmptyDirectory(interimTFTRoot)
 
-	// Hex card state and match history are persistent data; downloaded icons
-	// and indexes are disposable cache; screenshots remain user-owned imports.
+	// Hex card state and match history are persistent data; downloaded icons,
+	// indexes, and screenshots are stored under the module cache directory.
 	legacyHexData := filepath.Join(paths.DataDir, "internal", "games", "lolhex", "data")
 	moveFile(filepath.Join(legacyHexData, "state.json"), filepath.Join(hexPaths.DataDir, "state.json"))
 	moveDir(filepath.Join(legacyHexData, "bar_accounts"), filepath.Join(hexPaths.DataDir, "bar_accounts"))
@@ -62,7 +63,6 @@ func migrateDevelopmentStorage(paths config.Paths) {
 	// These were previously stored below cache/ despite being persistent or
 	// user-imported content.
 	moveDir(filepath.Join(paths.CacheDir, "media-resources"), filepath.Join(paths.PersistentDir, "media-resources"))
-	moveDir(filepath.Join(paths.CacheDir, "live2d", "models"), filepath.Join(live2DPaths.ImportsDir, "models"))
 	removeEmptyDirectory(filepath.Join(paths.CacheDir, "live2d"))
 }
 
@@ -77,7 +77,12 @@ func removeEmptyDirectory(path string) {
 // beside the executable into the per-user AppData root. Conflicts are never
 // overwritten; they remain in the legacy directory and are reported in logs.
 func migrateProductionStorage(paths config.Paths) {
-	if paths.LegacyDir == "" || filepath.Clean(paths.LegacyDir) == filepath.Clean(paths.DataDir) { return }
+	if paths.LegacyDir == "" || filepath.Clean(paths.LegacyDir) == filepath.Clean(paths.DataDir) {
+		moved, conflicts, err := storage.MoveDirectoryContents(filepath.Join(paths.DataDir, "imports"), paths.CacheDir)
+		if err != nil { log.Printf("migrate imports into cache: %v", err) }
+		if moved > 0 || conflicts > 0 { log.Printf("storage migration imports -> cache: moved=%d conflicts=%d", moved, conflicts) }
+		return
+	}
 	moveDir := func(source, destination string) {
 		moved, conflicts, err := storage.MoveDirectoryContents(source, destination)
 		if err != nil { log.Printf("migrate installer storage %q -> %q: %v", source, destination, err); return }
@@ -89,12 +94,12 @@ func migrateProductionStorage(paths config.Paths) {
 		if moved || conflict { log.Printf("installer storage file migration %q -> %q: moved=%t conflict=%t", source, destination, moved, conflict) }
 	}
 
-	// Application-level settings, credentials, persistent records, imports and
-	// historical logs are retained. Disposable cache and temporary files are
-	// intentionally rebuilt rather than copied.
-	for _, name := range []string{"config/local", "data", "imports", "logs", "secure"} {
+	// Application-level settings, credentials, persistent records, and historical
+	// logs are retained. The former imports directory is merged into cache below.
+	for _, name := range []string{"config/local", "data", "logs", "secure"} {
 		moveDir(filepath.Join(paths.LegacyDir, filepath.FromSlash(name)), filepath.Join(paths.DataDir, filepath.FromSlash(name)))
 	}
+	moveDir(filepath.Join(paths.LegacyDir, "imports"), paths.CacheDir)
 
 	tftPaths, err := paths.ForModule("tft")
 	if err != nil { log.Printf("resolve installer TFT migration paths: %v", err); return }
