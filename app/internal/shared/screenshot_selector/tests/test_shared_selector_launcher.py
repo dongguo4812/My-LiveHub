@@ -1,5 +1,6 @@
 """Regression tests for the standalone shared screenshot selector launcher."""
 
+import os
 import sys
 import types
 import unittest
@@ -54,6 +55,47 @@ class SharedSelectorLauncherTests(unittest.TestCase):
         ):
             self.assertEqual(launcher.main(), 1223)
         worker_module.main.assert_not_called()
+
+    def test_elevated_process_gets_independent_pyinstaller_environment(self):
+        inherited = {
+            "_PYI_APPLICATION_HOME_DIR": r"C:\Temp\_MEI_PARENT",
+            "_PYI_PARENT_PROCESS_LEVEL": "1",
+            "_MEIPASS2": r"C:\Temp\_MEIPASS_PARENT",
+            "PYINSTALLER_RESET_ENVIRONMENT": "0",
+        }
+        observed = {}
+
+        def shell_execute(*args):
+            observed.update({
+                key: value
+                for key, value in os.environ.items()
+                if key.upper().startswith("_PYI_")
+                or key.upper() in {"_MEIPASS2", "PYINSTALLER_RESET_ENVIRONMENT"}
+            })
+            return 33
+
+        with mock.patch.dict(os.environ, inherited, clear=False):
+            result = launcher._shell_execute_independent(
+                shell_execute, "selector.exe", "--worker", r"C:\app"
+            )
+            self.assertEqual(result, 33)
+            self.assertEqual(observed, {"PYINSTALLER_RESET_ENVIRONMENT": "1"})
+            for key, value in inherited.items():
+                self.assertEqual(os.environ.get(key), value)
+
+    def test_pyinstaller_environment_is_restored_when_shell_execute_raises(self):
+        inherited = {"_PYI_APPLICATION_HOME_DIR": r"C:\Temp\_MEI_PARENT"}
+
+        def fail(*args):
+            self.assertNotIn("_PYI_APPLICATION_HOME_DIR", os.environ)
+            self.assertEqual(os.environ.get("PYINSTALLER_RESET_ENVIRONMENT"), "1")
+            raise OSError("launch failed")
+
+        with mock.patch.dict(os.environ, inherited, clear=False):
+            with self.assertRaisesRegex(OSError, "launch failed"):
+                launcher._shell_execute_independent(fail, "selector.exe", "", "")
+            self.assertEqual(os.environ.get("_PYI_APPLICATION_HOME_DIR"), inherited["_PYI_APPLICATION_HOME_DIR"])
+            self.assertNotIn("PYINSTALLER_RESET_ENVIRONMENT", os.environ)
 
 
 if __name__ == "__main__":
