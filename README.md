@@ -174,6 +174,20 @@ app/
 │   ├── music/
 │   ├── platform/
 │   ├── shared/
+│   │   ├── lcu/
+│   │   │   ├── discovery.go
+│   │   │   ├── process_other.go
+│   │   │   ├── process_windows.go
+│   │   │   └── service.go
+│   │   ├── screenshot_selector/
+│   │   │   ├── screenshot_selector.py
+│   │   │   ├── shared_selector_launcher.py
+│   │   │   ├── shared_selector_worker.py
+│   │   │   ├── requirements.txt
+│   │   │   ├── build.bat
+│   │   │   └── tests/
+│   │   ├── lifecycle.go
+│   │   └── screenshot.go
 │   ├── singleinstance/
 │   ├── storage/
 │   ├── tft/
@@ -203,7 +217,11 @@ app/
 | `app/internal/media/` | 媒体服务。 |
 | `app/internal/music/` | 音乐模块。 |
 | `app/internal/platform/` | 直播平台适配。 |
-| `app/internal/shared/` | 开发环境 Go 后端共享模块；与正式环境的 `modules/shared/` 是不同目录。 |
+| `app/internal/shared/` | 开发环境共享代码根目录，包含 LCU 服务、游戏模块生命周期管理、截图服务及截图选择器源码；与正式环境的 `modules/shared/` 是不同目录。 |
+| `app/internal/shared/lcu/` | LOL 客户端 LCU 发现、认证信息管理、Gameflow 状态监控及本地 IPC 服务，供 LOL Hex 和 TFT 共用。 |
+| `app/internal/shared/screenshot_selector/` | Hex 和 TFT 共用的截图选择器 Python Worker 源码、启动器、依赖清单及构建脚本。 |
+| `app/internal/shared/lifecycle.go` | 管理共享游戏服务的启动、停止、占用和模块间互斥生命周期。 |
+| `app/internal/shared/screenshot.go` | 管理共享截图选择器 Worker 的启动、停止、触发和截图事件。 |
 | `app/internal/singleinstance/` | 单实例控制。 |
 | `app/internal/storage/` | 本地存储。 |
 | `app/internal/tft/` | TFT 模块。 |
