@@ -84,13 +84,13 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 		return Paths{
 			DataDir:       workingDir,
 			DefaultDir:    filepath.Join(workingDir, "config", "default"),
-			LocalDir:      filepath.Join(workingDir, "config", "local"),
+			LocalDir:      filepath.Join(workingDir, "cache", "config", "local"),
 			CacheDir:      filepath.Join(workingDir, "cache"),
-			LogsDir:       filepath.Join(workingDir, "logs"),
-			PersistentDir: filepath.Join(workingDir, "data"),
+			LogsDir:       filepath.Join(workingDir, "cache", "logs"),
+			PersistentDir: filepath.Join(workingDir, "cache", "data"),
 			ImportsDir:    filepath.Join(workingDir, "cache"),
-			TempDir:       filepath.Join(workingDir, "temp"),
-			SecureDir:     filepath.Join(workingDir, "secure"),
+			TempDir:       filepath.Join(workingDir, "cache", "temp"),
+			SecureDir:     filepath.Join(workingDir, "cache", "secure"),
 		}, nil
 	case EnvironmentProduction:
 		if applicationDir == "" {
@@ -98,13 +98,13 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 		}
 		return Paths{
 			DataDir:       applicationDir,
-			LocalDir:      filepath.Join(applicationDir, "config", "local"),
+			LocalDir:      filepath.Join(applicationDir, "cache", "config", "local"),
 			CacheDir:      filepath.Join(applicationDir, "cache"),
-			LogsDir:       filepath.Join(applicationDir, "logs"),
-			PersistentDir: filepath.Join(applicationDir, "data"),
+			LogsDir:       filepath.Join(applicationDir, "cache", "logs"),
+			PersistentDir: filepath.Join(applicationDir, "cache", "data"),
 			ImportsDir:    filepath.Join(applicationDir, "cache"),
-			TempDir:       filepath.Join(applicationDir, "temp"),
-			SecureDir:     filepath.Join(applicationDir, "secure"),
+			TempDir:       filepath.Join(applicationDir, "cache", "temp"),
+			SecureDir:     filepath.Join(applicationDir, "cache", "secure"),
 		}, nil
 	default:
 		return Paths{}, fmt.Errorf("unsupported environment %q", env)

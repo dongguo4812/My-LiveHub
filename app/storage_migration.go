@@ -28,7 +28,7 @@ func migrateDevelopmentStorage(paths config.Paths) {
 		if moved || conflict { log.Printf("development storage file migration %q -> %q: moved=%t conflict=%t", source, destination, moved, conflict) }
 	}
 
-	// Move the former imports directory into cache before module-specific migration.
+	// Merge the former imports directory into the single cache root.
 	moveDir(filepath.Join(paths.DataDir, "imports"), paths.CacheDir)
 
 	// TFT used both the old source-relative runtime root and the interim
@@ -60,8 +60,13 @@ func migrateDevelopmentStorage(paths config.Paths) {
 	moveDir(filepath.Join(legacyHexRoot, "screenshots"), filepath.Join(hexPaths.ImportsDir, "screenshots"))
 	removeEmptyDirectory(legacyHexData)
 
-	// These were previously stored below cache/ despite being persistent or
-	// user-imported content.
+	// Merge the remaining former top-level data directories into cache after
+	// module-specific legacy paths have been migrated.
+	moveDir(filepath.Join(paths.DataDir, "config", "local"), paths.LocalDir)
+	moveDir(filepath.Join(paths.DataDir, "data"), paths.PersistentDir)
+	moveDir(filepath.Join(paths.DataDir, "logs"), paths.LogsDir)
+	moveDir(filepath.Join(paths.DataDir, "secure"), paths.SecureDir)
+	moveDir(filepath.Join(paths.DataDir, "temp"), paths.TempDir)
 	moveDir(filepath.Join(paths.CacheDir, "media-resources"), filepath.Join(paths.PersistentDir, "media-resources"))
 	removeEmptyDirectory(filepath.Join(paths.CacheDir, "live2d"))
 }
@@ -78,9 +83,17 @@ func removeEmptyDirectory(path string) {
 // overwritten; they remain in the legacy directory and are reported in logs.
 func migrateProductionStorage(paths config.Paths) {
 	if paths.LegacyDir == "" || filepath.Clean(paths.LegacyDir) == filepath.Clean(paths.DataDir) {
-		moved, conflicts, err := storage.MoveDirectoryContents(filepath.Join(paths.DataDir, "imports"), paths.CacheDir)
-		if err != nil { log.Printf("migrate imports into cache: %v", err) }
-		if moved > 0 || conflicts > 0 { log.Printf("storage migration imports -> cache: moved=%d conflicts=%d", moved, conflicts) }
+		moveDir := func(source, destination string) {
+			moved, conflicts, err := storage.MoveDirectoryContents(source, destination)
+			if err != nil { log.Printf("migrate production storage %q -> %q: %v", source, destination, err); return }
+			if moved > 0 || conflicts > 0 { log.Printf("production storage migration %q -> %q: moved=%d conflicts=%d", source, destination, moved, conflicts) }
+		}
+		for _, item := range []struct{ old, destination string }{
+			{"config/local", paths.LocalDir}, {"data", paths.PersistentDir},
+			{"logs", paths.LogsDir}, {"secure", paths.SecureDir},
+			{"temp", paths.TempDir}, {"imports", paths.CacheDir},
+		} { moveDir(filepath.Join(paths.DataDir, filepath.FromSlash(item.old)), item.destination) }
+		moveDir(filepath.Join(paths.CacheDir, "media-resources"), filepath.Join(paths.PersistentDir, "media-resources"))
 		return
 	}
 	moveDir := func(source, destination string) {
@@ -96,10 +109,16 @@ func migrateProductionStorage(paths config.Paths) {
 
 	// Application-level settings, credentials, persistent records, and historical
 	// logs are retained. The former imports directory is merged into cache below.
-	for _, name := range []string{"config/local", "data", "logs", "secure"} {
-		moveDir(filepath.Join(paths.LegacyDir, filepath.FromSlash(name)), filepath.Join(paths.DataDir, filepath.FromSlash(name)))
-	}
-	moveDir(filepath.Join(paths.LegacyDir, "imports"), paths.CacheDir)
+	for _, item := range []struct{ old, destination string }{
+		{"config/local", paths.LocalDir}, {"data", paths.PersistentDir},
+		{"logs", paths.LogsDir}, {"secure", paths.SecureDir},
+		{"temp", paths.TempDir}, {"imports", paths.CacheDir},
+	} { moveDir(filepath.Join(paths.LegacyDir, filepath.FromSlash(item.old)), item.destination) }
+	// Also migrate data created by earlier installer versions in the roaming root.
+	for _, item := range []struct{ old, destination string }{
+		{"config/local", paths.LocalDir}, {"data", paths.PersistentDir},
+		{"logs", paths.LogsDir}, {"secure", paths.SecureDir}, {"temp", paths.TempDir},
+	} { moveDir(filepath.Join(paths.DataDir, filepath.FromSlash(item.old)), item.destination) }
 
 	tftPaths, err := paths.ForModule("tft")
 	if err != nil { log.Printf("resolve installer TFT migration paths: %v", err); return }

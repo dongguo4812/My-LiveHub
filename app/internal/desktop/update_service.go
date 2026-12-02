@@ -663,7 +663,7 @@ try {
   try {
     Write-UpdateLog "UPDATE FAILED: $errorText"
   } catch {}
-  $failureDir = Join-Path $root 'logs'
+  $failureDir = Join-Path (Join-Path $root 'cache') 'logs'
   try {
     New-Item -ItemType Directory -Force -Path $failureDir | Out-Null
     $failure = Join-Path $failureDir 'update-failed.txt'
