@@ -211,3 +211,26 @@ func TestTFTUpdateSettingsAcceptsAllThreeModes(t *testing.T) {
 		}
 	}
 }
+
+func TestTFTModuleStartUsesCentralizedStoragePaths(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data", "tft")
+	cacheDir := filepath.Join(root, "cache", "tft")
+	logDir := filepath.Join(root, "logs", "tft")
+	service := NewTFTServiceWithPaths(config.DefaultTFTConfig(), dataDir, cacheDir, logDir, nil, nil, nil)
+	module := NewTFTModule(service)
+	if err := module.Start(context.Background()); err != nil { t.Fatalf("start TFT with centralized paths: %v", err) }
+	defer module.Stop(context.Background())
+
+	for _, dir := range []string{dataDir, cacheDir, logDir, filepath.Join(dataDir, "history")} {
+		info, err := os.Stat(dir)
+		if err != nil { t.Fatalf("expected centralized TFT directory %q: %v", dir, err) }
+		if !info.IsDir() { t.Fatalf("TFT storage path %q is not a directory", dir) }
+	}
+	if service.historyService == nil || service.historyService.dataRoot != filepath.Join(dataDir, "history") {
+		t.Fatalf("TFT history is not stored under persistent data: %#v", service.historyService)
+	}
+	for _, legacy := range []string{filepath.Join(dataDir, "data"), filepath.Join(dataDir, "cache"), filepath.Join(dataDir, "logs")} {
+		if _, err := os.Stat(legacy); !os.IsNotExist(err) { t.Fatalf("TFT created a nested legacy directory %q: %v", legacy, err) }
+	}
+}

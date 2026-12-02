@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"os"
 	"path/filepath"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
@@ -31,14 +32,16 @@ func migrateDevelopmentStorage(paths config.Paths) {
 
 	// TFT used both the old source-relative runtime root and the interim
 	// workspace/tft root. Only its known writable subdirectories are moved.
+	interimTFTRoot := filepath.Join(paths.DataDir, "tft")
 	for _, legacyRoot := range []string{
-		filepath.Join(paths.DataDir, "tft"),
+		interimTFTRoot,
 		filepath.Join(paths.DataDir, "internal", "games", "tft"),
 	} {
 		moveDir(filepath.Join(legacyRoot, "data"), tftPaths.DataDir)
 		moveDir(filepath.Join(legacyRoot, "cache"), tftPaths.CacheDir)
 		moveDir(filepath.Join(legacyRoot, "logs"), tftPaths.LogsDir)
 	}
+	removeEmptyDirectory(interimTFTRoot)
 
 	// Hex card state and match history are persistent data; downloaded icons
 	// and indexes are disposable cache; screenshots remain user-owned imports.
@@ -54,9 +57,17 @@ func migrateDevelopmentStorage(paths config.Paths) {
 	legacyHexRoot := filepath.Join(paths.DataDir, "internal", "games", "lolhex")
 	moveDir(filepath.Join(legacyHexRoot, "logs"), hexPaths.LogsDir)
 	moveDir(filepath.Join(legacyHexRoot, "screenshots"), filepath.Join(hexPaths.ImportsDir, "screenshots"))
+	removeEmptyDirectory(legacyHexData)
 
 	// These were previously stored below cache/ despite being persistent or
 	// user-imported content.
 	moveDir(filepath.Join(paths.CacheDir, "media-resources"), filepath.Join(paths.PersistentDir, "media-resources"))
 	moveDir(filepath.Join(paths.CacheDir, "live2d", "models"), filepath.Join(live2DPaths.ImportsDir, "models"))
+	removeEmptyDirectory(filepath.Join(paths.CacheDir, "live2d"))
+}
+
+func removeEmptyDirectory(path string) {
+	entries, err := os.ReadDir(path)
+	if err != nil || len(entries) != 0 { return }
+	_ = os.Remove(path)
 }
