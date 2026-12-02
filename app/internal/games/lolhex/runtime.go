@@ -75,18 +75,18 @@ func NewHexRuntime(runtimeDir, configPath string, client MatchHistoryLCU, recogn
 	if err!=nil{return nil,err}
 	screenshotDir,err:=ResolveScreenshotDirectory(dataRoot,config.ScreenshotDir)
 	if err!=nil{return nil,err}
-	dataDir:=filepathJoin(dataRoot,"data")
+	dataDir:=filepath.Join(dataRoot,"data")
 	var logFile *os.File
 	if logger==nil {
-		logDir:=filepathJoin(dataRoot,"logs")
+		logDir:=filepath.Join(dataRoot,"logs")
 		if err:=os.MkdirAll(logDir,0755);err!=nil{return nil,err}
-		logFile,err=os.OpenFile(filepathJoin(logDir,"lol_hex_go.log"),os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600)
+		logFile,err=os.OpenFile(filepath.Join(logDir,"lol_hex_go.log"),os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600)
 		if err!=nil{return nil,err}
 		logger=log.New(logFile,"",log.LstdFlags)
 	}
 	constructed:=false
 	defer func(){if !constructed&&logFile!=nil{_ = logFile.Close()}}()
-	store,err:=NewHexCardStore(filepathJoin(dataDir,"state.json"),screenshotDir)
+	store,err:=NewHexCardStore(filepath.Join(dataDir,"state.json"),screenshotDir)
 	if err!=nil{return nil,err}
 	if _,err:=store.Load();err!=nil{return nil,err}
 	assets,err:=NewAssetManager(dataDir,logger)
@@ -353,6 +353,6 @@ func (r *HexRuntime) gameflowWorker(ctx context.Context) {
 	}
 }
 
-func filepathJoin(parts ...string) string {
+func filepath.Join(parts ...string) string {
 	return filepath.Join(parts...)
 }
