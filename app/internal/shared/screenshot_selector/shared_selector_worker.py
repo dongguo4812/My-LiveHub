@@ -63,6 +63,9 @@ def main(argv=None) -> int:
     if os.name != "nt":
         _write_json(args.status_file, {"state": "failed", "message": "截图选择器仅支持 Windows"})
         return 1
+    if not ctypes.windll.shell32.IsUserAnAdmin():
+        _write_json(args.status_file, {"state": "failed", "message": "截图选择器进程未获得 Windows 管理员权限"})
+        return 1
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     args.event_dir.mkdir(parents=True, exist_ok=True)
