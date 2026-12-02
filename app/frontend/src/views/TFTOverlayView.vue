@@ -172,7 +172,7 @@ html, body, #app {
  .mode-badge { position: absolute; top: 10px; right: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(148,163,184,.2); color: #e2e8f0; font-size: 12px; font-weight: 700; }
 .matches-panel { grid-area: matches; display: flex; flex-direction: column; min-width: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
 
-.placement-list { display: grid; grid-template-columns: repeat(10, 34px); align-items: center; gap: 5px; width: max-content; max-width: min(90vw, 1100px); }
+.placement-list { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); align-items: center; gap: 5px; width: 385px; max-width: 100%; box-sizing: border-box; }
 .placement { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .placement-1 { color: #422006; background: linear-gradient(135deg,#fde047,#eab308); }
 .placement-2 { color: #172554; background: linear-gradient(135deg,#bfdbfe,#3b82f6); }
