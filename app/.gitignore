@@ -20,21 +20,22 @@
 
 
 # Current built-in LOL Hex module's local data
-/internal/games/lolhex/data/
-/internal/games/lolhex/screenshots/
-/internal/games/lolhex/logs/
+/internal/lolhex/data/
+/internal/lolhex/screenshots/
+/internal/lolhex/logs/
 
 
 # Current built-in TFT module runtime data
-/internal/games/tft/data/
-/internal/games/tft/cache/
-/internal/games/tft/logs/
+/internal/tft/data/
+/internal/tft/cache/
+/internal/tft/logs/
 
 # Shared F1 screenshot selector generated runtime artifacts
-/internal/games/shared/screenshot_selector/__pycache__/
-/internal/games/shared/screenshot_selector/tests/__pycache__/
-/internal/games/shared/screenshot_selector/build/
-/internal/games/shared/screenshot_selector/dist/
-/internal/games/shared/screenshot_selector/*.spec
-/internal/games/shared/screenshot_selector/.venv/
+/internal/shared/screenshot_selector/__pycache__/
+/internal/shared/screenshot_selector/tests/__pycache__/
+/internal/shared/screenshot_selector/build/
+/internal/shared/screenshot_selector/dist/
+/internal/shared/screenshot_selector/*.spec
+/internal/shared/screenshot_selector/.venv/
+
 
