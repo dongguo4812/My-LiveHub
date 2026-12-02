@@ -1,4 +1,4 @@
-name: Build Windows installer and portable ZIP
+name: Build Windows release packages
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   release:
-    name: Build Windows installer and portable ZIP
+    name: Build Windows release packages
     if: >-
       (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) ||
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
@@ -215,12 +215,32 @@ jobs:
 
           # LOL Hex templates and styles are embedded in My-LiveHub.exe; no external Hex module is packaged.
 
-      - name: Export standalone Windows executable and runtime
+      - name: Assemble standalone Windows runtime ZIP
         shell: pwsh
         run: |
-          Copy-Item -Force bin/package/My-LiveHub.exe bin/My-LiveHub-windows-amd64.exe
-          Copy-Item -Force bin/package/lxqjs.dll bin/lxqjs.dll
-          if (!(Test-Path "bin/lxqjs.dll")) { throw "Standalone QuickJS runtime asset is missing" }
+          $standaloneRoot = "bin/standalone/My-LiveHub"
+          if (Test-Path "bin/standalone") { Remove-Item -Recurse -Force "bin/standalone" }
+          New-Item -ItemType Directory -Force -Path $standaloneRoot | Out-Null
+
+          # Keep the executable beside every runtime directory it resolves at startup.
+          Copy-Item -Force bin/package/My-LiveHub.exe "$standaloneRoot/My-LiveHub.exe"
+          Copy-Item -Force bin/package/lxqjs.dll "$standaloneRoot/lxqjs.dll"
+          if (!(Test-Path "bin/package/modules" -PathType Container)) {
+            throw "Standalone application modules runtime directory is missing"
+          }
+          Copy-Item -Recurse -Force bin/package/modules "$standaloneRoot/modules"
+          Set-Content -Path "$standaloneRoot/.my-livehub-standalone" -Value 'My-LiveHub standalone runtime package' -Encoding ascii
+
+          if (!(Test-Path "$standaloneRoot/modules/ocr/dist/ocr_worker/ocr_worker.exe" -PathType Leaf)) {
+            throw "Standalone OCR Worker runtime is missing"
+          }
+          if (!(Test-Path "$standaloneRoot/modules/shared/screenshot_selector/dist/screenshot_selector.exe" -PathType Leaf)) {
+            throw "Standalone screenshot selector runtime is missing"
+          }
+          Compress-Archive -Path $standaloneRoot -DestinationPath bin/My-LiveHub-windows-amd64.zip -CompressionLevel Optimal
+          if (!(Test-Path "bin/My-LiveHub-windows-amd64.zip" -PathType Leaf)) {
+            throw "Standalone runtime ZIP was not created"
+          }
 
       - name: Build Windows installer
         shell: pwsh
@@ -248,8 +268,7 @@ jobs:
           $assets = @(
             "bin/My-LiveHub-Portable.zip",
             "bin/My-LiveHub-Setup.exe",
-            "bin/My-LiveHub-windows-amd64.exe",
-            "bin/lxqjs.dll"
+            "bin/My-LiveHub-windows-amd64.zip"
           )
           $lines = foreach ($path in $assets) {
             $file = Get-Item $path
@@ -270,8 +289,7 @@ jobs:
           path: |
             app/bin/My-LiveHub-Portable.zip
             app/bin/My-LiveHub-Setup.exe
-            app/bin/My-LiveHub-windows-amd64.exe
-            app/bin/lxqjs.dll
+            app/bin/My-LiveHub-windows-amd64.zip
             app/bin/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
@@ -286,6 +304,5 @@ jobs:
           files: |
             app/bin/My-LiveHub-Portable.zip
             app/bin/My-LiveHub-Setup.exe
-            app/bin/My-LiveHub-windows-amd64.exe
-            app/bin/lxqjs.dll
+            app/bin/My-LiveHub-windows-amd64.zip
             app/bin/SHA256SUMS
