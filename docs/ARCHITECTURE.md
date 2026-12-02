@@ -205,9 +205,9 @@ Runtime、脚本队列、定时器、HTTP Transport、空闲连接和媒体任�
 配置系统区分随程序发布的默认配置和本机覆盖配置。业务模块通过统一配置管理器读取和保存配置，不自行拼接路径或实现另一套配置合并规则。
 
 当前约定：
-- 开发模式显式使用 `dev` 参数，默认配置从工作区 `app/config/default/` 读取，本机覆盖配置从工作区 `app/config/local/` 读取。开发环境的可写路径由统一 `config.Paths` 管理：配置 `config/local/`、缓存 `cache/`、日志 `logs/`、长期数据 `data/`、临时文件 `temp/` 和 DPAPI 凭据 `secure/`。模块通过 `Paths.ForModule` 获取独立的 data/cache/logs/temp 子目录。
+- 开发模式显式使用 `dev` 参数，默认配置从工作区 `app/config/default/` 读取，本机覆盖配置从工作区 `app/config/local/` 读取。开发环境的可写路径由统一 `config.Paths` 管理：配置 `config/local/`、缓存 `cache/`、日志 `logs/`、长期数据 `data/`、临时文件 `temp/` 和 DPAPI 凭据 `secure/`。模块通过统一路径服务获取各自的 data/cache/temp 子目录；所有 Go 内置模块共用应用级 `logs/`，不创建模块独立日志目录。
 - 正式模式不传入 `dev` 参数；默认配置从程序内嵌资源读取，本机覆盖配置放在程序所在目录的 `config/local/`。
-- 正式版的日志、缓存和凭据分别使用程序目录下的 `logs/`、`cache/` 和 `secure/`；本阶段不改变正式版既有路径。
+- 正式版以 EXE 所在目录为运行数据根目录，`config/local/`、`cache/`、`logs/`、`data/`、`temp/`、`secure/` 均为同级目录；开发与正式环境遵循相同目录职责，不保留旧路径迁移或 fallback。
 - 洛雪音源脚本及其缓存通过配置管理器持久化为本机数据，不应将用户脚本、凭据或运行数据提交到 Git；仓库根目录 `lx-js/` 中的固定样本仅用于兼容性回归测试。
 
 当前仓库的主要本地持久化方式是 JSON 配置和文件系统。
@@ -254,24 +254,53 @@ OBS 连接管理、展示页面、扩展管理及其他模块应以当前实现�
 
 ## 13. 目录职责
 
-当前代码以 `app/internal` 为 Go 业务实现主体，`app/frontend` 为 Vue 前端。目录应按实际代码职责演进，不要求提前创建尚无实现的空包。
+Go 内置业务模块、Vue 前端和独立运行程序必须按职责分层。共享目录名称相同不代表属于同一运行层：`app/internal/shared/` 是 Go 代码目录，`modules/shared/` 是独立程序目录。
 
-主要目录：
-- `app/internal/config`：配置管理和配置模型；
-- `app/internal/core`：应用核心协调；
-- `app/internal/events`：事件缓冲与事件相关结构；
+### 13.1 统一源码目录树
+
+```text
+My-LiveHub/
+├── app/
+│   ├── internal/
+│   │   ├── desktop/             # Go 桌面宿主与桌面服务
+│   │   ├── shared/              # Go 共享基础代码
+│   │   ├── lolhex/              # Hex Go 业务模块
+│   │   └── tft/                 # TFT Go 业务模块
+│   └── frontend/
+│       └── src/
+│           ├── views/           # 所有 Vue 页面
+│           ├── components/      # 可复用前端组件
+│           └── services/        # 前端服务与 API 封装
+└── modules/
+    └── shared/                  # 独立运行的共享程序
+        ├── ocr/                 # OCR Python Worker
+        ├── lcu/                 # LCU Python 程序
+        └── screenshot_selector/ # 独立截图选择器程序
+```
+
+### 13.2 目录职责
+
 - `app/internal/desktop`：Wails 桌面服务、前后端桥接和桌面业务；
-- `app/internal/platform`：直播平台适配器；
-- `app/internal/music`：音乐领域模型、队列、播放资源和音源服务；
-- `app/internal/music/lxruntime`：QuickJS-NG Runtime、宿主 API、SourceManager 和洛雪 Action；
-- `app/internal/voice`：语音业务；
-- `app/frontend/src/views`：前端业务页面；
+- `app/internal/shared`：Go 共享基础代码。共享能力不得因为被多个业务模块使用而复制到各业务目录；
+- `app/internal/lolhex`、`app/internal/tft`：各自独立的 Go 业务模块；
+- `app/frontend/src/views`：所有应用内 Vue 页面，包括管理页、OBS 展示页和覆盖层页面；
 - `app/frontend/src/components`：可复用 UI 组件；
-- `app/frontend/src/services`：前端服务和浏览器媒体能力；
-- `app/config/default`：随程序发布的默认配置；
-- `app/config/local`：开发环境本机覆盖配置。
+- `app/frontend/src/services`：前端服务和 API 调用封装；
+- `modules/shared/ocr`：独立运行的 OCR Python Worker；
+- `modules/shared/lcu`：独立运行的 LCU Python 程序；
+- `modules/shared/screenshot_selector`：独立运行的截图选择器程序；
+- `app/internal/config`、`app/internal/core`、`app/internal/events`、`app/internal/platform`、`app/internal/music`、`app/internal/voice`：各自领域的 Go 基础设施和业务实现，按实际代码组织。
 
-新增目录应由实际功能驱动。不要为了符合一份预想目录树而创建空目录，也不要把所有业务拆成独立进程。
+### 13.3 强制组织规则
+
+1. Go 内置业务模块放在 `app/internal/` 下，按业务领域作为一级目录；不得将 Go 业务包放入仓库根目录 `modules/`。
+2. 独立 Python 程序集中放在 `modules/shared/`，当前包括 OCR、LCU 和 screenshot_selector；不得把这些 Python 程序误记为 Go 包。
+3. 所有 Vue 页面统一放在 `app/frontend/src/views/`，公共组件和服务分别放在 `components/`、`services/`；不得在 Go 模块或 Python 程序目录中保留另一套应用页面。
+4. 开发环境和正式环境采用相同的运行目录职责：配置、缓存、日志、长期数据、临时文件和敏感凭据分别位于同一运行根目录下的 `config/`、`cache/`、`logs/`、`data/`、`temp/`、`secure/`；`logs/` 由所有内置模块共用。
+5. 模块持久化数据、缓存和临时文件必须通过统一路径服务写入对应模块子目录；不得在源码目录下创建运行数据目录。
+6. 不创建 `imports/` 专用目录，不保留旧目录迁移、双路径、兼容或 fallback 实现。
+7. 目录移动必须同步更新 Go import、Python 调用路径、前端路由与资源引用、Task/CI/Release 脚本、打包校验、ignore 规则和相关文档。
+
 
 ## 14. 维护与演进原则
 

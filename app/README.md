@@ -47,4 +47,33 @@ task build
 - 开发环境：默认配置 `config/default/`；本机覆盖配置 `config/local/`。可写数据统一位于应用工作区：配置 `config/local/`、可重建缓存 `cache/`、日志 `logs/`、长期数据 `data/`、临时文件 `temp/`、DPAPI 凭据 `secure/`。Hex、TFT、Live2D、音乐及共享截图选择器按此分类使用对应目录。
 - 正式环境：默认配置从程序内嵌资源读取；配置位于程序所在目录的 `config/local/`。日志、缓存和登录凭据分别位于程序目录下的 `logs/`、`cache/` 和 `secure/`。
 
+## 目录结构约定
+
+应用源码按 Go 内置模块、Vue 前端和独立运行程序分层，目录结构统一如下：
+
+```text
+My-LiveHub/
+├── app/
+│   ├── internal/
+│   │   ├── desktop/             # Go 桌面宿主与桌面服务
+│   │   ├── shared/              # Go 共享基础代码
+│   │   ├── lolhex/              # Hex Go 业务模块
+│   │   └── tft/                 # TFT Go 业务模块
+│   └── frontend/src/
+│       ├── views/               # 所有 Vue 页面
+│       ├── components/          # 可复用组件
+│       └── services/            # 前端服务与 API 封装
+└── modules/
+    └── shared/                  # 独立运行的共享程序
+        ├── ocr/                 # OCR Python Worker
+        ├── lcu/                 # LCU Python 程序
+        └── screenshot_selector/ # 独立截图选择器程序
+```
+
+- `app/internal/shared/` 存放 Go 共享基础代码；`modules/shared/` 存放独立运行的共享程序，两者用途不同。
+- OCR、LCU、截图选择器均为独立 Python 程序，统一归入 `modules/shared/`。
+- Hex、TFT 是 Go 内置业务模块，分别位于 `app/internal/lolhex/` 和 `app/internal/tft/`，不放入 `modules/`。
+- Vue 页面统一位于 `app/frontend/src/views/`；组件和前端服务分别位于 `components/`、`services/`。
+- 不为旧目录保留迁移、兼容或 fallback 路径；目录调整时同步更新全部引用、构建脚本、发布打包和文档。
+
 正式运行不依赖源码目录。不要将个人配置、Cookie、令牌或密钥提交到 Git。

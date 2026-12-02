@@ -174,8 +174,7 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 - **Go 业务层**：内置业务模块统一放在 `app/internal/` 下，按领域作为一级目录并列组织，例如 `desktop/`、`lolhex/`、`tft/`、`music/`。业务模块负责领域逻辑、服务和数据处理，不在 Go 模块目录中存放 Vue 页面、HTML 页面或前端样式资源。
 - **前端表现层**：所有应用内页面统一由 `app/frontend/` 管理。Vue 页面放在 `app/frontend/src/views/`，可复用 UI 放在 `app/frontend/src/components/`，前端服务与 API 调用封装放在 `app/frontend/src/services/`。按业务领域组织文件时，也必须遵循前端自身的目录层级，不得把页面资源放回 `app/internal/<模块>/`。
 - **前后端边界**：前端页面通过 Wails 绑定或明确的本地 API 调用 Go 业务服务；页面路由、页面生命周期和 UI 状态由前端管理，业务规则和数据处理由 Go 服务管理。不得为内置业务模块另建一套独立 HTML 页面、静态资源目录或 iframe 管理界面来绕开统一前端。
-- **外部运行程序**：`modules/` 仅用于确实需要独立构建、独立运行或携带完整外部运行时的程序，例如独立 OCR Worker 等。Go 内置业务模块及其前端页面都不属于此类。
-- `modules/` 仅用于确实需要独立构建、独立运行或携带完整外部运行时的程序，例如独立 OCR Worker 等。是否使用该目录由运行形态决定，而不是由业务模块名称决定。
+- **独立运行程序**：统一放在仓库根目录 `modules/` 下；共享 Python 程序集中放在 `modules/shared/`，具体目录见下方源码模块目录。Go 内置业务模块及其 Vue 页面不属于此类。
 - 模块需要持久化数据、缓存或日志时，必须通过统一路径服务写入上述对应目录，不得在模块源码目录下自行创建 `data/`、`cache/`、`logs/` 等运行目录。
 - 新增目录前必须先确认其职责、生命周期和所属根路径；不得为兼容旧目录而保留双路径、fallback 或重复存储实现。
 
@@ -253,34 +252,37 @@ CI 工作流位于 `.github/workflows/desktop-validation.yml`。当前验证范�
 
 ## 仓库结构
 
+
+### 源码模块目录
+
+Go 内置业务模块、Vue 前端和独立 Python 程序按运行形态分开管理。共享基础能力与业务模块不得混放：
+
 ```text
 My-LiveHub/
-├── .github/
-│   └── workflows/                  # CI 与 Release 工作流
-├── docs/                           # 架构及专项设计文档
-│   └── ARCHITECTURE.md
-├── lx-js/                           # 固定音源样本，供 QuickJS 兼容性测试
-├── app/                            # Windows 桌面应用工程
-│   ├── main.go                     # 应用入口
-│   ├── config/
-│   │   ├── default/                # 默认配置
-│   │   └── local/                  # 开发环境本机覆盖配置
-│   ├── internal/                   # Go 核心与业务实现
-│   │   ├── desktop/                # Wails 服务与桌面桥接
-│   │   ├── music/                  # 音乐领域及音源服务
-│   │   └── ...
-│   ├── frontend/                   # Vue 前端
-│   │   └── src/
-│   │       ├── components/         # 可复用组件
-│   │       ├── services/           # 前端服务
-│   │       └── views/              # 业务页面
-│   ├── scripts/                    # 开发与验证脚本
-│   ├── build/                      # Wails 构建配置及资源
-│   ├── go.mod
-│   └── Taskfile.yml
-├── README.md
-└── ...
+├── app/
+│   ├── internal/
+│   │   ├── desktop/             # Wails 桌面宿主与桌面服务
+│   │   ├── shared/              # Go 共享基础代码
+│   │   ├── lolhex/              # LOL Hex Go 业务模块
+│   │   └── tft/                 # LOL TFT Go 业务模块
+│   └── frontend/
+│       └── src/
+│           ├── views/           # 所有应用页面
+│           ├── components/      # 可复用前端组件
+│           └── services/        # 前端服务与 API 封装
+└── modules/
+    └── shared/                  # 独立运行的共享程序
+        ├── ocr/                 # OCR Python Worker
+        ├── lcu/                 # LCU Python 程序
+        └── screenshot_selector/ # 独立截图选择器程序
 ```
+
+目录职责：
+- `app/internal/shared/` 只放 Go 共享代码；
+- `modules/shared/` 只放需要独立构建或运行的共享程序，OCR、LCU 和截图选择器统一归入此处；
+- `app/internal/lolhex/`、`app/internal/tft/` 是 Go 内置业务模块，不放入 `modules/`；
+- 所有 Vue 页面统一放在 `app/frontend/src/views/`，不在 Go 模块或 Python 程序目录中维护第二套页面；
+- `modules/shared/` 中的 Python 程序不是 Go 包，也不属于某个单独业务模块。
 
 ## 项目文档
 
