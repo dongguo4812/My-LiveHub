@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared"
 )
 
 type LOLHexModule struct {

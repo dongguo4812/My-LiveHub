@@ -1,9 +1,9 @@
 package desktop
 
 import (
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/ocr"
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/ocr"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared"
 )
 
 // OCRWorkerSnapshot reports the actual shared OCR worker process.

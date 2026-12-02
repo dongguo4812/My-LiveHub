@@ -16,11 +16,11 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/core"
 	"github.com/dongguo4812/My-LiveHub/app/internal/desktop"
-	lolhex "github.com/dongguo4812/My-LiveHub/app/internal/games/lolhex"
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/ocr"
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
-	tft "github.com/dongguo4812/My-LiveHub/app/internal/games/tft"
+	lolhex "github.com/dongguo4812/My-LiveHub/app/internal/lolhex"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/ocr"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared"
+	tft "github.com/dongguo4812/My-LiveHub/app/internal/tft"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	applogging "github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/imagecache"
@@ -316,7 +316,7 @@ func main() {
 	} else {
 		lolHexService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
 	}
-	// TFT source code stays under app/internal/games/tft. Its writable
+	// TFT source code stays under app/internal/tft. Its writable
 	// runtime data uses the centralized module storage paths in every environment.
 	tftPaths, pathErr := paths.ForModule("tft")
 	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }

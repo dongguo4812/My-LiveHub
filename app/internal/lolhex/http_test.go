@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
 )
 
 type fakeHexScreenshot struct {

@@ -68,8 +68,8 @@ jobs:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: |
-            app/internal/games/shared/screenshot_selector/requirements.txt
-            app/internal/games/ocr/runtime/requirements.txt
+            app/internal/shared/screenshot_selector/requirements.txt
+            app/internal/shared/ocr/runtime/requirements.txt
 
       - name: Add Go bin to PATH
         shell: pwsh
@@ -115,8 +115,8 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r internal/games/shared/screenshot_selector/requirements.txt
-          Push-Location internal/games/shared/screenshot_selector
+          python -m pip install -r internal/shared/screenshot_selector/requirements.txt
+          Push-Location internal/shared/screenshot_selector
           try {
             cmd /c build.bat
             if ($LASTEXITCODE -ne 0) { throw "Shared screenshot selector build failed with exit code $LASTEXITCODE" }
@@ -129,17 +129,17 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if ($LASTEXITCODE -ne 0) { throw "Python pip upgrade failed" }
-          python -m pip install -r internal/games/ocr/runtime/requirements.txt
+          python -m pip install -r internal/shared/ocr/runtime/requirements.txt
           if ($LASTEXITCODE -ne 0) { throw "OCR Worker dependency installation failed" }
-          Push-Location internal/games/ocr/runtime
+          Push-Location internal/shared/ocr/runtime
           try {
             cmd /c build.bat
             if ($LASTEXITCODE -ne 0) { throw "OCR Worker build failed with exit code $LASTEXITCODE" }
           } finally {
             Pop-Location
           }
-          $worker = "internal/games/ocr/runtime/dist/ocr_worker/ocr_worker.exe"
-          $runtime = "internal/games/ocr/runtime/dist/ocr_worker/_internal"
+          $worker = "internal/shared/ocr/runtime/dist/ocr_worker/ocr_worker.exe"
+          $runtime = "internal/shared/ocr/runtime/dist/ocr_worker/_internal"
           if (!(Test-Path $worker -PathType Leaf)) { throw "OCR Worker executable was not produced" }
           if (!(Test-Path $runtime -PathType Container)) { throw "OCR Worker PyInstaller runtime directory is missing" }
           $onnxModels = @(Get-ChildItem $runtime -Recurse -File -Filter "*.onnx")
@@ -195,7 +195,7 @@ jobs:
 
           # OCR is an application-scoped shared runtime used by both TFT and LOL Hex.
           # Copy the complete PyInstaller onedir output; the executable alone is not runnable.
-          $ocrSource = "internal/games/ocr/runtime/dist/ocr_worker"
+          $ocrSource = "internal/shared/ocr/runtime/dist/ocr_worker"
           $ocrTarget = "$package/modules/ocr/dist/ocr_worker"
           if (!(Test-Path "$ocrSource/ocr_worker.exe") -or !(Test-Path "$ocrSource/_internal")) {
             throw "Built OCR Worker runtime is incomplete"
@@ -206,12 +206,12 @@ jobs:
           if ($ocrCopyExitCode -ge 8) { throw "Copying OCR Worker runtime failed with exit code $ocrCopyExitCode" }
           $global:LASTEXITCODE = 0
 
-          $moduleSource = "internal/games/lolhex"
+          $moduleSource = "internal/lolhex"
           $moduleTarget = "$package/modules/lol_hex_display"
           New-Item -ItemType Directory -Force -Path $moduleTarget | Out-Null
 
           # The F1 screenshot selector is an application-scoped shared runtime.
-          $selectorSource = "internal/games/shared/screenshot_selector/dist/screenshot_selector.exe"
+          $selectorSource = "internal/shared/screenshot_selector/dist/screenshot_selector.exe"
           $selectorTarget = "$package/modules/shared/screenshot_selector/dist"
           if (!(Test-Path $selectorSource -PathType Leaf)) { throw "Standalone shared screenshot selector executable is missing" }
           New-Item -ItemType Directory -Force -Path $selectorTarget | Out-Null
