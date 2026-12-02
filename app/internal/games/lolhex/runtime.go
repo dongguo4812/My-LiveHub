@@ -7,7 +7,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -83,7 +82,7 @@ func NewHexRuntimeWithStoragePaths(runtimeDir, configPath, barConfigPath, persis
 	if err!=nil{return nil,err}
 	screenshotDir,err:=ResolveScreenshotDirectory(importsDir,config.ScreenshotDir)
 	if err!=nil{return nil,err}
-	if strings.TrimSpace(persistentDir)=="" || strings.TrimSpace(cacheDir)=="" || strings.TrimSpace(logDir)=="" || strings.TrimSpace(importsDir)=="" { return nil, errors.New("LOL Hex storage paths are incomplete") }
+	if strings.TrimSpace(persistentDir)=="" || strings.TrimSpace(cacheDir)=="" || strings.TrimSpace(importsDir)=="" { return nil, errors.New("LOL Hex storage paths are incomplete") }
 	dataDir:=persistentDir
 	if logger == nil { logger = log.Default() }
 	store,err:=NewHexCardStore(filepath.Join(dataDir,"state.json"),screenshotDir)

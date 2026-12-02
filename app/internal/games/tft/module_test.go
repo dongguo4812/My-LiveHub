@@ -216,8 +216,7 @@ func TestTFTModuleStartUsesCentralizedStoragePaths(t *testing.T) {
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data", "tft")
 	cacheDir := filepath.Join(root, "cache", "tft")
-	logDir := filepath.Join(root, "logs", "tft")
-	service := NewTFTServiceWithPaths(config.DefaultTFTConfig(), dataDir, cacheDir, logDir, nil, nil, nil)
+	service := NewTFTServiceWithPaths(config.DefaultTFTConfig(), dataDir, cacheDir, filepath.Join(root, "logs", "tft"), nil, nil, nil)
 	module := NewTFTModule(service)
 	if err := module.Start(context.Background()); err != nil { t.Fatalf("start TFT with centralized paths: %v", err) }
 	defer module.Stop(context.Background())

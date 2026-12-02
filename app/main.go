@@ -320,9 +320,6 @@ func main() {
 	// runtime data uses the centralized module storage paths in every environment.
 	tftPaths, pathErr := paths.ForModule("tft")
 	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
-	tftLogRetentionDays := appConfig.Logging.RetentionDays
-	if tftLogRetentionDays == 0 { tftLogRetentionDays = config.DefaultLogRetentionDays }
-	tftLogDir := tftPaths.LogsDir
 	tftService := tft.NewTFTServiceWithPaths(tftConfig, tftPaths.DataDir, tftPaths.CacheDir, tftPaths.LogsDir, lcuService, ocrService, configManager)
 	tftService.SetScreenshotSelector(screenshotSelectorService)
 	tftService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
