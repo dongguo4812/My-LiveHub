@@ -8,8 +8,17 @@ on:
     tags:
       - 'v*'
     paths:
-      - 'app/**'
-      - '.github/workflows/publish-release.yml'
+      - 'app/internal/shared/**'
+      - 'app/internal/tft/**'
+      - 'app/internal/desktop/update*.go'
+      - 'app/main.go'
+      - 'app/go.mod'
+      - 'app/go.sum'
+      - 'app/frontend/**'
+      - 'app/build/**'
+      - 'app/config/**'
+      - 'app/modules/**'
+      - 'modules/**'
 
 permissions:
   contents: write
