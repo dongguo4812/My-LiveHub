@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -66,7 +67,7 @@ func queryTFTProcessState(ctx context.Context) ([]byte, error) {
 			return nil, err
 		}
 		name := syscall.UTF16ToString(entry.ExeFile[:])
-		if syscall.EqualFold(name, "TFTTencentClient-Win64-Shipping.exe") {
+		if strings.EqualFold(name, "TFTTencentClient-Win64-Shipping.exe") {
 			records = append(records, tftNativeProcessRecord{ProcessId: entry.ProcessID})
 		}
 		entry = tftProcessEntry32{Size: uint32(unsafe.Sizeof(tftProcessEntry32{}))}
