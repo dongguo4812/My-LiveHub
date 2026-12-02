@@ -252,24 +252,10 @@ func main() {
 		applicationRoot = filepath.Dir(applicationRoot)
 	}
 	runtimeRoot := filepath.Join(applicationRoot, "modules", "lol_hex_display")
-	legacyRuntimeRoot := filepath.Join(applicationRoot, "extensions", "lol_hex_display")
 	if environment == config.EnvironmentDevelopment {
 		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
 			runtimeRoot = filepath.Join(workingDir, "internal", "games", "lolhex")
-			legacyRuntimeRoot = filepath.Join(workingDir, "extensions", "lol_hex_display")
 		}
-	}
-	// Migrate legacy user data only once. The marker lives in config/local so
-	// routine updates preserve it and intentionally deleted files are not restored.
-	migrationMarker := filepath.Join(paths.LocalDir, ".lol_hex_runtime_data_migrated")
-	if _, statErr := os.Stat(migrationMarker); os.IsNotExist(statErr) {
-		if err := lolhex.MigrateLOLHexRuntimeData(legacyRuntimeRoot, runtimeRoot); err != nil {
-			log.Printf("migrate legacy LOL Hex runtime data: %v", err)
-		} else if err := os.WriteFile(migrationMarker, []byte("1"), 0o600); err != nil {
-			log.Printf("record LOL Hex data migration: %v", err)
-		}
-	} else if statErr != nil {
-		log.Printf("check LOL Hex data migration marker: %v", statErr)
 	}
 	// Read the built-in LOL Hex worker's daily files as part of diagnostics.
 	lolHexLogDir := filepath.Join(runtimeRoot, "logs")
