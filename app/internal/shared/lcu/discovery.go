@@ -87,94 +87,34 @@ func validateRiotClientCredentials(client *http.Client, credentials RiotClientCr
 func discoverCredentials(client *http.Client, configuredPath string) (Credentials, string, bool, error) {
 	installDirs := findInstallDirs(configuredPath)
 
-	// 先识别当前 LeagueClientUx 实例。进程命令行凭据优先；
-	// 如果参数缺失或验证失败，继续尝试客户端日志和 lockfile。
-	processContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// Confirm the active LeagueClientUx process using the native Windows
+	// process snapshot. Do not launch PowerShell or request elevation during
+	// periodic discovery; credentials are read from the newest session log.
+	processContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	processOutput, processErr := queryLeagueClientProcess(processContext)
 	cancel()
-	processFound := processErr == nil && hasProcessRecord(processOutput)
 	if processErr != nil {
-		// A process-query error is not proof that the game is absent. Preserve
-		// the underlying UAC/PowerShell error in the diagnostic snapshot.
-		return Credentials{}, "", true, fmt.Errorf("检查 LeagueClientUx 进程失败，无法确认当前客户端会话：%w", processErr)
+		return Credentials{}, "", true, fmt.Errorf("检查 LeagueClientUx 进程失败：%w", processErr)
 	}
-	if !processFound {
+	if !hasProcessRecord(processOutput) {
 		return Credentials{}, "", false, errors.New("未检测到正在运行的 LeagueClientUx 进程；不会使用残留日志或 lockfile 冒充当前会话")
 	}
-	var processCredentialErr error
-	var processCredentialPort int
-	processPort, processPortFound := parseProcessPort(processOutput)
-	// 命令行不可读时，按 ChampR 的凭据发现顺序回退到最新
-	// LeagueClientUx 会话日志；日志凭据仍必须通过端口监听和 LCU API 验证。
-	if processErr == nil {
-		if credentials, ok := parseProcessCredentials(processOutput); ok {
-			if err := validateCredentialsDetailed(client, credentials); err == nil {
-				return credentials, "process_command_line", true, nil
-			} else {
-				processCredentialErr = err
-				processCredentialPort = credentials.Port
-			}
-		}
-	}
 
-	// 当前 LeagueClientUx 明确公布了 --app-port 时，日志和 lockfile
-	// 必须与该端口一致。旧会话端口即使仍有 Token，也不能覆盖当前会话。
-	var candidates []Credentials
-	if processPortFound {
-		candidates = readClientLogCredentialsForPort(installDirs, processPort)
-	} else {
-		// 无法从进程命令行取得端口时，只读取最新日志文件；
-		// 即使最新日志尚无凭据，也绝不退回旧会话日志。
-		candidates = readLatestClientLogCredentials(installDirs)
-	}
-	candidateCount := 0
+	candidates := readLatestClientLogCredentials(installDirs)
 	var lastValidationErr error
 	var lastPort int
-	var lastSource string
-	if processCredentialErr != nil {
-		candidateCount++
-		lastValidationErr = processCredentialErr
-		lastPort = processCredentialPort
-		lastSource = "LeagueClientUx 进程命令行"
-	}
 	for _, credentials := range candidates {
-		candidateCount++
 		lastPort = credentials.Port
-		lastSource = "客户端日志"
 		if err := validateCredentialsDetailed(client, credentials); err != nil {
 			lastValidationErr = err
 			continue
 		}
 		return credentials, "client_log", true, nil
 	}
-	// lockfile 只有在端口能与当前 LeagueClientUx 命令行对应时才可用；
-	// 命令行端口不可读时，不用 lockfile 猜测当前会话。
-	if credentials, ok := readLockfileCredentials(installDirs); ok && processPortFound && credentials.Port == processPort {
-		candidateCount++
-		lastPort = credentials.Port
-		lastSource = "LeagueClient lockfile"
-		if err := validateCredentialsDetailed(client, credentials); err == nil {
-			return credentials, "lockfile", true, nil
-		} else {
-			lastValidationErr = err
-		}
-	}
-	if processPortFound && candidateCount == 0 {
-		return Credentials{}, "", true, fmt.Errorf("当前 LeagueClientUx 进程公布的 LCU 端口为 %d，但没有找到端口匹配的认证凭据；已跳过其他会话的旧日志和 lockfile", processPort)
-	}
 	if lastValidationErr != nil {
-		return Credentials{}, "", true, fmt.Errorf("已从%s读取 League LCU 凭据（动态端口：%d），但验证失败：%w", lastSource, lastPort, lastValidationErr)
+		return Credentials{}, "", true, fmt.Errorf("已从当前客户端会话日志读取 LCU 凭据（动态端口：%d），但验证失败：%w", lastPort, lastValidationErr)
 	}
-	if processFound {
-		if !processPortFound {
-			return Credentials{}, "", true, errors.New("已确认 LeagueClientUx 正在运行，但无法读取进程命令行；最新会话日志中没有可用凭据，且已拒绝使用无法确认归属的 lockfile")
-		}
-		return Credentials{}, "", true, errors.New("已发现 LeagueClientUx 进程，但进程参数、当前会话日志和匹配端口的 lockfile 中均没有可通过实时接口验证的 LCU 凭据")
-	}
-	if candidateCount > 0 {
-		return Credentials{}, "", true, errors.New("已读取 League LCU 凭据，但无法验证当前会话")
-	}
-	return Credentials{}, "", false, errors.New("未找到可用的国服 LCU 凭据；请先启动英雄联盟客户端并等待客户端完成初始化")
+	return Credentials{}, "", true, errors.New("已确认 LeagueClientUx 正在运行，但最新客户端会话日志中尚无可验证的 LCU 凭据")
 }
 
 func validateCredentials(client *http.Client, credentials Credentials) bool {

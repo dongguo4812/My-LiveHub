@@ -108,7 +108,7 @@ def main() -> int:
     inter = min(cpu_count, max(1, int(os.environ.get("MY_LIVEHUB_OCR_INTER_THREADS", "1"))))
     _ENGINE = RapidOCR(intra_op_num_threads=intra, inter_op_num_threads=inter)
     server = ThreadingHTTPServer((host, port), Handler)
-    server.daemon_threads = True
+    server.daemon_threads = False
     log.info("shared RapidOCR engine ready on 127.0.0.1:%d", port)
     try:
         server.serve_forever(poll_interval=0.2)
