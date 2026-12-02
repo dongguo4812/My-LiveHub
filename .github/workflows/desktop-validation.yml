@@ -16,12 +16,50 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-validation-${{ github.workflow }}-${{ github.ref }}
+  group: desktop-validation-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  detect-music-changes:
+    name: Detect music integration changes
+    runs-on: ubuntu-latest
+    outputs:
+      music: ${{ steps.filter.outputs.music }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed music files
+        id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "music=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="$(jq -r '.pull_request.base.sha' "$GITHUB_EVENT_PATH")"
+            HEAD="$(jq -r '.pull_request.head.sha' "$GITHUB_EVENT_PATH")"
+          else
+            BASE="$(jq -r '.before' "$GITHUB_EVENT_PATH")"
+            HEAD="$(jq -r '.after' "$GITHUB_EVENT_PATH")"
+          fi
+          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]]; then
+            CHANGED="$(git ls-tree -r --name-only "$HEAD")"
+          else
+            CHANGED="$(git diff --name-only "$BASE" "$HEAD")"
+          fi
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(app/internal/music/|app/internal/desktop/(lx|music|playback)|app/internal/config/music\.go$|app/frontend/src/(views/Music|components/Music|utils/music|stores/music)|\.github/scripts/music-)'; then
+            echo "music=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "music=false" >> "$GITHUB_OUTPUT"
+          fi
+
   formal-client:
     name: Formal client frontend and Go validation
+    needs: detect-music-changes
     runs-on: windows-latest
     defaults:
       run:
@@ -36,17 +74,55 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Hex lifecycle test dependencies
+      - name: Install shared screenshot selector build dependencies
         shell: pwsh
-        run: python -m pip install Flask requests Pillow
+        run: python -m pip install -r internal/games/shared/screenshot_selector/requirements.txt
 
-      - name: Validate Hex Python syntax and lifecycle
+      - name: Validate shared screenshot selector syntax and launcher isolation
         shell: pwsh
         run: |
-          python -m compileall -q internal/desktop/lolhex/runtime
+          python -m compileall -q internal/games/shared/screenshot_selector internal/games/ocr/runtime
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m unittest discover -s internal/desktop/lolhex/runtime/tests -v
+          python -m unittest discover -s internal/games/shared/screenshot_selector/tests -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build and verify standalone shared screenshot selector
+        shell: pwsh
+        run: |
+          Push-Location internal/games/shared/screenshot_selector
+          try {
+            cmd /c build.bat
+            if ($LASTEXITCODE -ne 0) { throw "Shared screenshot selector build failed with exit code $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          $selector = "internal/games/shared/screenshot_selector/dist/screenshot_selector.exe"
+          if (!(Test-Path $selector -PathType Leaf)) { throw "Standalone shared screenshot selector executable was not produced" }
+
+      - name: Build and verify standalone shared OCR Worker
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { throw "Python pip upgrade failed" }
+          python -m pip install -r internal/games/ocr/runtime/requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw "OCR Worker dependency installation failed" }
+          Push-Location internal/games/ocr/runtime
+          try {
+            cmd /c build.bat
+            if ($LASTEXITCODE -ne 0) { throw "OCR Worker build failed with exit code $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          $worker = "internal/games/ocr/runtime/dist/ocr_worker/ocr_worker.exe"
+          $runtime = "internal/games/ocr/runtime/dist/ocr_worker/_internal"
+          if (!(Test-Path $worker -PathType Leaf)) { throw "OCR Worker executable was not produced" }
+          if (!(Test-Path $runtime -PathType Container)) { throw "OCR Worker PyInstaller runtime directory is missing" }
+          if (@(Get-ChildItem $runtime -Recurse -File -Filter "*.onnx").Count -lt 2) {
+            throw "OCR Worker ONNX model files are missing"
+          }
+          if (!(Test-Path "$runtime/onnxruntime/capi/onnxruntime_providers_shared.dll" -PathType Leaf)) {
+            throw "OCR Worker ONNX Runtime native dependency is missing"
+          }
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -170,6 +246,7 @@ jobs:
         run: go test ./...
 
       - name: Test production LX runtime and capability import paths
+        if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
         run: go test -v -timeout 10m -tags lxproduction ./internal/music/lxruntime ./internal/desktop -run '^TestProductionLX'
 
       - name: Embed Windows application manifest and icon
@@ -188,6 +265,8 @@ jobs:
 
   real-provider-integration:
     name: Real provider and browser integration
+    needs: detect-music-changes
+    if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     defaults:
       run:

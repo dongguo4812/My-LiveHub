@@ -45,13 +45,14 @@ type Live2DService struct {
 }
 
 func NewLive2DService(manager *config.Manager, current config.Live2DConfig, modelRoot string) *Live2DService {
-	if modelRoot != "" { _ = os.MkdirAll(modelRoot, 0o700) }
+	// Imported models are user data, not disposable cache. The directory is created lazily by import operations.
 	return &Live2DService{manager: manager, current: current, modelRoot: modelRoot}
 }
 
 // Start enables Live2D model assets for scene rendering.
 func (s *Live2DService) Start() error {
 	if s == nil || s.modelRoot == "" { return errors.New("Live2D 模型服务不可用") }
+	if err := os.MkdirAll(s.modelRoot, 0o700); err != nil { return fmt.Errorf("初始化 Live2D 用户模型目录失败：%w", err) }
 	info, err := os.Stat(s.modelRoot)
 	if err != nil { return fmt.Errorf("访问 Live2D 模型目录失败：%w", err) }
 	if !info.IsDir() { return errors.New("Live2D 模型路径不是目录") }

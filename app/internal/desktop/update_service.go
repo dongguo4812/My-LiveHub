@@ -54,6 +54,7 @@ type UpdateService struct {
 	currentVersion string
 	executablePath string
 	applicationDir string
+	tempRoot string
 	packageType    string
 	httpClient     *http.Client
 	latest         *githubRelease
@@ -69,12 +70,19 @@ type UpdateService struct {
 }
 
 func NewUpdateService(version, executablePath string, quit func()) *UpdateService {
+	return NewUpdateServiceWithTempRoot(version, executablePath, "", quit)
+}
+
+// NewUpdateServiceWithTempRoot allows development builds to keep update staging
+// files under the workspace temp directory without changing production behavior.
+func NewUpdateServiceWithTempRoot(version, executablePath, tempRoot string, quit func()) *UpdateService {
 	absolute, _ := filepath.Abs(executablePath)
 	root := filepath.Dir(absolute)
 	service := &UpdateService{
 		currentVersion: strings.TrimPrefix(strings.TrimSpace(version), "v"),
 		executablePath: absolute,
 		applicationDir: root,
+		tempRoot: strings.TrimSpace(tempRoot),
 		packageType:    detectUpdatePackageType(root),
 		quit:           quit,
 		httpClient:     &http.Client{Timeout: 30 * time.Second},
@@ -233,7 +241,12 @@ func (s *UpdateService) InstallUpdate() error {
 	// which can create confusing directories such as "veHub" and make the
 	// helper operate on an unintended path. The application directory is
 	// already required to be writable for portable updates.
-	tempDir, err := createUpdateWorkspace(s.applicationDir)
+	workspaceRoot := s.applicationDir
+	if s.tempRoot != "" {
+		if err := os.MkdirAll(s.tempRoot, 0o700); err != nil { return fmt.Errorf("创建更新临时目录根目录失败：%w", err) }
+		workspaceRoot = s.tempRoot
+	}
+	tempDir, err := createUpdateWorkspace(workspaceRoot)
 	if err != nil {
 		return fmt.Errorf("创建更新临时目录失败：%w", err)
 	}
@@ -469,6 +482,9 @@ try {
     function Is-Preserved([string]$relative) {
       $p = $relative.Replace([string][char]92,'/').ToLowerInvariant()
       return $p -eq 'config/local' -or $p.StartsWith('config/local/') -or
+        $p -eq 'data' -or $p.StartsWith('data/') -or
+        $p -eq 'imports' -or $p.StartsWith('imports/') -or
+        $p -eq 'temp' -or $p.StartsWith('temp/') -or
         $p -eq 'cache' -or $p.StartsWith('cache/') -or
         $p -eq 'logs' -or $p.StartsWith('logs/') -or
         $p -eq 'secure' -or $p.StartsWith('secure/') -or
@@ -563,6 +579,9 @@ try {
         function Is-Preserved([string]$relative) {
       $p = $relative.Replace([string][char]92,'/').ToLowerInvariant()
       return $p -eq 'config/local' -or $p.StartsWith('config/local/') -or
+        $p -eq 'data' -or $p.StartsWith('data/') -or
+        $p -eq 'imports' -or $p.StartsWith('imports/') -or
+        $p -eq 'temp' -or $p.StartsWith('temp/') -or
         $p -eq 'cache' -or $p.StartsWith('cache/') -or
         $p -eq 'logs' -or $p.StartsWith('logs/') -or
         $p -eq 'secure' -or $p.StartsWith('secure/') -or
@@ -644,7 +663,7 @@ try {
   try {
     Write-UpdateLog "UPDATE FAILED: $errorText"
   } catch {}
-  $failureDir = Join-Path $root 'logs'
+  $failureDir = Join-Path (Join-Path $root 'cache') 'logs'
   try {
     New-Item -ItemType Directory -Force -Path $failureDir | Out-Null
     $failure = Join-Path $failureDir 'update-failed.txt'

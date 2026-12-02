@@ -45,37 +45,6 @@ func DefaultMusicConfig() MusicConfig {
 	}
 }
 
-func MigrateMusicConfig(c MusicConfig) (MusicConfig, bool) {
-	if c.ConfigVersion >= CurrentMusicConfigVersion {
-		return c, false
-	}
-	n := DefaultMusicConfig()
-	n.Volume = 1
-	if c.ConfigVersion >= 15 { n.Volume = c.Volume }
-	n.LoudnessNormalization = c.LoudnessNormalization
-	n.Enabled = c.Enabled
-	n.CommandEnabled = c.CommandEnabled
-	if c.ConfigVersion >= 7 {
-		n.SkipCommandEnabled = c.SkipCommandEnabled
-		if strings.TrimSpace(c.SkipCommand) != "" { n.SkipCommand = c.SkipCommand }
-	}
-	if strings.TrimSpace(c.CommandPrefix) != "" {
-		n.CommandPrefix = c.CommandPrefix
-	}
-	if c.QueueCapacity >= 1 && c.QueueCapacity <= 1000 {
-		n.QueueCapacity = c.QueueCapacity
-	}
-	if c.RequestCooldownSeconds >= 0 && c.RequestCooldownSeconds <= 86400 { n.RequestCooldownSeconds = c.RequestCooldownSeconds }
-	if c.QueueDisplayCount >= 1 && c.QueueDisplayCount <= 1000 {
-		n.QueueDisplayCount = c.QueueDisplayCount
-	}
-	if c.EnabledSearchSources != nil { n.EnabledSearchSources = append([]string{}, c.EnabledSearchSources...) }
-	if c.PlaylistPlaybackMode == "sequential" || c.PlaylistPlaybackMode == "loop" || c.PlaylistPlaybackMode == "random" { n.PlaylistPlaybackMode = c.PlaylistPlaybackMode }
-	n.RequireFanMedal = c.RequireFanMedal
-	if c.FanMedalLevel >= 1 && c.FanMedalLevel <= 120 { n.FanMedalLevel = c.FanMedalLevel }
-	return n, true
-}
-
 func (c MusicConfig) Validate() error {
 	if c.ConfigVersion != CurrentMusicConfigVersion {
 		return fmt.Errorf("unsupported music configuration version %d", c.ConfigVersion)
@@ -108,61 +77,7 @@ func (c MusicConfig) Validate() error {
 }
 
 func LoadMusicConfig(m *Manager) (MusicConfig, error) {
-	if m == nil {
-		return MusicConfig{}, fmt.Errorf("configuration manager is required")
-	}
-	_, local, localExists, err := m.LoadParts("music.json")
-	if err != nil {
-		return MusicConfig{}, err
-	}
-	if localExists {
-		allowed := map[string]bool{
-			"config_version": true,
-			"volume": true,
-			"loudness_normalization": true,
-			"enabled": true,
-			"command_enabled": true,
-			"command_prefix": true,
-			"skip_command_enabled": true,
-			"skip_command": true,
-			"queue_capacity": true,
-			"request_cooldown_seconds": true,
-			"queue_display_count": true,
-			"playlist_playback_mode": true,
-			"enabled_search_sources": true,
-			"require_fan_medal": true,
-			"fan_medal_level": true,
-		}
-		cleaned := make(map[string]any, len(local))
-		changed := false
-		for key, value := range local {
-			if !allowed[key] {
-				changed = true
-				continue
-			}
-			cleaned[key] = value
-		}
-		if changed {
-			if err := m.Save("music.json", cleaned); err != nil {
-				return MusicConfig{}, fmt.Errorf("remove retired music configuration fields: %w", err)
-			}
-		}
-	}
-	v, err := LoadTyped[MusicConfig](m, "music.json", func(c MusicConfig) error {
-		if c.ConfigVersion < CurrentMusicConfigVersion {
-			return nil
-		}
+	return LoadTyped[MusicConfig](m, "music.json", func(c MusicConfig) error {
 		return c.Validate()
 	})
-	if err != nil {
-		return MusicConfig{}, err
-	}
-	n, changed := MigrateMusicConfig(v)
-	if !changed {
-		return v, nil
-	}
-	if err := SaveTyped(m, "music.json", n, func(c MusicConfig) error { return c.Validate() }); err != nil {
-		return MusicConfig{}, fmt.Errorf("migrate music configuration: %w", err)
-	}
-	return n, nil
 }

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 )
 
 type Service interface { Start(context.Context) error; Stop(context.Context) error }
+type consumerAware interface { SetConsumer(string) }
 type serviceState struct { name string; service Service; running bool; startCount uint64; stopCount uint64 }
 type Manager struct { mu sync.Mutex; services []serviceState; consumers map[string]struct{}; closed bool }
 func NewManager(services ...Service)(*Manager,error){for i,s:=range services{if s==nil{return nil,fmt.Errorf("shared service %d is nil",i)}};states:=make([]serviceState,len(services));for i,s:=range services{states[i]=serviceState{service:s}};return &Manager{services:states,consumers:make(map[string]struct{})},nil}
@@ -23,6 +25,7 @@ func(m *Manager)Acquire(ctx context.Context,consumer string)error{
 	if m.closed{return errors.New("shared service manager is closed")}
 	if _,ok:=m.consumers[consumer];ok{return nil}
 	for active:=range m.consumers{return fmt.Errorf("游戏模块 %q 正在运行，请先停止该模块再启动 %q",active,consumer)}
+	for _,state:=range m.services{if aware,ok:=state.service.(consumerAware);ok{aware.SetConsumer(consumer)}}
 	// A previous Stop may have failed after its consumer released the lease.
 	// Never hand possibly-dead shared services to the next module.
 	if err:=m.stopRunning(ctx);err!=nil{return fmt.Errorf("上一个游戏模块的共享服务尚未完全停止: %w",err)}
@@ -30,10 +33,27 @@ func(m *Manager)Acquire(ctx context.Context,consumer string)error{
 	started:=[]int{}
 	for i:=range m.services{
 		state:=&m.services[i];if state.running{continue}
-		if err:=state.service.Start(ctx);err!=nil{
-			startErr:=fmt.Errorf("start shared service %q: %w",state.name,err);var rollbackErr error
-			for j:=len(started)-1;j>=0;j--{prev:=&m.services[started[j]];if stopErr:=prev.service.Stop(context.WithoutCancel(ctx));stopErr!=nil{rollbackErr=errors.Join(rollbackErr,fmt.Errorf("rollback shared service %q: %w",prev.name,stopErr))}else{prev.running=false;prev.stopCount++}}
-			return errors.Join(startErr,rollbackErr)
+		if err := state.service.Start(ctx); err != nil {
+			startErr := fmt.Errorf("start shared service %q: %w", state.name, err)
+			var rollbackErr error
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+			defer cleanupCancel()
+			if stopErr := state.service.Stop(cleanupCtx); stopErr != nil {
+				// Start may have created a process before reporting failure.
+				// Retain ownership so the next Acquire/Close retries cleanup.
+				state.running = true
+				rollbackErr = errors.Join(rollbackErr, fmt.Errorf("cleanup failed shared service %q: %w", state.name, stopErr))
+			}
+			for j := len(started) - 1; j >= 0; j-- {
+				prev := &m.services[started[j]]
+				if stopErr := prev.service.Stop(cleanupCtx); stopErr != nil {
+					rollbackErr = errors.Join(rollbackErr, fmt.Errorf("rollback shared service %q: %w", prev.name, stopErr))
+				} else {
+					prev.running = false
+					prev.stopCount++
+				}
+			}
+			return errors.Join(startErr, rollbackErr)
 		}
 		state.running=true;state.startCount++;started=append(started,i)
 	}

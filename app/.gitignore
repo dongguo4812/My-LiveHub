@@ -1,4 +1,3 @@
-/bin/
 /frontend/node_modules/
 /frontend/dist/
 /frontend/bindings/
@@ -18,17 +17,24 @@
 /cache/
 /logs/
 
-# Legacy LOL Hex extension directory is only retained as a migration source
-/extensions/lol_hex_display/
 
-# Current built-in LOL Hex runtime's local data and generated Python artifacts
-/internal/desktop/lolhex/runtime/__pycache__/
-/internal/desktop/lolhex/runtime/data/
-/internal/desktop/lolhex/runtime/screenshots/
-/internal/desktop/lolhex/runtime/logs/
-/internal/desktop/lolhex/runtime/*.pid
-/internal/desktop/lolhex/runtime/*.pid.tmp
-/internal/desktop/lolhex/runtime/build/
-/internal/desktop/lolhex/runtime/dist/
-/internal/desktop/lolhex/runtime/*.spec
-/internal/desktop/lolhex/runtime/.venv/
+
+# Current built-in LOL Hex module's local data
+/internal/games/lolhex/data/
+/internal/games/lolhex/screenshots/
+/internal/games/lolhex/logs/
+
+
+# Current built-in TFT module runtime data
+/internal/games/tft/data/
+/internal/games/tft/cache/
+/internal/games/tft/logs/
+
+# Shared F1 screenshot selector generated runtime artifacts
+/internal/games/shared/screenshot_selector/__pycache__/
+/internal/games/shared/screenshot_selector/tests/__pycache__/
+/internal/games/shared/screenshot_selector/build/
+/internal/games/shared/screenshot_selector/dist/
+/internal/games/shared/screenshot_selector/*.spec
+/internal/games/shared/screenshot_selector/.venv/
+

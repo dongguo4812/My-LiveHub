@@ -14,6 +14,7 @@ import (
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/tft"
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 )
 
@@ -71,6 +72,13 @@ type sceneLive2DProvider interface {
 	IsEnabled() bool
 }
 
+type sceneTFTProvider interface {
+	GetHealth() tft.TFTHealthSnapshot
+	Config() config.TFTConfig
+	GetHistorySnapshot(mode string) (tft.TFTHistorySnapshot, error)
+	GetRankIcon(tier string) ([]byte, bool)
+}
+
 type sceneMusicProvider interface {
 	GetPlaybackStatus() (music.PlaybackSnapshot, error)
 	GetQueue() music.QueueSnapshot
@@ -82,6 +90,7 @@ type SceneService struct {
 	music sceneMusicProvider
 	video sceneVideoProvider
 	live2d sceneLive2DProvider
+	tft sceneTFTProvider
 	mu       sync.RWMutex
 	manager  *config.Manager
 	events   *eventstream.Buffer
@@ -102,6 +111,10 @@ func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets
 	service := &SceneService{manager: manager, events: events, music: musicProvider, video: videoProvider, live2d: live2dProvider}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/scenes/", service.handleScene)
+	mux.HandleFunc("/api/tft/status", service.handleTFTStatus)
+	mux.HandleFunc("/api/tft/overlay", service.handleTFTOverlay)
+	mux.HandleFunc("/api/tft/augments", service.handleTFTAugments)
+	mux.HandleFunc("/api/tft/rank-icon", service.handleTFTRankIcon)
 	mux.HandleFunc("/api/music", service.handleMusic)
 	mux.HandleFunc("/api/music/queue", service.handleMusicQueue)
 	mux.HandleFunc("/api/video/queue", service.handleVideoQueue)
@@ -173,7 +186,7 @@ func validateLayoutConfig(value LayoutConfig) error {
 			}
 			layerIDs[layer.ID] = true
 			switch layer.Type {
-			case "text", "image", "clock", "danmaku", "gift", "super_chat", "music", "music_queue", "video_queue", "music_prompt", "live2d", "emoticon", "lol_hex_display", "lol_hex_bar", "request_notice":
+			case "text", "image", "clock", "danmaku", "gift", "super_chat", "music", "music_queue", "video_queue", "music_prompt", "live2d", "emoticon", "lol_hex_display", "lol_hex_bar", "tft_bar", "tft_augment_display", "request_notice":
 			default:
 				return fmt.Errorf("不支持的图层类型：%s", layer.Type)
 			}
@@ -285,6 +298,154 @@ func (s *SceneService) findScene(id string) (LayoutScene, error) {
 	return LayoutScene{}, errors.New("场景不存在")
 }
 
+
+// SetTFTProvider connects the TFT read-only browser overlay to the module service.
+func AttachTFTDisplayProvider(s *SceneService, provider *tft.TFTService) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.tft = provider
+	s.mu.Unlock()
+}
+
+// GetTFTBrowserSourceURL returns the local-only OBS browser source URL.
+func (s *SceneService) GetTFTBrowserSourceURL() (string, error) {
+	if s == nil {
+		return "", errors.New("TFT 浏览器源服务不可用")
+	}
+	s.mu.RLock()
+	base, provider := s.baseURL, s.tft
+	s.mu.RUnlock()
+	if provider == nil {
+		return "", errors.New("TFT 展示数据服务尚未初始化")
+	}
+	if base == "" {
+		return "", errors.New("浏览器源服务未运行")
+	}
+	return base + "/#/tft/overlay", nil
+}
+
+// GetTFTAugmentBrowserSourceURL returns the local-only TFT augment display URL.
+func (s *SceneService) GetTFTAugmentBrowserSourceURL() (string, error) {
+	if s == nil {
+		return "", errors.New("TFT 海克斯展示服务不可用")
+	}
+	s.mu.RLock()
+	base, provider := s.baseURL, s.tft
+	s.mu.RUnlock()
+	if provider == nil {
+		return "", errors.New("TFT 展示数据服务尚未初始化")
+	}
+	if base == "" {
+		return "", errors.New("浏览器源服务未运行")
+	}
+	return base + "/#/tft/augment-overlay", nil
+}
+
+func (s *SceneService) handleTFTStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.RLock()
+	provider := s.tft
+	s.mu.RUnlock()
+	running := provider != nil && provider.GetHealth().Status == "ready"
+	writeSceneJSON(w, map[string]bool{"running": running})
+}
+
+func (s *SceneService) handleTFTAugments(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.RLock()
+	provider := s.tft
+	s.mu.RUnlock()
+	if provider == nil {
+		http.Error(w, "TFT display provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	recognitionProvider, ok := provider.(interface {
+		GetRecognitionHistory() ([]tft.TFTAugmentRecognition, error)
+	})
+	if !ok {
+		http.Error(w, "TFT recognition display provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	records, err := recognitionProvider.GetRecognitionHistory()
+	if err != nil {
+		http.Error(w, "读取 TFT 海克斯展示数据失败："+err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	if records == nil {
+		records = []tft.TFTAugmentRecognition{}
+	}
+	writeSceneJSON(w, map[string]any{"records": records})
+}
+
+func (s *SceneService) handleTFTOverlay(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.RLock()
+	provider := s.tft
+	s.mu.RUnlock()
+	if provider == nil {
+		http.Error(w, "TFT display provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	cfg := provider.Config()
+	if err := cfg.Validate(); err != nil {
+		http.Error(w, "invalid TFT display configuration", http.StatusServiceUnavailable)
+		return
+	}
+	snapshot, err := provider.GetHistorySnapshot(cfg.RankedMode)
+	if err != nil {
+		http.Error(w, "读取 TFT 展示数据失败："+err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	accountID := ""
+	if identityProvider, ok := provider.(interface { GetAccountIdentity() (string, error) }); ok {
+		accountID, _ = identityProvider.GetAccountIdentity()
+	}
+	writeSceneJSON(w, map[string]any{
+		"mode": cfg.RankedMode,
+		"max_games": cfg.MaxGames,
+		"account_id": accountID,
+		"history": snapshot,
+	})
+}
+
+func (s *SceneService) handleTFTRankIcon(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.RLock()
+	provider := s.tft
+	s.mu.RUnlock()
+	if provider == nil {
+		http.Error(w, "TFT display provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	tier := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tier")))
+	data, ok := provider.GetRankIcon(tier)
+	if !ok || len(data) < 8 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
+}
 
 func (s *SceneService) handleMusic(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {

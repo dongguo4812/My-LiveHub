@@ -27,9 +27,15 @@ func TestResolvePaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Paths{
-		DataDir:    filepath.Join("work", "app"),
+		DataDir: filepath.Join("work", "app"),
 		DefaultDir: filepath.Join("work", "app", "config", "default"),
 		LocalDir: filepath.Join("work", "app", "config", "local"),
+		CacheDir: filepath.Join("work", "app", "cache"),
+		LogsDir: filepath.Join("work", "app", "logs"),
+		PersistentDir: filepath.Join("work", "app", "cache"),
+		ImportsDir: filepath.Join("work", "app", "cache"),
+		TempDir: filepath.Join("work", "app", "cache", "temp"),
+		SecureDir: filepath.Join("work", "app", "cache", "secure"),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("development paths = %#v, want %#v", got, want)
@@ -39,7 +45,16 @@ func TestResolvePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = Paths{DataDir: filepath.Join("install", "My-LiveHub"), LocalDir: filepath.Join("install", "My-LiveHub", "config", "local")}
+	want = Paths{
+		DataDir: filepath.Join("install", "My-LiveHub"),
+		LocalDir: filepath.Join("install", "My-LiveHub", "config", "local"),
+		CacheDir: filepath.Join("install", "My-LiveHub", "cache"),
+		LogsDir: filepath.Join("install", "My-LiveHub", "logs"),
+		PersistentDir: filepath.Join("install", "My-LiveHub", "cache"),
+		ImportsDir: filepath.Join("install", "My-LiveHub", "cache"),
+		TempDir: filepath.Join("install", "My-LiveHub", "cache", "temp"),
+		SecureDir: filepath.Join("install", "My-LiveHub", "cache", "secure"),
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("production paths = %#v, want %#v", got, want)
 	}

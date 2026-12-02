@@ -16,6 +16,11 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/core"
 	"github.com/dongguo4812/My-LiveHub/app/internal/desktop"
+	lolhex "github.com/dongguo4812/My-LiveHub/app/internal/games/lolhex"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/ocr"
+	"github.com/dongguo4812/My-LiveHub/app/internal/games/shared"
+	tft "github.com/dongguo4812/My-LiveHub/app/internal/games/tft"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	applogging "github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/imagecache"
@@ -62,13 +67,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize application data paths: %v", err)
 	}
-	dataDir := paths.DataDir
-	logDirectory := filepath.Join(dataDir, "logs")
+	if environment == config.EnvironmentDevelopment {
+		migrateDevelopmentStorage(paths)
+	} else {
+		migrateProductionStorage(paths)
+	}
+	logDirectory := paths.LogsDir
 	applicationLogger, loggerErr := applogging.New(logDirectory)
 	if loggerErr != nil {
 		log.Printf("initialize application file logging at %q: %v", logDirectory, loggerErr)
 	} else {
 		log.SetOutput(applicationLogger.Output())
+		log.SetPrefix("[主程序] ")
 		log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds | log.Lshortfile)
 		log.Printf("application logging initialized; file=%s", applicationLogger.Path())
 		defer func() {
@@ -77,7 +87,7 @@ func main() {
 			}
 		}()
 	}
-	log.Printf("starting My-LiveHub (environment=%s, data=%s)", environment, dataDir)
+	log.Printf("starting My-LiveHub (environment=%s, workspace=%s)", environment, paths.DataDir)
 
 	var defaultConfigFS fs.FS
 	if environment == config.EnvironmentDevelopment {
@@ -124,7 +134,7 @@ func main() {
 		log.Fatalf("initialize core application: %v", err)
 	}
 
-	credentialStore, err := bilibili.NewDPAPICredentialStore(dataDir)
+	credentialStore, err := bilibili.NewDPAPICredentialStoreAt(paths.SecureDir)
 	if err != nil {
 		log.Fatalf("initialize Bilibili credential store: %v", err)
 	}
@@ -167,8 +177,9 @@ func main() {
 	if err != nil { log.Fatalf("initialize Bilibili video queue service: %v", err) }
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
 	videoQueueService.SetRequestNoticeBroker(requestNoticeBroker)
-	cacheDir := filepath.Join(dataDir, "cache")
-	mediaCatalog, catalogErr := resource.NewPersistentCatalog(filepath.Join(cacheDir, "media-resources"))
+	cacheDir := paths.CacheDir
+	mediaCatalogRoot := filepath.Join(paths.PersistentDir, "media-resources")
+	mediaCatalog, catalogErr := resource.NewPersistentCatalog(mediaCatalogRoot)
 	if catalogErr != nil {
 		log.Printf("load local media resource catalog: %v", catalogErr)
 	}
@@ -216,11 +227,23 @@ func main() {
 	if err := coreApp.Modules().Register("video", desktop.NewVideoModule(videoQueueService)); err != nil {
 		log.Fatalf("register video module: %v", err)
 	}
-	live2dService := desktop.NewLive2DService(configManager, live2dConfig, filepath.Join(cacheDir, "live2d", "models"))
+	live2DPaths, pathErr := paths.ForModule("live2d")
+	if pathErr != nil { log.Fatalf("resolve Live2D paths: %v", pathErr) }
+	live2DModelRoot := filepath.Join(live2DPaths.ImportsDir, "models")
+	live2dService := desktop.NewLive2DService(configManager, live2dConfig, live2DModelRoot)
 	if err := coreApp.Modules().Register("live2d", desktop.NewLive2DModule(live2dService)); err != nil {
 		log.Fatalf("register Live2D module: %v", err)
 	}
 
+	// TFT has its own typed configuration and module lifecycle. It is registered
+	// independently from LOL Hex while sharing the application's LCU and OCR
+	// services through the shared service manager.
+	tftConfig, err := config.LoadTyped[config.TFTConfig](configManager, "tft.json", func(value config.TFTConfig) error {
+		return value.Validate()
+	})
+	if err != nil {
+		log.Fatalf("load TFT configuration: %v", err)
+	}
 	lolHexConfig, err := configManager.Load("lol_hex_display.json")
 	if err != nil {
 		log.Fatalf("load LOL Hex configuration: %v", err)
@@ -237,46 +260,80 @@ func main() {
 		// Wails development/release builds place the executable in app/bin.
 		applicationRoot = filepath.Dir(applicationRoot)
 	}
-	runtimeRoot := filepath.Join(applicationRoot, "modules", "lol_hex_display")
-	legacyRuntimeRoot := filepath.Join(applicationRoot, "extensions", "lol_hex_display")
+	hexResourceRoot := filepath.Join(applicationRoot, "modules", "lol_hex_display")
 	if environment == config.EnvironmentDevelopment {
 		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			runtimeRoot = filepath.Join(workingDir, "internal", "desktop", "lolhex", "runtime")
-			legacyRuntimeRoot = filepath.Join(workingDir, "extensions", "lol_hex_display")
+			hexResourceRoot = filepath.Join(workingDir, "internal", "games", "lolhex")
 		}
-	}
-	// Migrate legacy user data only once. The marker lives in config/local so
-	// routine updates preserve it and intentionally deleted files are not restored.
-	migrationMarker := filepath.Join(paths.LocalDir, ".lol_hex_runtime_data_migrated")
-	if _, statErr := os.Stat(migrationMarker); os.IsNotExist(statErr) {
-		if err := desktop.MigrateLOLHexRuntimeData(legacyRuntimeRoot, runtimeRoot); err != nil {
-			log.Printf("migrate legacy LOL Hex runtime data: %v", err)
-		} else if err := os.WriteFile(migrationMarker, []byte("1"), 0o600); err != nil {
-			log.Printf("record LOL Hex data migration: %v", err)
-		}
-	} else if statErr != nil {
-		log.Printf("check LOL Hex data migration marker: %v", statErr)
 	}
 	// Read the built-in LOL Hex worker's daily files as part of diagnostics.
-	lolHexLogDir := filepath.Join(runtimeRoot, "logs")
-	packagedHexExecutable := filepath.Join(runtimeRoot, "dist", "lol_hex_display", "lol_hex_display.exe")
-	if _, statErr := os.Stat(packagedHexExecutable); statErr == nil {
-		lolHexLogDir = filepath.Join(runtimeRoot, "dist", "lol_hex_display", "logs")
-	}
+	lolHexLogDir := filepath.Join(hexResourceRoot, "logs")
+	hexPaths, pathErr := paths.ForModule("lolhex")
+	if pathErr != nil { log.Fatalf("resolve LOL Hex paths: %v", pathErr) }
+	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := hexPaths.DataDir, hexPaths.CacheDir, hexPaths.LogsDir, hexPaths.ImportsDir
+	lolHexLogDir = hexLogDir
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
-	lolHexService, err := desktop.NewLOLHexService(runtimeRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"))
+	// LCU and OCR are application-scoped shared services. Exactly one game module
+	// may own them at a time; the final release stops both services.
+	lolClientPath, _ := lolHexConfig["lol_client_path"].(string)
+	lcuService := lcu.NewService(lolClientPath)
+	ocrRuntimeRoot := filepath.Join(applicationRoot, "modules", "ocr")
+	if environment == config.EnvironmentDevelopment {
+		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
+			ocrRuntimeRoot = filepath.Join(workingDir, "internal", "games", "ocr", "runtime")
+		}
+	}
+	ocrService, err := ocr.NewService(ocrRuntimeRoot)
+	if err != nil {
+		log.Fatalf("initialize shared OCR service: %v", err)
+	}
+	sharedScreenshotRuntimeRoot := filepath.Join(applicationRoot, "modules", "shared", "screenshot_selector")
+	if environment == config.EnvironmentDevelopment {
+		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
+			sharedScreenshotRuntimeRoot = filepath.Join(workingDir, "internal", "games", "shared", "screenshot_selector")
+		}
+	}
+	screenshotTempRoot := paths.TempDir
+	screenshotRelativeDir := "screenshots/inbox"
+	if configured, ok := lolHexConfig["screenshot_dir"].(string); ok && configured != "" { screenshotRelativeDir = configured }
+	hexScreenshotDir, err := lolhex.ResolveScreenshotDirectory(hexImportsDir, screenshotRelativeDir)
+	if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
+	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
+	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
+	if err != nil {
+		log.Fatalf("initialize shared game services: %v", err)
+	}
+	if err := sharedServices.SetServiceNames("LCU", "OCR", "截图选择器"); err != nil {
+		log.Fatalf("configure shared game services: %v", err)
+	}
+	var lolHexService *lolhex.LOLHexService
+	lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(hexResourceRoot, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
+	} else {
+		lolHexService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
+	}
+	// TFT source code stays under app/internal/games/tft. Its writable
+	// runtime data uses the centralized module storage paths in every environment.
+	tftPaths, pathErr := paths.ForModule("tft")
+	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
+	tftService := tft.NewTFTServiceWithPaths(tftConfig, tftPaths.DataDir, tftPaths.CacheDir, tftPaths.LogsDir, lcuService, ocrService, configManager)
+	tftService.SetScreenshotSelector(screenshotSelectorService)
+	tftService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
+	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
+		log.Fatalf("register TFT module: %v", err)
 	}
 	// Hex is a built-in, manually started module. Register it even when its
 	// runtime resources are missing so the module manager can report a clear
 	// startup error instead of silently hiding it from the module list.
-	if err := coreApp.Modules().Register("lol-hex-display", desktop.NewLOLHexModule(lolHexService)); err != nil {
+	if err := coreApp.Modules().Register("lol-hex-display", lolhex.NewLOLHexModule(lolHexService, sharedServices)); err != nil {
 		log.Fatalf("register LOL Hex module: %v", err)
 	}
 	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)
+	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
 	if cacheErr != nil { log.Printf("initialize local media image cache: %v", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
@@ -298,14 +355,16 @@ func main() {
 	sceneService, err := desktop.NewSceneService(configManager, bilibiliEvents, sceneAssets, musicService, videoQueueService, live2dService)
 	if err != nil { log.Fatalf("initialize scene browser source service: %v", err) }
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
+	desktop.AttachTFTDisplayProvider(sceneService, tftService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
 	// Keep debug-level Wails runtime records as well as info/warnings/errors.
 	wailsLogLevel := slog.LevelInfo
 	if environment == config.EnvironmentDevelopment {
 		wailsLogLevel = slog.LevelDebug
 	}
-	wailsLogger := slog.New(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel}))
-	updateService := desktop.NewUpdateService(currentVersion, applicationPath, func() { if wailsApp != nil { wailsApp.Quit() } })
+	wailsLogger := slog.New(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel})).With("module", "主程序")
+	updateTempRoot := paths.TempDir
+	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
 	app := application.New(application.Options{
 		Logger: wailsLogger,
 		LogLevel: wailsLogLevel,
@@ -322,8 +381,10 @@ func main() {
 		Services: []application.Service{
 			application.NewService(desktop.NewCoreService(coreApp)),
 			application.NewService(lolHexService),
+			application.NewService(tftService),
 			application.NewService(updateService),
 			application.NewService(monitorService),
+			application.NewService(gameServicesMonitorService),
 			application.NewService(platformService),
 			application.NewService(desktop.NewBilibiliAuthService(bilibiliAuth, platformManager)),
 			application.NewService(bilibiliSettingsService),

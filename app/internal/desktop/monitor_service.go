@@ -79,7 +79,7 @@ type FrontendHeartbeatSnapshot struct {
 
 type MonitorService struct {
 	startedAt time.Time
-	logDirs []string
+	logDir string
 	mu sync.Mutex
 	webViewApp *application.App
 	platformManager *platform.Manager
@@ -109,18 +109,9 @@ func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorServi
 	return NewMonitorServiceWithPlatformManager(logDir, nil, additionalLogDirs...)
 }
 
-func NewMonitorServiceWithPlatformManager(logDir string, manager *platform.Manager, additionalLogDirs ...string) *MonitorService {
-	logDirs := make([]string, 0, 1+len(additionalLogDirs))
-	if strings.TrimSpace(logDir) != "" { logDirs = append(logDirs, logDir) }
-	for _, dir := range additionalLogDirs {
-		if strings.TrimSpace(dir) == "" { continue }
-		duplicate := false
-		for _, existing := range logDirs { if filepath.Clean(existing) == filepath.Clean(dir) { duplicate = true; break } }
-		if !duplicate { logDirs = append(logDirs, dir) }
-	}
-	return &MonitorService{startedAt: time.Now(), logDirs: logDirs, platformManager: manager}
+func NewMonitorServiceWithPlatformManager(logDir string, manager *platform.Manager, _ ...string) *MonitorService {
+	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager}
 }
-
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
 func (s *MonitorService) AttachWebView2Monitoring(app *application.App) {
@@ -398,7 +389,7 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 
 // GetRecentLogs returns the newest entries across every configured log source.
 func (s *MonitorService) GetRecentLogs(limit int) []MonitorLogEntry {
-	if s == nil || len(s.logDirs) == 0 { return []MonitorLogEntry{} }
+	if s == nil || strings.TrimSpace(s.logDir) == "" { return []MonitorLogEntry{} }
 	if limit < 1 { limit = 100 }
 	if limit > 500 { limit = 500 }
 	var result []MonitorLogEntry
@@ -416,19 +407,14 @@ var datedMonitorLogName = regexp.MustCompile(`^my-livehub-(\d{4}-\d{2}-\d{2})\.l
 
 // GetLogDates returns all available log dates in descending order across sources.
 func (s *MonitorService) GetLogDates() []string {
-	if s == nil || len(s.logDirs) == 0 { return []string{} }
+	if s == nil || strings.TrimSpace(s.logDir) == "" { return []string{} }
+	entries, err := os.ReadDir(s.logDir)
+	if err != nil { return []string{} }
 	seen := make(map[string]struct{})
-	for _, dir := range s.logDirs {
-		entries, err := os.ReadDir(dir)
-		if err != nil { continue }
-		for _, entry := range entries {
-			if entry.IsDir() { continue }
-			name := entry.Name()
-			match := datedMonitorLogName.FindStringSubmatch(name)
-			date := ""
-			if len(match) == 3 { date = match[1] } else if plain := plainDatedMonitorLogName.FindStringSubmatch(name); len(plain) == 2 { date = plain[1] } else { continue }
-			if _, err := time.Parse("2006-01-02", date); err == nil { seen[date] = struct{}{} }
-		}
+	for _, entry := range entries {
+		if entry.IsDir() { continue }
+		match := datedMonitorLogName.FindStringSubmatch(entry.Name())
+		if len(match) == 3 { if _, err := time.Parse("2006-01-02", match[1]); err == nil { seen[match[1]] = struct{}{} } }
 	}
 	dates := make([]string, 0, len(seen))
 	for date := range seen { dates = append(dates, date) }
@@ -436,20 +422,15 @@ func (s *MonitorService) GetLogDates() []string {
 	return dates
 }
 
-// GetLogsByDate merges main application and extension logs, newest first.
+// GetLogsByDate reads only the shared application log file and its rotations.
 func (s *MonitorService) GetLogsByDate(date string) []MonitorLogEntry {
-	if s == nil || len(s.logDirs) == 0 { return []MonitorLogEntry{} }
+	if s == nil || strings.TrimSpace(s.logDir) == "" { return []MonitorLogEntry{} }
 	parsed, err := time.Parse("2006-01-02", date)
 	if err != nil || parsed.Format("2006-01-02") != date { return []MonitorLogEntry{} }
+	files, err := filepath.Glob(filepath.Join(s.logDir, "my-livehub-"+date+".log*"))
+	if err != nil { return []MonitorLogEntry{} }
 	result := make([]MonitorLogEntry, 0)
-	for _, dir := range s.logDirs {
-		files, globErr := filepath.Glob(filepath.Join(dir, "my-livehub-"+date+".log*"))
-		if globErr == nil {
-			for _, file := range filterAndSortDatedLogFiles(files, date) { result = appendMonitorLogFile(result, file) }
-		}
-		extensionLog := filepath.Join(dir, date+".log")
-		if info, statErr := os.Stat(extensionLog); statErr == nil && !info.IsDir() { result = appendMonitorLogFile(result, extensionLog) }
-	}
+	for _, file := range filterAndSortDatedLogFiles(files, date) { result = appendMonitorLogFile(result, file) }
 	sort.SliceStable(result, func(i, j int) bool { return monitorLogEntryTime(result[i]).After(monitorLogEntryTime(result[j])) })
 	return result
 }
@@ -463,8 +444,6 @@ func appendMonitorLogFile(entries []MonitorLogEntry, path string) []MonitorLogEn
 	for scanner.Scan() { if entry, ok := parseMonitorLogLine(scanner.Text()); ok { entries = append(entries, entry) } }
 	return entries
 }
-
-var plainDatedMonitorLogName = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})\.log$`)
 
 func filterAndSortDatedLogFiles(files []string, date string) []string {
 	valid := make([]string, 0, len(files))
