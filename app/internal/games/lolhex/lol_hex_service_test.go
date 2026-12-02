@@ -29,8 +29,7 @@ func TestHexRuntimeCloseUnstartedKeepsSharedLoggerUsable(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime.logger.Printf("shared logger remains available")
-	if got := output.String(); got != "[LOL Hex] shared logger remains available
-" {
+	if got := output.String(); got != "[LOL Hex] shared logger remains available\n" {
 		t.Fatalf("shared logger output = %q", got)
 	}
 }
