@@ -81,10 +81,26 @@ func resolveTFTAugmentSource(ctx context.Context, client *http.Client) (string, 
 }
 
 func tftSetNumberFromVersion(version string) (int, error) {
-	parts := strings.Split(strings.TrimSpace(version), ".")
-	if len(parts) < 2 { return 0, fmt.Errorf("TFT 游戏版本格式无效: %q", version) }
-	setNumber, err := strconv.Atoi(parts[0])
-	if err != nil || setNumber <= 0 { return 0, fmt.Errorf("无法从 TFT 游戏版本识别 Set 编号: %q", version) }
+	version = strings.TrimSpace(version)
+	if marker := strings.Index(version, ".Set"); marker >= 0 {
+		setPart := version[marker+len(".Set"):]
+		if end := strings.IndexByte(setPart, '.'); end >= 0 {
+			setPart = setPart[:end]
+		}
+		setNumber, err := strconv.Atoi(setPart)
+		if err != nil || setNumber <= 0 {
+			return 0, fmt.Errorf("无法从 TFT 客户端版本识别 Set 编号: %q", version)
+		}
+		return setNumber, nil
+	}
+	parts := strings.Split(version, ".")
+	if len(parts) < 2 {
+		return 0, fmt.Errorf("TFT 游戏版本格式无效: %q", version)
+	}
+	setNumber, err := strconv.Atoi(strings.TrimPrefix(parts[0], "rls-"))
+	if err != nil || setNumber <= 0 {
+		return 0, fmt.Errorf("无法从 TFT 游戏版本识别 Set 编号: %q", version)
+	}
 	return setNumber, nil
 }
 

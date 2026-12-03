@@ -14,20 +14,28 @@ import (
 )
 
 func TestNormalizeTFTClientVersion(t *testing.T) {
+	const tftClientVersion = "rls-19.1.0.6065719.Set19.tencent.rls-19-1-0_tencent_set19_latest_shipping"
 	for input, want := range map[string]string{
 		"19.1.0": "19.1.0",
 		"19.1.0.6045507": "19.1.0",
 		"018.07.00.123": "18.7.0",
+		tftClientVersion: tftClientVersion,
 	} {
 		got, err := normalizeTFTClientVersion(input)
 		if err != nil || got != want {
 			t.Errorf("normalizeTFTClientVersion(%q) = %q, %v; want %q", input, got, err, want)
 		}
 	}
-	for _, input := range []string{"", "19.1", "x.1.0", "19.-1.0"} {
+	for _, input := range []string{"", "19.1", "x.1.0", "19.-1.0", "rls-19.1.0.6065719", "rls-x.1.0.6065719.Set19.tencent"} {
 		if _, err := normalizeTFTClientVersion(input); err == nil {
 			t.Errorf("normalizeTFTClientVersion(%q) should fail", input)
 		}
+	}
+	if got, err := tftDataDragonVersionFromClientVersion(tftClientVersion); err != nil || got != "19.1.0" {
+		t.Errorf("Data Dragon version = %q, %v; want 19.1.0", got, err)
+	}
+	if got, err := tftSetNumberFromVersion(tftClientVersion); err != nil || got != 19 {
+		t.Errorf("TFT Set number = %d, %v; want 19", got, err)
 	}
 }
 
