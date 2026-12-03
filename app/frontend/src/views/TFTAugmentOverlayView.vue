@@ -106,8 +106,17 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 <template>
   <main class="tft-augment-overlay" :style="{ '--content-scale': contentScale }">
     <article v-if="moduleRunning" v-for="card in cards" :key="card.key" class="augment-card" :class="[qualityClass(card.level), { unmatched: card.unmatched }]">
-      <img v-if="!failedImages.has(card.key)" :src="card.image" :alt="card.name" @error="onImageError(card)">
-      <span v-if="card.name" class="augment-name">{{ card.name }}</span>
+      <img
+        v-if="card.unmatched && !failedImages.has(card.key)"
+        class="unmatched-screenshot"
+        :src="card.image"
+        :alt="card.name"
+        @error="onImageError(card)"
+      >
+      <template v-else-if="!card.unmatched">
+        <img v-if="!failedImages.has(card.key)" :src="card.image" :alt="card.name" @error="onImageError(card)">
+        <span v-if="card.name" class="augment-name">{{ card.name }}</span>
+      </template>
     </article>
   </main>
 </template>
@@ -172,16 +181,16 @@ html, body, #app {
   text-shadow: 0 1px 3px #000;
   overflow-wrap: anywhere;
 }
-.augment-card.unmatched {
-  justify-content: center;
-}
-.augment-card.unmatched img {
-  flex: 0 1 auto;
-  width: auto;
-  height: auto;
+.augment-card.unmatched .unmatched-screenshot {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 54px;
+  min-width: 0;
+  min-height: 0;
   max-width: 100%;
-  max-height: 140px;
+  max-height: 54px;
   object-fit: contain;
+  object-position: center;
 }
 .quality-silver {
   border-color: #b4b4b4 !important;
