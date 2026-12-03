@@ -698,7 +698,7 @@ onUnmounted(() => {
           <div v-else class="music-queue-empty">暂无待播歌曲</div>
         </section>
       </section>
-      <section v-else-if="layer.type === 'music' && playback?.state === 'playing' && playback?.track" class="music-widget" :style="{ '--random-color': musicAccentColor, '--details-bg': playback.track.cover_url ? 'url(' + JSON.stringify(playback.track.cover_url) + ')' : 'none' }">
+      <section v-else-if="layer.type === 'music' && playback?.state === 'playing' && playback?.track" class="music-widget" :style="{ '--random-color': musicAccentColor, '--details-bg': playback.track.cover_url ? 'url(' + JSON.stringify(playback.track.cover_url) + ')' : 'none', transform: 'scale(' + Math.max(25, Math.min(300, layer.content_scale ?? 100)) / 100 + ')', transformOrigin: 'top left' }">
         <div class="music-main">
           <div class="music-cover-wrap">
             <div v-if="!musicCoverKey || musicCoverLoadedKey !== musicCoverKey" class="music-cover-fallback">♫</div>
