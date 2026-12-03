@@ -109,17 +109,46 @@ function Assert-SharedPythonRuntime {
     if (!(Test-Path -LiteralPath $nativeRuntime -PathType Leaf)) {
         throw "$PackageName is missing the ONNX Runtime native dependency"
     }
-    & $python -E -c "import sys, tkinter; assert sys.version_info[:3] == (3, 12, 10); tkinter.Tcl(); import PIL, mss, keyboard, rapidocr_onnxruntime, onnxruntime"
-    if ($LASTEXITCODE -ne 0) {
-        throw "$PackageName bundled CPython cannot import Tk/Tcl and the shared Python dependencies"
+
+    $pythonEnvironmentNames = @(
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "PYTHONUSERBASE",
+        "PYTHONNOUSERSITE",
+        "PYTHONDONTWRITEBYTECODE"
+    )
+    $previousPythonEnvironment = @{}
+    foreach ($name in $pythonEnvironmentNames) {
+        $previousPythonEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
     }
-    $pythonwProcess = Start-Process -FilePath $pythonw -ArgumentList '-E -c "import tkinter; tkinter.Tcl(); import keyboard"' -Wait -PassThru -WindowStyle Hidden
-    if ($pythonwProcess.ExitCode -ne 0) {
-        throw "$PackageName bundled pythonw.exe failed its hidden interpreter smoke test"
-    }
-    & $python (Join-Path $PSScriptRoot "validate_shared_python_runtime.py") --python-root $pythonRoot --ocr-worker (Join-Path $Root "modules/shared/ocr/runtime/worker.py") --screenshot-root (Join-Path $Root "modules/shared/screenshot_selector")
-    if ($LASTEXITCODE -ne 0) {
-        throw "$PackageName bundled Python OCR worker failed its startup/health/shutdown smoke test"
+    try {
+        $env:PYTHONHOME = $pythonRoot
+        Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+        Remove-Item Env:PYTHONUSERBASE -ErrorAction SilentlyContinue
+        $env:PYTHONNOUSERSITE = "1"
+        $env:PYTHONDONTWRITEBYTECODE = "1"
+
+        & $python -c "import sys, tkinter; assert sys.version_info[:3] == (3, 12, 10); tkinter.Tcl(); import PIL, mss, keyboard, rapidocr_onnxruntime, onnxruntime"
+        if ($LASTEXITCODE -ne 0) {
+            throw "$PackageName bundled CPython cannot import Tk/Tcl and the shared Python dependencies"
+        }
+        $pythonwProcess = Start-Process -FilePath $pythonw -ArgumentList '-c "import tkinter; tkinter.Tcl(); import keyboard"' -Wait -PassThru -WindowStyle Hidden
+        if ($pythonwProcess.ExitCode -ne 0) {
+            throw "$PackageName bundled pythonw.exe failed its hidden interpreter smoke test"
+        }
+        & $python (Join-Path $PSScriptRoot "validate_shared_python_runtime.py") --python-root $pythonRoot --ocr-worker (Join-Path $Root "modules/shared/ocr/runtime/worker.py") --screenshot-root (Join-Path $Root "modules/shared/screenshot_selector")
+        if ($LASTEXITCODE -ne 0) {
+            throw "$PackageName bundled Python OCR worker failed its startup/health/shutdown smoke test"
+        }
+    } finally {
+        foreach ($name in $pythonEnvironmentNames) {
+            $previousValue = $previousPythonEnvironment[$name]
+            if ($null -eq $previousValue) {
+                Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+            } else {
+                Set-Item "Env:$name" -Value $previousValue
+            }
+        }
     }
 }
 
