@@ -18,7 +18,6 @@ import (
 )
 
 const tftDataDragonCDN = "https://ddragon.leagueoflegends.com/cdn"
-const tftDataDragonVersionsURL = "https://ddragon.leagueoflegends.com/api/versions.json"
 
 type tftAugmentVersionRecord struct {
 	ClientVersion string    `json:"client_version"`
@@ -37,40 +36,6 @@ type tftDataDragonAugmentPayload struct {
 			Group string `json:"group"`
 		} `json:"image"`
 	} `json:"data"`
-}
-
-func resolveLatestTFTDataDragonVersion(ctx context.Context, client *http.Client, versionsURL string) (string, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, versionsURL, nil)
-	if err != nil {
-		return "", err
-	}
-	request.Header.Set("User-Agent", "My-LiveHub-TFT-AssetBuilder/1.0")
-	response, err := client.Do(request)
-	if err != nil {
-		return "", fmt.Errorf("读取 Data Dragon 可用版本失败: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("读取 Data Dragon 可用版本失败: HTTP %d", response.StatusCode)
-	}
-	var versions []string
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&versions); err != nil {
-		return "", fmt.Errorf("解析 Data Dragon 可用版本失败: %w", err)
-	}
-	if len(versions) == 0 || strings.TrimSpace(versions[0]) == "" {
-		return "", errors.New("Data Dragon 可用版本列表为空")
-	}
-	version := strings.TrimSpace(versions[0])
-	parts := strings.Split(version, ".")
-	if len(parts) != 3 {
-		return "", fmt.Errorf("Data Dragon 版本格式无效: %q", version)
-	}
-	for _, part := range parts {
-		if number, err := strconv.Atoi(part); err != nil || number < 0 {
-			return "", fmt.Errorf("Data Dragon 版本格式无效: %q", version)
-		}
-	}
-	return version, nil
 }
 
 func (s *TFTService) augmentClientVersionPath() string {
@@ -251,7 +216,7 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 		return TFTAugmentIndexResult{}, err
 	}
 	client := newTFTAugmentHTTPClient()
-	dataDragonVersion, err := resolveLatestTFTDataDragonVersion(ctx, client, tftDataDragonVersionsURL)
+	dataDragonVersion, err := tftDataDragonVersionFromClientVersion(clientVersion)
 	if err != nil {
 		return TFTAugmentIndexResult{}, err
 	}

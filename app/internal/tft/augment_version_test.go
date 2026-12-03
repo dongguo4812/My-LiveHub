@@ -39,24 +39,6 @@ func TestNormalizeTFTClientVersion(t *testing.T) {
 	}
 }
 
-func TestResolveLatestTFTDataDragonVersion(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/versions.json" {
-			t.Fatalf("unexpected request path: %s", r.URL.Path)
-		}
-		_, _ = w.Write([]byte(`["16.23.1","16.22.1"]`))
-	}))
-	defer server.Close()
-
-	got, err := resolveLatestTFTDataDragonVersion(context.Background(), server.Client(), server.URL+"/versions.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "16.23.1" {
-		t.Fatalf("resolved Data Dragon version = %q, want 16.23.1", got)
-	}
-}
-
 func TestSuccessfulAugmentVersionPersistsAtomically(t *testing.T) {
 	service := NewTFTService(config.TFTConfig{}, filepath.Join(t.TempDir(), "tft"))
 	want := tftAugmentVersionRecord{
