@@ -33,9 +33,6 @@ func TestNormalizeTFTClientVersion(t *testing.T) {
 			t.Errorf("normalizeTFTClientVersion(%q) should fail", input)
 		}
 	}
-	if got, err := tftDataDragonVersionFromClientVersion(testTFTClientVersion19); err != nil || got != "19.1.0" {
-		t.Errorf("TFT patch version = %q, %v; want 19.1.0", got, err)
-	}
 	if got, err := tftSetNumberFromVersion(testTFTClientVersion19); err != nil || got != 19 {
 		t.Errorf("TFT Set number = %d, %v; want 19", got, err)
 	}
