@@ -42,6 +42,19 @@ function loadLastAudibleVolume(): number {
 let lastAudibleVolume = loadLastAudibleVolume()
 let webAudioAttached = false
 
+const AUDIO_OPERATION_TIMEOUT_MS = 10_000
+const AUDIO_CONTEXT_CLOSE_TIMEOUT_MS = 5_000
+
+function withAudioOperationTimeout<T>(operation: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeoutID: number | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutID = window.setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs)
+  })
+  return Promise.race([operation, timeout]).finally(() => {
+    if (timeoutID !== undefined) window.clearTimeout(timeoutID)
+  })
+}
+
 function rememberAudibleVolume(volume: number) {
   if (volume <= 0) return
   lastAudibleVolume = volume
@@ -70,25 +83,32 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
   }
 }
 
-function bindAudioEvents(element: HTMLAudioElement) {
-  element.addEventListener('loadstart', () => report('loadstart', '', element))
-  element.addEventListener('playing', () => report('playing', '', element))
-  element.addEventListener('pause', () => { if (!element.ended) report('pause', '', element) })
-  element.addEventListener('durationchange', () => report('durationchange', '', element))
-  element.addEventListener('waiting', () => report('waiting', '', element))
-  element.addEventListener('stalled', () => report('stalled', '', element))
-  element.addEventListener('ended', () => report('ended', '', element))
-  element.addEventListener('error', () => {
-    const code = element.error?.code ?? 0
-    const message = element.error?.message || `HTMLAudio media error (code ${code})`
-    report('error', message, element)
-  })
-}
+let detachAudioEvents: (() => void) | null = null
 
+function bindAudioEvents(element: HTMLAudioElement): () => void {
+  const listeners: Array<[string, EventListener]> = [
+    ['loadstart', () => report('loadstart', '', element)],
+    ['playing', () => report('playing', '', element)],
+    ['pause', () => { if (!element.ended) report('pause', '', element) }],
+    ['durationchange', () => report('durationchange', '', element)],
+    ['waiting', () => report('waiting', '', element)],
+    ['stalled', () => report('stalled', '', element)],
+    ['ended', () => report('ended', '', element)],
+    ['error', () => {
+      const code = element.error?.code ?? 0
+      const message = element.error?.message || `HTMLAudio media error (code ${code})`
+      report('error', message, element)
+    }],
+  ]
+  for (const [type, listener] of listeners) element.addEventListener(type, listener)
+  return () => {
+    for (const [type, listener] of listeners) element.removeEventListener(type, listener)
+  }
+}
 function createAudioElement(): HTMLAudioElement {
   const element = new Audio()
   element.preload = 'none'
-  bindAudioEvents(element)
+  detachAudioEvents = bindAudioEvents(element)
   return element
 }
 
@@ -119,6 +139,48 @@ const playbackTimeSyncTimer = window.setInterval(() => {
 // Once MediaElementAudioSourceNode is created, that media element cannot be
 // returned to native output. Disabling DSP therefore replaces the element,
 // rather than leaving a disconnected Web Audio node that would mute playback.
+async function closeAudioContext(context: AudioContext) {
+  if (context.state === 'closed') return
+  try {
+    await withAudioOperationTimeout(
+      context.close(),
+      AUDIO_CONTEXT_CLOSE_TIMEOUT_MS,
+      'AudioContext.close',
+    )
+  } catch (error) {
+    // Continue releasing the remaining resources even if the browser refuses
+    // to close the context or its close operation never settles.
+    console.warn('failed to close music AudioContext:', error)
+  }
+}
+
+async function releaseWebAudioGraph() {
+  const context = audioContext
+  const source = mediaSource
+  const normalizer = normalizerNode
+  const gain = outputGain
+
+  // Clear shared references first so no later command can reuse a graph that
+  // is already being torn down.
+  mediaSource = null
+  normalizerNode = null
+  outputGain = null
+  audioContext = null
+  webAudioAttached = false
+
+  try { source?.disconnect() } catch { /* already disconnected */ }
+  try { normalizer?.disconnect() } catch { /* already disconnected */ }
+  try { gain?.disconnect() } catch { /* already disconnected */ }
+
+  if (context) await closeAudioContext(context)
+}
+
+function replaceAudioElement() {
+  detachAudioEvents?.()
+  detachAudioEvents = null
+  audio = createAudioElement()
+}
+
 async function switchAudioModeInternal(enabled: boolean) {
   if (disposed) return
   if (enabled && webAudioAttached) {
@@ -128,10 +190,13 @@ async function switchAudioModeInternal(enabled: boolean) {
     }
     if (audioContext.state === 'suspended') {
       try {
-        await audioContext.resume()
+        await withAudioOperationTimeout(audioContext.resume(), AUDIO_OPERATION_TIMEOUT_MS, 'AudioContext.resume')
       } catch (error) {
-        await switchAudioMode(false)
-        throw error
+        // We are already inside the serialized transition. Calling the public
+        // switchAudioMode() here would enqueue behind this transition and
+        // deadlock the transition chain.
+        await switchAudioModeInternal(false)
+        throw new Error('audio context resume failed; switched back to native HTMLAudio', { cause: error })
       }
     }
     return
@@ -146,18 +211,9 @@ async function switchAudioModeInternal(enabled: boolean) {
     previous.pause()
     previous.removeAttribute('src')
     previous.load()
-    try { mediaSource?.disconnect() } catch { /* already disconnected */ }
-    try { normalizerNode?.disconnect() } catch { /* already disconnected */ }
-    try { outputGain?.disconnect() } catch { /* already disconnected */ }
-    const oldContext = audioContext
-    mediaSource = null
-    normalizerNode = null
-    outputGain = null
-    audioContext = null
-    webAudioAttached = false
-    if (oldContext && oldContext.state !== 'closed') await oldContext.close()
+    await releaseWebAudioGraph()
     if (disposed) return
-    audio = createAudioElement()
+    replaceAudioElement()
     audio.volume = userVolume
     return
   }
@@ -165,62 +221,87 @@ async function switchAudioModeInternal(enabled: boolean) {
   audio.crossOrigin = 'anonymous'
   const context = new AudioContext({ latencyHint: 'playback' })
   audioContext = context
-  let source: MediaElementAudioSourceNode | null = null
-  let normalizer: AudioWorkletNode | null = null
-  let gainNode: GainNode | null = null
   try {
-    await context.resume()
+    await withAudioOperationTimeout(context.resume(), AUDIO_OPERATION_TIMEOUT_MS, 'AudioContext.resume')
     if (disposed) {
-      if (context.state !== 'closed') await context.close()
-      if (audioContext === context) audioContext = null
+      if (audioContext === context) await releaseWebAudioGraph()
+      else await closeAudioContext(context)
       return
     }
-    await context.audioWorklet.addModule('/music-loudness-worklet.js')
+    await withAudioOperationTimeout(
+      context.audioWorklet.addModule('/music-loudness-worklet.js'),
+      AUDIO_OPERATION_TIMEOUT_MS,
+      'AudioWorklet.addModule',
+    )
     if (disposed) {
-      if (context.state !== 'closed') await context.close()
-      if (audioContext === context) audioContext = null
+      if (audioContext === context) await releaseWebAudioGraph()
+      else if (context.state !== 'closed') await context.close().catch(() => {})
       return
     }
-    normalizer = new AudioWorkletNode(context, 'mylivehub-loudness-normalizer', {
+
+    const source = context.createMediaElementSource(audio)
+    mediaSource = source
+    webAudioAttached = true
+
+    const normalizer = new AudioWorkletNode(context, 'mylivehub-loudness-normalizer', {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       channelCount: 2,
       channelCountMode: 'explicit',
       outputChannelCount: [2],
     })
-    gainNode = context.createGain()
+    normalizerNode = normalizer
+    const gainNode = context.createGain()
+    outputGain = gainNode
     gainNode.gain.value = userVolume
-    source = context.createMediaElementSource(audio)
     source.connect(normalizer)
     normalizer.connect(gainNode)
     gainNode.connect(context.destination)
-    mediaSource = source
-    normalizerNode = normalizer
-    outputGain = gainNode
     audio.volume = 1
-    webAudioAttached = true
   } catch (error) {
-    if (source) {
-      try { normalizer?.disconnect() } catch { /* not connected */ }
-      gainNode ??= context.createGain()
-      gainNode.gain.value = userVolume
-      try { source.connect(gainNode) } catch { /* context is unavailable */ }
-      try { gainNode.connect(context.destination) } catch { /* context is unavailable */ }
-      mediaSource = source
-      normalizerNode = null
-      outputGain = gainNode
-      audio.volume = 1
-      webAudioAttached = true
-      console.error('normalizer graph failed; using Web Audio bypass', error)
+    if (disposed) {
+      if (audioContext === context) await releaseWebAudioGraph()
+      else if (context.state !== 'closed') await context.close().catch(() => {})
       return
     }
-    if (context.state !== 'closed') await context.close()
-    audioContext = null
+
+    if (mediaSource && audioContext === context) {
+      try {
+        // If source creation succeeded, this element can no longer use native
+        // output. Build a minimal bypass graph rather than leaving it silent.
+        try { mediaSource.disconnect() } catch { /* already disconnected */ }
+        try { normalizerNode?.disconnect() } catch { /* already disconnected */ }
+        try { outputGain?.disconnect() } catch { /* already disconnected */ }
+        normalizerNode = null
+        const bypassGain = context.createGain()
+        bypassGain.gain.value = userVolume
+        mediaSource.connect(bypassGain)
+        bypassGain.connect(context.destination)
+        outputGain = bypassGain
+        audio.volume = 1
+        webAudioAttached = true
+        console.error('normalizer graph failed; using Web Audio bypass', error)
+        return
+      } catch (fallbackError) {
+        await releaseWebAudioGraph()
+        const previous = audio
+        previous.pause()
+        previous.removeAttribute('src')
+        previous.load()
+        replaceAudioElement()
+        audio.volume = userVolume
+        throw new AggregateError(
+          [error, fallbackError],
+          'loudness normalizer and Web Audio bypass initialisation both failed',
+        )
+      }
+    }
+
+    await releaseWebAudioGraph()
     audio.removeAttribute('crossorigin')
     throw error
   }
 }
-
 let audioModeTransition: Promise<void> = Promise.resolve()
 
 // All callers share one transition chain. In particular, the source-preview
@@ -272,7 +353,7 @@ async function execute(command: Command) {
     } catch (error) {
       console.error('loudness normalization initialisation failed; keeping media audible through native playback', error)
     }
-    if (disposed) return
+    if (disposed || latestLoadSession !== command.session_id) return
     if (command.loudness_normalization) normalizerNode?.port.postMessage({ type: 'reset' })
     activeSession = command.session_id
     userVolume = Math.min(1, Math.max(0, command.volume ?? userVolume))
@@ -327,12 +408,99 @@ async function execute(command: Command) {
   }
 }
 
-let commandQueue: Promise<void> = Promise.resolve()
+const MAX_PENDING_AUDIO_COMMANDS = 64
+const pendingCommands: Command[] = []
+let commandDrainRunning = false
+let latestLoadSession = 0
+let commandQueueOverflowReported = false
+
+function compactPendingCommands(command: Command) {
+  if (command.command === 'load') {
+    // A newer load supersedes every command that has not started yet.
+    pendingCommands.length = 0
+    latestLoadSession = command.session_id
+    return
+  }
+
+  const replaceable = command.command === 'volume'
+    || command.command === 'seek'
+    || command.command === 'loudness-normalization'
+  const playbackState = command.command === 'play' || command.command === 'pause'
+
+  if (replaceable || playbackState) {
+    for (let index = pendingCommands.length - 1; index >= 0; index--) {
+      const pending = pendingCommands[index]
+      if (pending.session_id !== command.session_id) continue
+      if (pending.command === command.command
+        || (playbackState && (pending.command === 'play' || pending.command === 'pause'))) {
+        pendingCommands.splice(index, 1)
+      }
+    }
+  } else if (command.command === 'stop') {
+    // Keep a queued load for this session so a stop received before that load
+    // starts is still applied after the session becomes active.
+    for (let index = pendingCommands.length - 1; index >= 0; index--) {
+      const pending = pendingCommands[index]
+      if (pending.session_id === command.session_id && pending.command !== 'load') {
+        pendingCommands.splice(index, 1)
+      }
+    }
+  }
+}
+
+function enqueueAudioCommand(command: Command) {
+  if (disposed || !command) return
+  compactPendingCommands(command)
+
+  if (pendingCommands.length >= MAX_PENDING_AUDIO_COMMANDS) {
+    // Keep the queue bounded even if a browser audio operation never settles.
+    // Prefer dropping stale/coalescible state updates; never discard a load
+    // ahead of commands for its session.
+    let removable = pendingCommands.findIndex(item =>
+      item.command === 'volume'
+      || item.command === 'seek'
+      || item.command === 'play'
+      || item.command === 'pause'
+      || item.command === 'loudness-normalization',
+    )
+    if (removable < 0) removable = pendingCommands.findIndex(item => item.command === 'stop')
+    if (removable >= 0) pendingCommands.splice(removable, 1)
+    else {
+      if (!commandQueueOverflowReported) {
+        console.error('HTMLAudio command queue is full; newest command was rejected')
+        commandQueueOverflowReported = true
+      }
+      return
+    }
+  }
+
+  pendingCommands.push(command)
+  if (pendingCommands.length < MAX_PENDING_AUDIO_COMMANDS / 2) commandQueueOverflowReported = false
+  void drainAudioCommands()
+}
+
+async function drainAudioCommands() {
+  if (commandDrainRunning || disposed) return
+  commandDrainRunning = true
+  try {
+    while (pendingCommands.length > 0 && !disposed) {
+      const command = pendingCommands.shift()!
+      if (pendingCommands.length < MAX_PENDING_AUDIO_COMMANDS / 2) commandQueueOverflowReported = false
+      try {
+        await execute(command)
+      } catch (error) {
+        // One rejected command must not poison the remaining command queue.
+        console.error('HTMLAudio command failed', error)
+      }
+    }
+  } finally {
+    commandDrainRunning = false
+    if (pendingCommands.length > 0 && !disposed) void drainAudioCommands()
+  }
+}
+
 const unsubscribe = Events.On('music:html-audio:command', event => {
-  const command = event.data as Command
-  commandQueue = commandQueue
-    .then(() => execute(command))
-    .catch(error => console.error('HTMLAudio command failed', error))
+  enqueueAudioCommand(event.data as Command)
 })
 
 export function disposeHTMLAudioForShutdown() {
@@ -340,17 +508,12 @@ export function disposeHTMLAudioForShutdown() {
   disposed = true
   window.clearInterval(playbackTimeSyncTimer)
   unsubscribe()
+  pendingCommands.length = 0
   activeSession = 0
+  detachAudioEvents?.()
+  detachAudioEvents = null
   audio.pause()
   audio.removeAttribute('src')
   audio.load()
-  try { mediaSource?.disconnect() } catch { /* already disconnected */ }
-  try { normalizerNode?.disconnect() } catch { /* already disconnected */ }
-  try { outputGain?.disconnect() } catch { /* already disconnected */ }
-  if (audioContext && audioContext.state !== 'closed') void audioContext.close()
-  mediaSource = null
-  normalizerNode = null
-  outputGain = null
-  audioContext = null
-  webAudioAttached = false
+  void releaseWebAudioGraph()
 }

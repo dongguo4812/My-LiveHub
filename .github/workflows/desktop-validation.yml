@@ -53,7 +53,7 @@ jobs:
             exit 0
           fi
           CHANGED="$(git diff --name-only "$BASE" "$HEAD")"
-          if printf '%s\n' "$CHANGED" | grep -Eq '^(app/internal/music/|app/internal/desktop/(lx|music|playback)|app/internal/config/music\.go$|app/frontend/src/(views/Music|components/Music|utils/music|stores/music)|\.github/scripts/music-)'; then
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(app/internal/music/|app/internal/desktop/(lx|music|playback)|app/internal/config/music\.go$|app/frontend/src/(views/Music|components/Music|utils/music|stores/music|services/htmlAudio\.ts)|\.github/scripts/music-)'; then
             echo "music=true" >> "$GITHUB_OUTPUT"
           else
             echo "music=false" >> "$GITHUB_OUTPUT"
@@ -318,6 +318,28 @@ jobs:
           path: app/frontend/node_modules
           key: frontend-node26-${{ runner.os }}-${{ hashFiles('app/frontend/package-lock.json') }}-v1
 
+      - name: Install Playwright for music lifecycle tests
+        shell: pwsh
+        working-directory: app/frontend
+        run: |
+          npm install --no-save --package-lock=false playwright
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: playwright-${{ runner.os }}-chromium-1255-v1
+
+      - name: Install Chromium and run audio lifecycle failure tests
+        shell: pwsh
+        working-directory: app/frontend
+        run: |
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../../.github/scripts/music-audio-lifecycle-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify live QuickJS search across QQ, Kuwo, Kugou, Netease and Migu
         shell: pwsh
         env:
@@ -340,27 +362,12 @@ jobs:
         shell: pwsh
         working-directory: app/frontend
         run: node --experimental-strip-types ../../.github/scripts/music-synced-lyrics-smoke.mjs
-      - name: Install Playwright
-        shell: pwsh
-        working-directory: app/frontend
-        run: |
-          npm install --no-save --package-lock=false playwright
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~\AppData\Local\ms-playwright
-          key: playwright-${{ runner.os }}-chromium-1255-v1
-
-      - name: Install Chromium and run real HTMLAudio playback and lyrics tests
+      - name: Run real HTMLAudio playback and lyrics tests
         shell: pwsh
         working-directory: app/frontend
         env:
           MYLIVEHUB_PLAYBACK_URL_FILE: ${{ runner.temp }}\my-livehub-playback-url.txt
         run: |
-          npx playwright install chromium
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Test-Path $env:MYLIVEHUB_PLAYBACK_URL_FILE) {
             node ../../.github/scripts/music-htmlaudio-browser-smoke.mjs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
