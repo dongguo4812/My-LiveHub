@@ -95,3 +95,14 @@ func TestTFTAugmentIconDataURLUsesOnlyTFTCache(t *testing.T) {
 	if service.augmentIconDataURL("../../outside.png") != "" { t.Fatal("icon path traversal must be rejected") }
 	if service.augmentIconDataURL("augments/sets/set16/missing.png") != "" { t.Fatal("missing icon must remain empty") }
 }
+ 
+func TestMatchTFTAugmentTreatsSameAPINameAsDistinctChineseNames(t *testing.T) {
+	index := TFTAugmentIndex{Augments: []TFTAugmentRecord{
+		{APIName: "shared-api", Name: "盲盒甲"},
+		{APIName: "shared-api", Name: "盲盒乙"},
+	}}
+	got, reason := matchTFTAugment(index, "这是盲盒甲和盲盒乙")
+	if got != nil || reason != "名称匹配存在歧义，未自动猜测" {
+		t.Fatalf("different Chinese names sharing apiName must remain distinct candidates: got=%v reason=%q", got, reason)
+	}
+}
