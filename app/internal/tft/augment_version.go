@@ -289,7 +289,7 @@ func downloadTFTMetaTFTAugments(
 	}
 
 	items := make(map[string]struct {
-		name, description, level, sourceIcon, augmentType string
+		apiName, name, description, level, sourceIcon, augmentType string
 	}, len(payload.Augments))
 	ids := make([]string, 0, len(payload.Augments))
 	for _, augment := range payload.Augments {
@@ -301,13 +301,16 @@ func downloadTFTMetaTFTAugments(
 		if apiName == "" || name == "" || icon == "" || augmentType == "" || level == "" {
 			return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT Lookup 存在字段不完整或未知 rarity 的海克斯条目：apiName=%q name=%q icon=%q type=%q rarity=%s", apiName, name, icon, augmentType, strings.TrimSpace(string(augment.Rarity)))
 		}
-		if _, exists := items[apiName]; exists {
-			return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT Lookup 存在重复海克斯 apiName：%s", apiName)
+		// The localized Chinese name is the OCR matching key. Keep the first
+		// occurrence and skip later records with the same name; API names and
+		// icon assets are allowed to repeat independently.
+		if _, exists := items[name]; exists {
+			continue
 		}
-		items[apiName] = struct {
-			name, description, level, sourceIcon, augmentType string
-		}{name, strings.TrimSpace(augment.Description), level, icon, augmentType}
-		ids = append(ids, apiName)
+		items[name] = struct {
+			apiName, name, description, level, sourceIcon, augmentType string
+		}{apiName, name, strings.TrimSpace(augment.Description), level, icon, augmentType}
+		ids = append(ids, name)
 	}
 	sort.Strings(ids)
 
@@ -323,12 +326,12 @@ func downloadTFTMetaTFTAugments(
 		if json.Unmarshal(existingRaw, &existing) == nil &&
 			existing.SetNumber == setNumber && existing.GameVersion == clientVersion && existing.Source == dataURL {
 			for _, record := range existing.Augments {
-				if _, exists := items[record.APIName]; !exists || record.Icon == "" {
+				if _, exists := items[record.Name]; !exists || record.Icon == "" {
 					continue
 				}
 				iconPath := filepath.Join(cacheRoot, filepath.FromSlash(record.Icon))
 				if _, statErr := os.Stat(iconPath); statErr == nil {
-					completed[record.APIName] = record
+					completed[record.Name] = record
 				}
 			}
 		}
@@ -339,14 +342,14 @@ func downloadTFTMetaTFTAugments(
 		item := items[apiName]
 		previous, reused := completed[apiName]
 		record := TFTAugmentRecord{
-			APIName: apiName, Name: item.name, Description: item.description,
+			APIName: item.apiName, Name: item.name, Description: item.description,
 			Aliases: uniqueTFTStrings([]string{item.name}), Level: item.level,
 			SourceIcon: item.sourceIcon, Type: item.augmentType,
 		}
 		if reused {
 			record.Icon = previous.Icon
 		} else {
-			iconURL := fmt.Sprintf("%s/file/metatft/augments/%s.png", strings.TrimRight(iconBaseURL, "/"), strings.ToLower(apiName))
+			iconURL := fmt.Sprintf("%s/file/metatft/augments/%s.png", strings.TrimRight(iconBaseURL, "/"), strings.ToLower(item.apiName))
 			iconRequest, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, iconURL, nil)
 			if requestErr != nil {
 				return index, downloaded, len(ids) - len(completed), requestErr
@@ -363,7 +366,7 @@ func downloadTFTMetaTFTAugments(
 				len(iconData) < 8 || string(iconData[:8]) != string([]byte{137, 80, 78, 71, 13, 10, 26, 10}) {
 				return index, downloaded, len(ids) - len(completed), fmt.Errorf("下载海克斯 %s 图标失败：HTTP %d，读取错误=%v", apiName, iconStatus, iconReadErr)
 			}
-			sum := sha256.Sum256([]byte(apiName))
+			sum := sha256.Sum256([]byte(item.apiName))
 			fileName := hex.EncodeToString(sum[:8]) + ".png"
 			if err := os.WriteFile(filepath.Join(cacheDir, fileName), iconData, 0600); err != nil {
 				return index, downloaded, len(ids) - len(completed), fmt.Errorf("缓存海克斯 %s 图标失败: %w", apiName, err)
