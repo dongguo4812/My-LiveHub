@@ -328,8 +328,14 @@ func downloadTFTMetaTFTAugments(
 	downloaded := 0
 	for _, apiName := range ids {
 		item := items[apiName]
-		record, reused := completed[apiName]
-		if !reused {
+		previous, reused := completed[apiName]
+		record := TFTAugmentRecord{
+			APIName: apiName, Name: item.name, Description: item.description,
+			Aliases: uniqueTFTStrings([]string{item.name}), Level: item.level,
+		}
+		if reused {
+			record.Icon = previous.Icon
+		} else {
 			iconURL := fmt.Sprintf("%s/file/metatft/augments/%s.png", strings.TrimRight(iconBaseURL, "/"), strings.ToLower(apiName))
 			iconRequest, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, iconURL, nil)
 			if requestErr != nil {
@@ -352,11 +358,7 @@ func downloadTFTMetaTFTAugments(
 			if err := os.WriteFile(filepath.Join(cacheDir, fileName), iconData, 0600); err != nil {
 				return index, downloaded, len(ids) - len(completed), fmt.Errorf("缓存海克斯 %s 图标失败: %w", apiName, err)
 			}
-			record = TFTAugmentRecord{
-				APIName: apiName, Name: item.name, Description: item.description,
-				Aliases: uniqueTFTStrings([]string{item.name}), Level: item.level,
-				Icon: filepath.ToSlash(filepath.Join("augments", "sets", fmt.Sprintf("set%d", setNumber), fileName)),
-			}
+			record.Icon = filepath.ToSlash(filepath.Join("augments", "sets", fmt.Sprintf("set%d", setNumber), fileName))
 			downloaded++
 		}
 		completed[apiName] = record
