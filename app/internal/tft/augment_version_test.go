@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -228,12 +229,12 @@ func TestSet19FixtureContainsOnlyExpectedDuplicateChineseNames(t *testing.T) {
 	counts := make(map[string]int)
 	for _, augment := range payload.Augments { counts[strings.TrimSpace(augment.Name)]++ }
 	duplicates := make(map[string]int)
-	uniqueNames := 0
+	uniqueNameCount := len(counts)
 	for name, count := range counts {
 		if name == "" { t.Fatal("Set 19 contains an empty Chinese name") }
 		if count > 1 { duplicates[name] = count } else { uniqueNames++ }
 	}
-	if uniqueNames != 367 || len(duplicates) != 2 || duplicates["盲盒"] != 3 || duplicates["盲盒 II"] != 2 {
-		t.Fatalf("unexpected duplicate-name distribution: unique=%d duplicates=%v", uniqueNames, duplicates)
+	if uniqueNameCount != 369 || len(duplicates) != 2 || duplicates["盲盒"] != 3 || duplicates["盲盒 II"] != 2 {
+		t.Fatalf("unexpected duplicate-name distribution: unique=%d duplicates=%v", uniqueNameCount, duplicates)
 	}
 }
