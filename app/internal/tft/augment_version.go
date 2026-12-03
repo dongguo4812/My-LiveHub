@@ -230,7 +230,7 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 
 	cacheRoot := filepath.Join(s.rootDir, "cache")
 	cacheDir := filepath.Join(s.augmentCacheDir(), "sets", fmt.Sprintf("set%d", setNumber))
-	index, downloaded, _, err := downloadTFTDataDragonAugments(
+	index, downloaded, _, err := downloadTFTMetaTFTAugments(
 		ctx, client, tftMetaTFTLookupBaseURL, tftMetaTFTIconBaseURL, clientVersion,
 		setNumber, cacheRoot, cacheDir, s.augmentSetIndexPath(setNumber),
 	)
@@ -251,7 +251,7 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 
 // downloadTFTMetaTFTAugments consumes the localized MetaTFT Lookup schema.
 // The Set number, rather than the TFT patch number, selects the Lookup file.
-func downloadTFTDataDragonAugments(
+func downloadTFTMetaTFTAugments(
 	ctx context.Context,
 	client *http.Client,
 	lookupBaseURL, iconBaseURL, clientVersion string,
