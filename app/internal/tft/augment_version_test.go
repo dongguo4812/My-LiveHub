@@ -181,3 +181,59 @@ func TestDownloadMetaTFTAugmentsRejectsSetMismatch(t *testing.T) {
 		t.Fatal("Set mismatch should not be accepted")
 	}
 }
+
+
+func TestDownloadMetaTFTAugmentsDeduplicatesByChineseName(t *testing.T) {
+	png := []byte{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/lookups/TFTSet19_latest_zh_cn.json", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(metaTFTLookupJSON(19,
+			map[string]any{"apiName":"DA_SHARED","name":"重复名称","desc":"首次记录","icon":"T_Icon_A","rarity":"Silver","type":"regular"},
+			map[string]any{"apiName":"DA_OTHER","name":"重复名称","desc":"后续记录不加入","icon":"T_Icon_B","rarity":"Gold","type":"regular"},
+			map[string]any{"apiName":"DA_SHARED","name":"不同名称","desc":"apiName 可重复","icon":"T_Icon_A","rarity":"Gold","type":"regular"},
+		))
+	})
+	mux.HandleFunc("/file/metatft/augments/da_shared.png", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(png) })
+	mux.HandleFunc("/file/metatft/augments/da_other.png", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(png) })
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	root := t.TempDir()
+	cacheRoot := filepath.Join(root, "cache")
+	cacheDir := filepath.Join(cacheRoot, "augments", "sets", "set19")
+	indexPath := filepath.Join(root, "data", "augments", "sets", "set19", "index.json")
+	index, _, _, err := downloadTFTMetaTFTAugments(context.Background(), server.Client(), server.URL, server.URL, testTFTClientVersion19, 19, cacheRoot, cacheDir, indexPath)
+	if err != nil { t.Fatal(err) }
+	if index.AugmentCount != 2 || len(index.Augments) != 2 {
+		t.Fatalf("expected 2 unique Chinese names, got count=%d records=%d", index.AugmentCount, len(index.Augments))
+	}
+	byName := make(map[string]TFTAugmentRecord, len(index.Augments))
+	for _, item := range index.Augments { byName[item.Name] = item }
+	if got := byName["重复名称"]; got.APIName != "DA_SHARED" || got.Description != "首次记录" || got.Level != "kSilver" {
+		t.Fatalf("same-name record should keep the first occurrence: %+v", got)
+	}
+	if got := byName["不同名称"]; got.APIName != "DA_SHARED" || got.Description != "apiName 可重复" {
+		t.Fatalf("different Chinese names sharing an apiName must both be retained: %+v", got)
+	}
+}
+
+func TestSet19FixtureContainsOnlyExpectedDuplicateChineseNames(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "TFTSet19_latest_zh_cn.json"))
+	if err != nil { t.Fatalf("read uploaded Set 19 JSON fixture: %v", err) }
+	var payload tftMetaTFTLookupPayload
+	if err := json.Unmarshal(raw, &payload); err != nil { t.Fatalf("parse Set 19 fixture: %v", err) }
+	if payload.Metadata.Set != "TFTSet19" || len(payload.Augments) != 372 {
+		t.Fatalf("unexpected Set 19 fixture metadata/count: set=%q augments=%d", payload.Metadata.Set, len(payload.Augments))
+	}
+	counts := make(map[string]int)
+	for _, augment := range payload.Augments { counts[strings.TrimSpace(augment.Name)]++ }
+	duplicates := make(map[string]int)
+	uniqueNames := 0
+	for name, count := range counts {
+		if name == "" { t.Fatal("Set 19 contains an empty Chinese name") }
+		if count > 1 { duplicates[name] = count } else { uniqueNames++ }
+	}
+	if uniqueNames != 367 || len(duplicates) != 2 || duplicates["盲盒"] != 3 || duplicates["盲盒 II"] != 2 {
+		t.Fatalf("unexpected duplicate-name distribution: unique=%d duplicates=%v", uniqueNames, duplicates)
+	}
+}
