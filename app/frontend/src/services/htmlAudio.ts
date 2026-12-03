@@ -139,6 +139,21 @@ const playbackTimeSyncTimer = window.setInterval(() => {
 // Once MediaElementAudioSourceNode is created, that media element cannot be
 // returned to native output. Disabling DSP therefore replaces the element,
 // rather than leaving a disconnected Web Audio node that would mute playback.
+async function closeAudioContext(context: AudioContext) {
+  if (context.state === 'closed') return
+  try {
+    await withAudioOperationTimeout(
+      context.close(),
+      AUDIO_CONTEXT_CLOSE_TIMEOUT_MS,
+      'AudioContext.close',
+    )
+  } catch (error) {
+    // Continue releasing the remaining resources even if the browser refuses
+    // to close the context or its close operation never settles.
+    console.warn('failed to close music AudioContext:', error)
+  }
+}
+
 async function releaseWebAudioGraph() {
   const context = audioContext
   const source = mediaSource
@@ -157,15 +172,7 @@ async function releaseWebAudioGraph() {
   try { normalizer?.disconnect() } catch { /* already disconnected */ }
   try { gain?.disconnect() } catch { /* already disconnected */ }
 
-  if (context && context.state !== 'closed') {
-    try {
-      await context.close()
-    } catch (error) {
-      // Continue releasing the remaining resources even if the browser refuses
-      // to close the context. The caller must not retain this graph.
-      console.warn('failed to close music AudioContext:', error)
-    }
-  }
+  if (context) await closeAudioContext(context)
 }
 
 function replaceAudioElement() {
@@ -218,7 +225,7 @@ async function switchAudioModeInternal(enabled: boolean) {
     await withAudioOperationTimeout(context.resume(), AUDIO_OPERATION_TIMEOUT_MS, 'AudioContext.resume')
     if (disposed) {
       if (audioContext === context) await releaseWebAudioGraph()
-      else if (context.state !== 'closed') await context.close().catch(() => {})
+      else await closeAudioContext(context)
       return
     }
     await withAudioOperationTimeout(
