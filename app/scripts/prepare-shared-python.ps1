@@ -118,6 +118,8 @@ if (!(Test-FullPythonRuntime)) {
     if (!(Test-FullPythonRuntime)) {
         throw "CPython 3.12.10 installation in the final runtime directory is incomplete: $TargetRoot"
     }
+    Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+    Write-Host 'Removed temporary CPython installer after successful installation.' -ForegroundColor DarkGray
 }
 
 $existingMarker = if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
