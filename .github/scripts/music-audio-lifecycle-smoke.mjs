@@ -286,6 +286,8 @@ try {
   assert(/statusTimer\s*=\s*setInterval/.test(musicView) && /if\s*\(statusTimer\)\s*clearInterval\(statusTimer\)/.test(musicView), 'MusicView status timer has no unmount cleanup')
   assert(/playbackClockTimer\s*=\s*setInterval/.test(musicView) && /if\s*\(playbackClockTimer\)\s*clearInterval\(playbackClockTimer\)/.test(musicView), 'MusicView playback clock has no unmount cleanup')
   assert(/refreshTimer\s*=\s*setInterval/.test(musicNavigation) && /if\s*\(refreshTimer\)\s*clearInterval\(refreshTimer\)/.test(musicNavigation), 'MusicNavigation queue timer has no unmount cleanup')
+  assert(/playbackRefreshInFlight\s*=\s*false/.test(musicView) && /if\s*\(playbackRefreshInFlight\s*\|\|\s*musicViewUnmounted\)\s*return/.test(musicView), 'MusicView polling can create overlapping bridge request chains')
+  assert(/musicViewUnmounted\s*=\s*true/.test(musicView), 'MusicView does not invalidate in-flight polling after unmount')
 
   console.log('MUSIC_AUDIO_LIFECYCLE_PASS', JSON.stringify({ resume, listeners, partial, queue, cycles, stop, bridge }))
 } finally {
