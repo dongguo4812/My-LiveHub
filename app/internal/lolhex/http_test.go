@@ -25,27 +25,30 @@ func (f fakeHexScreenshot) IsRunning() bool { return f.running }
 func newHTTPTestRuntime(t *testing.T) *HexRuntime {
 	t.Helper()
 	root:=t.TempDir()
-	cacheDir:=filepath.Join(root,"cache","lolhex")
-	screenshotDir:=filepath.Join(cacheDir,"screenshots","inbox")
-	if err:=os.MkdirAll(screenshotDir,0755);err!=nil{t.Fatal(err)}
-	store,err:=NewHexCardStore(filepath.Join(cacheDir,"state.json"),screenshotDir)
+	for _, dir := range []string{"data", "screenshots"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	screenshotDir:=filepath.Join(root,"screenshots")
+	store,err:=NewHexCardStore(filepath.Join(root,"data","state.json"),screenshotDir)
 	if err!=nil{t.Fatal(err)}
 	if _,err:=store.Load();err!=nil{t.Fatal(err)}
-	assets,err:=NewAssetManager(cacheDir,nil)
+	assets,err:=NewAssetManager(filepath.Join(root,"cache","lolhex"),nil)
 	if err!=nil{t.Fatal(err)}
 	assets.SetCardStore(store)
 	pipeline,err:=NewRecognitionPipeline(store,&fakeSharedOCR{},screenshotDir,assets.Snapshot,nil)
 	if err!=nil{t.Fatal(err)}
-	historyStore,err:=NewMatchHistoryStore(cacheDir)
+	historyStore,err:=NewMatchHistoryStore(filepath.Join(root,"cache","lolhex"))
 	if err!=nil{t.Fatal(err)}
 	client:=&fakeMatchHistoryLCU{snapshot:lcu.Snapshot{Available:false,Message:"not connected"},phase:"None"}
 	history,err:=NewMatchHistoryService(historyStore,client,nil)
 	if err!=nil{t.Fatal(err)}
-	champions,err:=NewChampionIconManager(cacheDir,client)
+	champions,err:=NewChampionIconManager(filepath.Join(root,"cache","lolhex"),client)
 	if err!=nil{t.Fatal(err)}
 	ctx,cancel:=context.WithCancel(context.Background())
 	return &HexRuntime{
-		cacheDir:cacheDir,config:DefaultHexConfig(),screenshotDir:screenshotDir,
+		config:DefaultHexConfig(),screenshotDir:screenshotDir,
 		lcu:client,screenshot:fakeHexScreenshot{events:make(chan string,1),running:true},
 		logger:log.New(io.Discard,"",0),store:store,assets:assets,pipeline:pipeline,
 		matchHistory:history,champions:champions,ctx:ctx,cancel:cancel,status:HexRuntimeStatus{Running:true},
