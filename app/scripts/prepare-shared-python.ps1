@@ -5,8 +5,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $appRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$installerPath = Join-Path $appRoot 'cache/python-3.12.10-amd64.exe'
-$installerUrl = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe'
+$pythonVersion = '3.12.10'
+$pythonBuildDate = '20250409'
+$archiveName = "cpython-$pythonVersion+$pythonBuildDate-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+$archiveUrl = "https://github.com/astral-sh/python-build-standalone/releases/download/$pythonBuildDate/$archiveName"
+$checksumUrl = "$archiveUrl.sha256"
 
 if (![IO.Path]::IsPathRooted($TargetRoot)) {
     $TargetRoot = Join-Path $appRoot $TargetRoot
@@ -26,12 +29,14 @@ function Get-PythonVersion([string]$PythonPath) {
 }
 
 function Test-FullPythonRuntime {
-    if ((Get-PythonVersion $targetPython) -ne '3.12.10') { return $false }
+    if ((Get-PythonVersion $targetPython) -ne $pythonVersion) { return $false }
     if (!(Test-Path -LiteralPath $targetPythonw -PathType Leaf)) { return $false }
-    foreach ($relative in @('DLLs/_tkinter.pyd', 'tcl', 'Lib/ensurepip', 'Lib/site-packages')) {
-        if (!(Test-Path -LiteralPath (Join-Path $TargetRoot $relative))) { return $false }
+    foreach ($relative in @('DLLs/_tkinter.pyd', 'Lib/site-packages/pip/__init__.py')) {
+        if (!(Test-Path -LiteralPath (Join-Path $TargetRoot $relative) -PathType Leaf)) { return $false }
     }
-    return $true
+    if (!(Test-Path -LiteralPath (Join-Path $TargetRoot 'tcl') -PathType Container)) { return $false }
+    & $targetPython -E -c "import tkinter; tkinter.Tcl(); import pip"
+    return ($LASTEXITCODE -eq 0)
 }
 
 foreach ($required in @($ocrRequirements, $selectorRequirements)) {
@@ -47,75 +52,52 @@ try {
 } finally {
     $sha.Dispose()
 }
-$expectedMarker = "3.12.10|$requirementsHash"
+$expectedMarker = "$pythonVersion|$requirementsHash"
 
 if (!(Test-FullPythonRuntime)) {
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $installerPath) | Out-Null
-    if (!(Test-Path -LiteralPath $installerPath -PathType Leaf)) {
-        $downloadPath = "$installerPath.download"
-        try {
-            Invoke-WebRequest -Uri $installerUrl -OutFile $downloadPath -UseBasicParsing
-            Move-Item -LiteralPath $downloadPath -Destination $installerPath -Force
-        } catch {
-            Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
-            throw "Unable to download official CPython 3.12.10 installer: $($_.Exception.Message)"
-        }
-    }
+    $stagingRoot = Join-Path ([IO.Path]::GetTempPath()) ("My-LiveHub-CPython-" + [guid]::NewGuid().ToString('N'))
+    $archivePath = Join-Path $stagingRoot $archiveName
+    $checksumPath = "$archivePath.sha256"
+    $extractRoot = Join-Path $stagingRoot 'extract'
+    try {
+        New-Item -ItemType Directory -Force -Path $stagingRoot, $extractRoot | Out-Null
+        Write-Host "Downloading relocatable CPython $pythonVersion archive..." -ForegroundColor Cyan
+        Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
+        Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath -UseBasicParsing
 
-    # The previous bootstrap implementation registered its temporary runtime
-    # as the machine's per-user CPython 3.12 installation. The official
-    # installer then enters Modify mode and ignores TargetDir. Remove only
-    # that exact obsolete My-LiveHub registration before installing the
-    # runtime into the final directory.
-    $pythonRegistryPath = 'HKCU:\Software\Python\PythonCore\3.12\InstallPath'
-    $legacyRuntimeRoot = [IO.Path]::GetFullPath((Join-Path $appRoot 'cache/python-bootstrap/cpython-3.12.10')).TrimEnd('\')
-    if (Test-Path -LiteralPath $pythonRegistryPath) {
-        $registeredInstallPath = [string](Get-Item -LiteralPath $pythonRegistryPath).GetValue('')
-        if (![string]::IsNullOrWhiteSpace($registeredInstallPath)) {
-            $registeredInstallPath = [IO.Path]::GetFullPath($registeredInstallPath).TrimEnd('\')
-            if ([string]::Equals($registeredInstallPath, $legacyRuntimeRoot, [StringComparison]::OrdinalIgnoreCase)) {
-                Write-Host "Removing obsolete My-LiveHub Python registration: $registeredInstallPath" -ForegroundColor Yellow
-                # The bootstrap runtime files were already removed by the user.
-                # Running the bundle uninstaller against that missing payload
-                # fails with MSI 1603, so remove only the stale registration
-                # whose InstallPath was verified to match this exact project path.
-                $pythonVersionRegistryPath = 'HKCU:\Software\Python\PythonCore\3.12'
-                Remove-Item -LiteralPath $pythonVersionRegistryPath -Recurse -Force
-                if (Test-Path -LiteralPath $pythonRegistryPath) {
-                    throw "The obsolete My-LiveHub CPython registration could not be removed: $pythonRegistryPath"
-                }
-                if (Test-Path -LiteralPath $legacyRuntimeRoot) {
-                    Remove-Item -LiteralPath $legacyRuntimeRoot -Recurse -Force
-                }
-            }
+        $checksumText = Get-Content -LiteralPath $checksumPath -Raw
+        $checksumMatch = [regex]::Match($checksumText, '(?i)\b[0-9a-f]{64}\b')
+        if (!$checksumMatch.Success) {
+            throw "CPython archive checksum file is invalid: $checksumUrl"
         }
-    }
+        $actualHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
+        if (![string]::Equals($actualHash, $checksumMatch.Value, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "CPython $pythonVersion archive SHA256 verification failed."
+        }
 
-    Write-Host "Installing official CPython 3.12.10 directly into the final runtime directory: $TargetRoot" -ForegroundColor Cyan
-    if (Test-Path -LiteralPath $TargetRoot) {
-        Remove-Item -LiteralPath $TargetRoot -Recurse -Force
+        $tar = Get-Command tar.exe -ErrorAction Stop
+        & $tar.Source -xzf $archivePath -C $extractRoot
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unable to extract relocatable CPython archive (tar exit code $LASTEXITCODE)."
+        }
+
+        $extractedPythonRoot = Join-Path $extractRoot 'python'
+        if (!(Test-Path -LiteralPath (Join-Path $extractedPythonRoot 'python.exe') -PathType Leaf)) {
+            throw "CPython archive does not contain the expected python/python.exe layout: $archiveName"
+        }
+
+        if (Test-Path -LiteralPath $TargetRoot) {
+            Remove-Item -LiteralPath $TargetRoot -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $TargetRoot) | Out-Null
+        Move-Item -LiteralPath $extractedPythonRoot -Destination $TargetRoot
+        if (!(Test-FullPythonRuntime)) {
+            throw "Extracted CPython $pythonVersion runtime is incomplete at the final directory: $TargetRoot"
+        }
+        Write-Host "Relocatable CPython $pythonVersion extracted directly into its final runtime directory." -ForegroundColor Green
+    } finally {
+        Remove-Item -LiteralPath $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
-    New-Item -ItemType Directory -Force -Path $TargetRoot | Out-Null
-    $arguments = @(
-        '/quiet',
-        'InstallAllUsers=0',
-        ('TargetDir="' + $TargetRoot + '"'),
-        'Include_pip=1',
-        'Include_tcltk=1',
-        'Include_launcher=0',
-        'Include_test=0',
-        'PrependPath=0',
-        'Shortcuts=0'
-    ) -join ' '
-    $process = Start-Process -FilePath $installerPath -ArgumentList $arguments -Wait -PassThru
-    if ($process.ExitCode -ne 0) {
-        throw "CPython 3.12.10 installation failed with exit code $($process.ExitCode)."
-    }
-    if (!(Test-FullPythonRuntime)) {
-        throw "CPython 3.12.10 installation in the final runtime directory is incomplete: $TargetRoot"
-    }
-    Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
-    Write-Host 'Removed temporary CPython installer after successful installation.' -ForegroundColor DarkGray
 }
 
 $existingMarker = if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
