@@ -120,17 +120,6 @@ func normalizeTFTClientVersion(raw string) (string, error) {
 	return strings.Join(parts[:3], "."), nil
 }
 
-func tftDataDragonVersionFromClientVersion(clientVersion string) (string, error) {
-	if strings.HasPrefix(clientVersion, "rls-") {
-		parts := strings.Split(clientVersion, ".")
-		if len(parts) < 5 {
-			return "", fmt.Errorf("TFT 客户端版本格式无效: %q", clientVersion)
-		}
-		return strings.TrimPrefix(parts[0], "rls-") + "." + parts[1] + "." + parts[2], nil
-	}
-	return normalizeTFTClientVersion(clientVersion)
-}
-
 func (s *TFTService) readSuccessfulAugmentVersion() (tftAugmentVersionRecord, error) {
 	var record tftAugmentVersionRecord
 	raw, err := os.ReadFile(s.augmentClientVersionPath())
