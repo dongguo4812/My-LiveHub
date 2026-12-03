@@ -71,22 +71,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12.10'
-
       - name: Prepare and validate the bundled shared Python runtime
         shell: pwsh
         run: |
-          ./scripts/prepare-shared-python.ps1 -TargetRoot "bin/shared-python-runtime"
+          ./scripts/prepare-shared-python.ps1 -TargetRoot "internal/shared/python"
           if ($LASTEXITCODE -ne 0) { throw "Shared Python runtime preparation failed" }
-          $python = "bin/shared-python-runtime/python.exe"
+          $python = "internal/shared/python/python.exe"
           & $python -m compileall -q internal/shared/screenshot_selector internal/shared/ocr/runtime
           if ($LASTEXITCODE -ne 0) { throw "Shared Python syntax validation failed" }
           & $python -m unittest discover -s internal/shared/screenshot_selector/tests -v
           if ($LASTEXITCODE -ne 0) { throw "Screenshot selector tests failed" }
-          & $python scripts/validate_shared_python_runtime.py --python-root "bin/shared-python-runtime" --ocr-worker "internal/shared/ocr/runtime/worker.py" --screenshot-root "internal/shared/screenshot_selector"
+          & $python scripts/validate_shared_python_runtime.py --python-root "internal/shared/python" --ocr-worker "internal/shared/ocr/runtime/worker.py" --screenshot-root "internal/shared/screenshot_selector"
           if ($LASTEXITCODE -ne 0) { throw "Bundled shared Python runtime smoke test failed" }
 
       - name: Set up Go
