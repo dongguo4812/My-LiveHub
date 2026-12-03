@@ -42,6 +42,19 @@ function loadLastAudibleVolume(): number {
 let lastAudibleVolume = loadLastAudibleVolume()
 let webAudioAttached = false
 
+const AUDIO_OPERATION_TIMEOUT_MS = 10_000
+const AUDIO_CONTEXT_CLOSE_TIMEOUT_MS = 5_000
+
+function withAudioOperationTimeout<T>(operation: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeoutID: number | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutID = window.setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs)
+  })
+  return Promise.race([operation, timeout]).finally(() => {
+    if (timeoutID !== undefined) window.clearTimeout(timeoutID)
+  })
+}
+
 function rememberAudibleVolume(volume: number) {
   if (volume <= 0) return
   lastAudibleVolume = volume
@@ -170,7 +183,7 @@ async function switchAudioModeInternal(enabled: boolean) {
     }
     if (audioContext.state === 'suspended') {
       try {
-        await audioContext.resume()
+        await withAudioOperationTimeout(audioContext.resume(), AUDIO_OPERATION_TIMEOUT_MS, 'AudioContext.resume')
       } catch (error) {
         // We are already inside the serialized transition. Calling the public
         // switchAudioMode() here would enqueue behind this transition and
@@ -202,13 +215,17 @@ async function switchAudioModeInternal(enabled: boolean) {
   const context = new AudioContext({ latencyHint: 'playback' })
   audioContext = context
   try {
-    await context.resume()
+    await withAudioOperationTimeout(context.resume(), AUDIO_OPERATION_TIMEOUT_MS, 'AudioContext.resume')
     if (disposed) {
       if (audioContext === context) await releaseWebAudioGraph()
       else if (context.state !== 'closed') await context.close().catch(() => {})
       return
     }
-    await context.audioWorklet.addModule('/music-loudness-worklet.js')
+    await withAudioOperationTimeout(
+      context.audioWorklet.addModule('/music-loudness-worklet.js'),
+      AUDIO_OPERATION_TIMEOUT_MS,
+      'AudioWorklet.addModule',
+    )
     if (disposed) {
       if (audioContext === context) await releaseWebAudioGraph()
       else if (context.state !== 'closed') await context.close().catch(() => {})
