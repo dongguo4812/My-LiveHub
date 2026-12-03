@@ -38,7 +38,7 @@ func configureBackgroundProcess(command *exec.Cmd) {
 }
 
 // Treat access-denied and unexpected API errors as "possibly alive" so cleanup
-// never races a protected process or PyInstaller's _MEI cleanup.
+// never races a protected worker process.
 func processIsRunning(pid int) bool {
 	if pid <= 0 {
 		return false

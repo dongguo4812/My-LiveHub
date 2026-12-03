@@ -27,18 +27,38 @@ function Assert-RequiredFiles {
 $requiredPackageFiles = @(
     "My-LiveHub.exe",
     "lxqjs.dll",
-    "modules/ocr/dist/ocr_worker/ocr_worker.exe",
-    "modules/ocr/dist/ocr_worker/_internal/onnxruntime/capi/onnxruntime_providers_shared.dll",
-    "modules/shared/screenshot_selector/dist/screenshot_selector/screenshot_selector.exe"
+    "modules/shared/python/python.exe",
+    "modules/shared/python/pythonw.exe",
+    "modules/shared/ocr/runtime/worker.py",
+    "modules/shared/screenshot_selector/screenshot_selector.py",
+    "modules/shared/screenshot_selector/shared_selector_launcher.py",
+    "modules/shared/screenshot_selector/shared_selector_worker.py",
+    "modules/shared/python/Lib/site-packages/onnxruntime/capi/onnxruntime_providers_shared.dll"
 )
 
 
-function Assert-NoLegacyHexModuleDirectory {
+function Assert-NoLegacyRuntimeArtifacts {
     param([string]$Root, [string]$PackageName)
 
     $legacyPath = Join-Path $Root "modules/lol_hex_display"
     if (Test-Path -LiteralPath $legacyPath) {
         throw "$PackageName contains the obsolete external LOL Hex module directory"
+    }
+    if (Test-Path -LiteralPath (Join-Path $Root "modules/ocr")) {
+        throw "$PackageName contains the obsolete non-shared OCR runtime directory"
+    }
+    $legacyArtifacts = @(
+        "modules/shared/ocr/runtime/ocr_worker.exe",
+        "modules/shared/screenshot_selector/screenshot_selector.exe",
+        "modules/shared/ocr/runtime/dist",
+        "modules/shared/ocr/runtime/_internal",
+        "modules/shared/screenshot_selector/dist",
+        "modules/shared/screenshot_selector/_internal"
+    )
+    foreach ($relativePath in $legacyArtifacts) {
+        if (Test-Path -LiteralPath (Join-Path $Root $relativePath)) {
+            throw "$PackageName contains an obsolete frozen Python artifact: $relativePath"
+        }
     }
 }
 
@@ -64,31 +84,48 @@ function Assert-DirectoryMatches {
     }
 }
 
-function Assert-OCRRuntime {
+function Assert-SharedPythonRuntime {
     param([string]$Root, [string]$PackageName)
 
-    $workerRoot = Join-Path $Root "modules/ocr/dist/ocr_worker"
-    $internalRoot = Join-Path $workerRoot "_internal"
-    if (!(Test-Path -LiteralPath $internalRoot -PathType Container)) {
-        throw "$PackageName is missing the OCR Worker PyInstaller runtime directory"
+    $pythonRoot = Join-Path $Root "modules/shared/python"
+    $python = Join-Path $pythonRoot "python.exe"
+    $pythonw = Join-Path $pythonRoot "pythonw.exe"
+    if (!(Test-Path -LiteralPath $python -PathType Leaf) -or !(Test-Path -LiteralPath $pythonw -PathType Leaf)) {
+        throw "$PackageName is missing the bundled CPython interpreter pair"
     }
-    $models = @(Get-ChildItem -LiteralPath $internalRoot -Recurse -File -Filter "*.onnx")
+    $sitePackages = Join-Path $pythonRoot "Lib/site-packages"
+    $dllRoot = Join-Path $pythonRoot "DLLs"
+    $tkinterModule = @(Get-ChildItem -LiteralPath $dllRoot -File -Filter "_tkinter*.pyd")
+    $tclLibraries = @(Get-ChildItem -LiteralPath $dllRoot -File -Filter "tcl*.dll")
+    $tkLibraries = @(Get-ChildItem -LiteralPath $dllRoot -File -Filter "tk*.dll")
+    if ($tkinterModule.Count -lt 1 -or $tclLibraries.Count -lt 1 -or $tkLibraries.Count -lt 1) {
+        throw "$PackageName is missing the CPython Tk/Tcl native runtime files"
+    }
+    $models = @(Get-ChildItem -LiteralPath $sitePackages -Recurse -File -Filter "*.onnx")
     if ($models.Count -lt 2) {
         throw "$PackageName is missing the bundled OCR ONNX models"
     }
-    $nativeRuntime = Join-Path $internalRoot "onnxruntime/capi/onnxruntime_providers_shared.dll"
+    $nativeRuntime = Join-Path $sitePackages "onnxruntime/capi/onnxruntime_providers_shared.dll"
     if (!(Test-Path -LiteralPath $nativeRuntime -PathType Leaf)) {
         throw "$PackageName is missing the ONNX Runtime native dependency"
+    }
+    & $python -E -c "import sys, tkinter; assert sys.version_info[:3] == (3, 12, 10); tkinter.Tcl(); import PIL, mss, keyboard, rapidocr_onnxruntime, onnxruntime"
+    if ($LASTEXITCODE -ne 0) {
+        throw "$PackageName bundled CPython cannot import Tk/Tcl and the shared Python dependencies"
+    }
+    $pythonwProcess = Start-Process -FilePath $pythonw -ArgumentList '-E -c "import tkinter; tkinter.Tcl(); import keyboard"' -Wait -PassThru -WindowStyle Hidden
+    if ($pythonwProcess.ExitCode -ne 0) {
+        throw "$PackageName bundled pythonw.exe failed its hidden interpreter smoke test"
+    }
+    & $python (Join-Path $PSScriptRoot "validate_shared_python_runtime.py") --python-root $pythonRoot --ocr-worker (Join-Path $Root "modules/shared/ocr/runtime/worker.py") --screenshot-root (Join-Path $Root "modules/shared/screenshot_selector")
+    if ($LASTEXITCODE -ne 0) {
+        throw "$PackageName bundled Python OCR worker failed its startup/health/shutdown smoke test"
     }
 }
 
 Assert-RequiredFiles -Root $packageRoot -RelativePaths $requiredPackageFiles -PackageName "Assembled package"
-Assert-OCRRuntime -Root $packageRoot -PackageName "Assembled package"
-$selectorRuntime = Join-Path $packageRoot "modules/shared/screenshot_selector/dist/screenshot_selector"
-if (!(Test-Path -LiteralPath (Join-Path $selectorRuntime "_internal") -PathType Container)) {
-    throw "Assembled package is missing the screenshot selector PyInstaller onedir runtime"
-}
-Assert-NoLegacyHexModuleDirectory -Root $packageRoot -PackageName "Assembled package"
+Assert-SharedPythonRuntime -Root $packageRoot -PackageName "Assembled package"
+Assert-NoLegacyRuntimeArtifacts -Root $packageRoot -PackageName "Assembled package"
 
 $expectedAssets = @(
     "My-LiveHub-Portable.zip",
@@ -123,8 +160,8 @@ try {
         throw "Portable ZIP is missing its package marker or has an unexpected root directory"
     }
     Assert-RequiredFiles -Root $portableAppRoot -RelativePaths $requiredPackageFiles -PackageName "Portable ZIP"
-    Assert-OCRRuntime -Root $portableAppRoot -PackageName "Portable ZIP"
-    Assert-NoLegacyHexModuleDirectory -Root $portableAppRoot -PackageName "Portable ZIP"
+    Assert-SharedPythonRuntime -Root $portableAppRoot -PackageName "Portable ZIP"
+    Assert-NoLegacyRuntimeArtifacts -Root $portableAppRoot -PackageName "Portable ZIP"
 
     $standaloneExtractRoot = Join-Path $tempRoot "standalone"
     New-Item -ItemType Directory -Force -Path $standaloneExtractRoot | Out-Null
@@ -134,8 +171,8 @@ try {
         throw "Standalone runtime ZIP is missing its package marker or has an unexpected root directory"
     }
     Assert-RequiredFiles -Root $standaloneAppRoot -RelativePaths $requiredPackageFiles -PackageName "Standalone runtime ZIP"
-    Assert-OCRRuntime -Root $standaloneAppRoot -PackageName "Standalone runtime ZIP"
-    Assert-NoLegacyHexModuleDirectory -Root $standaloneAppRoot -PackageName "Standalone runtime ZIP"
+    Assert-SharedPythonRuntime -Root $standaloneAppRoot -PackageName "Standalone runtime ZIP"
+    Assert-NoLegacyRuntimeArtifacts -Root $standaloneAppRoot -PackageName "Standalone runtime ZIP"
     Assert-DirectoryMatches -ExpectedRoot (Join-Path $packageRoot "modules") -ActualRoot (Join-Path $standaloneAppRoot "modules") -PackageName "Standalone runtime ZIP"
     if ((Get-FileHash (Join-Path $packageRoot "My-LiveHub.exe") -Algorithm SHA256).Hash -ne
         (Get-FileHash (Join-Path $standaloneAppRoot "My-LiveHub.exe") -Algorithm SHA256).Hash) {
@@ -158,8 +195,8 @@ try {
     }
 
     Assert-RequiredFiles -Root $installRoot -RelativePaths $requiredPackageFiles -PackageName "Installed application"
-    Assert-OCRRuntime -Root $installRoot -PackageName "Installed application"
-    Assert-NoLegacyHexModuleDirectory -Root $installRoot -PackageName "Installed application"
+    Assert-SharedPythonRuntime -Root $installRoot -PackageName "Installed application"
+    Assert-NoLegacyRuntimeArtifacts -Root $installRoot -PackageName "Installed application"
     if (!(Test-Path -LiteralPath (Join-Path $installRoot ".my-livehub-installed") -PathType Leaf)) {
         throw "Installer did not complete its post-install marker step"
     }

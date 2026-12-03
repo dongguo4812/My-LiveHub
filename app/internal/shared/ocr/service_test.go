@@ -2,9 +2,31 @@ package ocr
 
 import (
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 )
+
+func TestWorkerCommandUsesBundledPythonScript(t *testing.T) {
+	root := t.TempDir()
+	workerRoot := filepath.Join(root, "ocr", "runtime")
+	pythonRoot := filepath.Join(root, "python")
+	if err := os.MkdirAll(workerRoot, 0o755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(pythonRoot, 0o755); err != nil { t.Fatal(err) }
+	workerScript := filepath.Join(workerRoot, "worker.py")
+	pythonExe := filepath.Join(pythonRoot, "python.exe")
+	if err := os.WriteFile(workerScript, []byte(""), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(pythonExe, []byte(""), 0o600); err != nil { t.Fatal(err) }
+	service, err := NewService(workerRoot, pythonRoot)
+	if err != nil { t.Fatal(err) }
+	command, err := service.workerCommand()
+	if err != nil { t.Fatal(err) }
+	if command.Path != pythonExe { t.Fatalf("interpreter = %q, want %q", command.Path, pythonExe) }
+	if len(command.Args) != 2 || command.Args[1] != workerScript {
+		t.Fatalf("worker command args = %#v", command.Args)
+	}
+}
 
 func TestReapExitedWorkerClearsStaleProcessState(t *testing.T) {
 	processErr := errors.New("worker crashed")

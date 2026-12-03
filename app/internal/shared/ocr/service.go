@@ -15,8 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strings"
+		"strings"
 	"sync"
 	"time"
 )
@@ -34,6 +33,7 @@ type Result struct {
 }
 type Service struct {
 	runtimeDir string
+	pythonRuntimeDir string
 	mu sync.Mutex
 	command *exec.Cmd
 	done chan error
@@ -41,23 +41,42 @@ type Service struct {
 	baseURL, token string
 }
 
-func NewService(runtimeDir string) (*Service, error) {
-	if strings.TrimSpace(runtimeDir)=="" { return nil, errors.New("OCR runtime directory is required") }
-	return &Service{runtimeDir:runtimeDir,client:&http.Client{Timeout:30*time.Second}},nil
-}
-func(s *Service)workerCommand()(*exec.Cmd,error){
-	executables:=[]string{filepath.Join(s.runtimeDir,"dist","ocr_worker","ocr_worker.exe"),filepath.Join(s.runtimeDir,"ocr_worker.exe")}
-	for _,path:=range executables{if _,err:=os.Stat(path);err==nil{return exec.Command(path),nil}}
-	workerScript:=filepath.Join(s.runtimeDir,"worker.py")
-	if _,err:=os.Stat(workerScript);err!=nil{return nil,fmt.Errorf("shared OCR worker runtime is missing from %q: %w",s.runtimeDir,err)}
-	python:=filepath.Join(s.runtimeDir,".venv","Scripts","python.exe")
-	if _,err:=os.Stat(python);err!=nil{
-		python=strings.TrimSpace(os.Getenv("MY_LIVEHUB_OCR_PYTHON"))
-		if python==""{python="python"}
-		if runtime.GOOS!="windows"{python="python3"}
-		if resolved,err:=exec.LookPath(python);err==nil{python=resolved}else{return nil,fmt.Errorf("OCR Python runtime not found: %w",err)}
+func NewService(runtimeDir, pythonRuntimeDir string) (*Service, error) {
+	if strings.TrimSpace(runtimeDir) == "" {
+		return nil, errors.New("OCR runtime directory is required")
 	}
-	return exec.Command(python,"worker.py"),nil
+	if strings.TrimSpace(pythonRuntimeDir) == "" {
+		return nil, errors.New("shared Python runtime directory is required")
+	}
+	return &Service{
+		runtimeDir: runtimeDir,
+		pythonRuntimeDir: pythonRuntimeDir,
+		client: &http.Client{Timeout: 30 * time.Second},
+	}, nil
+}
+
+func pythonRuntimeEnvironment(home string) []string {
+	env := make([]string, 0, len(os.Environ())+3)
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.EqualFold(name, "PYTHONHOME") || strings.EqualFold(name, "PYTHONPATH") || strings.EqualFold(name, "PYTHONUSERBASE") || strings.EqualFold(name, "PYTHONNOUSERSITE") || strings.EqualFold(name, "PYTHONDONTWRITEBYTECODE") || strings.EqualFold(name, "PYTHONUNBUFFERED") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env, "PYTHONHOME="+home, "PYTHONNOUSERSITE=1", "PYTHONDONTWRITEBYTECODE=1")
+}
+
+func (s *Service) workerCommand() (*exec.Cmd, error) {
+	workerScript := filepath.Join(s.runtimeDir, "worker.py")
+	if _, err := os.Stat(workerScript); err != nil {
+		return nil, fmt.Errorf("shared OCR worker script is missing from %q: %w", s.runtimeDir, err)
+	}
+	python := filepath.Join(s.pythonRuntimeDir, "python.exe")
+	if _, err := os.Stat(python); err != nil {
+		return nil, fmt.Errorf("bundled shared Python interpreter is missing from %q: %w", s.pythonRuntimeDir, err)
+	}
+	return exec.Command(python, workerScript), nil
 }
 func(s *Service)Start(ctx context.Context)error{
 	if s==nil{return errors.New("shared OCR service is unavailable")};if ctx==nil{return errors.New("OCR startup context is required")}
@@ -78,7 +97,7 @@ func(s *Service)Start(ctx context.Context)error{
 	token:=hex.EncodeToString(secret)
 	worker.Dir=s.runtimeDir
 	configureBackgroundProcess(worker)
-	worker.Env=append(os.Environ(),"MY_LIVEHUB_OCR_WORKER_HOST=127.0.0.1",fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PORT=%d",port),"MY_LIVEHUB_OCR_WORKER_TOKEN="+token,fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PARENT_PID=%d",os.Getpid()),"PYTHONUNBUFFERED=1")
+	worker.Env=append(pythonRuntimeEnvironment(s.pythonRuntimeDir),"MY_LIVEHUB_OCR_WORKER_HOST=127.0.0.1",fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PORT=%d",port),"MY_LIVEHUB_OCR_WORKER_TOKEN="+token,fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PARENT_PID=%d",os.Getpid()),"PYTHONUNBUFFERED=1")
 	worker.Stdout,worker.Stderr=log.Writer(),log.Writer()
 	if err:=worker.Start();err!=nil{return fmt.Errorf("start shared OCR worker: %w",err)}
 	done:=make(chan error,1);go func(){done<-worker.Wait()}()

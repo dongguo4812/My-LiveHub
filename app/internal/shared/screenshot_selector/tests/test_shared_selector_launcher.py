@@ -1,7 +1,8 @@
-"""Regression tests for the standalone shared screenshot selector launcher."""
+"""Regression tests for the shared screenshot selector's CPython launcher."""
 
 import os
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -15,10 +16,12 @@ import shared_selector_launcher as launcher
 
 
 class SharedSelectorLauncherTests(unittest.TestCase):
-    def test_launcher_has_no_dependency_on_retired_hex_backend(self):
+    def test_launcher_has_no_retired_hex_or_pyinstaller_dependency(self):
         source = Path(launcher.__file__).read_text(encoding="utf-8")
         self.assertNotIn("import main as hex_main", source)
         self.assertNotIn("bar_integration", source)
+        self.assertNotIn("PyInstaller", source)
+        self.assertNotIn("_MEIPASS", source)
         self.assertIn("from shared_selector_worker import main as run_worker", source)
 
     def test_launcher_delegates_worker_without_backend_entrypoint(self):
@@ -56,46 +59,39 @@ class SharedSelectorLauncherTests(unittest.TestCase):
             self.assertEqual(launcher.main(), 1223)
         worker_module.main.assert_not_called()
 
-    def test_elevated_process_gets_independent_pyinstaller_environment(self):
+    def test_wait_for_worker_status_requires_registered_worker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            status = Path(directory) / "status.json"
+            args = ["--status-file", str(status)]
+            status.write_text('{"state":"ready","pid":123}', encoding="utf-8")
+            self.assertEqual(launcher._wait_for_worker_status(args, timeout=0.1), 0)
+            status.write_text('{"state":"failed","message":"no admin"}', encoding="utf-8")
+            self.assertEqual(launcher._wait_for_worker_status(args, timeout=0.1), 1)
+
+    def test_runas_launch_preserves_environment_and_requests_elevation(self):
         inherited = {
-            "_PYI_APPLICATION_HOME_DIR": r"C:\Temp\_MEI_PARENT",
-            "_PYI_PARENT_PROCESS_LEVEL": "1",
-            "_MEIPASS2": r"C:\Temp\_MEIPASS_PARENT",
-            "PYINSTALLER_RESET_ENVIRONMENT": "0",
+            "MY_LIVEHUB_RUNTIME_MARKER": "preserve-me",
+            "MY_LIVEHUB_RUNTIME_MODE": "shared-python",
         }
         observed = {}
 
         def shell_execute(*args):
-            observed.update({
-                key: value
-                for key, value in os.environ.items()
-                if key.upper().startswith("_PYI_")
-                or key.upper() in {"_MEIPASS2", "PYINSTALLER_RESET_ENVIRONMENT"}
-            })
+            observed["args"] = args
+            observed["environment"] = {
+                key: value for key, value in os.environ.items()
+                if key in inherited
+            }
             return 33
 
         with mock.patch.dict(os.environ, inherited, clear=False):
-            result = launcher._shell_execute_independent(
-                shell_execute, "selector.exe", "--worker", r"C:\app"
+            result = launcher._shell_execute_runas(
+                shell_execute, r"C:\app\pythonw.exe", "--worker", r"C:\app"
             )
             self.assertEqual(result, 33)
-            self.assertEqual(observed, {"PYINSTALLER_RESET_ENVIRONMENT": "1"})
+            self.assertEqual(observed["args"][1], "runas")
+            self.assertEqual(observed["environment"], inherited)
             for key, value in inherited.items():
                 self.assertEqual(os.environ.get(key), value)
-
-    def test_pyinstaller_environment_is_restored_when_shell_execute_raises(self):
-        inherited = {"_PYI_APPLICATION_HOME_DIR": r"C:\Temp\_MEI_PARENT"}
-
-        def fail(*args):
-            self.assertNotIn("_PYI_APPLICATION_HOME_DIR", os.environ)
-            self.assertEqual(os.environ.get("PYINSTALLER_RESET_ENVIRONMENT"), "1")
-            raise OSError("launch failed")
-
-        with mock.patch.dict(os.environ, inherited, clear=False):
-            with self.assertRaisesRegex(OSError, "launch failed"):
-                launcher._shell_execute_independent(fail, "selector.exe", "", "")
-            self.assertEqual(os.environ.get("_PYI_APPLICATION_HOME_DIR"), inherited["_PYI_APPLICATION_HOME_DIR"])
-            self.assertNotIn("PYINSTALLER_RESET_ENVIRONMENT", os.environ)
 
 
 if __name__ == "__main__":
