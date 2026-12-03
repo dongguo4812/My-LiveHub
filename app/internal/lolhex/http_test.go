@@ -34,17 +34,17 @@ func newHTTPTestRuntime(t *testing.T) *HexRuntime {
 	store,err:=NewHexCardStore(filepath.Join(root,"data","state.json"),screenshotDir)
 	if err!=nil{t.Fatal(err)}
 	if _,err:=store.Load();err!=nil{t.Fatal(err)}
-	assets,err:=NewAssetManager(filepath.Join(root,"data"),nil)
+	assets,err:=NewAssetManager(filepath.Join(root,"cache","lolhex"),nil)
 	if err!=nil{t.Fatal(err)}
 	assets.SetCardStore(store)
 	pipeline,err:=NewRecognitionPipeline(store,&fakeSharedOCR{},screenshotDir,assets.Snapshot,nil)
 	if err!=nil{t.Fatal(err)}
-	historyStore,err:=NewMatchHistoryStore(filepath.Join(root,"data"))
+	historyStore,err:=NewMatchHistoryStore(filepath.Join(root,"cache","lolhex"))
 	if err!=nil{t.Fatal(err)}
 	client:=&fakeMatchHistoryLCU{snapshot:lcu.Snapshot{Available:false,Message:"not connected"},phase:"None"}
 	history,err:=NewMatchHistoryService(historyStore,client,nil)
 	if err!=nil{t.Fatal(err)}
-	champions,err:=NewChampionIconManager(filepath.Join(root,"data"),client)
+	champions,err:=NewChampionIconManager(filepath.Join(root,"cache","lolhex"),client)
 	if err!=nil{t.Fatal(err)}
 	ctx,cancel:=context.WithCancel(context.Background())
 	return &HexRuntime{

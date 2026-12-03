@@ -98,11 +98,11 @@ func tftRankIconURL(tier string) (string, bool) {
 // GetRankIcons returns the locally cached TFT rank emblems as data URLs.
 func (s *TFTService) GetRankIcons() map[string]string {
 	result := make(map[string]string, len(tftRankIconTiers))
-	if s == nil || strings.TrimSpace(s.rootDir) == "" {
+	if s == nil || strings.TrimSpace(s.cacheDir) == "" {
 		return result
 	}
 	for _, tier := range tftRankIconTiers {
-		data, err := os.ReadFile(filepath.Join(s.rootDir, "cache", "rank-icons", tier+".png"))
+		data, err := os.ReadFile(filepath.Join(s.cacheDir, "rank-icons", tier+".png"))
 		if err != nil || len(data) == 0 {
 			continue
 		}
@@ -115,10 +115,10 @@ func (s *TFTService) GetRankIcons() map[string]string {
 // updater so request parameters can never escape the TFT icon cache directory.
 func (s *TFTService) GetRankIcon(tier string) ([]byte, bool) {
 	tier = strings.ToLower(strings.TrimSpace(tier))
-	if _, ok := tftRankIconURL(tier); !ok || s == nil || strings.TrimSpace(s.rootDir) == "" {
+	if _, ok := tftRankIconURL(tier); !ok || s == nil || strings.TrimSpace(s.cacheDir) == "" {
 		return nil, false
 	}
-	data, err := os.ReadFile(filepath.Join(s.rootDir, "cache", "rank-icons", tier+".png"))
+	data, err := os.ReadFile(filepath.Join(s.cacheDir, "rank-icons", tier+".png"))
 	if err != nil || len(data) < 8 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
 		return nil, false
 	}
@@ -128,10 +128,10 @@ func (s *TFTService) GetRankIcon(tier string) ([]byte, bool) {
 // UpdateRankIcons downloads, trims and square-pads the official TFT rank
 // emblem assets in the TFT module's own cache directory.
 func (s *TFTService) UpdateRankIcons() (map[string]string, error) {
-	if s == nil || strings.TrimSpace(s.rootDir) == "" {
+	if s == nil || strings.TrimSpace(s.cacheDir) == "" {
 		return nil, errors.New("TFT 段位图标缓存目录不可用")
 	}
-	cacheDir := filepath.Join(s.rootDir, "cache", "rank-icons")
+	cacheDir := filepath.Join(s.cacheDir, "cache", "rank-icons")
 	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
 		return nil, fmt.Errorf("创建段位图标缓存目录失败：%w", err)
 	}

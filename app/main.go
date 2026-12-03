@@ -77,11 +77,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize application data paths: %v", err)
 	}
-	if environment == config.EnvironmentDevelopment {
-		migrateDevelopmentStorage(paths)
-	} else {
-		migrateProductionStorage(paths)
-	}
 	logDirectory := paths.LogsDir
 	applicationLogger, loggerErr := applogging.New(logDirectory)
 	if loggerErr != nil {
@@ -188,7 +183,7 @@ func main() {
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
 	videoQueueService.SetRequestNoticeBroker(requestNoticeBroker)
 	cacheDir := paths.CacheDir
-	mediaCatalogRoot := filepath.Join(paths.PersistentDir, "media-resources")
+	mediaCatalogRoot := filepath.Join(paths.CacheDir, "media-resources")
 	mediaCatalog, catalogErr := resource.NewPersistentCatalog(mediaCatalogRoot)
 	if catalogErr != nil {
 		log.Printf("load local media resource catalog: %v", catalogErr)
@@ -239,7 +234,7 @@ func main() {
 	}
 	live2DPaths, pathErr := paths.ForModule("live2d")
 	if pathErr != nil { log.Fatalf("resolve Live2D paths: %v", pathErr) }
-	live2DModelRoot := filepath.Join(live2DPaths.ImportsDir, "models")
+	live2DModelRoot := filepath.Join(live2DPaths.CacheDir, "models")
 	live2dService := desktop.NewLive2DService(configManager, live2dConfig, live2DModelRoot)
 	if err := coreApp.Modules().Register("live2d", desktop.NewLive2DModule(live2dService)); err != nil {
 		log.Fatalf("register Live2D module: %v", err)
@@ -272,10 +267,10 @@ func main() {
 	}
 	hexPaths, pathErr := paths.ForModule("lolhex")
 	if pathErr != nil { log.Fatalf("resolve LOL Hex paths: %v", pathErr) }
-	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := hexPaths.DataDir, hexPaths.CacheDir, hexPaths.LogsDir, hexPaths.ImportsDir
+	hexCacheDir := hexPaths.CacheDir
 	// LOL Hex page templates and styles are embedded in the main executable.
 	// Its writable state, cache, logs, and screenshots use centralized paths.
-	lolHexLogDir := hexLogDir
+	lolHexLogDir := hexPaths.LogsDir
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
@@ -299,9 +294,9 @@ func main() {
 	screenshotTempRoot := paths.TempDir
 	screenshotRelativeDir := "screenshots/inbox"
 	if configured, ok := lolHexConfig["screenshot_dir"].(string); ok && configured != "" { screenshotRelativeDir = configured }
-	hexScreenshotDir, err := lolhex.ResolveScreenshotDirectory(hexImportsDir, screenshotRelativeDir)
+	hexScreenshotDir, err := lolhex.ResolveScreenshotDirectory(hexCacheDir, screenshotRelativeDir)
 	if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
-	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, pythonRuntimeRoot, hexImportsDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, pythonRuntimeRoot, hexScreenshotDir, screenshotTempRoot)
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
@@ -311,7 +306,7 @@ func main() {
 		log.Fatalf("configure shared game services: %v", err)
 	}
 	var lolHexService *lolhex.LOLHexService
-	lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(hexImportsDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
+	lolHexService, err = lolhex.NewLOLHexService(hexCacheDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	} else {
@@ -321,7 +316,7 @@ func main() {
 	// runtime data uses the centralized module storage paths in every environment.
 	tftPaths, pathErr := paths.ForModule("tft")
 	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
-	tftService := tft.NewTFTServiceWithPaths(tftConfig, tftPaths.DataDir, tftPaths.CacheDir, tftPaths.LogsDir, lcuService, ocrService, configManager)
+	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftPaths.CacheDir, lcuService, ocrService, configManager)
 	tftService.SetScreenshotSelector(screenshotSelectorService)
 	tftService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {

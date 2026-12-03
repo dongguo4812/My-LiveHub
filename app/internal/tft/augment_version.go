@@ -200,7 +200,7 @@ func (s *TFTService) watchTFTAugmentVersion(ctx context.Context) {
 }
 
 func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersion string) (TFTAugmentIndexResult, error) {
-	if s == nil || strings.TrimSpace(s.rootDir) == "" {
+	if s == nil || strings.TrimSpace(s.cacheDir) == "" {
 		return TFTAugmentIndexResult{}, errors.New("TFT 数据目录不可用")
 	}
 	if ctx == nil {
@@ -219,7 +219,7 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 	tftAugmentUpdateMu.Lock()
 	defer tftAugmentUpdateMu.Unlock()
 
-	cacheRoot := filepath.Join(s.rootDir, "cache")
+	cacheRoot := s.cacheDir
 	cacheDir := filepath.Join(s.augmentCacheDir(), "sets", fmt.Sprintf("set%d", setNumber))
 	index, downloaded, _, err := downloadTFTMetaTFTAugments(
 		ctx, client, tftMetaTFTLookupBaseURL, tftMetaTFTIconBaseURL, clientVersion,
@@ -371,7 +371,7 @@ func downloadTFTMetaTFTAugments(
 			if err := os.WriteFile(filepath.Join(cacheDir, fileName), iconData, 0600); err != nil {
 				return index, downloaded, len(ids) - len(completed), fmt.Errorf("缓存海克斯 %s 图标失败: %w", apiName, err)
 			}
-			record.Icon = filepath.ToSlash(filepath.Join("augments", "sets", fmt.Sprintf("set%d", setNumber), fileName))
+			record.Icon = filepath.ToSlash(filepath.Join("augments", "icons", "sets", fmt.Sprintf("set%d", setNumber), fileName))
 			downloaded++
 		}
 		completed[apiName] = record

@@ -130,7 +130,7 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 
 - `My-LiveHub-Setup.exe`：Windows 安装包。
 - `My-LiveHub-Portable.zip`：完整解压包。
-- `My-LiveHub-windows-amd64.exe`：供应用内更新器使用的 Windows 更新程序。
+- `My-LiveHub-windows-amd64.zip`：独立 Windows 运行时压缩包，供手动部署使用；应用内更新器按安装方式下载 Portable ZIP 或 Setup EXE。
 - `SHA256SUMS`：发行文件校验和。
 
 应用内更新器可从系统托盘菜单的“检查更新”入口启动，检查 GitHub 最新正式版、展示版本说明和下载进度，并通过 `SHA256SUMS` 校验更新文件。更新完成后按提示重启应用以完成替换。
@@ -160,7 +160,18 @@ app/
 │   └── local/
 ├── cache/
 │   ├── secure/
-│   └── temp/
+│   ├── temp/
+│   ├── live2d/
+│   │   └── models/
+│   ├── lolhex/
+│   │   └── screenshots/inbox/
+│   ├── tft/
+│   │   ├── history/
+│   │   ├── capture/
+│   │   ├── augments/
+│   │   │   └── icons/
+│   │   └── rank-icons/
+│   └── media-resources/
 ├── logs/
 ├── internal/
 │   ├── config/
@@ -202,7 +213,6 @@ app/
 │   │   ├── lifecycle.go
 │   │   └── screenshot.go
 │   ├── singleinstance/
-│   ├── storage/
 │   ├── tft/
 │   └── voice/
 └── frontend/
@@ -216,7 +226,7 @@ app/
 |---|---|
 | `app/config/default/` | 随源码维护并随应用提供的默认配置。 |
 | `app/config/local/` | 当前开发环境的本机配置覆盖；新增默认配置项必须在启动时自动补入并立即持久化。 |
-| `app/cache/` | 开发环境缓存及模块长期数据的统一根目录。 |
+| `app/cache/` | 开发环境缓存及模块长期数据的统一根目录，包含 `lolhex/`、`tft/`、`live2d/` 和 `media-resources/` 等模块子目录。 |
 | `app/cache/secure/` | Cookie、令牌等敏感凭据。 |
 | `app/cache/temp/` | 可安全清理的临时工作文件。 |
 | `app/logs/` | 应用统一日志；内置模块共用主程序日志系统。 |
@@ -241,7 +251,6 @@ app/
 | `app/internal/shared/lifecycle.go` | 管理共享游戏服务的启动、停止、占用和模块间互斥生命周期。 |
 | `app/internal/shared/screenshot.go` | 管理共享截图选择器 Worker 的启动、停止、触发和截图事件。 |
 | `app/internal/singleinstance/` | 单实例控制。 |
-| `app/internal/storage/` | 本地存储。 |
 | `app/internal/tft/` | TFT 模块。 |
 | `app/internal/voice/` | 语音服务。 |
 | `app/frontend/src/views/` | Vue 页面。 |
@@ -297,14 +306,25 @@ LOL Hex 的模板和静态资源随主程序内嵌发布，不作为外置模块
 │   └── local/
 ├── cache/
 │   ├── secure/
-│   └── temp/
+│   ├── temp/
+│   ├── live2d/
+│   │   └── models/
+│   ├── lolhex/
+│   │   └── screenshots/inbox/
+│   ├── tft/
+│   │   ├── history/
+│   │   ├── capture/
+│   │   ├── augments/
+│   │   │   └── icons/
+│   │   └── rank-icons/
+│   └── media-resources/
 └── logs/
 ```
 
 | 目录 | 用途 |
 |---|---|
 | `config/local/` | 本机配置覆盖；默认配置由主程序内嵌资源提供。新增默认配置项必须在启动时自动补入并立即持久化。 |
-| `cache/` | 缓存及模块长期数据的统一根目录；模块通过统一路径服务使用各自的子目录。 |
+| `cache/` | 缓存及模块长期数据的统一根目录；LOL Hex、TFT、Live2D 和媒体资源分别使用各自子目录。 |
 | `cache/secure/` | Cookie、令牌等敏感凭据；Windows 环境使用项目实现的系统保护机制。 |
 | `cache/temp/` | 可安全清理的临时工作文件。 |
 | `logs/` | 应用统一日志，与 `config/`、`cache/` 同级，不放在 `cache/` 内。 |
@@ -316,7 +336,7 @@ LOL Hex 的模板和静态资源随主程序内嵌发布，不作为外置模块
 - 开发环境和正式环境的共享模块目录分别为 `app/internal/shared/` 与 `modules/shared/`，不能混为同一棵目录。
 - 模块需要持久化数据、缓存或临时文件时，必须通过统一路径服务写入对应环境的运行时数据目录，不得在模块源码目录下自行创建运行数据目录。
 - 新增目录前必须确认其职责、生命周期和所属环境，不得重新引入已经废弃的目录命名或旧目录兼容实现。
-- 目录调整必须先由用户验收目录设计，再实施源码迁移；迁移时同步检查 Go import、Python 调用路径、前端路由与资源引用、Task/CI/Release 脚本、打包校验、ignore 规则和相关文档。
+- 目录调整前先确认目录职责和目标结构；实施时同步检查 Go import、Python 调用路径、前端路由与资源引用、Task/CI/Release 脚本、打包校验、ignore 规则和相关文档，不保留已废弃目录的运行时兼容层。
 
 ## 配置与安全
 

@@ -30,13 +30,6 @@ func TestNormalizeTFTAugmentLevel(t *testing.T) {
 	}
 }
 
-func TestTFTAugmentIconURLs(t *testing.T) {
-	got := tftAugmentIconURLs("ASSETS/UX/TFT/AUGMENTS/ICON.TEX")
-	if len(got) != 1 || got[0] != "https://raw.communitydragon.org/latest/game/assets/ux/tft/augments/icon.png" {
-		t.Fatalf("unexpected icon URL: %#v", got)
-	}
-}
-
 func TestAugmentIndexesAreStoredAndReadPerSet(t *testing.T) {
 	root := t.TempDir()
 	service := NewTFTService(config.TFTConfig{}, root)
@@ -75,13 +68,13 @@ func TestResetAugmentIndexOnlyRemovesAugmentResources(t *testing.T) {
 	root := t.TempDir()
 	service := NewTFTService(config.TFTConfig{}, root)
 	paths := []string{
-		filepath.Join(root, "data", "augments", "sets", "set15", "index.json"),
-		filepath.Join(root, "data", "augments", "sets", "set16", "index.json"),
-		filepath.Join(root, "data", "augments", "cards", "card.json"),
-		filepath.Join(root, "data", "augments", "screenshots", "shot.png"),
-		filepath.Join(root, "cache", "augments", "sets", "set15", "icon.png"),
-		filepath.Join(root, "data", "history", "keep.json"),
-		filepath.Join(root, "cache", "rank-icons", "iron.png"),
+		filepath.Join(root, "augments", "sets", "set15", "index.json"),
+		filepath.Join(root, "augments", "sets", "set16", "index.json"),
+		filepath.Join(root, "augments", "cards", "card.json"),
+		filepath.Join(root, "augments", "screenshots", "shot.png"),
+		filepath.Join(root, "augments", "icons", "sets", "set15", "icon.png"),
+		filepath.Join(root, "history", "keep.json"),
+		filepath.Join(root, "rank-icons", "iron.png"),
 	}
 	for _, path := range paths {
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -106,7 +99,7 @@ func TestResetAugmentIndexOnlyRemovesAugmentResources(t *testing.T) {
 	}
 }
 
-func TestTFTCaptureRegionPersistsInModuleData(t *testing.T) {
+func TestTFTCaptureRegionPersistsInModuleCache(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "tft")
 	service := NewTFTService(config.DefaultTFTConfig(), root)
 	want := TFTCaptureRegion{X: 120, Y: 80, Width: 640, Height: 360}
@@ -116,7 +109,7 @@ func TestTFTCaptureRegionPersistsInModuleData(t *testing.T) {
 	loaded, err := service.GetCaptureRegion()
 	if err != nil { t.Fatal(err) }
 	if loaded != want { t.Fatalf("loaded region = %+v, want %+v", loaded, want) }
-	if _, err := os.Stat(filepath.Join(root, "data", "capture", "region.json")); err != nil { t.Fatalf("region must be stored under TFT data: %v", err) }
+	if _, err := os.Stat(filepath.Join(root, "capture", "region.json")); err != nil { t.Fatalf("region must be stored under the TFT cache root: %v", err) }
 }
 func TestTFTCaptureRegionRejectsInvalidBounds(t *testing.T) {
 	service := NewTFTService(config.DefaultTFTConfig(), t.TempDir())
@@ -130,12 +123,4 @@ func TestTFTSetNumberFromVersion(t *testing.T) {
 		if err != nil || got != want { t.Errorf("tftSetNumberFromVersion(%q) = %d, %v; want %d", version, got, err, want) }
 	}
 	if _, err := tftSetNumberFromVersion("unknown"); err == nil { t.Fatal("expected invalid version to fail") }
-}
-func TestTFTAugmentIconURLsStripTextureExtensions(t *testing.T) {
-	for _, input := range []string{"ASSETS/UX/TFT/AUGMENTS/ICON.DDS", "ASSETS/UX/TFT/AUGMENTS/ICON.PNG"} {
-		got := tftAugmentIconURLs(input)
-		if len(got) != 1 || got[0] != "https://raw.communitydragon.org/latest/game/assets/ux/tft/augments/icon.png" {
-			t.Errorf("unexpected URL for %q: %#v", input, got)
-		}
-	}
 }

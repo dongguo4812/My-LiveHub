@@ -25,16 +25,9 @@ type LOLHexStatus struct {
 	Error    string `json:"error,omitempty"`
 }
 
-type BridgeConfigProvider interface {
-	BridgeConfig() (string, string, error)
-}
-
 type LOLHexService struct {
-	runtimeDir string
 	configPath string
-	persistentDir string
-	cacheDir string
-	importsDir string
+	cacheDir   string
 	host       string
 	port       int
 
@@ -44,49 +37,20 @@ type LOLHexService struct {
 	lcu        MatchHistoryLCU
 	ocr        SharedOCRRecognizer
 	screenshot HexScreenshotSelector
-	logger *log.Logger
+	logger     *log.Logger
 }
 
-func NewLOLHexService(runtimeDir, configPath string) (*LOLHexService, error) {
-	return newLOLHexService(runtimeDir, configPath, nil, nil, nil)
-}
-
-func NewLOLHexServiceWithStoragePaths(runtimeDir, configPath, persistentDir, cacheDir, logDir, importsDir string, lcuProvider, ocrProvider BridgeConfigProvider, screenshotSources ...ScreenshotEventSource) (*LOLHexService, error) {
-	var selector HexScreenshotSelector
-	if len(screenshotSources) > 0 { selector, _ = screenshotSources[0].(HexScreenshotSelector) }
-	service, err := newLOLHexService(runtimeDir, configPath, lcuProvider, ocrProvider, selector)
-	if err != nil { return nil, err }
-	service.persistentDir, service.cacheDir, service.importsDir = persistentDir, cacheDir, importsDir
-	return service, nil
-}
-
-func NewLOLHexServiceWithSharedServices(runtimeDir, configPath string, lcuProvider, ocrProvider BridgeConfigProvider, screenshotSources ...ScreenshotEventSource) (*LOLHexService, error) {
-	var selector HexScreenshotSelector
-	if len(screenshotSources) > 0 {
-		selector, _ = screenshotSources[0].(HexScreenshotSelector)
+func NewLOLHexService(cacheDir, configPath string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector) (*LOLHexService, error) {
+	if strings.TrimSpace(cacheDir) == "" || strings.TrimSpace(configPath) == "" {
+		return nil, errors.New("LOL Hex 缓存目录和配置文件路径不能为空")
 	}
-	return newLOLHexService(runtimeDir, configPath, lcuProvider, ocrProvider, selector)
-}
-
-func newLOLHexService(runtimeDir, configPath string, lcuProvider, ocrProvider BridgeConfigProvider, selector HexScreenshotSelector) (*LOLHexService, error) {
-	if strings.TrimSpace(runtimeDir) == "" || strings.TrimSpace(configPath) == "" {
-		return nil, errors.New("LOL Hex 内置运行目录和配置文件路径不能为空")
-	}
-	if runtime.GOOS != "windows" {
-		return nil, errors.New("LOL Hex 当前仅支持 Windows")
-	}
+	if runtime.GOOS != "windows" { return nil, errors.New("LOL Hex 当前仅支持 Windows") }
 	config, err := LoadHexConfig(configPath)
-	if err != nil {
-		return nil, err
-	}
-	service := &LOLHexService{
-		runtimeDir: runtimeDir, configPath: configPath,
-		host: config.Host, port: config.Port,
-		screenshot: selector,
-	}
-	service.lcu, _ = lcuProvider.(MatchHistoryLCU)
-	service.ocr, _ = ocrProvider.(SharedOCRRecognizer)
-	return service, nil
+	if err != nil { return nil, err }
+	return &LOLHexService{
+		configPath: configPath, cacheDir: cacheDir, host: config.Host, port: config.Port,
+		lcu: client, ocr: recognizer, screenshot: screenshot,
+	}, nil
 }
 
 func (s *LOLHexService) SetLogger(logger *log.Logger) {
@@ -136,13 +100,15 @@ func (s *LOLHexService) startWithContext(ctx context.Context) (LOLHexStatus,erro
 	if s.lcu==nil||s.ocr==nil||s.screenshot==nil {
 		return LOLHexStatus{},errors.New("LOL Hex 缺少主程序共享 LCU、OCR 或 F1 截图服务")
 	}
-	var runtimeInstance *HexRuntime
-	var err error
-	if s.persistentDir != "" && s.cacheDir != "" && s.importsDir != "" {
-		runtimeInstance, err = NewHexRuntimeWithStoragePaths(s.runtimeDir, s.configPath, filepath.Join(filepath.Dir(s.configPath), "lol_hex_bar.json"), s.persistentDir, s.cacheDir, "", s.importsDir, s.lcu, s.ocr, s.screenshot, s.logger)
-	} else {
-		runtimeInstance, err = NewHexRuntime(s.runtimeDir,s.configPath,s.lcu,s.ocr,s.screenshot,s.logger)
-	}
+	runtimeInstance, err := NewHexRuntime(
+		s.configPath,
+		filepath.Join(filepath.Dir(s.configPath), "lol_hex_bar.json"),
+		s.cacheDir,
+		s.lcu,
+		s.ocr,
+		s.screenshot,
+		s.logger,
+	)
 	if err!=nil { s.lastErr=err.Error();return LOLHexStatus{},err }
 	if err := runtimeInstance.Start(ctx); err != nil {
 		closeErr := runtimeInstance.CloseUnstarted()

@@ -55,19 +55,26 @@ func TestDetectUpdatePackageType(t *testing.T) {
 	}
 }
 
-func TestUpdaterPreservesUserAndModuleData(t *testing.T) {
+func TestUpdaterPreservesCurrentUserDataLayout(t *testing.T) {
 	for _, path := range []string{
-		"config/local/settings.json", "data/item", "imports/model", "temp/item",
-		"cache/item", "logs/app.log", "secure/token", 
-		"modules/lol_hex_display/data/user.db",
-		"modules/lol_hex_display/screenshots/one.png",
-		"modules/lol_hex_display/logs/app.log",
-		"modules/lol_hex_display/dist/lol_hex_display/data/user.db",
+		"config/local/settings.json",
+		"cache/item",
+		"cache/secure/token",
+		"cache/temp/item",
+		"cache/lolhex/state.json",
+		"cache/lolhex/screenshots/inbox/one.png",
+		"cache/tft/history/account/solo.json",
+		"cache/tft/augments/sets/set19/index.json",
+		"logs/app.log",
 	} {
-		if !isUpdatePreserved(filepath.FromSlash(path)) { t.Errorf("path %q should be preserved",path) }
+		if !isUpdatePreserved(filepath.FromSlash(path)) { t.Errorf("path %q should be preserved", path) }
 	}
-	for _, path := range []string{"frontend/index.html","modules/tft/main.go","My-LiveHub.exe"} {
-		if isUpdatePreserved(filepath.FromSlash(path)) { t.Errorf("path %q should be replaceable",path) }
+	for _, path := range []string{
+		"data/item", "imports/model", "temp/item", "secure/token",
+		"modules/lol_hex_display/data/user.db",
+		"frontend/index.html", "modules/tft/main.go", "My-LiveHub.exe",
+	} {
+		if isUpdatePreserved(filepath.FromSlash(path)) { t.Errorf("obsolete or application path %q should be replaceable", path) }
 	}
 }
 

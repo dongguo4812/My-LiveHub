@@ -1,6 +1,6 @@
 # LOL Hex Go 内置模块
 
-LOL Hex 的业务运行时由 Go 接管。此目录只保留 Hex 自己的页面模板、样式和本地运行数据；共享 F1 截图选择器已迁移到 `app/internal/shared/screenshot_selector/`，不再在本目录存放或构建共享 Python 程序。
+LOL Hex 的业务运行时由 Go 接管。此目录只保留 Hex 业务源码、页面模板和样式；运行数据统一写入应用数据根目录下的 `cache/lolhex/`，不在源码目录内创建数据目录。
 
 ## 页面入口
 
@@ -10,7 +10,7 @@ LOL Hex 的业务运行时由 Go 接管。此目录只保留 Hex 自己的页面
 | 海克斯展示页 | `/display` |
 | 战绩条 | `/bar` |
 
-页面模板保留在 `templates/`，样式保留在 `static/`。Go 服务沿用原页面行为和数据目录。
+页面模板保留在 `templates/`，样式保留在 `static/`。Go 服务沿用原页面行为。
 
 ## 共享服务
 
@@ -30,23 +30,21 @@ LOL Hex 的业务运行时由 Go 接管。此目录只保留 Hex 自己的页面
 
 ## 数据和配置
 
-沿用旧数据结构和目录，避免丢失已有卡片、截图、海克斯索引和战绩缓存：
+开发环境数据根目录为 `app/`；正式环境数据根目录为解压版程序目录或安装版的 `%APPDATA%/My-LiveHub/`。LOL Hex 使用统一缓存目录：
 
 ```text
-data/
+cache/lolhex/
   state.json
+  client_version.json
   hex_assets.json
   hex_icon_sources.json
   hex_icons/
-  bar_config.json
-  bar_accounts/{puuid}.json
+  bar_accounts/
   bar_active_account.json
   bar_champion_icons/
-screenshots/inbox/
+  screenshots/inbox/
 ```
 
-默认配置由主程序配置系统提供；本机配置仍由主程序写入本地配置目录。Go 服务强制绑定回环地址，不向局域网开放。
+LOL Hex 的本机配置保存在 `config/local/lol_hex_display.json` 和 `config/local/lol_hex_bar.json`。截图默认保存在 `cache/lolhex/screenshots/inbox/`；用户配置的绝对路径仍按配置使用。日志由主程序统一写入同级 `logs/`。
 
-## 迁移边界
-
-旧 Python Flask 后端、Python 战绩条和 Hex 专属业务启动入口不再参与运行。共享截图选择器不属于 LOL Hex，其源码、依赖、测试和构建入口统一维护在共享目录。
+不再保留旧的 `data/`、`imports/` 或源码目录内运行数据，也不执行旧目录迁移。

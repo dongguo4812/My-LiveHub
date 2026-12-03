@@ -66,11 +66,7 @@ func pathWithin(root, path string) bool {
 
 func isUpdatePreserved(relative string) bool {
 	p := strings.ToLower(filepath.ToSlash(relative))
-	preserved := []string{"config/local","data","imports","temp","cache","logs","secure",
-		"extensions/lol_hex_display/data","extensions/lol_hex_display/screenshots","extensions/lol_hex_display/logs",
-		"extensions/lol_hex_display/dist/lol_hex_display/data","extensions/lol_hex_display/dist/lol_hex_display/screenshots","extensions/lol_hex_display/dist/lol_hex_display/logs",
-		"modules/lol_hex_display/data","modules/lol_hex_display/screenshots","modules/lol_hex_display/logs",
-		"modules/lol_hex_display/dist/lol_hex_display/data","modules/lol_hex_display/dist/lol_hex_display/screenshots","modules/lol_hex_display/dist/lol_hex_display/logs"}
+	preserved := []string{"config/local", "cache", "logs"}
 	for _, item := range preserved { if p == item || strings.HasPrefix(p,item+"/") { return true } }
 	return false
 }

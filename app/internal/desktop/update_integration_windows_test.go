@@ -55,7 +55,7 @@ func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 		"config/local/settings.json":"keep-config",
 		"cache/item.bin":"keep-cache",
 		"logs/app.log":"keep-log",
-		"modules/lol_hex_display/data/user.db":"keep-module-data",
+		"cache/lolhex/state.json":"keep-hex-data",
 		"old-support.dll":"old-file",
 	} {
 		path:=filepath.Join(root,filepath.FromSlash(name))
@@ -67,7 +67,7 @@ func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 		"My-LiveHub/My-LiveHub.exe":newExecutable,
 		"My-LiveHub/new-support.dll":[]byte("new file"),
 		"My-LiveHub/config/local/settings.json":[]byte("must-not-overwrite"),
-		"My-LiveHub/modules/lol_hex_display/data/user.db":[]byte("must-not-overwrite"),
+		"My-LiveHub/cache/lolhex/state.json":[]byte("must-not-overwrite"),
 	})
 	task:=updateTask{Root:root,Exe:exe,Package:archive,PackageType:"portable",TargetVersion:"1.0.2",TempDir:temp}
 	if err:=applyPortableUpdate(task,func(string,...any){});err!=nil{t.Fatal(err)}
@@ -75,7 +75,7 @@ func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 		"config/local/settings.json":"keep-config",
 		"cache/item.bin":"keep-cache",
 		"logs/app.log":"keep-log",
-		"modules/lol_hex_display/data/user.db":"keep-module-data",
+		"cache/lolhex/state.json":"keep-hex-data",
 		"new-support.dll":"new file",
 	}
 	for name,want:=range checks {

@@ -86,14 +86,14 @@ func TestMatchTFTAugmentsDoesNotApplyHexExclusiveConfidenceThreshold(t *testing.
 
 func TestTFTAugmentIconDataURLUsesOnlyTFTCache(t *testing.T) {
 	root := t.TempDir()
-	iconPath := filepath.Join(root, "cache", "augments", "sets", "set16", "icon.png")
+	iconPath := filepath.Join(root, "augments", "icons", "sets", "set16", "icon.png")
 	if err := os.MkdirAll(filepath.Dir(iconPath), 0700); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(iconPath, []byte("png-data"), 0600); err != nil { t.Fatal(err) }
 	service := NewTFTService(config.TFTConfig{}, root)
-	got := service.augmentIconDataURL("augments/sets/set16/icon.png")
+	got := service.augmentIconDataURL("augments/icons/sets/set16/icon.png")
 	if !strings.HasPrefix(got, "data:image/png;base64,") { t.Fatalf("expected PNG data URL, got %q", got) }
 	if service.augmentIconDataURL("../../outside.png") != "" { t.Fatal("icon path traversal must be rejected") }
-	if service.augmentIconDataURL("augments/sets/set16/missing.png") != "" { t.Fatal("missing icon must remain empty") }
+	if service.augmentIconDataURL("augments/icons/sets/set16/missing.png") != "" { t.Fatal("missing icon must remain empty") }
 }
  
 func TestMatchTFTAugmentTreatsSameAPINameAsDistinctChineseNames(t *testing.T) {
