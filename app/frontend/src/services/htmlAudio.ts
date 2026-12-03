@@ -486,10 +486,10 @@ export function disposeHTMLAudioForShutdown() {
   unsubscribe()
   pendingCommands.length = 0
   activeSession = 0
+  detachAudioEvents?.()
+  detachAudioEvents = null
   audio.pause()
   audio.removeAttribute('src')
   audio.load()
-  detachAudioEvents?.()
-  detachAudioEvents = null
   void releaseWebAudioGraph()
 }
