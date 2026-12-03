@@ -216,7 +216,7 @@ func (s *TFTService) GetAugmentIndex() (TFTAugmentIndex, error) {
 
 // UpdateAugmentIndex refreshes every Set present in the CommunityDragon snapshot.
 // A patch update replaces only the matching Set index; Sets absent from this snapshot are retained.
-func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
+func (s *TFTService) updateAugmentIndexLegacy() (TFTAugmentIndexResult, error) {
 	if s == nil || strings.TrimSpace(s.rootDir) == "" {
 		return TFTAugmentIndexResult{}, errors.New("TFT 数据目录不可用")
 	}
@@ -529,6 +529,7 @@ func (s *TFTService) ResetAugmentIndex() error {
 	defer tftAugmentUpdateMu.Unlock()
 	for _, path := range []string{
 		filepath.Join(s.augmentDataDir(), "index.json"),
+		s.augmentClientVersionPath(),
 		filepath.Join(s.augmentDataDir(), "sets"),
 		filepath.Join(s.augmentDataDir(), "cards"),
 		filepath.Join(s.augmentDataDir(), "screenshots"),
