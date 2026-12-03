@@ -84,10 +84,29 @@ $existingMarker = if (Test-Path -LiteralPath $markerPath -PathType Leaf) { (Get-
 if ($existingMarker -ne $expectedMarker) {
     $sitePackages = Join-Path $TargetRoot 'Lib/site-packages'
     if (Test-Path -LiteralPath $sitePackages) {
-        Get-ChildItem -LiteralPath $sitePackages -Force | Remove-Item -Recurse -Force
+        # Keep the installer-provided pip bootstrap so dependency refreshes do
+        # not remove the package manager before invoking it.
+        Get-ChildItem -LiteralPath $sitePackages -Force |
+            Where-Object { $_.Name -notmatch '^(pip|pip-[^/]+\.dist-info|setuptools|setuptools-[^/]+\.dist-info|pkg_resources|wheel|wheel-[^/]+\.dist-info)
+    if ($LASTEXITCODE -ne 0) {
+        throw "Installing shared OCR and screenshot selector dependencies failed."
+    }
+    & $targetPython -E -c "import tkinter; tkinter.Tcl(); import PIL, mss, keyboard, rapidocr_onnxruntime, onnxruntime"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Prepared CPython runtime failed its Tk/Tcl or shared dependency import check."
+    }
+    Set-Content -LiteralPath $markerPath -Value $expectedMarker -NoNewline -Encoding ascii
+}
+
+& $targetPython -E -c "import tkinter; tkinter.Tcl(); import PIL, mss, keyboard, rapidocr_onnxruntime, onnxruntime"
+if ($LASTEXITCODE -ne 0) { throw "Shared CPython runtime validation failed." }
+if (!(Test-Path -LiteralPath $targetPythonw -PathType Leaf)) { throw "Shared CPython runtime is missing pythonw.exe." }
+Write-Host "Shared CPython runtime ready in its final directory: $TargetRoot (Python 3.12.10)" -ForegroundColor Green
+ } |
+            Remove-Item -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path $sitePackages | Out-Null
-    & $targetPython -E -m pip install --disable-pip-version-check --no-warn-script-location --target $sitePackages -r $ocrRequirements -r $selectorRequirements
+    & $targetPython -E -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages -r $ocrRequirements -r $selectorRequirements
     if ($LASTEXITCODE -ne 0) {
         throw "Installing shared OCR and screenshot selector dependencies failed."
     }
