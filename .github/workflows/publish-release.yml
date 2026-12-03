@@ -207,11 +207,16 @@ jobs:
           $global:LASTEXITCODE = 0
 
           # The F1 screenshot selector is an application-scoped shared runtime.
-          $selectorSource = "internal/shared/screenshot_selector/dist/screenshot_selector.exe"
-          $selectorTarget = "$package/modules/shared/screenshot_selector/dist"
-          if (!(Test-Path $selectorSource -PathType Leaf)) { throw "Standalone shared screenshot selector executable is missing" }
+          $selectorSource = "internal/shared/screenshot_selector/dist/screenshot_selector"
+          $selectorTarget = "$package/modules/shared/screenshot_selector/dist/screenshot_selector"
+          if (!(Test-Path "$selectorSource/screenshot_selector.exe" -PathType Leaf) -or !(Test-Path "$selectorSource/_internal" -PathType Container)) {
+            throw "Standalone shared screenshot selector onedir runtime is incomplete"
+          }
           New-Item -ItemType Directory -Force -Path $selectorTarget | Out-Null
-          Copy-Item -Force $selectorSource "$selectorTarget/screenshot_selector.exe"
+          robocopy $selectorSource $selectorTarget /E
+          $selectorCopyExitCode = $LASTEXITCODE
+          if ($selectorCopyExitCode -ge 8) { throw "Copying screenshot selector runtime failed with exit code $selectorCopyExitCode" }
+          $global:LASTEXITCODE = 0
 
           # LOL Hex templates and styles are embedded in My-LiveHub.exe; no external Hex module is packaged.
 
@@ -234,8 +239,8 @@ jobs:
           if (!(Test-Path "$standaloneRoot/modules/ocr/dist/ocr_worker/ocr_worker.exe" -PathType Leaf)) {
             throw "Standalone OCR Worker runtime is missing"
           }
-          if (!(Test-Path "$standaloneRoot/modules/shared/screenshot_selector/dist/screenshot_selector.exe" -PathType Leaf)) {
-            throw "Standalone screenshot selector runtime is missing"
+          if (!(Test-Path "$standaloneRoot/modules/shared/screenshot_selector/dist/screenshot_selector/screenshot_selector.exe" -PathType Leaf) -or !(Test-Path "$standaloneRoot/modules/shared/screenshot_selector/dist/screenshot_selector/_internal" -PathType Container)) {
+            throw "Standalone screenshot selector onedir runtime is missing"
           }
           Compress-Archive -Path $standaloneRoot -DestinationPath bin/My-LiveHub-windows-amd64.zip -CompressionLevel Optimal
           if (!(Test-Path "bin/My-LiveHub-windows-amd64.zip" -PathType Leaf)) {

@@ -264,7 +264,9 @@ My-LiveHub/
     └── shared/
         └── screenshot_selector/
             └── dist/
-                └── screenshot_selector.exe
+                └── screenshot_selector/
+                    ├── screenshot_selector.exe
+                    └── _internal/
 ```
 
 | 目录或文件 | 用途 |
@@ -273,7 +275,8 @@ My-LiveHub/
 | `lxqjs.dll` | 音源脚本使用的 QuickJS-NG 原生运行时。 |
 | `modules/ocr/dist/ocr_worker/ocr_worker.exe` | TFT 和 LOL Hex 共用的独立 OCR Worker。 |
 | `modules/ocr/dist/ocr_worker/_internal/` | PyInstaller OCR Worker 的完整运行时依赖，发布包必须保留。 |
-| `modules/shared/screenshot_selector/dist/screenshot_selector.exe` | 正式环境共用的截图选择器辅助程序。 |
+| `modules/shared/screenshot_selector/dist/screenshot_selector/screenshot_selector.exe` | 正式环境共用的截图选择器辅助程序；使用 onedir 运行时，不创建 `_MEI` 临时解压目录。 |
+| `modules/shared/screenshot_selector/dist/screenshot_selector/_internal/` | 截图选择器的完整 PyInstaller 运行时依赖，发布包必须保留。 |
 
 LOL Hex 的模板和静态资源随主程序内嵌发布，不作为外置模块目录打包。Go 业务服务编译进主程序，正式发布包不保留 Go 源码目录。
 
