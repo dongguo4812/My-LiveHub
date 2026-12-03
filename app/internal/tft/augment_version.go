@@ -60,7 +60,7 @@ func (s *TFTService) currentTFTClientVersion(ctx context.Context) (string, error
 	if s == nil || s.lcuService == nil {
 		return "", errors.New("共享 LCU 服务不可用")
 	}
-	result, err := s.lcuService.Get(ctx, "/lol-patch/v1/teamfighttactics-game-version")
+	result, err := s.lcuService.Get(ctx, "/lol-patch/v1/game-version")
 	if err != nil {
 		return "", fmt.Errorf("读取 TFT 客户端版本失败: %w", err)
 	}
@@ -76,33 +76,7 @@ func (s *TFTService) currentTFTClientVersion(ctx context.Context) (string, error
 }
 
 func normalizeTFTClientVersion(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", errors.New("版本格式为空")
-	}
-	if strings.HasPrefix(raw, "rls-") {
-		parts := strings.Split(raw, ".")
-		if len(parts) < 5 {
-			return "", fmt.Errorf("TFT 版本格式无效: %q", raw)
-		}
-		numericParts := []string{strings.TrimPrefix(parts[0], "rls-"), parts[1], parts[2], parts[3]}
-		for _, part := range numericParts {
-			number, err := strconv.Atoi(part)
-			if err != nil || number < 0 {
-				return "", fmt.Errorf("TFT 版本格式无效: %q", raw)
-			}
-		}
-		setPart := strings.TrimPrefix(parts[4], "Set")
-		setNumber, err := strconv.Atoi(setPart)
-		if !strings.HasPrefix(parts[4], "Set") || err != nil || setNumber <= 0 {
-			return "", fmt.Errorf("TFT 版本缺少有效 Set 编号: %q", raw)
-		}
-		// Keep the complete LCU value, including build, Set, region and channel.
-		return raw, nil
-	}
-
-	// Retain compatibility with semantic versions used by direct/manual update callers.
-	parts := strings.Split(raw, ".")
+	parts := strings.Split(strings.TrimSpace(raw), ".")
 	if len(parts) < 3 {
 		return "", fmt.Errorf("版本格式无效: %q", raw)
 	}
@@ -114,17 +88,6 @@ func normalizeTFTClientVersion(raw string) (string, error) {
 		parts[i] = strconv.Itoa(number)
 	}
 	return strings.Join(parts[:3], "."), nil
-}
-
-func tftDataDragonVersionFromClientVersion(clientVersion string) (string, error) {
-	if strings.HasPrefix(clientVersion, "rls-") {
-		parts := strings.Split(clientVersion, ".")
-		if len(parts) < 5 {
-			return "", fmt.Errorf("TFT 客户端版本格式无效: %q", clientVersion)
-		}
-		return strings.TrimPrefix(parts[0], "rls-") + "." + parts[1] + "." + parts[2], nil
-	}
-	return normalizeTFTClientVersion(clientVersion)
 }
 
 func (s *TFTService) readSuccessfulAugmentVersion() (tftAugmentVersionRecord, error) {
@@ -211,15 +174,11 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 	if ctx == nil {
 		return TFTAugmentIndexResult{}, errors.New("TFT 海克斯更新上下文不可用")
 	}
-	clientVersion, err := normalizeTFTClientVersion(rawVersion)
+	version, err := normalizeTFTClientVersion(rawVersion)
 	if err != nil {
 		return TFTAugmentIndexResult{}, err
 	}
-	dataDragonVersion, err := tftDataDragonVersionFromClientVersion(clientVersion)
-	if err != nil {
-		return TFTAugmentIndexResult{}, err
-	}
-	setNumber, err := tftSetNumberFromVersion(clientVersion)
+	setNumber, err := tftSetNumberFromVersion(version)
 	if err != nil {
 		return TFTAugmentIndexResult{}, err
 	}
@@ -227,19 +186,19 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 	tftAugmentUpdateMu.Lock()
 	defer tftAugmentUpdateMu.Unlock()
 
-	baseURL := tftDataDragonCDN + "/" + dataDragonVersion
+	baseURL := tftDataDragonCDN + "/" + version
 	cacheRoot := filepath.Join(s.rootDir, "cache")
 	cacheDir := filepath.Join(s.augmentCacheDir(), "sets", fmt.Sprintf("set%d", setNumber))
 	client := newTFTAugmentHTTPClient()
 	index, downloaded, _, err := downloadTFTDataDragonAugments(
-		ctx, client, baseURL, dataDragonVersion, setNumber, cacheRoot, cacheDir, s.augmentSetIndexPath(setNumber),
+		ctx, client, baseURL, version, setNumber, cacheRoot, cacheDir, s.augmentSetIndexPath(setNumber),
 	)
 	if err != nil {
-		s.logf("[TFT] 当前赛季 Set %d 海克斯更新未完成：client_version=%s data_version=%s error=%v", setNumber, clientVersion, dataDragonVersion, err)
+		s.logf("[TFT] 当前赛季 Set %d 海克斯更新未完成：version=%s error=%v", setNumber, version, err)
 		return TFTAugmentIndexResult{}, err
 	}
 
-	record := tftAugmentVersionRecord{ClientVersion: clientVersion, SetNumber: setNumber, UpdatedAt: time.Now().UTC()}
+	record := tftAugmentVersionRecord{ClientVersion: version, SetNumber: setNumber, UpdatedAt: time.Now().UTC()}
 	if err := s.writeSuccessfulAugmentVersion(record); err != nil {
 		return TFTAugmentIndexResult{}, fmt.Errorf("海克斯索引已更新，但保存客户端版本记录失败: %w", err)
 	}

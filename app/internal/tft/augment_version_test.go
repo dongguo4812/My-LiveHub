@@ -41,7 +41,10 @@ func TestNormalizeTFTClientVersion(t *testing.T) {
 
 func TestSuccessfulAugmentVersionPersistsAtomically(t *testing.T) {
 	service := NewTFTService(config.TFTConfig{}, filepath.Join(t.TempDir(), "tft"))
-	want := tftAugmentVersionRecord{ClientVersion: "19.1.0", SetNumber: 19, UpdatedAt: time.Now().UTC()}
+	want := tftAugmentVersionRecord{
+		ClientVersion: "rls-19.1.0.6065719.Set19.tencent.rls-19-1-0_tencent_set19_latest_shipping",
+		SetNumber: 19, UpdatedAt: time.Now().UTC(),
+	}
 	if err := service.writeSuccessfulAugmentVersion(want); err != nil {
 		t.Fatal(err)
 	}
