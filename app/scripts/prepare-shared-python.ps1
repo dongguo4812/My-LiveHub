@@ -50,6 +50,39 @@ try {
 $expectedMarker = "3.12.10|$requirementsHash"
 
 if (!(Test-FullPythonRuntime)) {
+    # The previous bootstrap implementation registered its temporary runtime
+    # as the machine's per-user CPython 3.12 installation. The official
+    # installer then enters Modify mode and ignores TargetDir. Remove only
+    # that exact obsolete My-LiveHub registration before installing the
+    # runtime into the final directory.
+    $pythonRegistryPath = 'HKCU:\Software\Python\PythonCore\3.12\InstallPath'
+    $legacyRuntimeRoot = [IO.Path]::GetFullPath((Join-Path $appRoot 'cache/python-bootstrap/cpython-3.12.10')).TrimEnd('\')
+    if (Test-Path -LiteralPath $pythonRegistryPath) {
+        $registeredInstallPath = [string](Get-Item -LiteralPath $pythonRegistryPath).GetValue('')
+        if (![string]::IsNullOrWhiteSpace($registeredInstallPath)) {
+            $registeredInstallPath = [IO.Path]::GetFullPath($registeredInstallPath).TrimEnd('\')
+            if ([string]::Equals($registeredInstallPath, $legacyRuntimeRoot, [StringComparison]::OrdinalIgnoreCase)) {
+                Write-Host "Removing obsolete My-LiveHub Python registration: $registeredInstallPath" -ForegroundColor Yellow
+                $uninstallLog = Join-Path $appRoot 'cache/python-3.12.10-uninstall.log'
+                $uninstallArguments = '/uninstall /quiet /log "' + $uninstallLog + '"'
+                $uninstallProcess = Start-Process -FilePath $installerPath -ArgumentList $uninstallArguments -Wait -PassThru
+                if ($uninstallProcess.ExitCode -ne 0) {
+                    throw "Unable to uninstall the obsolete My-LiveHub CPython registration (exit code $($uninstallProcess.ExitCode)). See $uninstallLog"
+                }
+                if (Test-Path -LiteralPath $pythonRegistryPath) {
+                    $remainingInstallPath = [string](Get-Item -LiteralPath $pythonRegistryPath).GetValue('')
+                    if (![string]::IsNullOrWhiteSpace($remainingInstallPath) -and
+                        [string]::Equals([IO.Path]::GetFullPath($remainingInstallPath).TrimEnd('\'), $legacyRuntimeRoot, [StringComparison]::OrdinalIgnoreCase)) {
+                        throw "The obsolete My-LiveHub CPython registration remains after uninstall. See $uninstallLog"
+                    }
+                }
+                if (Test-Path -LiteralPath $legacyRuntimeRoot) {
+                    Remove-Item -LiteralPath $legacyRuntimeRoot -Recurse -Force
+                }
+            }
+        }
+    }
+
     Write-Host "Installing official CPython 3.12.10 directly into the final runtime directory: $TargetRoot" -ForegroundColor Cyan
     if (Test-Path -LiteralPath $TargetRoot) {
         Remove-Item -LiteralPath $TargetRoot -Recurse -Force
