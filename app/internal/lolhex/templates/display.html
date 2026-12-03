@@ -66,7 +66,7 @@ async function load(){
                 : screenshot;
 
             // 根据 OCR 原始文本判断是否为质变海克斯
-            const isMutated=c.is_mutated===true||/^已质变\\s*[:：]/.test((c.ocr_text||'').trim());
+            const isMutated=c.is_mutated===true||/^已质变\s*[:：]/.test((c.ocr_text||'').trim());
 
             // 标题使用数据库名称，质变时添加前缀
             const displayName=(isMutated?'已质变：':'')+c.name;
