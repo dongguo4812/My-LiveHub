@@ -75,18 +75,14 @@ if (!(Test-FullPythonRuntime)) {
             $registeredInstallPath = [IO.Path]::GetFullPath($registeredInstallPath).TrimEnd('\')
             if ([string]::Equals($registeredInstallPath, $legacyRuntimeRoot, [StringComparison]::OrdinalIgnoreCase)) {
                 Write-Host "Removing obsolete My-LiveHub Python registration: $registeredInstallPath" -ForegroundColor Yellow
-                $uninstallLog = Join-Path $appRoot 'cache/python-3.12.10-uninstall.log'
-                $uninstallArguments = '/uninstall /quiet /log "' + $uninstallLog + '"'
-                $uninstallProcess = Start-Process -FilePath $installerPath -ArgumentList $uninstallArguments -Wait -PassThru
-                if ($uninstallProcess.ExitCode -ne 0) {
-                    throw "Unable to uninstall the obsolete My-LiveHub CPython registration (exit code $($uninstallProcess.ExitCode)). See $uninstallLog"
-                }
+                # The bootstrap runtime files were already removed by the user.
+                # Running the bundle uninstaller against that missing payload
+                # fails with MSI 1603, so remove only the stale registration
+                # whose InstallPath was verified to match this exact project path.
+                $pythonVersionRegistryPath = 'HKCU:\Software\Python\PythonCore\3.12'
+                Remove-Item -LiteralPath $pythonVersionRegistryPath -Recurse -Force
                 if (Test-Path -LiteralPath $pythonRegistryPath) {
-                    $remainingInstallPath = [string](Get-Item -LiteralPath $pythonRegistryPath).GetValue('')
-                    if (![string]::IsNullOrWhiteSpace($remainingInstallPath) -and
-                        [string]::Equals([IO.Path]::GetFullPath($remainingInstallPath).TrimEnd('\'), $legacyRuntimeRoot, [StringComparison]::OrdinalIgnoreCase)) {
-                        throw "The obsolete My-LiveHub CPython registration remains after uninstall. See $uninstallLog"
-                    }
+                    throw "The obsolete My-LiveHub CPython registration could not be removed: $pythonRegistryPath"
                 }
                 if (Test-Path -LiteralPath $legacyRuntimeRoot) {
                     Remove-Item -LiteralPath $legacyRuntimeRoot -Recurse -Force
