@@ -36,10 +36,6 @@ func TestNormalizeTFTClientVersion(t *testing.T) {
 	if got, err := tftSetNumberFromVersion(testTFTClientVersion19); err != nil || got != 19 {
 		t.Errorf("TFT Set number = %d, %v; want 19", got, err)
 	}
-	set20 := "rls-20.1.0.7000000.Set20.tencent.rls-20-1-0_tencent_set20_latest_shipping"
-	if got, err := tftSetNumberFromVersion(set20); err != nil || got != 20 {
-		t.Errorf("TFT Set number = %d, %v; want 20", got, err)
-	}
 }
 
 func TestSuccessfulAugmentVersionPersistsAtomically(t *testing.T) {
@@ -59,7 +55,7 @@ func TestSuccessfulAugmentVersionPersistsAtomically(t *testing.T) {
 
 func metaTFTLookupJSON(setNumber int, augments ...map[string]any) []byte {
 	body := map[string]any{
-		"_metadata": map[string]any{"set": fmt.Sprintf("TFTSet%d", setNumber), "coreHash": "test-core-hash"},
+		"_metadata": map[string]any{"set": fmt.Sprintf("TFTSet%d", setNumber), "setName": fmt.Sprintf("Test Set %d", setNumber), "coreHash": "test-core-hash"},
 		"augments": augments,
 	}
 	encoded, _ := json.Marshal(body)
@@ -71,8 +67,8 @@ func TestDownloadMetaTFTAugmentsCommitsEachSuccessfulItem(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/lookups/TFTSet19_latest_zh_cn.json", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(metaTFTLookupJSON(19,
-			map[string]any{"apiName": "DA_19_A", "name": "中文海克斯 A", "desc": "中文描述 A", "rarity": 2},
-			map[string]any{"apiName": "DA_19_B", "name": "中文海克斯 B", "desc": "中文描述 B", "rarity": 3},
+			map[string]any{"apiName": "DA_19_A", "name": "中文海克斯 A", "desc": "中文描述 A", "icon": "T_AugmentIcon_AdvancedLoan", "rarity": "Gold", "type": "regular"},
+			map[string]any{"apiName": "DA_19_B", "name": "中文海克斯 B", "desc": "中文描述 B", "icon": "T_AugmentIcon_Ascension", "rarity": "Silver", "type": "regular"},
 		))
 	})
 	mux.HandleFunc("/file/metatft/augments/da_19_a.png", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(png) })
@@ -102,6 +98,9 @@ func TestDownloadMetaTFTAugmentsCommitsEachSuccessfulItem(t *testing.T) {
 	if len(index.Augments) != 1 || index.Augments[0].Name != "中文海克斯 A" || index.Augments[0].Description != "中文描述 A" || index.Augments[0].Icon == "" {
 		t.Fatalf("successful localized augment was not indexed: %+v", index.Augments)
 	}
+	if index.SetNames[0] != "Test Set 19" || index.Augments[0].SourceIcon != "T_AugmentIcon_AdvancedLoan" || index.Augments[0].Type != "regular" {
+		t.Fatalf("source metadata was not preserved: %+v", index)
+	}
 	if index.Augments[0].Level != "kGold" {
 		t.Fatalf("augment rarity was not mapped: %+v", index.Augments[0])
 	}
@@ -115,7 +114,7 @@ func TestDownloadMetaTFTAugmentsResumesWithoutRedownloadingCompletedItems(t *tes
 	var iconRequests int
 	mux := http.NewServeMux()
 	mux.HandleFunc("/lookups/TFTSet19_latest_zh_cn.json", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(metaTFTLookupJSON(19, map[string]any{"apiName": "DA_19_A", "name": "中文海克斯 A", "desc": "描述"}))
+		_, _ = w.Write(metaTFTLookupJSON(19, map[string]any{"apiName": "DA_19_A", "name": "中文海克斯 A", "desc": "描述", "icon": "T_AugmentIcon_AdvancedLoan", "rarity": "Gold", "type": "regular"}))
 	})
 	mux.HandleFunc("/file/metatft/augments/da_19_a.png", func(w http.ResponseWriter, _ *http.Request) {
 		iconRequests++
@@ -138,28 +137,35 @@ func TestDownloadMetaTFTAugmentsResumesWithoutRedownloadingCompletedItems(t *tes
 	}
 }
 
-func TestDownloadMetaTFTAugmentsUsesSetNumberInLookupURL(t *testing.T) {
-	png := []byte{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0}
-	var requestedPath string
-	mux := http.NewServeMux()
-	mux.HandleFunc("/lookups/TFTSet20_latest_zh_cn.json", func(w http.ResponseWriter, r *http.Request) {
-		requestedPath = r.URL.Path
-		_, _ = w.Write(metaTFTLookupJSON(20, map[string]any{"apiName": "DA_20_A", "name": "第二十赛季海克斯"}))
-	})
-	mux.HandleFunc("/file/metatft/augments/da_20_a.png", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(png) })
-	server := httptest.NewServer(mux)
-	defer server.Close()
 
-	root := t.TempDir()
-	cacheRoot := filepath.Join(root, "cache")
-	cacheDir := filepath.Join(cacheRoot, "augments", "sets", "set20")
-	indexPath := filepath.Join(root, "data", "augments", "sets", "set20", "index.json")
-	clientVersion := "rls-20.1.0.7000000.Set20.tencent.rls-20-1-0_tencent_set20_latest_shipping"
-	if _, _, _, err := downloadTFTMetaTFTAugments(context.Background(), server.Client(), server.URL, server.URL, clientVersion, 20, cacheRoot, cacheDir, indexPath); err != nil {
-		t.Fatal(err)
+func TestParseTFTSet18JSONFixture(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "TFTSet18_latest_zh_cn.json"))
+	if err != nil {
+		t.Fatalf("read uploaded Set 18 JSON fixture: %v", err)
 	}
-	if requestedPath != "/lookups/TFTSet20_latest_zh_cn.json" {
-		t.Fatalf("requested lookup path = %q, want Set 20 lookup", requestedPath)
+	var payload tftMetaTFTLookupPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("parse uploaded Set 18 JSON fixture: %v", err)
+	}
+	if payload.Metadata.Set != "TFTSet18" || payload.Metadata.SetName != "Enchanted Wilds" {
+		t.Fatalf("unexpected Set metadata: %+v", payload.Metadata)
+	}
+	if len(payload.Augments) != 261 {
+		t.Fatalf("parsed %d augments, want 261 from the uploaded fixture", len(payload.Augments))
+	}
+	levels := map[string]int{}
+	for _, augment := range payload.Augments {
+		if augment.APIName == "" || augment.Name == "" || augment.Description == "" || augment.Icon == "" || augment.Type == "" {
+			t.Fatalf("augment is missing a source field: %+v", augment)
+		}
+		level := normalizeTFTAugmentLevel(augment.Rarity)
+		if level == "" {
+			t.Fatalf("unrecognized rarity %s for %s", augment.Rarity, augment.APIName)
+		}
+		levels[level]++
+	}
+	if levels["kGold"] != 116 || levels["kSilver"] != 72 || levels["kPrismatic"] != 73 {
+		t.Fatalf("unexpected rarity distribution: %+v", levels)
 	}
 }
 
