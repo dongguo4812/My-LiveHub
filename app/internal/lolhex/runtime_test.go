@@ -16,6 +16,36 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
 )
 
+func TestHexClientVersionRecordPersistsOnlySuccessfulVersion(t *testing.T) {
+	cacheDir := t.TempDir()
+	runtime := &HexRuntime{cacheDir: cacheDir}
+	version, err := runtime.readSuccessfulClientVersion()
+	if err != nil || version != "" {
+		t.Fatalf("initial version = %q, err = %v; want empty version", version, err)
+	}
+	if err := runtime.writeSuccessfulClientVersion("26.23.1"); err != nil {
+		t.Fatalf("persist successful client version: %v", err)
+	}
+	version, err = runtime.readSuccessfulClientVersion()
+	if err != nil || version != "26.23.1" {
+		t.Fatalf("persisted version = %q, err = %v; want 26.23.1", version, err)
+	}
+	if _, err := os.Stat(filepath.Join(cacheDir, "client_version.json")); err != nil {
+		t.Fatalf("client version record was not stored in cache: %v", err)
+	}
+}
+
+func TestHexClientVersionRecordRejectsCorruptData(t *testing.T) {
+	cacheDir := t.TempDir()
+	runtime := &HexRuntime{cacheDir: cacheDir}
+	if err := os.WriteFile(runtime.clientVersionPath(), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runtime.readSuccessfulClientVersion(); err == nil {
+		t.Fatal("corrupt client version record was accepted")
+	}
+}
+
 func TestHexRuntimeCriticalFailureCancelsWorkers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
