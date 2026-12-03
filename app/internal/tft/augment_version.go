@@ -29,6 +29,7 @@ type tftAugmentVersionRecord struct {
 type tftMetaTFTLookupPayload struct {
 	Metadata struct {
 		Set      string `json:"set"`
+		SetName  string `json:"setName"`
 		CoreHash string `json:"coreHash"`
 	} `json:"_metadata"`
 	Augments []struct {
@@ -36,9 +37,10 @@ type tftMetaTFTLookupPayload struct {
 		Name        string          `json:"name"`
 		Description string          `json:"desc"`
 		Rarity      json.RawMessage `json:"rarity"`
-		Type        string          `json:"type"`
-		Texture     string          `json:"texture"`
-		Icon        string          `json:"icon"`
+		Type         string          `json:"type"`
+		Icon         string          `json:"icon"`
+		Rounds       []string        `json:"rounds"`
+		RoundVariants []string      `json:"roundVariants"`
 	} `json:"augments"`
 }
 
@@ -278,32 +280,39 @@ func downloadTFTMetaTFTAugments(
 	if len(payload.Augments) == 0 {
 		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT %s Lookup 中没有海克斯数据", wantSet)
 	}
+	setName := strings.TrimSpace(payload.Metadata.SetName)
+	if setName == "" {
+		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT %s Lookup 缺少 _metadata.setName", wantSet)
+	}
 	if err := os.MkdirAll(cacheDir, 0700); err != nil {
 		return TFTAugmentIndex{}, 0, 0, err
 	}
 
 	items := make(map[string]struct {
-		name, description, level string
+		name, description, level, sourceIcon, augmentType string
 	}, len(payload.Augments))
 	ids := make([]string, 0, len(payload.Augments))
 	for _, augment := range payload.Augments {
 		apiName := strings.TrimSpace(augment.APIName)
 		name := strings.TrimSpace(augment.Name)
-		if apiName == "" || name == "" {
-			return TFTAugmentIndex{}, 0, 0, errors.New("MetaTFT Lookup 存在缺少 apiName 或中文 name 的海克斯条目")
+		icon := strings.TrimSpace(augment.Icon)
+		augmentType := strings.TrimSpace(augment.Type)
+		level := normalizeTFTAugmentLevel(augment.Rarity)
+		if apiName == "" || name == "" || icon == "" || augmentType == "" || level == "" {
+			return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT Lookup 存在字段不完整或未知 rarity 的海克斯条目：apiName=%q name=%q icon=%q type=%q rarity=%s", apiName, name, icon, augmentType, strings.TrimSpace(string(augment.Rarity)))
 		}
 		if _, exists := items[apiName]; exists {
 			return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT Lookup 存在重复海克斯 apiName：%s", apiName)
 		}
 		items[apiName] = struct {
-			name, description, level string
-		}{name, strings.TrimSpace(augment.Description), normalizeTFTAugmentLevel(augment.Rarity)}
+			name, description, level, sourceIcon, augmentType string
+		}{name, strings.TrimSpace(augment.Description), level, icon, augmentType}
 		ids = append(ids, apiName)
 	}
 	sort.Strings(ids)
 
 	index := TFTAugmentIndex{
-		Version: 1, SetNumber: setNumber, SetNames: []string{fmt.Sprintf("Set %d", setNumber)},
+		Version: 1, SetNumber: setNumber, SetNames: []string{setName},
 		GameVersion: clientVersion, Source: dataURL, UpdatedAt: time.Now().UTC(),
 		Augments: make([]TFTAugmentRecord, 0, len(ids)),
 	}
@@ -332,6 +341,7 @@ func downloadTFTMetaTFTAugments(
 		record := TFTAugmentRecord{
 			APIName: apiName, Name: item.name, Description: item.description,
 			Aliases: uniqueTFTStrings([]string{item.name}), Level: item.level,
+			SourceIcon: item.sourceIcon, Type: item.augmentType,
 		}
 		if reused {
 			record.Icon = previous.Icon
