@@ -17,7 +17,8 @@ import (
 	"time"
 )
 
-const tftDataDragonCDN = "https://ddragon.leagueoflegends.com/cdn"
+const tftMetaTFTLookupBaseURL = "https://data.metatft.com"
+const tftMetaTFTIconBaseURL = "https://cdn.metatft.com"
 
 type tftAugmentVersionRecord struct {
 	ClientVersion string    `json:"client_version"`
@@ -25,17 +26,20 @@ type tftAugmentVersionRecord struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
-type tftDataDragonAugmentPayload struct {
-	Version string `json:"version"`
-	Data    map[string]struct {
-		ID          string `json:"id"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Image       struct {
-			Full  string `json:"full"`
-			Group string `json:"group"`
-		} `json:"image"`
-	} `json:"data"`
+type tftMetaTFTLookupPayload struct {
+	Metadata struct {
+		Set      string `json:"set"`
+		CoreHash string `json:"coreHash"`
+	} `json:"_metadata"`
+	Augments []struct {
+		APIName     string          `json:"apiName"`
+		Name        string          `json:"name"`
+		Description string          `json:"desc"`
+		Rarity      json.RawMessage `json:"rarity"`
+		Type        string          `json:"type"`
+		Texture     string          `json:"texture"`
+		Icon        string          `json:"icon"`
+	} `json:"augments"`
 }
 
 func (s *TFTService) augmentClientVersionPath() string {
@@ -216,10 +220,6 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 		return TFTAugmentIndexResult{}, err
 	}
 	client := newTFTAugmentHTTPClient()
-	dataDragonVersion, err := tftDataDragonVersionFromClientVersion(clientVersion)
-	if err != nil {
-		return TFTAugmentIndexResult{}, err
-	}
 	setNumber, err := tftSetNumberFromVersion(clientVersion)
 	if err != nil {
 		return TFTAugmentIndexResult{}, err
@@ -228,14 +228,14 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 	tftAugmentUpdateMu.Lock()
 	defer tftAugmentUpdateMu.Unlock()
 
-	baseURL := tftDataDragonCDN + "/" + dataDragonVersion
 	cacheRoot := filepath.Join(s.rootDir, "cache")
 	cacheDir := filepath.Join(s.augmentCacheDir(), "sets", fmt.Sprintf("set%d", setNumber))
 	index, downloaded, _, err := downloadTFTDataDragonAugments(
-		ctx, client, baseURL, dataDragonVersion, setNumber, cacheRoot, cacheDir, s.augmentSetIndexPath(setNumber),
+		ctx, client, tftMetaTFTLookupBaseURL, tftMetaTFTIconBaseURL, clientVersion,
+		setNumber, cacheRoot, cacheDir, s.augmentSetIndexPath(setNumber),
 	)
 	if err != nil {
-		s.logf("[TFT] 当前赛季 Set %d 海克斯更新未完成：client_version=%s data_version=%s error=%v", setNumber, clientVersion, dataDragonVersion, err)
+		s.logf("[TFT] 当前赛季 Set %d 海克斯更新未完成：client_version=%s error=%v", setNumber, clientVersion, err)
 		return TFTAugmentIndexResult{}, err
 	}
 
@@ -249,18 +249,16 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 	}, nil
 }
 
-// downloadTFTDataDragonAugments consumes the Set 19+ TFT Unreal Data Dragon schema.
-// Each augment is committed to the local index immediately after its Chinese metadata
-// and icon are available. An interrupted update therefore keeps completed entries,
-// while the client-version record remains unchanged and triggers a retry.
+// downloadTFTMetaTFTAugments consumes the localized MetaTFT Lookup schema.
+// The Set number, rather than the TFT patch number, selects the Lookup file.
 func downloadTFTDataDragonAugments(
 	ctx context.Context,
 	client *http.Client,
-	baseURL, version string,
+	lookupBaseURL, iconBaseURL, clientVersion string,
 	setNumber int,
 	cacheRoot, cacheDir, indexPath string,
 ) (TFTAugmentIndex, int, int, error) {
-	dataURL := baseURL + "/data/zh_CN/tft-augments.json"
+	dataURL := fmt.Sprintf("%s/lookups/TFTSet%d_latest_zh_cn.json", strings.TrimRight(lookupBaseURL, "/"), setNumber)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, dataURL, nil)
 	if err != nil {
 		return TFTAugmentIndex{}, 0, 0, err
@@ -268,50 +266,66 @@ func downloadTFTDataDragonAugments(
 	request.Header.Set("User-Agent", "My-LiveHub-TFT-AssetBuilder/1.0")
 	response, err := client.Do(request)
 	if err != nil {
-		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("请求中文海克斯数据失败: %w", err)
+		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("请求 MetaTFT 中文 Lookup 失败: %w", err)
 	}
-	body, readErr := io.ReadAll(io.LimitReader(response.Body, 32<<20))
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, 64<<20))
 	status := response.StatusCode
 	_ = response.Body.Close()
 	if readErr != nil {
-		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("读取中文海克斯数据失败: %w", readErr)
+		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("读取 MetaTFT 中文 Lookup 失败: %w", readErr)
 	}
 	if status != http.StatusOK {
-		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("Data Dragon 海克斯数据请求失败：URL=%s HTTP=%d", dataURL, status)
+		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT Lookup 请求失败：URL=%s HTTP=%d", dataURL, status)
 	}
 
-	var payload tftDataDragonAugmentPayload
+	var payload tftMetaTFTLookupPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("解析 TFT Unreal 海克斯数据失败: %w", err)
+		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("解析 MetaTFT Lookup JSON 失败: %w", err)
 	}
-	if payload.Version != "" && payload.Version != "0.0.0" && payload.Version != version {
-		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("Data Dragon 数据版本不匹配：请求=%s 响应=%s", version, payload.Version)
+	wantSet := fmt.Sprintf("TFTSet%d", setNumber)
+	if payload.Metadata.Set != wantSet {
+		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT Set 不匹配：请求=%s 响应=%q", wantSet, payload.Metadata.Set)
 	}
-	if len(payload.Data) == 0 {
-		return TFTAugmentIndex{}, 0, 0, errors.New("Data Dragon 当前赛季海克斯数据为空")
+	if len(payload.Augments) == 0 {
+		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT %s Lookup 中没有海克斯数据", wantSet)
 	}
 	if err := os.MkdirAll(cacheDir, 0700); err != nil {
 		return TFTAugmentIndex{}, 0, 0, err
 	}
 
-	ids := make([]string, 0, len(payload.Data))
-	for key := range payload.Data {
-		ids = append(ids, key)
+	items := make(map[string]struct {
+		name, description, level string
+	}, len(payload.Augments))
+	ids := make([]string, 0, len(payload.Augments))
+	for _, augment := range payload.Augments {
+		apiName := strings.TrimSpace(augment.APIName)
+		name := strings.TrimSpace(augment.Name)
+		if apiName == "" || name == "" {
+			return TFTAugmentIndex{}, 0, 0, errors.New("MetaTFT Lookup 存在缺少 apiName 或中文 name 的海克斯条目")
+		}
+		if _, exists := items[apiName]; exists {
+			return TFTAugmentIndex{}, 0, 0, fmt.Errorf("MetaTFT Lookup 存在重复海克斯 apiName：%s", apiName)
+		}
+		items[apiName] = struct {
+			name, description, level string
+		}{name, strings.TrimSpace(augment.Description), normalizeTFTAugmentLevel(augment.Rarity)}
+		ids = append(ids, apiName)
 	}
 	sort.Strings(ids)
 
 	index := TFTAugmentIndex{
 		Version: 1, SetNumber: setNumber, SetNames: []string{fmt.Sprintf("Set %d", setNumber)},
-		GameVersion: version, Source: dataURL, UpdatedAt: time.Now().UTC(),
+		GameVersion: clientVersion, Source: dataURL, UpdatedAt: time.Now().UTC(),
 		Augments: make([]TFTAugmentRecord, 0, len(ids)),
 	}
 	completed := make(map[string]TFTAugmentRecord, len(ids))
-	// Reuse only successful entries from an interrupted update of this exact patch.
+	// Reuse only icon files produced from this exact MetaTFT Lookup and client version.
 	if existingRaw, readErr := os.ReadFile(indexPath); readErr == nil {
 		var existing TFTAugmentIndex
-		if json.Unmarshal(existingRaw, &existing) == nil && existing.SetNumber == setNumber && existing.GameVersion == version {
+		if json.Unmarshal(existingRaw, &existing) == nil &&
+			existing.SetNumber == setNumber && existing.GameVersion == clientVersion && existing.Source == dataURL {
 			for _, record := range existing.Augments {
-				if _, exists := payload.Data[record.APIName]; !exists || record.Icon == "" {
+				if _, exists := items[record.APIName]; !exists || record.Icon == "" {
 					continue
 				}
 				iconPath := filepath.Join(cacheRoot, filepath.FromSlash(record.Icon))
@@ -322,70 +336,45 @@ func downloadTFTDataDragonAugments(
 		}
 	}
 
-	downloaded, missing := 0, 0
-	for _, key := range ids {
-		item := payload.Data[key]
-		apiName := strings.TrimSpace(item.ID)
-		if apiName == "" {
-			apiName = key
-		}
-		name := strings.TrimSpace(item.Name)
-		if name == "" {
-			return index, downloaded, missing + 1, fmt.Errorf("海克斯 %s 缺少 zh_CN 中文名称；已成功条目已写入索引", apiName)
-		}
-
-		record := TFTAugmentRecord{
-			APIName: apiName, Name: name, Description: strings.TrimSpace(item.Description),
-			Aliases: uniqueTFTStrings([]string{name}),
-			Level: inferTFTAugmentLevel(apiName, name, item.Image.Full),
-		}
-		if previous, ok := completed[apiName]; ok {
-			record.Icon = previous.Icon
-		} else {
-			imageName := strings.TrimSpace(item.Image.Full)
-			group := strings.TrimSpace(item.Image.Group)
-			if imageName == "" || group == "" {
-				return index, downloaded, missing + 1, fmt.Errorf("海克斯 %s 缺少图标引用；已成功条目已写入索引", apiName)
-			}
-			imageName = filepath.Base(imageName)
-			if imageName == "." || imageName == string(filepath.Separator) ||
-				strings.Contains(group, "/") || strings.Contains(group, "\\") || group == "." || group == ".." {
-				return index, downloaded, missing + 1, fmt.Errorf("海克斯 %s 的图标路径无效；已成功条目已写入索引", apiName)
-			}
-			iconURL := baseURL + "/img/" + group + "/" + imageName
+	downloaded := 0
+	for _, apiName := range ids {
+		item := items[apiName]
+		record, reused := completed[apiName]
+		if !reused {
+			iconURL := fmt.Sprintf("%s/file/metatft/augments/%s.png", strings.TrimRight(iconBaseURL, "/"), strings.ToLower(apiName))
 			iconRequest, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, iconURL, nil)
 			if requestErr != nil {
-				return index, downloaded, missing + 1, requestErr
+				return index, downloaded, len(ids) - len(completed), requestErr
 			}
 			iconRequest.Header.Set("User-Agent", "My-LiveHub-TFT-AssetBuilder/1.0")
 			iconResponse, fetchErr := client.Do(iconRequest)
 			if fetchErr != nil {
-				return index, downloaded, missing + 1, fmt.Errorf("下载海克斯 %s 图标失败：%w", apiName, fetchErr)
+				return index, downloaded, len(ids) - len(completed), fmt.Errorf("下载海克斯 %s 图标失败: %w", apiName, fetchErr)
 			}
 			iconData, iconReadErr := io.ReadAll(io.LimitReader(iconResponse.Body, 8<<20))
 			iconStatus := iconResponse.StatusCode
 			_ = iconResponse.Body.Close()
 			if iconReadErr != nil || iconStatus != http.StatusOK ||
 				len(iconData) < 8 || string(iconData[:8]) != string([]byte{137, 80, 78, 71, 13, 10, 26, 10}) {
-				return index, downloaded, missing + 1, fmt.Errorf("下载海克斯 %s 图标失败：HTTP %d，读取错误=%v", apiName, iconStatus, iconReadErr)
+				return index, downloaded, len(ids) - len(completed), fmt.Errorf("下载海克斯 %s 图标失败：HTTP %d，读取错误=%v", apiName, iconStatus, iconReadErr)
 			}
 			sum := sha256.Sum256([]byte(apiName))
 			fileName := hex.EncodeToString(sum[:8]) + ".png"
 			if err := os.WriteFile(filepath.Join(cacheDir, fileName), iconData, 0600); err != nil {
-				return index, downloaded, missing + 1, fmt.Errorf("缓存海克斯 %s 图标失败: %w", apiName, err)
+				return index, downloaded, len(ids) - len(completed), fmt.Errorf("缓存海克斯 %s 图标失败: %w", apiName, err)
 			}
-			record.Icon = filepath.ToSlash(filepath.Join("augments", "sets", fmt.Sprintf("set%d", setNumber), fileName))
+			record = TFTAugmentRecord{
+				APIName: apiName, Name: item.name, Description: item.description,
+				Aliases: uniqueTFTStrings([]string{item.name}), Level: item.level,
+				Icon: filepath.ToSlash(filepath.Join("augments", "sets", fmt.Sprintf("set%d", setNumber), fileName)),
+			}
 			downloaded++
 		}
-
 		completed[apiName] = record
+
 		index.Augments = index.Augments[:0]
 		for _, id := range ids {
-			candidate := strings.TrimSpace(payload.Data[id].ID)
-			if candidate == "" {
-				candidate = id
-			}
-			if done, ok := completed[candidate]; ok {
+			if done, ok := completed[id]; ok {
 				index.Augments = append(index.Augments, done)
 			}
 		}
@@ -393,18 +382,18 @@ func downloadTFTDataDragonAugments(
 		index.MissingAssetCount = 0
 		index.UpdatedAt = time.Now().UTC()
 		if err := writeTFTAugmentIndex(indexPath, index); err != nil {
-			return index, downloaded, missing, fmt.Errorf("写入已完成海克斯 %s 索引失败: %w", apiName, err)
+			return index, downloaded, len(ids) - len(completed), fmt.Errorf("写入已完成海克斯 %s 索引失败: %w", apiName, err)
 		}
 	}
 
 	if len(completed) != len(ids) {
-		return index, downloaded, missing + len(ids) - len(completed), fmt.Errorf("当前 Set %d 海克斯尚未全部完成：%d/%d", setNumber, len(completed), len(ids))
+		return index, downloaded, len(ids) - len(completed), fmt.Errorf("当前 Set %d 海克斯尚未全部完成：%d/%d", setNumber, len(completed), len(ids))
 	}
 	index.AugmentCount = len(index.Augments)
 	index.MissingAssetCount = 0
 	index.UpdatedAt = time.Now().UTC()
 	if err := writeTFTAugmentIndex(indexPath, index); err != nil {
-		return index, downloaded, missing, fmt.Errorf("保存当前 Set %d 完整海克斯索引失败: %w", setNumber, err)
+		return index, downloaded, 0, fmt.Errorf("保存当前 Set %d 完整海克斯索引失败: %w", setNumber, err)
 	}
-	return index, downloaded, missing, nil
+	return index, downloaded, 0, nil
 }
