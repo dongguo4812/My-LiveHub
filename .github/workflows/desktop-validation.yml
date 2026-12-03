@@ -96,8 +96,10 @@ jobs:
           } finally {
             Pop-Location
           }
-          $selector = "internal/shared/screenshot_selector/dist/screenshot_selector.exe"
+          $selector = "internal/shared/screenshot_selector/dist/screenshot_selector/screenshot_selector.exe"
+          $selectorRuntime = "internal/shared/screenshot_selector/dist/screenshot_selector/_internal"
           if (!(Test-Path $selector -PathType Leaf)) { throw "Standalone shared screenshot selector executable was not produced" }
+          if (!(Test-Path $selectorRuntime -PathType Container)) { throw "Screenshot selector PyInstaller onedir runtime was not produced" }
 
       - name: Build and verify standalone shared OCR Worker
         shell: pwsh
