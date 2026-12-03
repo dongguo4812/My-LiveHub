@@ -17,7 +17,6 @@ import (
 	"time"
 )
 
-const tftAugmentVersionCheckInterval = 5 * time.Minute
 const tftDataDragonCDN = "https://ddragon.leagueoflegends.com/cdn"
 
 type tftAugmentVersionRecord struct {
@@ -137,48 +136,35 @@ func (s *TFTService) writeSuccessfulAugmentVersion(record tftAugmentVersionRecor
 }
 
 func (s *TFTService) watchTFTAugmentVersion(ctx context.Context) {
-	check := func() {
-		if ctx.Err() != nil {
+	if ctx.Err() != nil {
+		return
+	}
+	version, err := s.currentTFTClientVersion(ctx)
+	if err != nil {
+		s.logf("[TFT] 启动时检查海克斯版本失败：%v", err)
+		return
+	}
+	record, err := s.readSuccessfulAugmentVersion()
+	if err != nil {
+		s.logf("[TFT] 读取海克斯版本记录失败：%v", err)
+		return
+	}
+	if record.ClientVersion == version && record.SetNumber > 0 {
+		if _, statErr := os.Stat(s.augmentSetIndexPath(record.SetNumber)); statErr == nil {
+			s.logf("[TFT] 当前客户端版本海克斯索引已是最新：version=%s set=%d", version, record.SetNumber)
 			return
 		}
-		version, err := s.currentTFTClientVersion(ctx)
-		if err != nil {
-			s.logf("[TFT] 自动检查海克斯版本失败：%v", err)
-			return
-		}
-		record, err := s.readSuccessfulAugmentVersion()
-		if err != nil {
-			s.logf("[TFT] 读取海克斯版本记录失败：%v", err)
-			return
-		}
-		if record.ClientVersion == version && record.SetNumber > 0 {
-			if _, statErr := os.Stat(s.augmentSetIndexPath(record.SetNumber)); statErr == nil {
-				return
-			}
-		}
-
-		s.logf("[TFT] 检测到客户端版本需要处理：previous=%s current=%s", record.ClientVersion, version)
-		updateCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
-		result, updateErr := s.updateAugmentIndexForVersion(updateCtx, version)
-		cancel()
-		if updateErr != nil {
-			s.logf("[TFT] 自动更新海克斯失败，将在下次检查时重试：version=%s error=%v", version, updateErr)
-			return
-		}
-		s.logf("[TFT] 自动更新海克斯成功：client_version=%s set=%d augments=%d icons_downloaded=%d", version, result.SetNumber, result.AugmentCount, result.DownloadedIcons)
 	}
 
-	check()
-	ticker := time.NewTicker(tftAugmentVersionCheckInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			check()
-		}
+	s.logf("[TFT] TFT 模块启动时检测到需要更新海克斯：previous=%s current=%s", record.ClientVersion, version)
+	updateCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	result, updateErr := s.updateAugmentIndexForVersion(updateCtx, version)
+	if updateErr != nil {
+		s.logf("[TFT] 启动时自动更新海克斯失败：version=%s error=%v", version, updateErr)
+		return
 	}
+	s.logf("[TFT] 启动时自动更新海克斯成功：client_version=%s set=%d augments=%d icons_downloaded=%d", version, result.SetNumber, result.AugmentCount, result.DownloadedIcons)
 }
 
 func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersion string) (TFTAugmentIndexResult, error) {
