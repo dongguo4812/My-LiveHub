@@ -140,7 +140,7 @@ Wails v3 使用 Microsoft Edge WebView2 Runtime 显示桌面界面：
 | 数据 | 路径 |
 |---|---|
 | 本机配置 | `config/local/` |
-| 缓存及模块数据 | `cache/` |
+| 缓存及模块数据 | `cache/`（模块数据分别位于 `cache/lolhex/`、`cache/tft/` 等子目录） |
 | 日志 | `logs/` |
 | 临时文件 | `cache/temp/` |
 | 登录凭据 | `cache/secure/` |
@@ -169,7 +169,11 @@ app/
 │   │   ├── history/
 │   │   ├── capture/
 │   │   ├── augments/
-│   │   │   └── icons/
+│   │   │   ├── sets/
+│   │   │   ├── icons/
+│   │   │   ├── screenshots/
+│   │   │   ├── client_version.json
+│   │   │   └── recognition-history.json
 │   │   └── rank-icons/
 │   └── media-resources/
 ├── logs/
@@ -227,6 +231,8 @@ app/
 | `app/config/default/` | 随源码维护并随应用提供的默认配置。 |
 | `app/config/local/` | 当前开发环境的本机配置覆盖；新增默认配置项必须在启动时自动补入并立即持久化。 |
 | `app/cache/` | 开发环境缓存及模块长期数据的统一根目录，包含 `lolhex/`、`tft/`、`live2d/` 和 `media-resources/` 等模块子目录。 |
+| `app/cache/lolhex/` | LOL Hex 卡片状态、海克斯资源、战绩、英雄图标和截图。 |
+| `app/cache/tft/` | TFT 战绩、截图区域、海克斯索引与图标、段位图标。 |
 | `app/cache/secure/` | Cookie、令牌等敏感凭据。 |
 | `app/cache/temp/` | 可安全清理的临时工作文件。 |
 | `app/logs/` | 应用统一日志；内置模块共用主程序日志系统。 |
@@ -315,7 +321,11 @@ LOL Hex 的模板和静态资源随主程序内嵌发布，不作为外置模块
 │   │   ├── history/
 │   │   ├── capture/
 │   │   ├── augments/
-│   │   │   └── icons/
+│   │   │   ├── sets/
+│   │   │   ├── icons/
+│   │   │   ├── screenshots/
+│   │   │   ├── client_version.json
+│   │   │   └── recognition-history.json
 │   │   └── rank-icons/
 │   └── media-resources/
 └── logs/
@@ -325,6 +335,8 @@ LOL Hex 的模板和静态资源随主程序内嵌发布，不作为外置模块
 |---|---|
 | `config/local/` | 本机配置覆盖；默认配置由主程序内嵌资源提供。新增默认配置项必须在启动时自动补入并立即持久化。 |
 | `cache/` | 缓存及模块长期数据的统一根目录；LOL Hex、TFT、Live2D 和媒体资源分别使用各自子目录。 |
+| `cache/lolhex/` | LOL Hex 卡片状态、海克斯资源、战绩、英雄图标和截图。 |
+| `cache/tft/` | TFT 战绩、截图区域、海克斯索引与图标、段位图标。 |
 | `cache/secure/` | Cookie、令牌等敏感凭据；Windows 环境使用项目实现的系统保护机制。 |
 | `cache/temp/` | 可安全清理的临时工作文件。 |
 | `logs/` | 应用统一日志，与 `config/`、`cache/` 同级，不放在 `cache/` 内。 |
