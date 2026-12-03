@@ -178,8 +178,10 @@ html, body, #app {
 .augment-card.unmatched img {
   flex: 0 1 auto;
   width: auto;
+  height: auto;
   max-width: 100%;
-  height: 140px;
+  max-height: 140px;
+  object-fit: contain;
 }
 .quality-silver {
   border-color: #b4b4b4 !important;
