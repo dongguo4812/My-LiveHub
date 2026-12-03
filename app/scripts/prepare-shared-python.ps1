@@ -50,6 +50,18 @@ try {
 $expectedMarker = "3.12.10|$requirementsHash"
 
 if (!(Test-FullPythonRuntime)) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $installerPath) | Out-Null
+    if (!(Test-Path -LiteralPath $installerPath -PathType Leaf)) {
+        $downloadPath = "$installerPath.download"
+        try {
+            Invoke-WebRequest -Uri $installerUrl -OutFile $downloadPath -UseBasicParsing
+            Move-Item -LiteralPath $downloadPath -Destination $installerPath -Force
+        } catch {
+            Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
+            throw "Unable to download official CPython 3.12.10 installer: $($_.Exception.Message)"
+        }
+    }
+
     # The previous bootstrap implementation registered its temporary runtime
     # as the machine's per-user CPython 3.12 installation. The official
     # installer then enters Modify mode and ignores TargetDir. Remove only
@@ -88,18 +100,6 @@ if (!(Test-FullPythonRuntime)) {
         Remove-Item -LiteralPath $TargetRoot -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path $TargetRoot | Out-Null
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $installerPath) | Out-Null
-    if (!(Test-Path -LiteralPath $installerPath -PathType Leaf)) {
-        $downloadPath = "$installerPath.download"
-        try {
-            Invoke-WebRequest -Uri $installerUrl -OutFile $downloadPath -UseBasicParsing
-            Move-Item -LiteralPath $downloadPath -Destination $installerPath -Force
-        } catch {
-            Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
-            throw "Unable to download official CPython 3.12.10 installer: $($_.Exception.Message)"
-        }
-    }
-
     $arguments = @(
         '/quiet',
         'InstallAllUsers=0',
