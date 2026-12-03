@@ -29,7 +29,7 @@ $requiredPackageFiles = @(
     "lxqjs.dll",
     "modules/ocr/dist/ocr_worker/ocr_worker.exe",
     "modules/ocr/dist/ocr_worker/_internal/onnxruntime/capi/onnxruntime_providers_shared.dll",
-    "modules/shared/screenshot_selector/dist/screenshot_selector.exe"
+    "modules/shared/screenshot_selector/dist/screenshot_selector/screenshot_selector.exe"
 )
 
 
@@ -84,6 +84,10 @@ function Assert-OCRRuntime {
 
 Assert-RequiredFiles -Root $packageRoot -RelativePaths $requiredPackageFiles -PackageName "Assembled package"
 Assert-OCRRuntime -Root $packageRoot -PackageName "Assembled package"
+$selectorRuntime = Join-Path $packageRoot "modules/shared/screenshot_selector/dist/screenshot_selector"
+if (!(Test-Path -LiteralPath (Join-Path $selectorRuntime "_internal") -PathType Container)) {
+    throw "Assembled package is missing the screenshot selector PyInstaller onedir runtime"
+}
 Assert-NoLegacyHexModuleDirectory -Root $packageRoot -PackageName "Assembled package"
 
 $expectedAssets = @(

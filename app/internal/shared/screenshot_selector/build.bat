@@ -24,8 +24,9 @@ if errorlevel 1 (
 )
 
 echo Building standalone shared screenshot selector...
-python -m PyInstaller --noconfirm --clean --onefile --noconsole --manifest "%~dp0screenshot_selector.manifest" --name "screenshot_selector" --distpath "dist" --workpath "build\selector" --specpath "build" --collect-all PIL --hidden-import keyboard --hidden-import mss --hidden-import tkinter "shared_selector_launcher.py"
+python -m PyInstaller --noconfirm --clean --onedir --noconsole --manifest "%~dp0screenshot_selector.manifest" --name "screenshot_selector" --distpath "dist" --workpath "build\selector" --specpath "build" --collect-all PIL --hidden-import keyboard --hidden-import mss --hidden-import tkinter "shared_selector_launcher.py"
 if errorlevel 1 exit /b 1
 
-if not exist "dist\screenshot_selector.exe" exit /b 1
-echo Build complete: dist\screenshot_selector.exe
+if not exist "dist\screenshot_selector\screenshot_selector.exe" exit /b 1
+if not exist "dist\screenshot_selector\_internal" exit /b 1
+echo Build complete: dist\screenshot_selector\screenshot_selector.exe

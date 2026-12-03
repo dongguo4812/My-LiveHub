@@ -158,7 +158,10 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	statusFile,stopFile,triggerFile,eventDir,outputDir:=s.statusFile,s.stopFile,s.triggerFile,s.eventDir,s.outputDir
 	s.mu.Unlock()
 
-	exe := filepath.Join(s.runtimeDir, "dist", "screenshot_selector.exe")
+	exe := filepath.Join(s.runtimeDir, "dist", "screenshot_selector", "screenshot_selector.exe")
+	if _, err = os.Stat(exe); err != nil {
+		exe = filepath.Join(s.runtimeDir, "dist", "screenshot_selector.exe")
+	}
 	if _, err = os.Stat(exe); err != nil {
 		exe = filepath.Join(s.runtimeDir, "screenshot_selector.exe")
 	}
