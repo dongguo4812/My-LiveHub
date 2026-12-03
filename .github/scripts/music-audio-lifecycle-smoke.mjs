@@ -7,6 +7,7 @@ const { chromium } = require('playwright')
 const ts = require('typescript')
 const source = fs.readFileSync(resolve(process.cwd(), 'src/services/htmlAudio.ts'), 'utf8')
   .replace(/^import .*;?\r?\n/gm, '')
+  .replace(/^export\s+/gm, '')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText
