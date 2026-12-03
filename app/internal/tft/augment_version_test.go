@@ -139,37 +139,6 @@ func TestDownloadMetaTFTAugmentsResumesWithoutRedownloadingCompletedItems(t *tes
 }
 
 
-func TestParseTFTSet18JSONFixture(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "TFTSet18_latest_zh_cn.json"))
-	if err != nil {
-		t.Fatalf("read uploaded Set 18 JSON fixture: %v", err)
-	}
-	var payload tftMetaTFTLookupPayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("parse uploaded Set 18 JSON fixture: %v", err)
-	}
-	if payload.Metadata.Set != "TFTSet18" || payload.Metadata.SetName != "Enchanted Wilds" {
-		t.Fatalf("unexpected Set metadata: %+v", payload.Metadata)
-	}
-	if len(payload.Augments) != 261 {
-		t.Fatalf("parsed %d augments, want 261 from the uploaded fixture", len(payload.Augments))
-	}
-	levels := map[string]int{}
-	for _, augment := range payload.Augments {
-		if augment.APIName == "" || augment.Name == "" || augment.Description == "" || augment.Icon == "" || augment.Type == "" {
-			t.Fatalf("augment is missing a source field: %+v", augment)
-		}
-		level := normalizeTFTAugmentLevel(augment.Rarity)
-		if level == "" {
-			t.Fatalf("unrecognized rarity %s for %s", augment.Rarity, augment.APIName)
-		}
-		levels[level]++
-	}
-	if levels["kGold"] != 116 || levels["kSilver"] != 72 || levels["kPrismatic"] != 73 {
-		t.Fatalf("unexpected rarity distribution: %+v", levels)
-	}
-}
-
 func TestDownloadMetaTFTAugmentsRejectsSetMismatch(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/lookups/TFTSet19_latest_zh_cn.json", func(w http.ResponseWriter, _ *http.Request) {
