@@ -232,7 +232,7 @@ func TestSet19FixtureContainsOnlyExpectedDuplicateChineseNames(t *testing.T) {
 	uniqueNameCount := len(counts)
 	for name, count := range counts {
 		if name == "" { t.Fatal("Set 19 contains an empty Chinese name") }
-		if count > 1 { duplicates[name] = count } else { uniqueNames++ }
+		if count > 1 { duplicates[name] = count }
 	}
 	if uniqueNameCount != 369 || len(duplicates) != 2 || duplicates["盲盒"] != 3 || duplicates["盲盒 II"] != 2 {
 		t.Fatalf("unexpected duplicate-name distribution: unique=%d duplicates=%v", uniqueNameCount, duplicates)
