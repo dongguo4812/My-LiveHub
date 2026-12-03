@@ -18,7 +18,7 @@ const assert = (ok, message) => { if (!ok) throw new Error(message) }
 async function harness() {
   const page = await browser.newPage()
   await page.setContent('<!doctype html><html><body></body></html>')
-  const prelude = String.raw\`
+  const prelude = String.raw`
     const Events = { On(_name, callback) {
       window.__handler = callback
       return () => { window.__unsubscribed = true; window.__handler = null }
@@ -81,14 +81,14 @@ async function harness() {
     window.__failWorkletNode = false; window.__failGainAt = 0
     window.Audio = FakeAudio; window.AudioContext = FakeAudioContext
     window.AudioWorkletNode = FakeAudioWorkletNode
-  \`
-  const postlude = String.raw\`
+  `
+  const postlude = String.raw`
     window.__api = {
       switchAudioMode, enqueueAudioCommand, disposeHTMLAudioForShutdown,
       audio: () => audio, pending: () => pendingCommands.length,
       maximum: () => MAX_PENDING_AUDIO_COMMANDS,
     }
-  \`
+  `
   await page.addScriptTag({ content: prelude + compiled + postlude })
   return page
 }
