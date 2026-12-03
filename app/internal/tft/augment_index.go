@@ -121,7 +121,7 @@ func (s *TFTService) augmentSetIndexPath(setNumber int) string {
 }
 
 // GetAugmentIndex returns the newest available Set index for the management summary.
-// All Set indexes remain independently stored under data/augments/sets/setN/.
+// All Set indexes remain independently stored under cache/tft/augments/sets/setN/.
 func (s *TFTService) GetAugmentIndex() (TFTAugmentIndex, error) {
 	if s == nil || strings.TrimSpace(s.cacheDir) == "" {
 		return TFTAugmentIndex{}, errors.New("TFT 数据目录不可用")

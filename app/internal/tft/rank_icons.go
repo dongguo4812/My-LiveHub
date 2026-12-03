@@ -131,7 +131,7 @@ func (s *TFTService) UpdateRankIcons() (map[string]string, error) {
 	if s == nil || strings.TrimSpace(s.cacheDir) == "" {
 		return nil, errors.New("TFT 段位图标缓存目录不可用")
 	}
-	cacheDir := filepath.Join(s.cacheDir, "cache", "rank-icons")
+	cacheDir := filepath.Join(s.cacheDir, "rank-icons")
 	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
 		return nil, fmt.Errorf("创建段位图标缓存目录失败：%w", err)
 	}

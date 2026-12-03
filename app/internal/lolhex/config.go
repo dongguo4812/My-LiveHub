@@ -75,14 +75,14 @@ func LoadHexConfig(path string) (HexConfig,error) {
 	return config,nil
 }
 
-func ResolveScreenshotDirectory(dataRoot,configured string) (string,error) {
-	if strings.TrimSpace(dataRoot)=="" { return "",errors.New("LOL Hex data root is required") }
+func ResolveScreenshotDirectory(cacheRoot,configured string) (string,error) {
+	if strings.TrimSpace(cacheRoot)=="" { return "",errors.New("LOL Hex cache root is required") }
 	if strings.TrimSpace(configured)=="" { configured="screenshots/inbox" }
 	value:=os.ExpandEnv(strings.TrimSpace(configured))
 	if strings.HasPrefix(value,"~/") || strings.HasPrefix(value,"~"+string(filepath.Separator)) {
 		home,err:=os.UserHomeDir();if err!=nil{return "",err};value=filepath.Join(home,value[2:])
 	}
-	if !filepath.IsAbs(value) { value=filepath.Join(dataRoot,value) }
+	if !filepath.IsAbs(value) { value=filepath.Join(cacheRoot,value) }
 	absolute,err:=filepath.Abs(value);if err!=nil{return "",err}
 	if err:=os.MkdirAll(absolute,0755);err!=nil{return "",fmt.Errorf("create LOL Hex screenshot directory: %w",err)}
 	return filepath.Clean(absolute),nil

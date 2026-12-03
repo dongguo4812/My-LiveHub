@@ -9,12 +9,11 @@ import (
 func newTestCardStore(t *testing.T) (*HexCardStore, string) {
 	t.Helper()
 	root := t.TempDir()
-	cacheDir := filepath.Join(root, "cache", "lolhex")
-	screenshots := filepath.Join(cacheDir, "screenshots", "inbox")
+	screenshots := filepath.Join(root, "screenshots")
 	if err := os.MkdirAll(screenshots, 0755); err != nil {
 		t.Fatal(err)
 	}
-	store, err := NewHexCardStore(filepath.Join(cacheDir, "state.json"), screenshots)
+	store, err := NewHexCardStore(filepath.Join(root, "data", "state.json"), screenshots)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +148,7 @@ func TestHexCardStoreUpdateLevelsRepairsExistingCards(t *testing.T) {
 
 func TestHexCardStoreRecoversCorruptStateWithBackup(t *testing.T) {
 	root := t.TempDir()
-	statePath := filepath.Join(cacheDir, "state.json")
+	statePath := filepath.Join(root, "data", "state.json")
 	screenshotDir := filepath.Join(root, "screenshots")
 	if err := os.MkdirAll(filepath.Dir(statePath), 0755); err != nil {
 		t.Fatal(err)
@@ -187,7 +186,7 @@ func TestHexCardStoreRecoversCorruptStateWithBackup(t *testing.T) {
 
 func TestHexCardStoreLazyLoadPreservesCorruptStateBackup(t *testing.T) {
 	root := t.TempDir()
-	statePath := filepath.Join(cacheDir, "state.json")
+	statePath := filepath.Join(root, "data", "state.json")
 	screenshotDir := filepath.Join(root, "screenshots")
 	if err := os.MkdirAll(filepath.Dir(statePath), 0755); err != nil {
 		t.Fatal(err)
