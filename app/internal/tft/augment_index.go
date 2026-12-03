@@ -30,6 +30,8 @@ type TFTAugmentRecord struct {
 	Aliases     []string `json:"aliases,omitempty"`
 	Icon        string   `json:"icon,omitempty"`
 	Level       string   `json:"level,omitempty"`
+	SourceIcon  string   `json:"source_icon,omitempty"`
+	Type        string   `json:"type,omitempty"`
 }
 
 type TFTAugmentIndex struct {
