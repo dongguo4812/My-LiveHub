@@ -5,6 +5,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $appRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+# Remove artifacts left by the superseded python.org Windows installer flow.
+$legacyInstallerCache = @(
+    (Join-Path $appRoot 'cache/python-3.12.10-amd64.exe'),
+    (Join-Path $appRoot 'cache/python-3.12.10-amd64.exe.download'),
+    (Join-Path $appRoot 'cache/python-3.12.10-uninstall.log'),
+    (Join-Path $appRoot 'cache/python-install.log')
+)
+foreach ($legacyArtifact in $legacyInstallerCache) {
+    Remove-Item -LiteralPath $legacyArtifact -Force -ErrorAction SilentlyContinue
+}
 $pythonVersion = '3.12.10'
 $pythonBuildDate = '20250409'
 $archiveName = "cpython-$pythonVersion+$pythonBuildDate-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
