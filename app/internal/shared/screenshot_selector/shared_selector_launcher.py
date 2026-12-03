@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -29,32 +30,13 @@ def _write_failure_status(args: list[str], message: str) -> None:
         pass
 
 
-def _shell_execute_independent(
+def _shell_execute_runas(
     shell_execute, executable: str, parameters: str, working_directory: str
 ):
-    """Launch a new elevated PyInstaller process with an independent _MEI dir.
-
-    ShellExecuteW inherits the caller's environment. Without resetting
-    PyInstaller's private bootloader variables, the elevated instance can be
-    mistaken for a child of this onefile process and reuse its extraction
-    directory. The parent then races the elevated process when cleaning _MEI.
-    """
-    inherited = {
-        key: value
-        for key, value in os.environ.items()
-        if key.upper().startswith("_PYI_")
-        or key.upper() in {"_MEIPASS2", "PYINSTALLER_RESET_ENVIRONMENT"}
-    }
-    for key in inherited:
-        os.environ.pop(key, None)
-    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-    try:
-        return shell_execute(
-            None, "runas", executable, parameters, working_directory, 0
-        )
-    finally:
-        os.environ.pop("PYINSTALLER_RESET_ENVIRONMENT", None)
-        os.environ.update(inherited)
+    """Request a separate elevated CPython process without changing its environment."""
+    return shell_execute(
+        None, "runas", executable, parameters, working_directory, 0
+    )
 
 
 def _request_elevation(args: list[str]) -> int:
@@ -64,17 +46,13 @@ def _request_elevation(args: list[str]) -> int:
     if is_user_an_admin():
         return -1
 
-    if getattr(sys, "frozen", False):
-        executable = sys.executable
-        parameters = subprocess.list2cmdline(args)
-    else:
-        executable = sys.executable
-        script = str(Path(__file__).resolve())
-        parameters = subprocess.list2cmdline([script, *args])
+    executable = sys.executable
+    script = str(Path(__file__).resolve())
+    parameters = subprocess.list2cmdline([script, *args])
 
     shell_execute = ctypes.windll.shell32.ShellExecuteW
     shell_execute.restype = ctypes.c_void_p
-    result = _shell_execute_independent(
+    result = _shell_execute_runas(
         shell_execute, executable, parameters, str(Path(__file__).resolve().parent)
     )
     if result and result > 32:
@@ -92,6 +70,30 @@ def _request_elevation(args: list[str]) -> int:
     return 1
 
 
+def _wait_for_worker_status(args: list[str], timeout: float = 20.0) -> int:
+    try:
+        index = args.index("--status-file")
+        status_path = Path(args[index + 1])
+    except (ValueError, IndexError):
+        return 1
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            status = json.loads(status_path.read_text(encoding="utf-8"))
+            state = status.get("state")
+            if state == "ready":
+                return 0
+            if state in {"failed", "stopped"}:
+                return 1
+        except (OSError, json.JSONDecodeError):
+            pass
+        time.sleep(0.1)
+
+    _write_failure_status(args, "等待管理员权限下的截图选择器 Worker 注册超时")
+    return 1
+
+
 def main() -> int:
     args = list(sys.argv[1:])
     if "--shared-selector-worker" in args:
@@ -103,7 +105,9 @@ def main() -> int:
 
     try:
         elevation_result = _request_elevation(args)
-        if elevation_result >= 0:
+        if elevation_result == 0:
+            return _wait_for_worker_status(args)
+        if elevation_result > 0:
             return elevation_result
         from shared_selector_worker import main as run_worker
         return int(run_worker(args) or 0)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
+	"time"
 	"testing"
 )
 
@@ -93,5 +95,68 @@ func TestSharedAcquireRetainsPartiallyStartedServiceWhenRollbackFails(t *testing
 	}
 	if err := manager.Release(context.Background(), "tft"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type concurrentFakeService struct {
+	started chan struct{}
+	release chan struct{}
+	startErr error
+	mu sync.Mutex
+	stops int
+}
+
+func (s *concurrentFakeService) Start(context.Context) error {
+	s.started <- struct{}{}
+	<-s.release
+	return s.startErr
+}
+func (s *concurrentFakeService) Stop(context.Context) error {
+	s.mu.Lock()
+	s.stops++
+	s.mu.Unlock()
+	return nil
+}
+
+func TestSharedWorkersStartConcurrentlyAfterLCU(t *testing.T) {
+	lcu := &fakeService{}
+	ocr := &concurrentFakeService{started: make(chan struct{}, 1), release: make(chan struct{})}
+	selector := &concurrentFakeService{started: make(chan struct{}, 1), release: make(chan struct{})}
+	manager, _ := NewManager(lcu, ocr, selector)
+	done := make(chan error, 1)
+	go func() { done <- manager.Acquire(context.Background(), "hex") }()
+
+	select {
+	case <-ocr.started:
+	case <-time.After(time.Second):
+		t.Fatal("OCR did not start")
+	}
+	select {
+	case <-selector.started:
+	case <-time.After(time.Second):
+		t.Fatal("screenshot selector did not start concurrently with OCR")
+	}
+	if lcu.starts != 1 {
+		t.Fatalf("LCU must start before workers; starts=%d", lcu.starts)
+	}
+	close(ocr.release)
+	close(selector.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Release(context.Background(), "hex"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSharedWorkerRollbackRetainsRunningStateWhenStopFails(t *testing.T) {
+	first := &fakeService{}
+	second := &fakeService{startErr: errors.New("worker startup failed")}
+	manager, _ := NewManager(first, second)
+	if err := manager.Acquire(context.Background(), "hex"); err == nil {
+		t.Fatal("expected startup failure")
+	}
+	if manager.services[0].running {
+		t.Fatal("successfully rolled-back LCU must not remain running")
 	}
 }

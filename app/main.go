@@ -283,28 +283,25 @@ func main() {
 	// may own them at a time; the final release stops both services.
 	lolClientPath, _ := lolHexConfig["lol_client_path"].(string)
 	lcuService := lcu.NewService(lolClientPath)
-	ocrRuntimeRoot := filepath.Join(applicationRoot, "modules", "ocr")
+	sharedRuntimeRoot := filepath.Join(applicationRoot, "modules", "shared")
 	if environment == config.EnvironmentDevelopment {
 		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			ocrRuntimeRoot = filepath.Join(workingDir, "internal", "shared", "ocr", "runtime")
+			sharedRuntimeRoot = filepath.Join(workingDir, "internal", "shared")
 		}
 	}
-	ocrService, err := ocr.NewService(ocrRuntimeRoot)
+	pythonRuntimeRoot := filepath.Join(sharedRuntimeRoot, "python")
+	ocrRuntimeRoot := filepath.Join(sharedRuntimeRoot, "ocr", "runtime")
+	ocrService, err := ocr.NewService(ocrRuntimeRoot, pythonRuntimeRoot)
 	if err != nil {
 		log.Fatalf("initialize shared OCR service: %v", err)
 	}
-	sharedScreenshotRuntimeRoot := filepath.Join(applicationRoot, "modules", "shared", "screenshot_selector")
-	if environment == config.EnvironmentDevelopment {
-		if workingDir, getwdErr := os.Getwd(); getwdErr == nil {
-			sharedScreenshotRuntimeRoot = filepath.Join(workingDir, "internal", "shared", "screenshot_selector")
-		}
-	}
+	sharedScreenshotRuntimeRoot := filepath.Join(sharedRuntimeRoot, "screenshot_selector")
 	screenshotTempRoot := paths.TempDir
 	screenshotRelativeDir := "screenshots/inbox"
 	if configured, ok := lolHexConfig["screenshot_dir"].(string); ok && configured != "" { screenshotRelativeDir = configured }
 	hexScreenshotDir, err := lolhex.ResolveScreenshotDirectory(hexImportsDir, screenshotRelativeDir)
 	if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
-	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, hexImportsDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, pythonRuntimeRoot, hexImportsDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {

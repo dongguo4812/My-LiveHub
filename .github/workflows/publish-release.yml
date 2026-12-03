@@ -62,15 +62,6 @@ jobs:
           cache: npm
           cache-dependency-path: app/frontend/package-lock.json
 
-      - name: Set up Python for shared game runtimes
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: pip
-          cache-dependency-path: |
-            app/internal/shared/screenshot_selector/requirements.txt
-            app/internal/shared/ocr/runtime/requirements.txt
-
       - name: Add Go bin to PATH
         shell: pwsh
         run: |
@@ -111,41 +102,9 @@ jobs:
           wails3 generate syso -manifest build/windows/My-LiveHub.manifest -icon build/icon.ico -arch amd64 -out rsrc_windows_amd64.syso
           if ($LASTEXITCODE -ne 0) { throw "Embedding Windows application manifest failed" }
 
-      - name: Build standalone shared screenshot selector
+      - name: Prepare bundled shared Python runtime directly in package directory
         shell: pwsh
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r internal/shared/screenshot_selector/requirements.txt
-          Push-Location internal/shared/screenshot_selector
-          try {
-            cmd /c build.bat
-            if ($LASTEXITCODE -ne 0) { throw "Shared screenshot selector build failed with exit code $LASTEXITCODE" }
-          } finally {
-            Pop-Location
-          }
-
-      - name: Build standalone shared OCR Worker
-        shell: pwsh
-        run: |
-          python -m pip install --upgrade pip
-          if ($LASTEXITCODE -ne 0) { throw "Python pip upgrade failed" }
-          python -m pip install -r internal/shared/ocr/runtime/requirements.txt
-          if ($LASTEXITCODE -ne 0) { throw "OCR Worker dependency installation failed" }
-          Push-Location internal/shared/ocr/runtime
-          try {
-            cmd /c build.bat
-            if ($LASTEXITCODE -ne 0) { throw "OCR Worker build failed with exit code $LASTEXITCODE" }
-          } finally {
-            Pop-Location
-          }
-          $worker = "internal/shared/ocr/runtime/dist/ocr_worker/ocr_worker.exe"
-          $runtime = "internal/shared/ocr/runtime/dist/ocr_worker/_internal"
-          if (!(Test-Path $worker -PathType Leaf)) { throw "OCR Worker executable was not produced" }
-          if (!(Test-Path $runtime -PathType Container)) { throw "OCR Worker PyInstaller runtime directory is missing" }
-          $onnxModels = @(Get-ChildItem $runtime -Recurse -File -Filter "*.onnx")
-          if ($onnxModels.Count -lt 2) { throw "OCR Worker ONNX model files are missing from the packaged runtime" }
-          $onnxNative = @(Get-ChildItem $runtime -Recurse -File -Filter "onnxruntime_providers_shared.dll")
-          if ($onnxNative.Count -lt 1) { throw "OCR Worker ONNX Runtime native dependency is missing" }
+        run: ./scripts/prepare-shared-python.ps1 -TargetRoot "bin/package/modules/shared/python"
 
       - name: Resolve application version
         shell: pwsh
@@ -193,30 +152,17 @@ jobs:
           Copy-Item -Force bin/lxqjs.dll "$package/lxqjs.dll"
           if (!(Test-Path "$package/lxqjs.dll")) { throw "Production QuickJS runtime was not packaged" }
 
-          # OCR is an application-scoped shared runtime used by both TFT and LOL Hex.
-          # Copy the complete PyInstaller onedir output; the executable alone is not runnable.
-          $ocrSource = "internal/shared/ocr/runtime/dist/ocr_worker"
-          $ocrTarget = "$package/modules/ocr/dist/ocr_worker"
-          if (!(Test-Path "$ocrSource/ocr_worker.exe") -or !(Test-Path "$ocrSource/_internal")) {
-            throw "Built OCR Worker runtime is incomplete"
+          # Both game modules use one CPython runtime prepared directly at its final package path.
+          $sharedTarget = "$package/modules/shared"
+          New-Item -ItemType Directory -Force -Path "$sharedTarget/ocr/runtime", "$sharedTarget/screenshot_selector" | Out-Null
+          if (!(Test-Path "$sharedTarget/python/python.exe") -or !(Test-Path "$sharedTarget/python/pythonw.exe") -or !(Test-Path "$sharedTarget/python/Lib/site-packages" -PathType Container)) {
+            throw "Prepared shared CPython runtime is incomplete at its final package path"
           }
-          New-Item -ItemType Directory -Force -Path $ocrTarget | Out-Null
-          robocopy $ocrSource $ocrTarget /E
-          $ocrCopyExitCode = $LASTEXITCODE
-          if ($ocrCopyExitCode -ge 8) { throw "Copying OCR Worker runtime failed with exit code $ocrCopyExitCode" }
-          $global:LASTEXITCODE = 0
 
-          # The F1 screenshot selector is an application-scoped shared runtime.
-          $selectorSource = "internal/shared/screenshot_selector/dist/screenshot_selector"
-          $selectorTarget = "$package/modules/shared/screenshot_selector/dist/screenshot_selector"
-          if (!(Test-Path "$selectorSource/screenshot_selector.exe" -PathType Leaf) -or !(Test-Path "$selectorSource/_internal" -PathType Container)) {
-            throw "Standalone shared screenshot selector onedir runtime is incomplete"
-          }
-          New-Item -ItemType Directory -Force -Path $selectorTarget | Out-Null
-          robocopy $selectorSource $selectorTarget /E
-          $selectorCopyExitCode = $LASTEXITCODE
-          if ($selectorCopyExitCode -ge 8) { throw "Copying screenshot selector runtime failed with exit code $selectorCopyExitCode" }
-          $global:LASTEXITCODE = 0
+          Copy-Item -Force "internal/shared/ocr/runtime/worker.py" "$sharedTarget/ocr/runtime/worker.py"
+          Copy-Item -Force "internal/shared/screenshot_selector/screenshot_selector.py" "$sharedTarget/screenshot_selector/screenshot_selector.py"
+          Copy-Item -Force "internal/shared/screenshot_selector/shared_selector_launcher.py" "$sharedTarget/screenshot_selector/shared_selector_launcher.py"
+          Copy-Item -Force "internal/shared/screenshot_selector/shared_selector_worker.py" "$sharedTarget/screenshot_selector/shared_selector_worker.py"
 
           # LOL Hex templates and styles are embedded in My-LiveHub.exe; no external Hex module is packaged.
 
@@ -236,11 +182,11 @@ jobs:
           Copy-Item -Recurse -Force bin/package/modules "$standaloneRoot/modules"
           Set-Content -Path "$standaloneRoot/.my-livehub-standalone" -Value 'My-LiveHub standalone runtime package' -Encoding ascii
 
-          if (!(Test-Path "$standaloneRoot/modules/ocr/dist/ocr_worker/ocr_worker.exe" -PathType Leaf)) {
+          if (!(Test-Path "$standaloneRoot/modules/shared/ocr/runtime/worker.py" -PathType Leaf)) {
             throw "Standalone OCR Worker runtime is missing"
           }
-          if (!(Test-Path "$standaloneRoot/modules/shared/screenshot_selector/dist/screenshot_selector/screenshot_selector.exe" -PathType Leaf) -or !(Test-Path "$standaloneRoot/modules/shared/screenshot_selector/dist/screenshot_selector/_internal" -PathType Container)) {
-            throw "Standalone screenshot selector onedir runtime is missing"
+          if (!(Test-Path "$standaloneRoot/modules/shared/screenshot_selector/shared_selector_launcher.py" -PathType Leaf) -or !(Test-Path "$standaloneRoot/modules/shared/python/Lib/site-packages" -PathType Container)) {
+            throw "Bundled Python runtime or screenshot selector script is missing"
           }
           Compress-Archive -Path $standaloneRoot -DestinationPath bin/My-LiveHub-windows-amd64.zip -CompressionLevel Optimal
           if (!(Test-Path "bin/My-LiveHub-windows-amd64.zip" -PathType Leaf)) {

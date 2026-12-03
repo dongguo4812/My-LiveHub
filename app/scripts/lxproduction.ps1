@@ -108,6 +108,10 @@ function Ensure-WindowsApplicationManifest {
     Write-Host 'Embedded the shared asInvoker Windows application manifest.' -ForegroundColor Green
 }
 
+$sharedPythonRoot = Join-Path $PSScriptRoot '..\internal\shared\python'
+& (Join-Path $PSScriptRoot 'prepare-shared-python.ps1') -TargetRoot $sharedPythonRoot
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 Ensure-LXQuickJSRuntime
 Ensure-WindowsApplicationManifest
 $env:MYLIVEHUB_QUICKJS_LIB = (Resolve-Path -LiteralPath $runtimePath).Path

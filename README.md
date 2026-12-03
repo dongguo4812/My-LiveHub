@@ -181,8 +181,13 @@ app/
 │   │   │   ├── service.go
 │   │   │   └── runtime/
 │   │   │       ├── worker.py
-│   │   │       ├── requirements.txt
-│   │   │       └── build.bat
+│   │   │       └── requirements.txt
+│   │   ├── python/              # 本机生成，不提交
+│   │   │   ├── python.exe
+│   │   │   ├── pythonw.exe
+│   │   │   ├── DLLs/
+│   │   │   ├── Lib/site-packages/
+│   │   │   └── tcl/
 │   │   ├── lcu/
 │   │   │   ├── discovery.go
 │   │   │   ├── process_other.go
@@ -193,7 +198,6 @@ app/
 │   │   │   ├── shared_selector_launcher.py
 │   │   │   ├── shared_selector_worker.py
 │   │   │   ├── requirements.txt
-│   │   │   ├── build.bat
 │   │   │   └── tests/
 │   │   ├── lifecycle.go
 │   │   └── screenshot.go
@@ -230,9 +234,10 @@ app/
 | `app/internal/platform/` | 直播平台适配。 |
 | `app/internal/shared/` | 开发环境共享代码根目录，包含 LCU 服务、游戏模块生命周期管理、截图服务及截图选择器源码；与正式环境的 `modules/shared/` 是不同目录。 |
 | `app/internal/shared/ocr/` | Hex 和 TFT 共用的 OCR 服务；Go 层负责管理 Worker，Python Worker 负责实际图像识别。 |
-| `app/internal/shared/ocr/runtime/` | OCR Python Worker 源码、依赖清单及构建脚本；正式环境打包为 `modules/ocr/dist/ocr_worker/` 独立程序。 |
+| `app/internal/shared/ocr/runtime/` | OCR Python Worker 源码和依赖清单；开发与正式环境均由同一随包 CPython 直接执行。 |
+| `app/internal/shared/python/` | 开发环境由启动准备脚本生成的完整 CPython 运行时及共享依赖，不提交到 Git；正式包对应 `modules/shared/python/`。 |
 | `app/internal/shared/lcu/` | LOL 客户端 LCU 发现、认证信息管理、Gameflow 状态监控及本地 IPC 服务，供 LOL Hex 和 TFT 共用。 |
-| `app/internal/shared/screenshot_selector/` | Hex 和 TFT 共用的截图选择器 Python Worker 源码、启动器、依赖清单及构建脚本。 |
+| `app/internal/shared/screenshot_selector/` | Hex 和 TFT 共用的截图选择器 Python Worker 源码、管理员提权启动器及依赖清单。 |
 | `app/internal/shared/lifecycle.go` | 管理共享游戏服务的启动、停止、占用和模块间互斥生命周期。 |
 | `app/internal/shared/screenshot.go` | 管理共享截图选择器 Worker 的启动、停止、触发和截图事件。 |
 | `app/internal/singleinstance/` | 单实例控制。 |
@@ -256,27 +261,29 @@ My-LiveHub/
 ├── My-LiveHub.exe
 ├── lxqjs.dll
 └── modules/
-    ├── ocr/
-    │   └── dist/
-    │       └── ocr_worker/
-    │           ├── ocr_worker.exe
-    │           └── _internal/
     └── shared/
+        ├── python/
+        │   ├── python.exe
+        │   ├── pythonw.exe
+        │   ├── DLLs/
+        │   ├── Lib/site-packages/
+        │   └── tcl/
+        ├── ocr/
+        │   └── runtime/
+        │       └── worker.py
         └── screenshot_selector/
-            └── dist/
-                └── screenshot_selector/
-                    ├── screenshot_selector.exe
-                    └── _internal/
+            ├── screenshot_selector.py
+            ├── shared_selector_launcher.py
+            └── shared_selector_worker.py
 ```
 
 | 目录或文件 | 用途 |
 |---|---|
 | `My-LiveHub.exe` | 主程序；桌面宿主以及 LCU、LOL Hex、TFT、OCR 等 Go 业务服务编译在其中。 |
 | `lxqjs.dll` | 音源脚本使用的 QuickJS-NG 原生运行时。 |
-| `modules/ocr/dist/ocr_worker/ocr_worker.exe` | TFT 和 LOL Hex 共用的独立 OCR Worker。 |
-| `modules/ocr/dist/ocr_worker/_internal/` | PyInstaller OCR Worker 的完整运行时依赖，发布包必须保留。 |
-| `modules/shared/screenshot_selector/dist/screenshot_selector/screenshot_selector.exe` | 正式环境共用的截图选择器辅助程序；使用 onedir 运行时，不创建 `_MEI` 临时解压目录。 |
-| `modules/shared/screenshot_selector/dist/screenshot_selector/_internal/` | 截图选择器的完整 PyInstaller 运行时依赖，发布包必须保留。 |
+| `modules/shared/python/` | OCR 和截图选择器共用的完整 CPython 3.12.10 运行时，包含标准库、Tk/Tcl、Python 依赖及 ONNX Runtime 原生 DLL/模型；用户无需另装 Python。 |
+| `modules/shared/ocr/runtime/worker.py` | Hex 和 TFT 共用的 OCR Worker，由共享 `python.exe` 直接运行。 |
+| `modules/shared/screenshot_selector/` | 截图选择器源码及启动器，由共享 `pythonw.exe` 运行；启动器仍通过 Windows `runas` 请求管理员权限。 |
 
 LOL Hex 的模板和静态资源随主程序内嵌发布，不作为外置模块目录打包。Go 业务服务编译进主程序，正式发布包不保留 Go 源码目录。
 
@@ -331,6 +338,7 @@ LOL Hex 的模板和静态资源随主程序内嵌发布，不作为外置模块
 当前应用工程位于 `app/`。主要开发环境：
 
 - Windows 10/11 x64
+- Python 3.12.10（开发环境由启动准备脚本复制到共享运行时目录；正式用户无需安装）
 - Go 1.27.x
 - Node.js 26.x 与 npm
 - Wails v3.0.0
@@ -344,7 +352,7 @@ cd app
 # 首次安装前端依赖
 task frontend:install
 
-# 启动开发环境（自动准备 QuickJS-NG 运行时、生成 Windows 资源并执行端口预检）
+# 启动开发环境（准备共享 CPython/依赖与 QuickJS-NG 运行时、生成 Windows 资源并执行端口预检）
 task dev
 ```
 
@@ -365,15 +373,19 @@ task test
 task build
 ```
 
-项目构建通过 `app/Taskfile.yml` 和 `app/scripts/lxproduction.ps1` 统一准备 QuickJS-NG 运行时、Windows 应用资源及生产构建标签；日常开发和构建请使用上述 Task 入口，避免绕过必要的准备步骤。
+项目构建通过 `app/Taskfile.yml` 和 `app/scripts/lxproduction.ps1` 统一准备共享 CPython 运行时、QuickJS-NG 运行时、Windows 应用资源及生产构建标签；日常开发和构建请使用上述 Task 入口，避免绕过必要的准备步骤。
 
 生产 QuickJS-NG 运行时验证需要匹配的原生运行时构建环境；普通 Go 测试不能单独替代生产构建标签下的运行时验证。
+
+共享 Python 运行时在开发环境由 `app/scripts/prepare-shared-python.ps1` 生成到 `app/internal/shared/python/`，正式环境由 Release 工作流生成到 `modules/shared/python/`；两者均使用 Python 3.12.10 和相同的依赖清单。OCR 与截图选择器直接运行 Python 源码，不再生成或携带 PyInstaller EXE、`dist/` 或 `_internal/`。正式包的 Python 运行时包含 Tk/Tcl、ONNX Runtime 原生库和 OCR 模型；截图选择器仍由 Python 启动器通过 `ShellExecuteW(runas)` 提权。
 
 ### 持续集成
 
 CI 工作流位于 `.github/workflows/desktop-validation.yml`。当前验证范围包括：
 
-- 共享 F1 截图选择器与 OCR Worker 的 Python 脚本检查；
+- 共享 CPython 运行时、Tk/Tcl、OCR 模型及原生依赖检查；
+- 通过随包 Python 实际启动 OCR Worker，验证健康检查和正常关闭；
+- 共享 F1 截图选择器 Python 脚本及管理员提权启动器测试；
 - 前端 TypeScript 类型检查与 Vite 生产构建；
 - Go 测试；
 - QuickJS-NG 生产运行时构建和生产标签测试；

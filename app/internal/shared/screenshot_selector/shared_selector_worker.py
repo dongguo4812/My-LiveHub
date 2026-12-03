@@ -8,7 +8,6 @@ from ctypes import wintypes
 import json
 import logging
 import os
-import sys
 import threading
 import time
 from pathlib import Path
@@ -51,7 +50,6 @@ def _shutdown_watchdog(args, stop_event: threading.Event, finished_event: thread
             stop_event.is_set()
             or args.stop_file.exists()
             or not _parent_is_running(args.parent_pid)
-            or not _parent_is_running(args.launcher_pid)
         )
         if not shutdown_requested:
             continue
@@ -59,9 +57,7 @@ def _shutdown_watchdog(args, stop_event: threading.Event, finished_event: thread
         if shutdown_deadline is None:
             shutdown_deadline = time.monotonic() + 8.0
         elif time.monotonic() >= shutdown_deadline:
-            # A stuck selector/native hook must not leave an elevated worker
-            # orphaned. The OS closes its handles and the PyInstaller parent
-            # can finish its onefile _MEI cleanup after this process exits.
+            # A stuck selector/native hook must not leave an elevated worker orphaned.
             os._exit(1)
 
 
@@ -73,13 +69,7 @@ def main(argv=None) -> int:
     parser.add_argument("--stop-file", required=True, type=Path)
     parser.add_argument("--trigger-file", required=True, type=Path)
     parser.add_argument("--parent-pid", type=int, default=0)
-    parser.add_argument("--launcher-pid", type=int, default=0)
     args = parser.parse_args(argv)
-
-    if args.launcher_pid <= 0 and getattr(sys, "frozen", False):
-        # PyInstaller onefile keeps this bootloader parent alive until the
-        # extracted child exits and the parent removes its _MEI directory.
-        args.launcher_pid = os.getppid()
 
     if os.name != "nt":
         _write_json(args.status_file, {"state": "failed", "message": "截图选择器仅支持 Windows"})
@@ -115,12 +105,11 @@ def main(argv=None) -> int:
         )
         if hotkey is None:
             raise RuntimeError("keyboard 未返回有效的 F1 热键句柄")
-        _write_json(args.status_file, {"state": "ready", "pid": os.getpid(), "launcher_pid": args.launcher_pid})
+        _write_json(args.status_file, {"state": "ready", "pid": os.getpid()})
         while not stop_event.is_set():
             if (
                 args.stop_file.exists()
                 or not _parent_is_running(args.parent_pid)
-                or not _parent_is_running(args.launcher_pid)
             ):
                 break
             if args.trigger_file.exists():
@@ -150,7 +139,7 @@ def main(argv=None) -> int:
             thread.join(timeout=10.0)
             if thread.is_alive():
                 failure_message = failure_message or "截图选择线程未能在 10 秒内结束"
-        final_status = {"state": "failed", "message": failure_message, "pid": os.getpid(), "launcher_pid": args.launcher_pid} if failure_message else {"state": "stopped", "pid": os.getpid(), "launcher_pid": args.launcher_pid}
+        final_status = {"state": "failed", "message": failure_message, "pid": os.getpid()} if failure_message else {"state": "stopped", "pid": os.getpid()}
         _write_json(args.status_file, final_status)
         if thread is None or not thread.is_alive():
             finished_event.set()
