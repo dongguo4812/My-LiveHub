@@ -461,6 +461,7 @@ async function drainAudioCommands() {
   try {
     while (pendingCommands.length > 0 && !disposed) {
       const command = pendingCommands.shift()!
+      if (pendingCommands.length < MAX_PENDING_AUDIO_COMMANDS / 2) commandQueueOverflowReported = false
       try {
         await execute(command)
       } catch (error) {
