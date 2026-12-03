@@ -698,7 +698,8 @@ onUnmounted(() => {
           <div v-else class="music-queue-empty">暂无待播歌曲</div>
         </section>
       </section>
-      <section v-else-if="layer.type === 'music' && playback?.state === 'playing' && playback?.track" class="music-widget" :style="{ '--random-color': musicAccentColor, '--details-bg': playback.track.cover_url ? 'url(' + JSON.stringify(playback.track.cover_url) + ')' : 'none', transform: 'scale(' + Math.max(25, Math.min(300, layer.content_scale ?? 100)) / 100 + ')', transformOrigin: 'top left' }">
+      <section v-else-if="layer.type === 'music' && playback?.state === 'playing' && playback?.track" class="music-widget" :style="{ '--random-color': musicAccentColor, '--details-bg': playback.track.cover_url ? 'url(' + JSON.stringify(playback.track.cover_url) + ')' : 'none' }">
+        <div class="music-content" :style="{ transform: 'scale(' + Math.max(25, Math.min(300, layer.content_scale ?? 100)) / 100 + ')', transformOrigin: 'top left' }">
         <div class="music-main">
           <div class="music-cover-wrap">
             <div v-if="!musicCoverKey || musicCoverLoadedKey !== musicCoverKey" class="music-cover-fallback">♫</div>
@@ -721,6 +722,7 @@ onUnmounted(() => {
         <div class="music-lyrics" :class="{ 'is-empty': !activeMusicLyric.text }" :style="{ fontSize: ((layer.font_size || 24) / (scene?.height || 1080) * 100) + 'cqh' }">
           <div class="music-lyric-original">{{ activeMusicLyric.text }}</div>
           <div v-if="activeMusicLyric.translation" class="music-lyric-translation">{{ activeMusicLyric.translation }}</div>
+        </div>
         </div>
       </section>
     </div>
@@ -811,7 +813,7 @@ body{color:#fff;font-family:Inter,"Segoe UI","Microsoft YaHei",sans-serif}
 .music-queue-track small{color:#aeb9ca;font-size:.7em}
 .music-queue-requester{flex:none;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#65b8ff;font-size:.72em;font-weight:700}
 .music-queue-empty{padding:.38em .5em;color:#aeb9ca;font-size:.76em;line-height:1.4}
-.music-widget{box-sizing:border-box;width:100%;height:100%;max-height:100%;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden;border-radius:9px;user-select:none;color:#e7c89d}
+.music-widget{box-sizing:border-box;width:100%;height:100%;max-height:100%;position:relative;overflow:hidden;border-radius:9px;user-select:none;color:#e7c89d}.music-content{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;gap:6px;transform-origin:top left}
 .music-lyrics{display:flex;flex:1 1 auto;flex-direction:column;justify-content:center;gap:2px;width:100%;min-width:0;min-height:0;box-sizing:border-box;padding:0 8px;overflow:hidden;text-align:left;text-shadow:0 1px 4px #000b}
 .music-lyric-original,.music-lyric-translation{min-width:0;overflow:hidden;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.35}
 .music-lyric-original{color:var(--random-color);font-size:1em;font-weight:700}
