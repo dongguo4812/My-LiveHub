@@ -170,6 +170,7 @@ async function releaseWebAudioGraph() {
 
   try { source?.disconnect() } catch { /* already disconnected */ }
   try { normalizer?.disconnect() } catch { /* already disconnected */ }
+  try { normalizer?.port.close() } catch { /* already closed */ }
   try { gain?.disconnect() } catch { /* already disconnected */ }
 
   if (context) await closeAudioContext(context)
