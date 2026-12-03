@@ -20,15 +20,33 @@ async function harness() {
   await page.setContent('<!doctype html><html><body></body></html>')
   const prelude = String.raw`
     const Events = { On(_name, callback) {
+      window.__eventSubscriptions = (window.__eventSubscriptions || 0) + 1
       window.__handler = callback
       return () => { window.__unsubscribed = true; window.__handler = null }
     } }
-    const MusicService = { ReportHTMLAudioEvent: async () => {} }
+    const nativeSetInterval = window.setInterval.bind(window)
+    const nativeClearInterval = window.clearInterval.bind(window)
+    window.__activeIntervals = new Set()
+    window.setInterval = (callback, delay, ...args) => {
+      const id = nativeSetInterval(callback, delay, ...args)
+      window.__activeIntervals.add(id)
+      return id
+    }
+    window.clearInterval = id => {
+      window.__activeIntervals.delete(id)
+      nativeClearInterval(id)
+    }
+    window.__reportCalls = []
+    const MusicService = { ReportHTMLAudioEvent: (_session, event) => {
+      window.__reportCalls.push(event)
+      if (event === 'timeupdate' && window.__holdTimeupdate) return new Promise(() => {})
+      return Promise.resolve()
+    } }
     class FakeAudio {
       constructor() {
         this.listeners = new Map(); this.attributes = new Map()
         this.paused = true; this.ended = false; this.volume = 1
-        this.currentTime = 0; this.duration = 180
+        this.currentTime = 0; this.duration = 180; this.loadCalls = 0
         window.__elements.push(this)
       }
       addEventListener(t, f) {
@@ -43,17 +61,20 @@ async function harness() {
       getAttribute(n) { return this.attributes.get(n) ?? null }
       set src(v) { this._src = v; this.attributes.set('src', v) }
       get src() { return this._src || '' }
-      load() {}
+      load() { this.loadCalls++ }
     }
     class FakeNode {
-      constructor() { this.disconnectCalls = 0; this.gain = { value: 1 }; this.port = { postMessage() {}, close() {} } }
+      constructor() {
+        this.disconnectCalls = 0; this.portCloseCalls = 0; this.gain = { value: 1 }
+        this.port = { postMessage() {}, close: () => { this.portCloseCalls++ } }
+      }
       connect() {}
       disconnect() { this.disconnectCalls++ }
     }
     class FakeAudioContext {
       constructor() {
         this.state = 'running'; this.destination = {}; this.closeCalls = 0
-        this.sources = []; this.gains = []
+        this.sources = []; this.gains = []; this.worklets = []
         this.audioWorklet = { addModule: async () => {
           if (window.__failWorkletModule) throw new Error('injected addModule failure')
         } }
@@ -74,9 +95,14 @@ async function harness() {
       }
     }
     class FakeAudioWorkletNode extends FakeNode {
-      constructor() { super(); if (window.__failWorkletNode) throw new Error('injected AudioWorkletNode failure') }
+      constructor(context) {
+        super()
+        if (window.__failWorkletNode) throw new Error('injected AudioWorkletNode failure')
+        context.worklets.push(this)
+        window.__worklets.push(this)
+      }
     }
-    window.__elements = []; window.__contexts = []
+    window.__elements = []; window.__contexts = []; window.__worklets = []
     window.__rejectResumeOnce = false; window.__failWorkletModule = false
     window.__failWorkletNode = false; window.__failGainAt = 0
     window.Audio = FakeAudio; window.AudioContext = FakeAudioContext
@@ -87,6 +113,8 @@ async function harness() {
       switchAudioMode, enqueueAudioCommand, disposeHTMLAudioForShutdown,
       audio: () => audio, pending: () => pendingCommands.length,
       maximum: () => MAX_PENDING_AUDIO_COMMANDS,
+      subscriptions: () => window.__eventSubscriptions || 0,
+      activeIntervals: () => window.__activeIntervals.size,
     }
   `
   await page.addScriptTag({ content: prelude + compiled + postlude })
@@ -114,11 +142,13 @@ try {
     return {
       rejected, closed: context.state === 'closed', closeCalls: context.closeCalls,
       oldListeners: window.__elements[0].listenerCount(),
+      workletPortCloseCalls: context.worklets[0]?.portCloseCalls ?? 0,
     }
   })
   assert(resume.rejected, 'resume rejection did not settle via fallback')
   assert(resume.closed && resume.closeCalls === 1, 'resume rejection leaked its AudioContext')
   assert(resume.oldListeners === 0, 'resume fallback retained old audio listeners')
+  assert(resume.workletPortCloseCalls === 1, 'resume fallback did not close the old Worklet message port')
 
   // Replacing an element and shutting down must detach all media listeners.
   const listeners = await page.evaluate(async () => {
@@ -129,11 +159,17 @@ try {
     const active = api.audio()
     const oldCount = old.listenerCount()
     api.disposeHTMLAudioForShutdown()
-    return { oldCount, activeCount: active.listenerCount(), unsubscribed: window.__unsubscribed === true }
+    return {
+      oldCount, activeCount: active.listenerCount(), unsubscribed: window.__unsubscribed === true,
+      subscriptions: api.subscriptions(), contextClosed: window.__contexts[0]?.state === 'closed',
+      workletPortCloseCalls: window.__worklets[0]?.portCloseCalls ?? 0,
+    }
   })
   assert(listeners.oldCount === 0, 'mode change retained listeners on the old element')
   assert(listeners.activeCount === 0, 'shutdown retained listeners on the active element')
   assert(listeners.unsubscribed, 'shutdown did not unsubscribe the command event')
+  assert(listeners.subscriptions === 1, 'HTMLAudio command event was subscribed more than once')
+  assert(listeners.contextClosed && listeners.workletPortCloseCalls === 1, 'shutdown did not close the AudioContext and Worklet port')
   await page.close()
 
   // Partial graph creation and its bypass both fail: source disconnect and
@@ -180,7 +216,80 @@ try {
   assert(queue.pending <= queue.maximum, 'pending command queue exceeded its configured bound')
   await queuePage.close()
 
-  console.log('MUSIC_AUDIO_LIFECYCLE_PASS', JSON.stringify({ resume, listeners, partial, queue }))
+
+  // Repeated normalization toggles must leave at most one live context and
+  // every retired Worklet port must be closed.
+  const cyclesPage = await harness()
+  const cycles = await cyclesPage.evaluate(async () => {
+    const api = window.__api
+    for (let i = 0; i < 4; i++) {
+      await api.switchAudioMode(true)
+      await api.switchAudioMode(false)
+    }
+    const contexts = window.__contexts.map(context => ({
+      state: context.state, closeCalls: context.closeCalls,
+    }))
+    const workletPorts = window.__worklets.map(node => node.portCloseCalls)
+    api.disposeHTMLAudioForShutdown()
+    return { contexts, workletPorts, activeIntervals: api.activeIntervals() }
+  })
+  assert(cycles.contexts.length === 4, 'normalization toggle cycle created an unexpected number of contexts')
+  assert(cycles.contexts.every(item => item.state === 'closed' && item.closeCalls === 1), 'a retired AudioContext remained open after toggling')
+  assert(cycles.workletPorts.length === 4 && cycles.workletPorts.every(count => count === 1), 'a retired AudioWorklet message port remained open')
+  assert(cycles.activeIntervals === 0, 'shutdown left the 100ms playback timer active')
+  await cyclesPage.close()
+
+  // Stopping a track must clear the media URL and reset the element's resource.
+  const stopPage = await harness()
+  const stop = await stopPage.evaluate(async () => {
+    const api = window.__api
+    const resource = { url: 'https://media.invalid/audio.mp3' }
+    api.enqueueAudioCommand({ command: 'load', session_id: 7, track: {}, resource, autoplay: true })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const before = api.audio().src
+    api.enqueueAudioCommand({ command: 'stop', session_id: 7, track: {}, resource })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const after = api.audio().src
+    const paused = api.audio().paused
+    const loads = api.audio().loadCalls
+    api.disposeHTMLAudioForShutdown()
+    return { before, after, paused, loads }
+  })
+  assert(stop.before.includes('audio.mp3'), 'load command did not attach the test media URL')
+  assert(stop.after === '' && stop.paused && stop.loads >= 2, 'stop did not pause and clear the old media resource')
+  await stopPage.close()
+
+  // A stalled 100ms Go bridge call must remain a single in-flight request,
+  // rather than accumulating one retained Promise per timer tick.
+  const bridgePage = await harness()
+  const bridge = await bridgePage.evaluate(async () => {
+    window.__holdTimeupdate = true
+    const api = window.__api
+    api.enqueueAudioCommand({
+      command: 'load', session_id: 91, track: {},
+      resource: { url: 'https://media.invalid/long.mp3' }, autoplay: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    await new Promise(resolve => setTimeout(resolve, 360))
+    const timeupdateCalls = window.__reportCalls.filter(event => event === 'timeupdate').length
+    api.disposeHTMLAudioForShutdown()
+    return { timeupdateCalls, activeIntervals: api.activeIntervals(), subscriptions: api.subscriptions(), unsubscribed: window.__unsubscribed === true }
+  })
+  assert(bridge.timeupdateCalls === 1, '100ms playback bridge accumulated concurrent timeupdate requests')
+  assert(bridge.activeIntervals === 0, 'dispose did not clear the playback sync interval')
+  assert(bridge.subscriptions === 1 && bridge.unsubscribed, 'dispose did not release its single Wails event subscription')
+  await bridgePage.close()
+
+  // Component timer cleanup is verified against the actual Vue source files.
+  const musicView = fs.readFileSync(resolve(process.cwd(), 'src/views/MusicView.vue'), 'utf8')
+  const musicNavigation = fs.readFileSync(resolve(process.cwd(), 'src/components/MusicNavigation.vue'), 'utf8')
+  assert(/statusTimer\s*=\s*setInterval/.test(musicView) && /if\s*\(statusTimer\)\s*clearInterval\(statusTimer\)/.test(musicView), 'MusicView status timer has no unmount cleanup')
+  assert(/playbackClockTimer\s*=\s*setInterval/.test(musicView) && /if\s*\(playbackClockTimer\)\s*clearInterval\(playbackClockTimer\)/.test(musicView), 'MusicView playback clock has no unmount cleanup')
+  assert(/refreshTimer\s*=\s*setInterval/.test(musicNavigation) && /if\s*\(refreshTimer\)\s*clearInterval\(refreshTimer\)/.test(musicNavigation), 'MusicNavigation queue timer has no unmount cleanup')
+  assert(/playbackRefreshInFlight\s*=\s*false/.test(musicView) && /if\s*\(playbackRefreshInFlight\s*\|\|\s*musicViewUnmounted\)\s*return/.test(musicView), 'MusicView polling can create overlapping bridge request chains')
+  assert(/musicViewUnmounted\s*=\s*true/.test(musicView), 'MusicView does not invalidate in-flight polling after unmount')
+
+  console.log('MUSIC_AUDIO_LIFECYCLE_PASS', JSON.stringify({ resume, listeners, partial, queue, cycles, stop, bridge }))
 } finally {
   await browser.close()
 }

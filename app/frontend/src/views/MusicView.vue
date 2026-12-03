@@ -90,6 +90,8 @@ const success = ref('')
 
 let statusTimer: ReturnType<typeof setInterval> | undefined
 let playbackClockTimer: ReturnType<typeof setInterval> | undefined
+let playbackRefreshInFlight = false
+let musicViewUnmounted = false
 let playbackPositionAnchor = 0
 let playbackPositionAnchorAt = 0
 const displayedPositionMs = ref(0)
@@ -171,10 +173,16 @@ async function loadConfig() {
   }
 }
 async function refreshMusicStatus() {
-  try { musicStatus.value = await MusicService.GetStatus() } catch { /* Keep the last known runtime state. */ }
+  try {
+    const status = await MusicService.GetStatus()
+    if (!musicViewUnmounted) musicStatus.value = status
+  } catch { /* Keep the last known runtime state. */ }
 }
 async function refreshQueue() {
-  try { queue.value = await MusicService.GetQueue() } catch { /* Keep the last known queue. */ }
+  try {
+    const snapshot = await MusicService.GetQueue()
+    if (!musicViewUnmounted) queue.value = snapshot
+  } catch { /* Keep the last known queue. */ }
 }
 function startQueueDrag(event: DragEvent, id: string) {
   draggedQueueItemID.value = id
@@ -267,18 +275,29 @@ watch(() => playback.value?.track ? playback.value.track.source_id + ':' + playb
   else lyricsStatus.value = 'idle'
 })
 async function refreshPlayback() {
-  // Read the local HTMLAudio playback snapshot shared by the music service.
-  // The My-LiveHub queue is the sole source of track transitions.
-  await Promise.all([refreshQueue(), refreshMusicStatus()])
+  // The polling interval must never create overlapping bridge request chains.
+  if (playbackRefreshInFlight || musicViewUnmounted) return
+  playbackRefreshInFlight = true
   try {
+    // Read the local HTMLAudio playback snapshot shared by the music service.
+    // The My-LiveHub queue is the sole source of track transitions.
+    await Promise.all([refreshQueue(), refreshMusicStatus()])
+    if (musicViewUnmounted) return
     playback.value = await MusicService.GetCachedPlaybackStatus()
+    if (musicViewUnmounted) return
     canPrevious.value = await MusicService.CanPrevious()
+    if (musicViewUnmounted) return
     playlistPlaybackMode.value = await MusicService.GetPlaylistPlaybackMode()
+    if (musicViewUnmounted) return
     playlistPlaybackActive.value = await MusicService.GetPlaylistPlaybackActive()
+    if (musicViewUnmounted) return
     playbackPositionAnchor = playback.value.position_ms ?? 0
     playbackPositionAnchorAt = Date.now()
     updatePlaybackClock()
   } catch { /* Keep the last known playback snapshot if the cache is unavailable. */ }
+  finally {
+    playbackRefreshInFlight = false
+  }
 }
 async function saveConfig() {
   if (!config.value) return
@@ -481,6 +500,7 @@ onMounted(() => {
   playbackClockTimer = setInterval(updatePlaybackClock, 100)
 })
 onUnmounted(() => {
+  musicViewUnmounted = true
   if (statusTimer) clearInterval(statusTimer)
   if (playbackClockTimer) clearInterval(playbackClockTimer)
   lyricsRequestID++
