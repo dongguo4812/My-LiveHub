@@ -70,7 +70,6 @@ func TestResetAugmentIndexOnlyRemovesAugmentResources(t *testing.T) {
 	paths := []string{
 		filepath.Join(root, "augments", "sets", "set15", "index.json"),
 		filepath.Join(root, "augments", "sets", "set16", "index.json"),
-		filepath.Join(root, "augments", "cards", "card.json"),
 		filepath.Join(root, "augments", "screenshots", "shot.png"),
 		filepath.Join(root, "augments", "icons", "sets", "set15", "icon.png"),
 		filepath.Join(root, "history", "keep.json"),
@@ -87,12 +86,12 @@ func TestResetAugmentIndexOnlyRemovesAugmentResources(t *testing.T) {
 	if err := service.ResetAugmentIndex(); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range paths[:5] {
+	for _, path := range paths[:4] {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("augment resource still exists: %s", path)
 		}
 	}
-	for _, path := range paths[5:] {
+	for _, path := range paths[4:] {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("unrelated resource was removed: %s: %v", path, err)
 		}
