@@ -2,11 +2,13 @@ package lolhex
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -220,10 +222,51 @@ func (r *HexRuntime) setRuntimeError(err error) {
 	}
 }
 
+type hexClientVersionRecord struct {
+	Version   string    `json:"version"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (r *HexRuntime) clientVersionPath() string {
+	return filepath.Join(r.cacheDir, "client_version.json")
+}
+
+func (r *HexRuntime) readSuccessfulClientVersion() (string, error) {
+	data, err := os.ReadFile(r.clientVersionPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var record hexClientVersionRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		return "", fmt.Errorf("解析已记录的 LOL 客户端版本失败: %w", err)
+	}
+	return strings.TrimSpace(record.Version), nil
+}
+
+func (r *HexRuntime) writeSuccessfulClientVersion(version string) error {
+	path := r.clientVersionPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(hexClientVersionRecord{Version: version, UpdatedAt: time.Now()}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeHexBytesAtomic(path, data)
+}
+
 func (r *HexRuntime) assetWorker(ctx context.Context) {
-	nextAsset:=time.Now()
+	lastVersion, versionErr := r.readSuccessfulClientVersion()
+	if versionErr != nil {
+		r.logger.Printf("[LOL Hex] 读取上次成功更新的客户端版本失败，将重新检查海克斯数据：%v", versionErr)
+		lastVersion = ""
+	}
+	nextAsset:=time.Now().Add(time.Duration(r.config.AssetCheckInterval)*time.Second)
 	nextVersion:=time.Now()
-	lastVersion:=""
+	pendingVersion:=""
 	retry:=time.Minute
 	for {
 		now:=time.Now()
@@ -233,11 +276,15 @@ func (r *HexRuntime) assetWorker(ctx context.Context) {
 				if err==nil {
 					version:=strings.Trim(strings.TrimSpace(string(result.Body)),"\"")
 					if version!="" {
-						if lastVersion!=""&&version!=lastVersion {
-							r.logger.Printf("[LOL Hex] 检测到游戏版本变化：%s -> %s，更新海克斯索引",lastVersion,version)
+						if version!=lastVersion {
+							if lastVersion!="" {
+								r.logger.Printf("[LOL Hex] 检测到游戏版本变化：%s -> %s，更新海克斯索引",lastVersion,version)
+							} else {
+								r.logger.Printf("[LOL Hex] 尚无该客户端版本的成功更新记录：%s，启动海克斯索引更新",version)
+							}
+							pendingVersion=version
 							nextAsset=time.Now()
 						}
-						lastVersion=version
 						nextVersion=time.Now().Add(time.Duration(r.config.VersionCheckInterval)*time.Second)
 					} else { nextVersion=time.Now().Add(time.Minute) }
 				} else { nextVersion=time.Now().Add(time.Minute) }
@@ -249,7 +296,18 @@ func (r *HexRuntime) assetWorker(ctx context.Context) {
 				if retry<15*time.Minute { retry*=2 }
 			} else {
 				retry=time.Minute
-				nextAsset=time.Now().Add(time.Duration(r.config.AssetCheckInterval)*time.Second)
+				if pendingVersion!="" {
+					if err:=r.writeSuccessfulClientVersion(pendingVersion);err!=nil {
+						r.logger.Printf("[LOL Hex] 保存已更新的客户端版本失败：%v",err)
+						nextAsset=time.Now().Add(time.Minute)
+					} else {
+						lastVersion=pendingVersion
+						pendingVersion=""
+						nextAsset=time.Now().Add(time.Duration(r.config.AssetCheckInterval)*time.Second)
+					}
+				} else {
+					nextAsset=time.Now().Add(time.Duration(r.config.AssetCheckInterval)*time.Second)
+				}
 			}
 		}
 		wait:=time.Until(nextAsset)
