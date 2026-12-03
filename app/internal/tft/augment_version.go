@@ -18,6 +18,7 @@ import (
 )
 
 const tftDataDragonCDN = "https://ddragon.leagueoflegends.com/cdn"
+const tftDataDragonVersionsURL = "https://ddragon.leagueoflegends.com/api/versions.json"
 
 type tftAugmentVersionRecord struct {
 	ClientVersion string    `json:"client_version"`
@@ -36,6 +37,40 @@ type tftDataDragonAugmentPayload struct {
 			Group string `json:"group"`
 		} `json:"image"`
 	} `json:"data"`
+}
+
+func resolveLatestTFTDataDragonVersion(ctx context.Context, client *http.Client, versionsURL string) (string, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, versionsURL, nil)
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("User-Agent", "My-LiveHub-TFT-AssetBuilder/1.0")
+	response, err := client.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("读取 Data Dragon 可用版本失败: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("读取 Data Dragon 可用版本失败: HTTP %d", response.StatusCode)
+	}
+	var versions []string
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&versions); err != nil {
+		return "", fmt.Errorf("解析 Data Dragon 可用版本失败: %w", err)
+	}
+	if len(versions) == 0 || strings.TrimSpace(versions[0]) == "" {
+		return "", errors.New("Data Dragon 可用版本列表为空")
+	}
+	version := strings.TrimSpace(versions[0])
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return "", fmt.Errorf("Data Dragon 版本格式无效: %q", version)
+	}
+	for _, part := range parts {
+		if number, err := strconv.Atoi(part); err != nil || number < 0 {
+			return "", fmt.Errorf("Data Dragon 版本格式无效: %q", version)
+		}
+	}
+	return version, nil
 }
 
 func (s *TFTService) augmentClientVersionPath() string {
@@ -215,7 +250,8 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 	if err != nil {
 		return TFTAugmentIndexResult{}, err
 	}
-	dataDragonVersion, err := tftDataDragonVersionFromClientVersion(clientVersion)
+	client := newTFTAugmentHTTPClient()
+	dataDragonVersion, err := resolveLatestTFTDataDragonVersion(ctx, client, tftDataDragonVersionsURL)
 	if err != nil {
 		return TFTAugmentIndexResult{}, err
 	}
@@ -230,7 +266,6 @@ func (s *TFTService) updateAugmentIndexForVersion(ctx context.Context, rawVersio
 	baseURL := tftDataDragonCDN + "/" + dataDragonVersion
 	cacheRoot := filepath.Join(s.rootDir, "cache")
 	cacheDir := filepath.Join(s.augmentCacheDir(), "sets", fmt.Sprintf("set%d", setNumber))
-	client := newTFTAugmentHTTPClient()
 	index, downloaded, _, err := downloadTFTDataDragonAugments(
 		ctx, client, baseURL, dataDragonVersion, setNumber, cacheRoot, cacheDir, s.augmentSetIndexPath(setNumber),
 	)
@@ -277,7 +312,7 @@ func downloadTFTDataDragonAugments(
 		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("读取中文海克斯数据失败: %w", readErr)
 	}
 	if status != http.StatusOK {
-		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("Data Dragon 中文海克斯数据返回 HTTP %d（版本 %s 可能尚未发布）", status, version)
+		return TFTAugmentIndex{}, 0, 0, fmt.Errorf("Data Dragon 海克斯数据请求失败：URL=%s HTTP=%d", dataURL, status)
 	}
 
 	var payload tftDataDragonAugmentPayload
