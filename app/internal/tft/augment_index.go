@@ -30,6 +30,8 @@ type TFTAugmentRecord struct {
 	Aliases     []string `json:"aliases,omitempty"`
 	Icon        string   `json:"icon,omitempty"`
 	Level       string   `json:"level,omitempty"`
+	SourceIcon  string   `json:"source_icon,omitempty"`
+	Type        string   `json:"type,omitempty"`
 }
 
 type TFTAugmentIndex struct {
@@ -81,10 +83,26 @@ func resolveTFTAugmentSource(ctx context.Context, client *http.Client) (string, 
 }
 
 func tftSetNumberFromVersion(version string) (int, error) {
-	parts := strings.Split(strings.TrimSpace(version), ".")
-	if len(parts) < 2 { return 0, fmt.Errorf("TFT 游戏版本格式无效: %q", version) }
-	setNumber, err := strconv.Atoi(parts[0])
-	if err != nil || setNumber <= 0 { return 0, fmt.Errorf("无法从 TFT 游戏版本识别 Set 编号: %q", version) }
+	version = strings.TrimSpace(version)
+	if marker := strings.Index(version, ".Set"); marker >= 0 {
+		setPart := version[marker+len(".Set"):]
+		if end := strings.IndexByte(setPart, '.'); end >= 0 {
+			setPart = setPart[:end]
+		}
+		setNumber, err := strconv.Atoi(setPart)
+		if err != nil || setNumber <= 0 {
+			return 0, fmt.Errorf("无法从 TFT 客户端版本识别 Set 编号: %q", version)
+		}
+		return setNumber, nil
+	}
+	parts := strings.Split(version, ".")
+	if len(parts) < 2 {
+		return 0, fmt.Errorf("TFT 游戏版本格式无效: %q", version)
+	}
+	setNumber, err := strconv.Atoi(strings.TrimPrefix(parts[0], "rls-"))
+	if err != nil || setNumber <= 0 {
+		return 0, fmt.Errorf("无法从 TFT 游戏版本识别 Set 编号: %q", version)
+	}
 	return setNumber, nil
 }
 
@@ -216,7 +234,7 @@ func (s *TFTService) GetAugmentIndex() (TFTAugmentIndex, error) {
 
 // UpdateAugmentIndex refreshes every Set present in the CommunityDragon snapshot.
 // A patch update replaces only the matching Set index; Sets absent from this snapshot are retained.
-func (s *TFTService) UpdateAugmentIndex() (TFTAugmentIndexResult, error) {
+func (s *TFTService) updateAugmentIndexLegacy() (TFTAugmentIndexResult, error) {
 	if s == nil || strings.TrimSpace(s.rootDir) == "" {
 		return TFTAugmentIndexResult{}, errors.New("TFT 数据目录不可用")
 	}
@@ -529,6 +547,7 @@ func (s *TFTService) ResetAugmentIndex() error {
 	defer tftAugmentUpdateMu.Unlock()
 	for _, path := range []string{
 		filepath.Join(s.augmentDataDir(), "index.json"),
+		s.augmentClientVersionPath(),
 		filepath.Join(s.augmentDataDir(), "sets"),
 		filepath.Join(s.augmentDataDir(), "cards"),
 		filepath.Join(s.augmentDataDir(), "screenshots"),

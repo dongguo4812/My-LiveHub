@@ -527,8 +527,8 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 /* TFT 截图列表沿用 LOL Hex manager.html 的卡片结构与布局规则。 */
 .cards{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:stretch}
 .card{display:grid;grid-template-columns:100px minmax(0,1fr) auto;align-content:start;align-items:center;gap:12px;padding:8px 10px;background:var(--el-bg-color);border:1px solid var(--el-border-color);border-radius:12px;transition:border-color .18s,background .18s,box-shadow .18s}
-.thumb{width:100%;height:76px;background:transparent;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.thumb img{display:block;width:100%;height:100%;object-fit:contain}
+.thumb{box-sizing:border-box;width:100%;height:76px;min-width:0;min-height:0;background:transparent;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.thumb img{display:block;min-width:0;min-height:0;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}
 .info{min-width:0}
 .info h2{font-size:16px;margin:0 0 2px}
 .info p{font-size:12px;color:var(--el-text-color-secondary);margin:1px 0;overflow-wrap:anywhere}

@@ -140,12 +140,12 @@ function addLayer(type: string) {
   if (type === 'gift') Object.assign(layer, { gift_display_duration: 8 })
   if (type === 'super_chat') Object.assign(layer, { super_chat_display_duration: 8 })
   if (type === 'request_notice') Object.assign(layer, { request_notice_display_duration: 5 })
-  if (type === 'lol_hex_display' || type === 'lol_hex_bar' || type === 'tft_bar' || type === 'tft_augment_display') Object.assign(layer, { content_scale: 100 })
+  if (type === 'music' || type === 'lol_hex_display' || type === 'lol_hex_bar' || type === 'tft_bar' || type === 'tft_augment_display') Object.assign(layer, { content_scale: 100 })
   scene.value.layers.push(layer)
   selectedLayerID.value = layer.id
 }
 function ensureLayerDefaults(layer: LayoutLayer) {
-  if (layer.type === 'lol_hex_display' || layer.type === 'lol_hex_bar' || layer.type === 'tft_bar' || layer.type === 'tft_augment_display') {
+  if (layer.type === 'music' || layer.type === 'lol_hex_display' || layer.type === 'lol_hex_bar' || layer.type === 'tft_bar' || layer.type === 'tft_augment_display') {
     contentScaleLayer(layer).content_scale ??= 100
   }
 }
@@ -408,7 +408,7 @@ onUnmounted(() => {
             <div v-else-if="layer.type === 'lol_hex_bar'" class="extension-layer-preview">LOL HEX<br><strong>对局战绩条</strong></div>
             <iframe v-else-if="layer.type === 'live2d' && live2DFrameURL" class="live2d-layer-frame" :data-layer-id="layer.id" :src="live2DFrameURL" title="Live2D 预览" allowtransparency="true" :style="{ backgroundColor: 'transparent' }" @load="applyLive2DFrameTransform" />
             <span v-else-if="layer.type === 'live2d'" class="live2d-layer-empty">请先在 Live2D 页面配置并启用默认模型</span>
-            <div v-else-if="layer.type === 'music'" class="music-layer-preview"><div class="music-cover-preview">♫</div><div><strong>歌曲名称 · 歌手</strong><span>━━━━━━━●━━━━  01:23 / 04:12</span><p>当前歌词 · 歌词翻译</p></div></div>
+            <div v-else-if="layer.type === 'music'" class="music-layer-preview" :style="{ transform: 'scale(' + contentScale(layer) / 100 + ')', transformOrigin: 'top left' }"><div class="music-cover-preview">♫</div><div><strong>歌曲名称 · 歌手</strong><span>━━━━━━━●━━━━  01:23 / 04:12</span><p>当前歌词 · 歌词翻译</p></div></div>
             <div v-else-if="layer.type === 'video_queue'" class="video-queue-layer-preview">
               <div class="queue-preview-prompt"><strong>▸ 视频点播指令</strong><span>点播 BV号</span></div>
               <div class="queue-preview-current"><strong>▶ 当前播放</strong><span>{{ videoQueueSnapshot?.current?.title || '暂无正在播放的视频' }} <small v-if="videoQueueSnapshot?.current">{{ videoQueueSnapshot.current.requester }}</small></span></div>
@@ -439,7 +439,7 @@ onUnmounted(() => {
             <el-form-item v-if="selectedLayer!.type === 'text'" label="文字内容"><el-input v-model="selectedLayer!.text" type="textarea" :rows="3" /></el-form-item>
             <el-form-item v-if="selectedLayer!.type === 'image'" label="图片 URL"><el-input v-model="selectedLayer!.url" placeholder="https://..." /></el-form-item>
             <el-form-item v-if="selectedLayer!.type === 'lol_hex_display' || selectedLayer!.type === 'lol_hex_bar'" label="扩展页面 URL"><el-input v-model="selectedLayer!.url" placeholder="http://127.0.0.1:8767/..." /></el-form-item>
-            <el-form-item v-if="selectedLayer!.type === 'lol_hex_display' || selectedLayer!.type === 'lol_hex_bar' || selectedLayer!.type === 'tft_bar' || selectedLayer!.type === 'tft_augment_display'" label="内容缩放"><div class="live2d-adjustment"><strong>{{ contentScale(selectedLayer!) }}%</strong><el-slider :model-value="contentScale(selectedLayer!)" :min="25" :max="300" :step="5" @input="setContentScale(selectedLayer!, $event)" @change="selectedLayer!.type === 'tft_bar' || selectedLayer!.type === 'tft_augment_display' ? persistContentScale(selectedLayer!, $event) : setContentScale(selectedLayer!, $event)" /></div><div class="el-form-item__description">只缩放组件内部内容，不改变图层外框尺寸</div></el-form-item>
+            <el-form-item v-if="selectedLayer!.type === 'music' || selectedLayer!.type === 'lol_hex_display' || selectedLayer!.type === 'lol_hex_bar' || selectedLayer!.type === 'tft_bar' || selectedLayer!.type === 'tft_augment_display'" label="内容缩放"><div class="live2d-adjustment"><strong>{{ contentScale(selectedLayer!) }}%</strong><el-slider :model-value="contentScale(selectedLayer!)" :min="25" :max="300" :step="5" @input="setContentScale(selectedLayer!, $event)" @change="selectedLayer!.type === 'music' || selectedLayer!.type === 'tft_bar' || selectedLayer!.type === 'tft_augment_display' ? persistContentScale(selectedLayer!, $event) : setContentScale(selectedLayer!, $event)" /></div><div class="el-form-item__description">只缩放组件内部内容，不改变图层外框尺寸</div></el-form-item>
             <el-form-item v-if="selectedLayer !== null && (selectedLayer!.type === 'music_queue' || selectedLayer!.type === 'video_queue')" label="待播显示数量"><el-input-number v-model="selectedQueueLayer!.queue_display_count" :min="1" :max="1000" /><div class="el-form-item__description">仅控制此队列组件显示的待播条数；队列标题仍显示实际数量。</div></el-form-item>
             <el-form-item v-if="selectedLayer!.type === 'gift'" label="显示时间"><el-input-number v-model="giftLayer(selectedLayer!).gift_display_duration" :min="1" :max="120" :step="1" controls-position="right" /> <span class="el-form-item__description">礼物出现后保留的秒数（1–120 秒）</span></el-form-item>
             <el-form-item v-if="selectedLayer!.type === 'super_chat'" label="显示时间"><el-input-number v-model="superChatLayer(selectedLayer!).super_chat_display_duration" :min="1" :max="120" :step="1" controls-position="right" /> <span class="el-form-item__description">SC 留言出现后保留的秒数（1–120 秒）</span></el-form-item>

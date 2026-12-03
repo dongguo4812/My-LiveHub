@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>海克斯展示</title>
-<link rel="stylesheet" href="/static/style.css?v=20261114-content-scale">
+<link rel="stylesheet" href="/static/style.css?v=20261203-unmatched-full-card">
 </head>
 <body class="display-body">
 <main class="display-main">
@@ -49,7 +49,7 @@ async function load(){
 
             const screenshot = `/asset/screenshot/${encodeURIComponent(c.filename)}`;
 
-            // 没有匹配到海克斯名称时，只展示原始截图，不再显示文字区域。
+            // 识别失败时，原截图占据正常卡片的图标和文字整个内容区域。
             if(!c.name){
                 el.classList.add('is-unmatched');
                 el.innerHTML = `

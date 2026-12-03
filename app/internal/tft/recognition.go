@@ -80,7 +80,7 @@ func matchTFTAugment(index TFTAugmentIndex, text string) (*TFTAugmentRecord, str
 	matches := make(map[string]*TFTAugmentRecord)
 	for i, name := range normalizedNames {
 		if len([]rune(name)) >= 3 && (strings.Contains(normalized, name) || strings.Contains(name, normalized)) {
-			matches[index.Augments[i].APIName] = &index.Augments[i]
+			matches[index.Augments[i].Name] = &index.Augments[i]
 		}
 	}
 	if len(matches) == 1 {

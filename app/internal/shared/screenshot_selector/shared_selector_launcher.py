@@ -29,6 +29,34 @@ def _write_failure_status(args: list[str], message: str) -> None:
         pass
 
 
+def _shell_execute_independent(
+    shell_execute, executable: str, parameters: str, working_directory: str
+):
+    """Launch a new elevated PyInstaller process with an independent _MEI dir.
+
+    ShellExecuteW inherits the caller's environment. Without resetting
+    PyInstaller's private bootloader variables, the elevated instance can be
+    mistaken for a child of this onefile process and reuse its extraction
+    directory. The parent then races the elevated process when cleaning _MEI.
+    """
+    inherited = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper().startswith("_PYI_")
+        or key.upper() in {"_MEIPASS2", "PYINSTALLER_RESET_ENVIRONMENT"}
+    }
+    for key in inherited:
+        os.environ.pop(key, None)
+    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    try:
+        return shell_execute(
+            None, "runas", executable, parameters, working_directory, 0
+        )
+    finally:
+        os.environ.pop("PYINSTALLER_RESET_ENVIRONMENT", None)
+        os.environ.update(inherited)
+
+
 def _request_elevation(args: list[str]) -> int:
     shell32 = ctypes.WinDLL("shell32", use_last_error=True)
     is_user_an_admin = shell32.IsUserAnAdmin
@@ -46,7 +74,9 @@ def _request_elevation(args: list[str]) -> int:
 
     shell_execute = ctypes.windll.shell32.ShellExecuteW
     shell_execute.restype = ctypes.c_void_p
-    result = shell_execute(None, "runas", executable, parameters, str(Path(__file__).resolve().parent), 0)
+    result = _shell_execute_independent(
+        shell_execute, executable, parameters, str(Path(__file__).resolve().parent)
+    )
     if result and result > 32:
         # The Go host waits for the worker status file and owns its lifetime.
         return 0

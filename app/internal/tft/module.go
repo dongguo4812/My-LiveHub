@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"time"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared"
@@ -58,6 +58,7 @@ type TFTService struct {
 	logger *log.Logger
 	screenshotSelector *shared.ScreenshotSelectorService
 	screenshotDone chan struct{}
+	augmentVersionDone chan struct{}
 	captureResults chan tftCaptureResult
 }
 
@@ -327,6 +328,14 @@ func (s *TFTService) Start(ctx context.Context) error {
 		defer close(screenshotDone)
 		s.watchSharedScreenshots(runtimeCtx)
 	}()
+	augmentVersionDone := make(chan struct{})
+	s.mu.Lock()
+	s.augmentVersionDone = augmentVersionDone
+	s.mu.Unlock()
+	go func() {
+		defer close(augmentVersionDone)
+		s.watchTFTAugmentVersion(runtimeCtx)
+	}()
 
 	return nil
 }
@@ -351,6 +360,7 @@ func (s *TFTService) Stop(context.Context) error {
 	cancel := s.cancel
 	monitorDone := s.monitorDone
 	screenshotDone := s.screenshotDone
+	augmentVersionDone := s.augmentVersionDone
 	s.health.Status = "stopping"
 	s.mu.Unlock()
 	if cancel != nil {
@@ -360,11 +370,13 @@ func (s *TFTService) Stop(context.Context) error {
 		<-monitorDone
 	}
 	if screenshotDone != nil { <-screenshotDone }
+	if augmentVersionDone != nil { <-augmentVersionDone }
 	s.mu.Lock()
 	s.runtimeCtx = nil
 	s.cancel = nil
 	s.monitorDone = nil
 	s.screenshotDone = nil
+	s.augmentVersionDone = nil
 	s.health.Status = "stopped"
 	s.health.Error = ""
 	s.logf("[TFT] 模块已停止")
