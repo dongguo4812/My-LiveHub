@@ -46,11 +46,13 @@ jobs:
             BASE="$(jq -r '.before' "$GITHUB_EVENT_PATH")"
             HEAD="$(jq -r '.after' "$GITHUB_EVENT_PATH")"
           fi
-          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]]; then
-            CHANGED="$(git ls-tree -r --name-only "$HEAD")"
-          else
-            CHANGED="$(git diff --name-only "$BASE" "$HEAD")"
+          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            # A force-push may remove the previous commit from the checkout.
+            # Conservatively run the music integration job instead of failing detection.
+            echo "music=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          CHANGED="$(git diff --name-only "$BASE" "$HEAD")"
           if printf '%s\n' "$CHANGED" | grep -Eq '^(app/internal/music/|app/internal/desktop/(lx|music|playback)|app/internal/config/music\.go$|app/frontend/src/(views/Music|components/Music|utils/music|stores/music)|\.github/scripts/music-)'; then
             echo "music=true" >> "$GITHUB_OUTPUT"
           else
