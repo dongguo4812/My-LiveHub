@@ -187,7 +187,7 @@ func TestHexCardStoreRecoversCorruptStateWithBackup(t *testing.T) {
 
 func TestHexCardStoreLazyLoadPreservesCorruptStateBackup(t *testing.T) {
 	root := t.TempDir()
-	statePath := filepath.Join(root, "data", "state.json")
+	statePath := filepath.Join(cacheDir, "state.json")
 	screenshotDir := filepath.Join(root, "screenshots")
 	if err := os.MkdirAll(filepath.Dir(statePath), 0755); err != nil {
 		t.Fatal(err)
