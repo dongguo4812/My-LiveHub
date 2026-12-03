@@ -3,8 +3,6 @@ name: Build Windows release packages
 on:
   workflow_dispatch:
   push:
-    branches:
-      - dev
     tags:
       - 'v*'
 
@@ -16,8 +14,7 @@ jobs:
     name: Build Windows release packages
     if: >-
       (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: windows-latest
     defaults:
       run:
@@ -249,7 +246,7 @@ jobs:
         run: ./scripts/validate-release-package.ps1
 
       - name: Upload Windows build artifacts
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/dev'
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: My-LiveHub-Windows-test-${{ github.run_number }}
