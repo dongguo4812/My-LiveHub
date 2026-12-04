@@ -409,18 +409,18 @@ jobs:
         shell: pwsh
         run: dotnet build .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj --configuration Release --no-restore
 
-      - name: Install and verify Microsoft-signed fixed WebView2 Runtime 149
+      - name: Download, pin and verify fixed WebView2 Runtime 149 CAB
         shell: pwsh
         run: |
           $downloadRoot = Join-Path $env:USERPROFILE '.cache\webview2-runtime-149'
           New-Item -ItemType Directory -Force -Path $downloadRoot | Out-Null
-          $fixedRuntimeCab = Join-Path $downloadRoot 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+          $fixedRuntimeCab = Join-Path $downloadRoot 'Microsoft.WebView2.FixedVersionRuntime.149.0.4022.62.x64.cab'
           if (!(Test-Path $fixedRuntimeCab)) {
-            Invoke-WebRequest -Uri 'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/a8b227e8-58f7-417a-85f9-0b6c4e773904/MicrosoftEdgeWebView2RuntimeInstallerX64.exe' -OutFile $fixedRuntimeCab
+            Invoke-WebRequest -Uri 'https://github.com/libnyanpasu/webview2-runtime-archive/releases/download/149.0.4022.62/Microsoft.WebView2.FixedVersionRuntime.x64.cab' -OutFile $fixedRuntimeCab
           }
-          $sha256 = (Get-FileHash $fixedRuntimeCab -Algorithm SHA256).Hash
-          if ($sha256 -ne '87E43BB3ABFB535FA18D77EB5169ABA82F10DA058AA629DAC78916B07446B9F6') {
-            throw "Fixed WebView2 Runtime archive SHA-256 mismatch: $sha256"
+          $sha256 = (Get-FileHash $fixedRuntimeCab -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha256 -ne '0f0fb331fc0d67bfcadc42ab33a1656ed13be7fdfae973bd61a99538edcd6ec8') {
+            throw "Fixed WebView2 Runtime 149 CAB SHA-256 mismatch: $sha256"
           }
           $extractRoot = Join-Path $env:RUNNER_TEMP 'webview2-runtime-149-extracted'
           New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
