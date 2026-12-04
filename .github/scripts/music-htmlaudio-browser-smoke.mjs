@@ -87,11 +87,12 @@ try {
           const value = allocators[`media/webmediaplayer/${component}/${playerId}`]?.attrs?.size?.value
           return value ? Number.parseInt(value, 16) : 0
         }
+        const totalValue = allocators['media/webmediaplayer']?.attrs?.size?.value
         players.push({
           rendererPid: event.pid,
           playerId,
           state: rootDump.attrs?.player_state?.value ?? '',
-          totalBytes: readBytes(''),
+          totalBytes: totalValue ? Number.parseInt(totalValue, 16) : 0,
           audioBytes: readBytes('audio'),
           dataSourceBytes: readBytes('data_source'),
           demuxerBytes: readBytes('demuxer'),
