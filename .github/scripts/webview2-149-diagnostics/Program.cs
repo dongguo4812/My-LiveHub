@@ -145,6 +145,42 @@ internal sealed class DiagnosticsForm : Form
             await Task.Delay(TimeSpan.FromSeconds(15));
             var memory90 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
 
+            // The test WAV must be longer than Chromium's default 25 MiB forward
+            // pin region. Continue past that region to verify whether old media
+            // blocks are evicted as the playback position advances.
+            var longSoakSnapshots = new List<MemorySnapshot> { memory90 };
+            for (var elapsedSeconds = 120; elapsedSeconds <= 360; elapsedSeconds += 30)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(30));
+                var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+                if (snapshot.Players.Count != 1)
+                    throw new InvalidOperationException($"Long playback soak at {elapsedSeconds}s: expected one active WebMediaPlayer, got {snapshot.Players.Count}");
+                longSoakSnapshots.Add(snapshot);
+            }
+
+            var longSoakSamples = longSoakSnapshots.Select((snapshot, index) => new
+            {
+                elapsedSeconds = 90 + index * 30,
+                dataSourceBytes = snapshot.Players.Sum(player => player.DataSourceBytes),
+                processPrivateBytes = snapshot.ProcessPrivateBytes,
+                processWorkingSetBytes = snapshot.ProcessWorkingSetBytes,
+            }).ToArray();
+            var firstLongSoak = longSoakSnapshots[0];
+            var lastLongSoak = longSoakSnapshots[^1];
+            var longSoakTrend = new
+            {
+                durationSeconds = 360,
+                dataSourceBytesAtNinetySeconds = firstLongSoak.Players.Sum(player => player.DataSourceBytes),
+                dataSourceBytesAtSixMinutes = lastLongSoak.Players.Sum(player => player.DataSourceBytes),
+                dataSourceDeltaBytes = lastLongSoak.Players.Sum(player => player.DataSourceBytes)
+                    - firstLongSoak.Players.Sum(player => player.DataSourceBytes),
+                maxDataSourceBytes = longSoakSnapshots.Max(snapshot => snapshot.Players.Sum(player => player.DataSourceBytes)),
+                privateBytesAtNinetySeconds = firstLongSoak.ProcessPrivateBytes,
+                privateBytesAtSixMinutes = lastLongSoak.ProcessPrivateBytes,
+                privateBytesDelta = lastLongSoak.ProcessPrivateBytes - firstLongSoak.ProcessPrivateBytes,
+                samples = longSoakSamples,
+            };
+
             var trackResults = new List<object>();
             var trackSnapshots = new List<MemorySnapshot>();
             for (var track = 2; track <= 50; track++)
@@ -328,6 +364,7 @@ internal sealed class DiagnosticsForm : Form
                 memory60,
                 memory75,
                 memory90,
+                longSoakTrend,
                 trackResults,
                 memoryTrend,
                 noSuspendResults,
@@ -614,7 +651,7 @@ internal sealed class HttpMediaServer : IDisposable
         if (string.IsNullOrWhiteSpace(workletPath) || !File.Exists(workletPath))
             throw new FileNotFoundException("Project AudioWorklet source was not found", workletPath);
         _worklet = File.ReadAllBytes(workletPath);
-        _audio = CreateWaveFile(seconds: 240, sampleRate: 48_000);
+        _audio = CreateWaveFile(seconds: 600, sampleRate: 48_000);
     }
 
     public Task StartAsync()
