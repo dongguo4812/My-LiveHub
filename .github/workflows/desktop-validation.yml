@@ -396,7 +396,7 @@ jobs:
       - name: Cache fixed WebView2 149 runtime and SDK
         uses: actions/cache@v4
         with:
-          path: ~\.nuget\packages
+          path: ~/.nuget/packages
           key: webview2-149-dotnet8-${{ runner.os }}-${{ hashFiles('.github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj') }}
 
       - name: Restore WebView2 149 diagnostics harness
@@ -412,7 +412,22 @@ jobs:
         run: |
           $packageRoot = Join-Path $env:USERPROFILE '.nuget\packages\webview2.runtime.x64\149.0.4022.62'
           $runtimeExe = Get-ChildItem $packageRoot -Recurse -Filter 'msedgewebview2.exe' | Select-Object -First 1
-          if (!$runtimeExe) { throw "Fixed WebView2 Runtime 149 package did not contain msedgewebview2.exe" }
+          if (!$runtimeExe) {
+            $cab = Get-ChildItem $packageRoot -Recurse -File |
+              Where-Object { $_.Name -eq 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe' -or $_.Extension -eq '.cab' } |
+              Select-Object -First 1
+            if (!$cab) {
+              Write-Host "WebView2 NuGet package contents:"
+              Get-ChildItem $packageRoot -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
+              throw "Fixed WebView2 Runtime package contained neither an extracted runtime nor its fixed-version CAB"
+            }
+            $extractRoot = Join-Path $env:RUNNER_TEMP 'webview2-runtime-149-extracted'
+            New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
+            & expand.exe -F:* $cab.FullName $extractRoot
+            if ($LASTEXITCODE -ne 0) { throw "Failed to extract fixed WebView2 Runtime CAB: $($cab.FullName)" }
+            $runtimeExe = Get-ChildItem $extractRoot -Recurse -Filter 'msedgewebview2.exe' | Select-Object -First 1
+          }
+          if (!$runtimeExe) { throw "Extracted WebView2 Runtime 149 did not contain msedgewebview2.exe" }
           $runtimeSource = $runtimeExe.Directory.FullName
           $output = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/webview2-149-diagnostics/bin/Release/net8.0-windows'
           $runtimeTarget = Join-Path $output 'WebView2'
