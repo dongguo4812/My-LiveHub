@@ -9,9 +9,9 @@ import (
 
 var benchmarkPlaybackStatusSink music.PlaybackSnapshot
 
-// BenchmarkGetCachedPlaybackStatusQueueSnapshot measures the allocation cost
+// BenchmarkGetCachedPlaybackStatusCurrentQueueItem measures the allocation cost
 // of the 100ms lyrics-overlay polling path when attachCurrentQueueTrack calls
-// Queue.Snapshot only to read the current item.
+// Queue.Current only to read the current item.
 func BenchmarkGetCachedPlaybackStatusQueueSnapshot(b *testing.B) {
 	for _, pending := range []int{0, 100, 1000} {
 		b.Run(fmt.Sprintf("pending_%d", pending), func(b *testing.B) {
