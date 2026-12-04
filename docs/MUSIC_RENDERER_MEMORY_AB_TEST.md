@@ -198,6 +198,37 @@ Additional time-series observations:
 - 尚未通过 My-LiveHub 自身音乐服务触发自动播放；独立 Playwright 页面不计入。
 - 因此目前没有新的真实轮询运行时数据，根因仍未确定。
 
+## 2026-12-04 执行记录：真实 Wails 主 Renderer 测试接入
+
+### 已完成的诊断接入
+
+- `app/main.go`：仅 `MYLIVEHUB_MEMORY_DIAGNOSTICS=1` 时为真正的 Wails WebView2 环境打开 CDP 9222，并允许诊断环境自动播放；普通启动参数不变。
+- `html_audio_memory_diag_enabled.go` / `html_audio_memory_diag_disabled.go`：使用 `musicmemorydiag` build tag 增加 Go binding 与 engine 入口/出口计数、in-flight/peak、错误计数和每 60 秒 Go heap 采样；普通构建为空操作。
+- `music_service.go`、`html_audio_engine.go`：在真实 `ReportHTMLAudioEvent` 与 `htmlAudioPlaybackEngine.Report` 入口/出口挂接计数。
+- `htmlAudio.ts`：仅 Vite 环境变量 `VITE_MUSIC_MEMORY_DIAGNOSTICS=1` 时统计真实 100ms timer ticks、in-flight 跳过、timeupdate report、Wails binding 成功/失败/当前与峰值并发；对外提供固定字段诊断快照，并附真实 Audio 元素的播放状态/时钟。正常构建不启用。
+- `StartHTMLAudioMemoryDiagnostic` 仅在诊断 build tag 下通过实际 `htmlAudioPlaybackEngine.LoadResource` 发出媒体 load 命令；由主窗口 runtime-ready 回调触发，绝不创建独立 Renderer。
+- 新增 `.github/scripts/wails-main-renderer-memory-smoke.mjs`：通过 Wails 主窗口 CDP target 读取实际生产诊断快照、Renderer PID，并校验音频时钟前进、binding 计数对账和结束时无 in-flight 请求。
+- Windows CI 生成 10 分钟 PCM WAV 测试音源并通过本机 HTTP 提供，启动真正的 `bin/My-LiveHub.exe`，主窗口 CDP 运行 120 秒真实 HTMLAudio polling smoke；结束时采集 CDP 对应 Renderer 的 Private Bytes / Working Set。
+- 这项测试不再使用独立 .NET WebView2 host、模拟页面或模拟 Promise。独立 .NET 任务即使成功，也不会被计为本任务证据。
+
+### 相关提交
+
+- `baf6e8b0b90ecc5b53308e950cb5436fabb85e2e`：诊断专用 Wails CDP 启动参数。
+- `43cf0133297ee64e4611c4ce3578392b7eedde8d`、`dd52edb52fc80d1a04ad48e99c6fa3ad99ddb911`：Go 诊断 build-tag 文件。
+- `f51b5d817c4ce9c27d6c0ee960588b8657e877d9`、`9f89243e6adb0b2182fa28706893fd0069f85b08`：真实 Go binding/engine 计数。
+- `87ef1c142dec0623e74d8b3ed6ae0a9dd183146a`、`53f421b253a1c4494227f084c8016acb9ef841e6`：真实 Renderer 计数及媒体状态。
+- `78b83d0c30ddc44c02710b08b6e6741a64b3df3f`、`020bec0004a9b0bc75eb3de73fc1793a3259ceca`、`0e828be445604fd9c0d613e47a961936ad872fd2`：诊断专用真实播放触发。
+- `77e351a6173c64a388dcf15a3210373847adb05a`：诊断环境 WebView2 自动播放策略。
+- `f352bf0fb4a8da14e6618c83a0d29931fde3d8c1`：Windows CI 启动真实 Wails 主窗口、生成 WAV 并运行 120 秒 smoke。
+- `3a40c72a15586b4e9778d2e7a17e94d321a11ba1`、`6064b555582f50aae48a79cbc26c10285f0ede3c`、`aac41f3b33880a72050f54eb543cd813baaaaac1`：CDP 主 Renderer 采样脚本及 Renderer PID 采集。
+
+### 运行状态与证据边界
+
+- 最新 CI：Desktop validation run `47343809510`（run #5272），已排队，尚未得到构建或运行结果。
+- 之前较早的诊断接入提交触发的 run 被后续 push 中断/取消，不能算通过。
+- 目前尚无真实 Wails 主 Renderer 运行数据；没有任何一类内存根因被确认或排除。
+- 120 秒 smoke 只用于确认生产链真实运行、计数对账和采样链路可用。通过后才进入 A/B 30 分钟阶段，不能把 120 秒结果冒充长期内存结论。
+
 ## 当前执行状态
 
 - [x] 核对真实前端入口：htmlAudio.ts 的 100ms interval 调用 report('timeupdate')。
