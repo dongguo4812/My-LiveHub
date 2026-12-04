@@ -365,7 +365,7 @@ func main() {
 	if os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS") == "1" {
 		// Enable CDP only for the dedicated memory-diagnostics run. Normal launches
 		// keep the default WebView2 browser arguments unchanged.
-		windowsOptions.AdditionalBrowserArgs = []string{"--remote-debugging-port=9222"}
+		windowsOptions.AdditionalBrowserArgs = []string{"--remote-debugging-port=9222", "--autoplay-policy=no-user-gesture-required"}
 	}
 	app := application.New(application.Options{
 		Windows: windowsOptions,
