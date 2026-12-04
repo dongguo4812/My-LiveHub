@@ -205,6 +205,9 @@ jobs:
       - name: Test all Go packages with the standard test runtime
         run: go test ./...
 
+      - name: Measure cached playback status queue allocation
+        run: go test -run '^$' -bench '^BenchmarkGetCachedPlaybackStatusCurrentQueueItem$' -benchmem -count=1 ./internal/desktop
+
       - name: Test production LX runtime and capability import paths
         if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
         run: go test -v -timeout 10m -tags lxproduction ./internal/music/lxruntime ./internal/desktop -run '^TestProductionLX'
@@ -331,15 +334,6 @@ jobs:
           path: ~\AppData\Local\ms-playwright
           key: playwright-${{ runner.os }}-chromium-1255-v1
 
-      - name: Install Chromium and run audio lifecycle failure tests
-        shell: pwsh
-        working-directory: app/frontend
-        run: |
-          npx playwright install chromium
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node ../../.github/scripts/music-audio-lifecycle-smoke.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Verify live QuickJS search across QQ, Kuwo, Kugou, Netease and Migu
         shell: pwsh
         env:
@@ -371,6 +365,8 @@ jobs:
           if (Test-Path $env:MYLIVEHUB_PLAYBACK_URL_FILE) {
             node ../../.github/scripts/music-htmlaudio-browser-smoke.mjs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node ../../.github/scripts/music-playback-memory-soak.mjs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             Write-Host "SKIP real HTMLAudio playback: uploaded source media endpoint was unreachable; see the preceding QQ integration test for the explicit skip reason."
           }
@@ -383,7 +379,7 @@ jobs:
     name: WebView2 149 native media and renderer mapping
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4

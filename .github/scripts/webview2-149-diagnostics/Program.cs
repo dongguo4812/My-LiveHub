@@ -136,6 +136,50 @@ internal sealed class DiagnosticsForm : Form
             var memory15 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
             await Task.Delay(TimeSpan.FromSeconds(15));
             var memory30 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            var memory45 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            var memory60 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            var memory75 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            var memory90 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+
+            // The test WAV must be longer than Chromium's default 25 MiB forward
+            // pin region. Continue past that region to verify whether old media
+            // blocks are evicted as the playback position advances.
+            var longSoakSnapshots = new List<MemorySnapshot> { memory90 };
+            for (var elapsedSeconds = 120; elapsedSeconds <= 360; elapsedSeconds += 30)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(30));
+                var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+                if (snapshot.Players.Count != 1)
+                    throw new InvalidOperationException($"Long playback soak at {elapsedSeconds}s: expected one active WebMediaPlayer, got {snapshot.Players.Count}");
+                longSoakSnapshots.Add(snapshot);
+            }
+
+            var longSoakSamples = longSoakSnapshots.Select((snapshot, index) => new
+            {
+                elapsedSeconds = 90 + index * 30,
+                dataSourceBytes = snapshot.Players.Sum(player => player.DataSourceBytes),
+                processPrivateBytes = snapshot.ProcessPrivateBytes,
+                processWorkingSetBytes = snapshot.ProcessWorkingSetBytes,
+            }).ToArray();
+            var firstLongSoak = longSoakSnapshots[0];
+            var lastLongSoak = longSoakSnapshots[^1];
+            var longSoakTrend = new
+            {
+                durationSeconds = 360,
+                dataSourceBytesAtNinetySeconds = firstLongSoak.Players.Sum(player => player.DataSourceBytes),
+                dataSourceBytesAtSixMinutes = lastLongSoak.Players.Sum(player => player.DataSourceBytes),
+                dataSourceDeltaBytes = lastLongSoak.Players.Sum(player => player.DataSourceBytes)
+                    - firstLongSoak.Players.Sum(player => player.DataSourceBytes),
+                maxDataSourceBytes = longSoakSnapshots.Max(snapshot => snapshot.Players.Sum(player => player.DataSourceBytes)),
+                privateBytesAtNinetySeconds = firstLongSoak.ProcessPrivateBytes,
+                privateBytesAtSixMinutes = lastLongSoak.ProcessPrivateBytes,
+                privateBytesDelta = lastLongSoak.ProcessPrivateBytes - firstLongSoak.ProcessPrivateBytes,
+                samples = longSoakSamples,
+            };
 
             var trackResults = new List<object>();
             var trackSnapshots = new List<MemorySnapshot>();
@@ -179,12 +223,61 @@ internal sealed class DiagnosticsForm : Form
                 privateBytesAtLastTrack = lastTrackSnapshot.ProcessPrivateBytes,
                 privateBytesDeltaAcrossTrackLoop = lastTrackSnapshot.ProcessPrivateBytes - firstTrackSnapshot.ProcessPrivateBytes,
                 privateBytesDeltaFromThirtySecondBaseline = lastTrackSnapshot.ProcessPrivateBytes - memory30.ProcessPrivateBytes,
+                privateBytesDeltaFromNinetySecondBaseline = lastTrackSnapshot.ProcessPrivateBytes - memory90.ProcessPrivateBytes,
                 partitionAllocatedDeltaAcrossTrackLoop = (lastTrackRenderer?.PartitionAllocatedBytes ?? 0)
                     - (firstTrackRenderer?.PartitionAllocatedBytes ?? 0),
                 partitionCommittedDeltaAcrossTrackLoop = (lastTrackRenderer?.PartitionCommittedBytes ?? 0)
                     - (firstTrackRenderer?.PartitionCommittedBytes ?? 0),
                 minPrivateBytes = trackSnapshots.Min(snapshot => snapshot.ProcessPrivateBytes),
                 maxPrivateBytes = trackSnapshots.Max(snapshot => snapshot.ProcessPrivateBytes),
+            };
+
+            // The production htmlAudio.ts keeps the same AudioContext running when
+            // replacing a track. The preceding loop suspends before source changes;
+            // this second loop deliberately mirrors production's no-suspend path.
+            var noSuspendResults = new List<object>();
+            var noSuspendSnapshots = new List<MemorySnapshot>();
+            for (var track = 51; track <= 100; track++)
+            {
+                await _main.CoreWebView2.ExecuteScriptAsync($"window.__nextTrackDone = 0; window.nextTrackWithoutSuspend({track}).then(() => window.__nextTrackDone = {track})");
+                await WaitForJsConditionAsync(_main.CoreWebView2, $"window.__nextTrackDone === {track}", $"no-suspend track {track} transition");
+                await WaitForPlaybackAsync(_main.CoreWebView2);
+                await Task.Delay(1500);
+                for (var collection = 0; collection < 3; collection++)
+                {
+                    await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+                    await Task.Delay(250);
+                }
+                var stateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
+                var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
+                var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+                noSuspendSnapshots.Add(snapshot);
+                noSuspendResults.Add(new { track, state, snapshot });
+                if (snapshot.Players.Count != 1)
+                    throw new InvalidOperationException($"No-suspend track {track}: expected one active WebMediaPlayer, got {snapshot.Players.Count}");
+                foreach (var objectName in new[] { "AudioContext", "MediaElementAudioSourceNode", "HTMLAudioElement", "AudioWorkletNode" })
+                {
+                    if (snapshot.BlinkObjects.GetValueOrDefault(objectName) != 1)
+                        throw new InvalidOperationException($"No-suspend track {track}: expected exactly one live {objectName}, got {snapshot.BlinkObjects.GetValueOrDefault(objectName)}");
+                }
+            }
+
+            var firstNoSuspendSnapshot = noSuspendSnapshots[0];
+            var lastNoSuspendSnapshot = noSuspendSnapshots[^1];
+            var firstNoSuspendRenderer = firstNoSuspendSnapshot.RendererMemory.FirstOrDefault();
+            var lastNoSuspendRenderer = lastNoSuspendSnapshot.RendererMemory.FirstOrDefault();
+            var memoryTrendWithoutSuspend = new
+            {
+                tracksTested = noSuspendSnapshots.Count,
+                privateBytesAtFirstTrack = firstNoSuspendSnapshot.ProcessPrivateBytes,
+                privateBytesAtLastTrack = lastNoSuspendSnapshot.ProcessPrivateBytes,
+                privateBytesDeltaAcrossTrackLoop = lastNoSuspendSnapshot.ProcessPrivateBytes - firstNoSuspendSnapshot.ProcessPrivateBytes,
+                partitionAllocatedDeltaAcrossTrackLoop = (lastNoSuspendRenderer?.PartitionAllocatedBytes ?? 0)
+                    - (firstNoSuspendRenderer?.PartitionAllocatedBytes ?? 0),
+                partitionCommittedDeltaAcrossTrackLoop = (lastNoSuspendRenderer?.PartitionCommittedBytes ?? 0)
+                    - (firstNoSuspendRenderer?.PartitionCommittedBytes ?? 0),
+                minPrivateBytes = noSuspendSnapshots.Min(snapshot => snapshot.ProcessPrivateBytes),
+                maxPrivateBytes = noSuspendSnapshots.Max(snapshot => snapshot.ProcessPrivateBytes),
             };
 
             var mainPid = mainProcess.ProcessId;
@@ -194,8 +287,23 @@ internal sealed class DiagnosticsForm : Form
             if (activePlayer.RendererPid != mainPid)
                 throw new InvalidOperationException($"Media renderer PID {activePlayer.RendererPid} does not match main frame PID {mainPid}");
 
-            await _main.CoreWebView2.ExecuteScriptAsync("window.__stopDone = false; window.stopPlayback().then(() => window.__stopDone = true)");
-            await WaitForJsConditionAsync(_main.CoreWebView2, "window.__stopDone === true", "audio graph stop and disposal");
+            // Match htmlAudio.ts stop exactly first: clear the media resource but
+            // leave the reusable AudioContext running. Then suspend it separately
+            // to see whether suspension is what actually releases WebMediaPlayer.
+            await _main.CoreWebView2.ExecuteScriptAsync("window.__stopDone = false; window.stopPlaybackWithoutSuspend().then(() => window.__stopDone = true)");
+            await WaitForJsConditionAsync(_main.CoreWebView2, "window.__stopDone === true", "production-style stop without context suspension");
+            await Task.Delay(1500);
+            for (var collection = 0; collection < 3; collection++)
+            {
+                await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+                await Task.Delay(250);
+            }
+            var stoppedWithoutSuspendStateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
+            var stoppedWithoutSuspendState = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stoppedWithoutSuspendStateJson) ?? "{}");
+            var stoppedWithoutSuspend = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+
+            await _main.CoreWebView2.ExecuteScriptAsync("window.__suspendDone = false; window.suspendPlaybackGraph().then(() => window.__suspendDone = true)");
+            await WaitForJsConditionAsync(_main.CoreWebView2, "window.__suspendDone === true", "explicit AudioContext suspension after stop");
             await Task.Delay(1500);
             for (var collection = 0; collection < 3; collection++)
             {
@@ -252,8 +360,17 @@ internal sealed class DiagnosticsForm : Form
                 memory0,
                 memory15,
                 memory30,
+                memory45,
+                memory60,
+                memory75,
+                memory90,
+                longSoakTrend,
                 trackResults,
                 memoryTrend,
+                noSuspendResults,
+                memoryTrendWithoutSuspend,
+                stoppedWithoutSuspend,
+                stoppedWithoutSuspendState,
                 stopped,
                 stopped30,
                 stopped60,
@@ -534,7 +651,7 @@ internal sealed class HttpMediaServer : IDisposable
         if (string.IsNullOrWhiteSpace(workletPath) || !File.Exists(workletPath))
             throw new FileNotFoundException("Project AudioWorklet source was not found", workletPath);
         _worklet = File.ReadAllBytes(workletPath);
-        _audio = CreateWaveFile(seconds: 240, sampleRate: 48_000);
+        _audio = CreateWaveFile(seconds: 600, sampleRate: 48_000);
     }
 
     public Task StartAsync()
@@ -722,7 +839,7 @@ window.start = async function () {
   const gain = context.createGain();
   gain.gain.value = 0.8;
   const audio = new Audio('/audio.wav?track=1');
-  audio.preload = 'auto';
+  audio.preload = 'none';
   const source = context.createMediaElementSource(audio);
   source.connect(normalizer).connect(gain).connect(context.destination);
   await context.resume();
@@ -766,6 +883,15 @@ window.nextTrack = async function (track) {
   await context.resume();
   await audio.play();
 };
+window.nextTrackWithoutSuspend = async function (track) {
+  const audio = window.__audio;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  audio.src = '/audio.wav?track=' + track;
+  audio.load();
+  await audio.play();
+};
 window.getState = function () {
   return {
     currentTime: window.__audio?.currentTime ?? 0,
@@ -787,6 +913,16 @@ window.stopPlayback = async function () {
   audio.pause();
   audio.removeAttribute('src');
   audio.load();
+  if (context.state === 'running') await context.suspend();
+};
+window.stopPlaybackWithoutSuspend = async function () {
+  const audio = window.__audio;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+};
+window.suspendPlaybackGraph = async function () {
+  const context = window.__context;
   if (context.state === 'running') await context.suspend();
 };
 </script>

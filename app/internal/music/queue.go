@@ -235,6 +235,18 @@ func (q *Queue) Move(id string, targetIndex int) error {
 	return nil
 }
 
+// Current returns a copy of the current item without copying the pending queue.
+// It is intended for high-frequency playback status reads that only need the
+// active track; callers that need the full queue should continue using Snapshot.
+func (q *Queue) Current() *QueueItem {
+	if q == nil { return nil }
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+	if q.current == nil { return nil }
+	current := cloneQueueItem(*q.current)
+	return &current
+}
+
 func (q *Queue) Snapshot() QueueSnapshot {
 	if q == nil {
 		return QueueSnapshot{Items: []QueueItem{}}
