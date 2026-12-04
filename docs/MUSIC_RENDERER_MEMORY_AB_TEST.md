@@ -179,6 +179,25 @@ Additional time-series observations:
 - 测试被取消、缺样、Renderer PID 变化、音源中断、TS/Go 计数无法对账，该阶段判定无效并重跑。
 - 任何修复必须先记录修复前的可复现指标，再做最小修改，最后按相同实验矩阵复测；不可先改代码再倒推原因。
 
+## 2026-12-04 执行记录：真实 Wails 主窗口 CDP 接入核查
+
+### 已完成：确认 CI 与 Wails 的真实启动方式
+
+- 已检查 `.github/workflows/desktop-validation.yml`：现有 `formal-client` job 在 `windows-latest` 上生成绑定、构建正式 Windows GUI 可执行文件，但构建后没有启动 My-LiveHub。
+- 已检查现有 `webview2-149-native-media-diagnostics` job：它启动的是独立 .NET WebView2 Diagnostics 宿主，不是 My-LiveHub；其数据不能作为本任务真实生产 Renderer 证据。
+- 已检查 `app/main.go`：真实主窗口由 `application.New(...)` 创建，主窗口名为 `main-window`；HTMLAudio 生产事件由 `AttachHTMLAudioPlayback(musicService, app)` 接到该窗口。
+- Wails v3 的正确 CDP 配置位置是 `application.Options.Windows.AdditionalBrowserArgs`。WebView2 运行时会屏蔽若干环境变量覆盖；因此不依赖 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 环境变量。
+- 已在 `app/main.go` 加入显式诊断开关：仅当 `MYLIVEHUB_MEMORY_DIAGNOSTICS=1` 时，给 Wails Windows options 增加 `--remote-debugging-port=9222`；正常启动不添加该参数。
+- 代码提交：`baf6e8b0b90ecc5b53308e950cb5436fabb85e2e`（dev）。
+
+### 当前仍未完成
+
+- 尚未在 Windows Runner 启动该诊断构建的 My-LiveHub 主程序。
+- 尚未证明 CDP 9222 对应 `main-window` 的 Renderer PID/client ID。
+- 尚未给真实 HTMLAudio interval、Wails binding、Go engine 加诊断计数。
+- 尚未通过 My-LiveHub 自身音乐服务触发自动播放；独立 Playwright 页面不计入。
+- 因此目前没有新的真实轮询运行时数据，根因仍未确定。
+
 ## 当前执行状态
 
 - [x] 核对真实前端入口：htmlAudio.ts 的 100ms interval 调用 report('timeupdate')。
