@@ -227,14 +227,14 @@ async function suspendWebAudioGraphInternal(): Promise<boolean> {
   }
 }
 
-async function replaceAudioElementForTrack(): Promise<boolean> {
+async function replaceAudioElementForTrackInternal(): Promise<boolean> {
   const previous = audio
   previous.pause()
-  if (!(await suspendWebAudioGraph())) {
+  if (!(await suspendWebAudioGraphInternal())) {
     // A failed suspend cannot safely release a MediaElementAudioSourceNode
     // while the context is running. Close the graph and let the caller fall
     // back to a fresh graph or native HTMLAudio.
-    await switchAudioMode(false)
+    await switchAudioModeInternal(false)
     return false
   }
 
@@ -402,6 +402,15 @@ function suspendWebAudioGraph(): Promise<boolean> {
   const transition = audioModeTransition.then(
     () => suspendWebAudioGraphInternal(),
     () => suspendWebAudioGraphInternal(),
+  )
+  audioModeTransition = transition.then(() => {}, () => {})
+  return transition
+}
+
+function replaceAudioElementForTrack(): Promise<boolean> {
+  const transition = audioModeTransition.then(
+    () => replaceAudioElementForTrackInternal(),
+    () => replaceAudioElementForTrackInternal(),
   )
   audioModeTransition = transition.then(() => {}, () => {})
   return transition
