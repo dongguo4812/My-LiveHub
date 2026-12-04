@@ -242,8 +242,23 @@ internal sealed class DiagnosticsForm : Form
             if (activePlayer.RendererPid != mainPid)
                 throw new InvalidOperationException($"Media renderer PID {activePlayer.RendererPid} does not match main frame PID {mainPid}");
 
-            await _main.CoreWebView2.ExecuteScriptAsync("window.__stopDone = false; window.stopPlayback().then(() => window.__stopDone = true)");
-            await WaitForJsConditionAsync(_main.CoreWebView2, "window.__stopDone === true", "audio graph stop and disposal");
+            // Match htmlAudio.ts stop exactly first: clear the media resource but
+            // leave the reusable AudioContext running. Then suspend it separately
+            // to see whether suspension is what actually releases WebMediaPlayer.
+            await _main.CoreWebView2.ExecuteScriptAsync("window.__stopDone = false; window.stopPlaybackWithoutSuspend().then(() => window.__stopDone = true)");
+            await WaitForJsConditionAsync(_main.CoreWebView2, "window.__stopDone === true", "production-style stop without context suspension");
+            await Task.Delay(1500);
+            for (var collection = 0; collection < 3; collection++)
+            {
+                await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+                await Task.Delay(250);
+            }
+            var stoppedWithoutSuspendStateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
+            var stoppedWithoutSuspendState = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stoppedWithoutSuspendStateJson) ?? "{}");
+            var stoppedWithoutSuspend = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+
+            await _main.CoreWebView2.ExecuteScriptAsync("window.__suspendDone = false; window.suspendPlaybackGraph().then(() => window.__suspendDone = true)");
+            await WaitForJsConditionAsync(_main.CoreWebView2, "window.__suspendDone === true", "explicit AudioContext suspension after stop");
             await Task.Delay(1500);
             for (var collection = 0; collection < 3; collection++)
             {
@@ -304,6 +319,8 @@ internal sealed class DiagnosticsForm : Form
                 memoryTrend,
                 noSuspendResults,
                 memoryTrendWithoutSuspend,
+                stoppedWithoutSuspend,
+                stoppedWithoutSuspendState,
                 stopped,
                 stopped30,
                 stopped60,
@@ -846,6 +863,16 @@ window.stopPlayback = async function () {
   audio.pause();
   audio.removeAttribute('src');
   audio.load();
+  if (context.state === 'running') await context.suspend();
+};
+window.stopPlaybackWithoutSuspend = async function () {
+  const audio = window.__audio;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+};
+window.suspendPlaybackGraph = async function () {
+  const context = window.__context;
   if (context.state === 'running') await context.suspend();
 };
 </script>
