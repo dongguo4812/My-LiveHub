@@ -682,7 +682,7 @@ window.stopPlayback = async function () {
     }
 }
 
-internal sealed record FrameProcessMapping(ulong FrameId, uint ProcessId, string Source, string Name);
+internal sealed record FrameProcessMapping(uint FrameId, int ProcessId, string Source, string Name);
 internal sealed record PlayerMemory(int RendererPid, string PlayerId, string State, long TotalBytes, long AudioBytes, long DataSourceBytes, long DemuxerBytes);
 internal sealed record RendererMemory(int ProcessId, long PartitionAllocatedBytes, long PartitionCommittedBytes);
 internal sealed record MemorySnapshot(List<PlayerMemory> Players, List<RendererMemory> RendererMemory, Dictionary<string, int> BlinkObjects);
