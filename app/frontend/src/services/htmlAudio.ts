@@ -79,6 +79,9 @@ let htmlAudioDiagBindingCallsResolved = 0
 let htmlAudioDiagBindingCallsRejected = 0
 let htmlAudioDiagBindingInFlight = 0
 let htmlAudioDiagBindingInFlightPeak = 0
+let htmlAudioDiagStartRequested = false
+let htmlAudioDiagStartCompleted = false
+let htmlAudioDiagStartError = ''
 
 function report(event: string, message = '', source: HTMLAudioElement = audio): Promise<void> | null {
   if (source !== audio || !activeSession) {
@@ -203,6 +206,9 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
       binding_calls_rejected: htmlAudioDiagBindingCallsRejected,
       binding_in_flight_current: htmlAudioDiagBindingInFlight,
       binding_in_flight_peak: htmlAudioDiagBindingInFlightPeak,
+      start_requested: htmlAudioDiagStartRequested,
+      start_completed: htmlAudioDiagStartCompleted,
+      start_error: htmlAudioDiagStartError,
       audio_paused: audio.paused,
       audio_ended: audio.ended,
       audio_current_time: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
@@ -775,6 +781,19 @@ async function drainAudioCommands() {
 const unsubscribe = Events.On('music:html-audio:command', event => {
   enqueueAudioCommand(event.data as Command)
 })
+
+// The Wails event listener must exist before Go emits the diagnostic load command.
+// Trigger playback from this real Renderer module, after subscribing to the command.
+if (htmlAudioMemoryDiagnosticsEnabled) {
+  htmlAudioDiagStartRequested = true
+  const mediaURL = String(import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS_MEDIA_URL ?? '')
+  void MusicService.StartHTMLAudioMemoryDiagnostic(mediaURL).then(() => {
+    htmlAudioDiagStartCompleted = true
+  }).catch(error => {
+    htmlAudioDiagStartError = error instanceof Error ? error.message : String(error)
+    console.error('HTMLAudio memory diagnostic startup failed', error)
+  })
+}
 
 export function disposeHTMLAudioForShutdown() {
   if (disposed) return
