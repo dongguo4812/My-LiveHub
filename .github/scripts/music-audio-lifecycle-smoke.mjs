@@ -386,8 +386,21 @@ try {
       playing: !originalAudio.paused,
     }
     api.disposeHTMLAudioForShutdown()
+    await Promise.race([
+      new Promise(resolve => {
+        const deadline = Date.now() + 3000
+        const poll = () => {
+          if (originalContext.state === 'closed' && originalWorklet.portCloseCalls === 1) return resolve()
+          if (Date.now() >= deadline) return resolve()
+          setTimeout(poll, 10)
+        }
+        poll()
+      }),
+      new Promise(resolve => setTimeout(resolve, 3100)),
+    ])
     return {
       secondTrack, stoppedState, thirdTrack,
+      contextStateAfterShutdown: originalContext.state,
       contextCloseCalls: originalContext.closeCalls,
       workletPortCloseCalls: originalWorklet.portCloseCalls,
     }
