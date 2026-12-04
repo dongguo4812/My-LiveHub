@@ -382,8 +382,10 @@ try {
       thirdTrackPlaying: !api.audio().paused,
       contextRunning: thirdContext?.state === 'running',
       oldStoppedElementReplaced: api.audio() !== stoppedAudio,
+      retiredWorkletPorts: window.__worklets.slice(0, 2).map(node => node.portCloseCalls),
     }
     api.disposeHTMLAudioForShutdown()
+    result.allWorkletPortsClosed = window.__worklets.every(node => node.portCloseCalls === 1)
     return result
   })
   assert(sourceChange.secondTrack.contextReplaced,
@@ -400,6 +402,8 @@ try {
     'track changes did not close each previous AudioContext before creating a new graph')
   assert(sourceChange.thirdTrackLoaded && sourceChange.thirdTrackPlaying && sourceChange.contextRunning && sourceChange.oldStoppedElementReplaced,
     'loading after stop did not create a fresh context and replace the old source node')
+  assert(sourceChange.retiredWorkletPorts.every(count => count === 1) && sourceChange.allWorkletPortsClosed,
+    'track replacement or shutdown did not close every retired AudioWorklet message port')
   await sourceChangePage.close()
 
   // Pause suspends the shared context without replacing the element or
