@@ -153,7 +153,7 @@ async function captureMemoryInfra(session) {
   return snapshots
 }
 try {
-  for (const mode of ['native', 'web-audio', 'web-audio-with-bridge']) {
+  for (const mode of ['native', 'web-audio', 'web-audio-with-timer', 'web-audio-with-bridge']) {
     const page = await browser.newPage()
     const session = await page.context().newCDPSession(page)
     await session.send('HeapProfiler.enable')
@@ -190,7 +190,7 @@ try {
       let bridgeInFlight = false
       let bridgeMaxInFlight = 0
       let bridgeTimer = 0
-      if (mode === 'web-audio-with-bridge') {
+      if (mode === 'web-audio-with-timer' || mode === 'web-audio-with-bridge') {
         bridgeTimer = window.setInterval(() => {
           if (audio.paused || audio.ended || bridgeInFlight) return
           bridgeInFlight = true
@@ -203,25 +203,37 @@ try {
             duration_ms: Math.round((audio.duration || 0) * 1000),
             message: '',
           }
-          // Cross-process HTTP + JSON round trip stands in for a serialized
-          // frontend/backend bridge. It is intentionally labelled a proxy:
-          // it does not claim to execute Wails' private IPC implementation.
-          void fetch('/bridge', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          }).then(async response => {
-            if (!response.ok) throw new Error('bridge proxy HTTP ' + response.status)
-            const acknowledgement = await response.json()
-            if (acknowledgement.id !== payload.id || acknowledgement.received !== true) {
-              throw new Error('bridge proxy acknowledgement mismatch')
-            }
-            bridgeCompleted++
-          }).catch(() => {
-            bridgeFailed++
-          }).finally(() => {
-            bridgeInFlight = false
-          })
+          if (mode === 'web-audio-with-timer') {
+            // Timer-only mode retains the same per-tick object, Promise and
+            // closure allocations but performs no serialization or IPC.
+            void Promise.resolve(payload).then(value => {
+              if (value.id !== payload.id) throw new Error('timer payload mismatch')
+              bridgeCompleted++
+            }).catch(() => {
+              bridgeFailed++
+            }).finally(() => {
+              bridgeInFlight = false
+            })
+          } else {
+            // Cross-process HTTP + JSON round trip stands in for a serialized
+            // frontend/backend bridge. It does not execute Wails private IPC.
+            void fetch('/bridge', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            }).then(async response => {
+              if (!response.ok) throw new Error('bridge proxy HTTP ' + response.status)
+              const acknowledgement = await response.json()
+              if (acknowledgement.id !== payload.id || acknowledgement.received !== true) {
+                throw new Error('bridge proxy acknowledgement mismatch')
+              }
+              bridgeCompleted++
+            }).catch(() => {
+              bridgeFailed++
+            }).finally(() => {
+              bridgeInFlight = false
+            })
+          }
         }, 100)
       }
       await audio.play()
