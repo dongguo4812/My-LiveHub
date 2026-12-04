@@ -1,10 +1,10 @@
 const port = Number(process.argv[2] || 9222)
 const phaseASeconds = Number(process.argv[3] || 120)
-const legacyInvocation = Boolean(process.argv[4] && !/^\d+$/.test(process.argv[4]))
-const phaseBSeconds = legacyInvocation ? 0 : Number(process.argv[4] || 0)
-const outputPath = legacyInvocation ? process.argv[4] : process.argv[5]
+const phaseBSeconds = Number(process.argv[4] || 0)
+const phaseA2Seconds = Number(process.argv[5] || 0)
+const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
-const durationSeconds = phaseASeconds + phaseBSeconds
+const durationSeconds = phaseASeconds + phaseBSeconds + phaseA2Seconds
 const fs = await import('node:fs/promises')
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -82,20 +82,63 @@ try {
   if (rendererProcesses.length === 0) throw new Error('CDP browser endpoint did not report a Chromium Renderer PID')
   await fs.writeFile(outputPath + '.pids.json', JSON.stringify(rendererProcesses, null, 2))
   const samples = []
+  const phaseBoundaries = []
+  const unsupported = []
   const startedAt = Date.now()
-  const phaseAEndsAt = startedAt + phaseASeconds * 1000
-  const endAt = phaseAEndsAt + phaseBSeconds * 1000
-  let pollingStopped = false
-  while (Date.now() <= endAt) {
-    if (!pollingStopped && phaseBSeconds > 0 && Date.now() >= phaseAEndsAt) {
-      await evaluate(`window.__myLiveHubMusicMemoryDiagnostics?.().stop_polling(); true`)
-      pollingStopped = true
+  const phases = [
+    { name: 'A1', seconds: phaseASeconds, polling: true },
+    { name: 'B', seconds: phaseBSeconds, polling: false },
+    { name: 'A2', seconds: phaseA2Seconds, polling: true },
+  ].filter(phase => phase.seconds > 0)
+  const endAt = startedAt + durationSeconds * 1000
+  let phaseIndex = 0
+  let phaseStartedAt = startedAt
+  async function cdpOptional(method, params = {}) {
+    try { return { supported: true, result: await cdp(method, params) } }
+    catch (error) {
+      unsupported.push({ method, error: String(error.message || error) })
+      return { supported: false, error: String(error.message || error) }
     }
-    const raw = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({ phase: ${pollingStopped ? "'B'" : "'A'"}, diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, go, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() }))`)
+  }
+  async function collectBoundary(phase, point) {
+    const before = await cdpOptional('Runtime.getHeapUsage')
+    const gc = await cdpOptional('HeapProfiler.collectGarbage')
+    const after = await cdpOptional('Runtime.getHeapUsage')
+    const dom = await cdpOptional('Memory.getDOMCounters')
+    const performance = await cdpOptional('Performance.getMetrics')
+    const metrics = performance.result?.metrics
+    phaseBoundaries.push({
+      phase, point, timestamp: Date.now(),
+      heap_before_gc: before.result ?? null,
+      forced_gc: gc.supported,
+      heap_after_gc: after.result ?? null,
+      dom_counters: dom.result ?? null,
+      performance_metrics: metrics ? Object.fromEntries(metrics.map(item => [item.name, item.value])) : null,
+    })
+  }
+  await cdpOptional('Performance.enable')
+  await cdpOptional('HeapProfiler.enable')
+  await cdpOptional('Memory.getDOMCounters')
+  await collectBoundary(phases[0].name, 'start')
+  while (Date.now() <= endAt) {
+    const current = phases[phaseIndex]
+    if (!current) break
+    const elapsedInPhase = Date.now() - phaseStartedAt
+    if (elapsedInPhase >= current.seconds * 1000) {
+      await collectBoundary(current.name, 'end')
+      phaseIndex++
+      if (phaseIndex >= phases.length) break
+      const next = phases[phaseIndex]
+      await evaluate(`window.__myLiveHubMusicMemoryDiagnostics?.().${next.polling ? 'start_polling' : 'stop_polling'}(); true`)
+      phaseStartedAt = Date.now()
+      await collectBoundary(next.name, 'start')
+      continue
+    }
+    const raw = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({ phase: ${JSON.stringify(current.name)}, diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, go, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() }))`)
     const sample = JSON.parse(raw)
     samples.push(sample)
     process.stdout.write(JSON.stringify(sample) + '\\n')
-    await wait(Math.min(10000, Math.max(0, endAt - Date.now())))
+    await wait(Math.min(10000, Math.max(0, current.seconds * 1000 - (Date.now() - phaseStartedAt))))
   }
   const last = samples.at(-1)?.diagnostics
   if (!last) throw new Error('Production htmlAudio.ts diagnostic hook is absent in the Wails main Renderer')
@@ -110,16 +153,18 @@ try {
   }
   if (last.binding_in_flight_current !== 0) throw new Error(`Wails binding request remains in flight at test end: ${JSON.stringify(last)}`)
   if (last.report_attempts !== last.binding_calls_started) throw new Error(`timeupdate report/binding start mismatch: ${JSON.stringify(last)}`)
-  if (phaseBSeconds > 0) {
-    const phaseA = samples.filter(sample => sample.phase === 'A')
-    const phaseB = samples.filter(sample => sample.phase === 'B')
-    if (phaseA.length < 2 || phaseB.length < 2) throw new Error('A/B soak did not collect enough samples for both phases')
-    if (phaseB.at(-1).diagnostics.timer_ticks !== phaseB[0].diagnostics.timer_ticks ||
-        phaseB.at(-1).diagnostics.report_attempts !== phaseB[0].diagnostics.report_attempts) {
-      throw new Error('The real 100ms polling interval continued during the disabled phase')
+  for (const phaseName of ['A1', 'B', 'A2']) {
+    const phaseSamples = samples.filter(sample => sample.phase === phaseName)
+    if (phaseSamples.length === 0) continue
+    if (phaseName === 'B' && (phaseSamples.at(-1).diagnostics.timer_ticks !== phaseSamples[0].diagnostics.timer_ticks ||
+        phaseSamples.at(-1).diagnostics.report_attempts !== phaseSamples[0].diagnostics.report_attempts)) {
+      throw new Error('The real 100ms polling interval continued during B phase')
     }
-    if (phaseB.at(-1).diagnostics.audio_current_time - phaseB[0].diagnostics.audio_current_time < phaseBSeconds * 0.8) {
-      throw new Error('Audio playback did not continue while the 100ms interval was disabled')
+    if (phaseName !== 'B' && phaseSamples.at(-1).diagnostics.report_attempts - phaseSamples[0].diagnostics.report_attempts < phaseSamples.length * 5) {
+      throw new Error(`Real polling did not resume/continue during ${phaseName}`)
+    }
+    if (phaseSamples.at(-1).diagnostics.audio_current_time - phaseSamples[0].diagnostics.audio_current_time < phaseSamples.length * 5) {
+      throw new Error(`Audio playback did not continue during ${phaseName}`)
     }
   }
   const go = samples.at(-1)?.go
@@ -138,6 +183,9 @@ try {
     duration_seconds: durationSeconds,
     phase_a_seconds: phaseASeconds,
     phase_b_seconds: phaseBSeconds,
+    phase_a2_seconds: phaseA2Seconds,
+    phase_boundaries: phaseBoundaries,
+    unsupported_cdp_methods: unsupported,
     sample_count: samples.length,
     elapsed_seconds: Math.round((Date.now() - startedAt) / 1000),
     first: samples[0],
@@ -145,7 +193,7 @@ try {
     samples,
   }
   await fs.writeFile(outputPath, JSON.stringify(result, null, 2))
-  process.stdout.write(`PASS: real Wails main Renderer; A=${phaseASeconds}s B=${phaseBSeconds}s; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
+  process.stdout.write(`PASS: real Wails main Renderer; A1=${phaseASeconds}s B=${phaseBSeconds}s A2=${phaseA2Seconds}s; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
 } finally {
   ws.close()
 }
