@@ -6,3 +6,5 @@ func htmlAudioDiagBindingEnter() {}
 func htmlAudioDiagBindingExit(error) {}
 func htmlAudioDiagEngineEnter() {}
 func htmlAudioDiagEngineExit(error) {}
+
+func (s *MusicService) StartHTMLAudioMemoryDiagnostic(string) error { return nil }
