@@ -76,6 +76,15 @@ internal sealed class DiagnosticsForm : Form
             await _main.EnsureCoreWebView2Async(environment);
             await _overlay.EnsureCoreWebView2Async(environment);
 
+            long bridgeMessagesReceived = 0;
+            _main.CoreWebView2.WebMessageReceived += (_, eventArgs) =>
+            {
+                using var message = JsonDocument.Parse(eventArgs.WebMessageAsJson);
+                var requestId = message.RootElement.GetProperty("id").GetInt64();
+                Interlocked.Increment(ref bridgeMessagesReceived);
+                _main.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { id = requestId }));
+            };
+
             var mainNavigation = WaitForNavigationAsync(_main.CoreWebView2);
             var overlayNavigation = WaitForNavigationAsync(_overlay.CoreWebView2);
             _main.CoreWebView2.Navigate(_server.BaseUrl + "/main");
@@ -144,6 +153,54 @@ internal sealed class DiagnosticsForm : Form
             var memory75 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
             await Task.Delay(TimeSpan.FromSeconds(15));
             var memory90 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+
+            // Isolate 100ms renderer allocations and cross-process WebView2
+            // message serialization while the same media graph remains active.
+            // This is a transport proxy, not the Wails private IPC implementation.
+            await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+            var pollingHeapBefore = await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.getHeapUsage", "{}");
+            var pollingMemoryBefore = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await _main.CoreWebView2.ExecuteScriptAsync("window.startBridgePolling()");
+            var pollingSamples = new List<object>();
+            for (var elapsedSeconds = 15; elapsedSeconds <= 90; elapsedSeconds += 15)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15));
+                await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+                var heapJson = await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.getHeapUsage", "{}");
+                using var heapDocument = JsonDocument.Parse(heapJson);
+                var stateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getBridgePollState())");
+                var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
+                var memory = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+                pollingSamples.Add(new
+                {
+                    elapsedSeconds,
+                    jsHeapUsedBytes = heapDocument.RootElement.GetProperty("usedSize").GetInt64(),
+                    jsHeapTotalBytes = heapDocument.RootElement.GetProperty("totalSize").GetInt64(),
+                    bridge = state,
+                    memory,
+                });
+            }
+            await _main.CoreWebView2.ExecuteScriptAsync("window.stopBridgePolling().then(() => window.__bridgePollingStopped = true)");
+            await WaitForJsConditionAsync(_main.CoreWebView2, "window.__bridgePollingStopped === true", "100ms WebView2 bridge proxy drain");
+            for (var collection = 0; collection < 3; collection++)
+            {
+                await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+                await Task.Delay(250);
+            }
+            var pollingHeapAfterStop = await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.getHeapUsage", "{}");
+            var pollingMemoryAfterStop = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            var pollingFinalStateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getBridgePollState())");
+            var pollingFinalState = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(pollingFinalStateJson) ?? "{}");
+            if (pollingFinalState.GetProperty("sent").GetInt32() < 500)
+                throw new InvalidOperationException("100ms WebView2 bridge proxy did not execute enough polling ticks: " + pollingFinalState);
+            if (pollingFinalState.GetProperty("acknowledged").GetInt32() != pollingFinalState.GetProperty("sent").GetInt32()
+                || bridgeMessagesReceived != pollingFinalState.GetProperty("sent").GetInt32())
+                throw new InvalidOperationException("100ms WebView2 bridge proxy request/ack counts did not match: "
+                    + JsonSerializer.Serialize(new { pollingFinalState, bridgeMessagesReceived }));
+            if (pollingFinalState.GetProperty("pending").GetInt32() != 0)
+                throw new InvalidOperationException("100ms WebView2 bridge proxy left requests pending after stop: " + pollingFinalState);
+            if (pollingFinalState.GetProperty("failed").GetInt32() != 0)
+                throw new InvalidOperationException("100ms WebView2 bridge proxy reported failed acknowledgements: " + pollingFinalState);
 
             // The test WAV must be longer than Chromium's default 25 MiB forward
             // pin region. Continue past that region to verify whether old media
@@ -364,6 +421,18 @@ internal sealed class DiagnosticsForm : Form
                 memory60,
                 memory75,
                 memory90,
+                pollingDiagnostics = new
+                {
+                    transport = "WebView2 postMessage request/ack proxy; not Wails IPC",
+                    durationSeconds = 90,
+                    bridgeMessagesReceived,
+                    heapBefore = pollingHeapBefore,
+                    heapAfterStop = pollingHeapAfterStop,
+                    memoryBefore = pollingMemoryBefore,
+                    memoryAfterStop = pollingMemoryAfterStop,
+                    samples = pollingSamples,
+                    finalState = pollingFinalState,
+                },
                 longSoakTrend,
                 trackResults,
                 memoryTrend,
@@ -826,6 +895,54 @@ window.__oldContextRefs = [];
 window.__oldWorkletRefs = [];
 window.__lastContextClosed = false;
 window.__lastWorkletPortClosed = false;
+window.__bridgePoll = { timer: 0, sent: 0, acknowledged: 0, failed: 0, pending: 0, nextId: 0, pendingResolvers: new Map(), messageHandler: null };
+window.getBridgePollState = function () {
+  const state = window.__bridgePoll;
+  return { sent: state.sent, acknowledged: state.acknowledged, failed: state.failed, pending: state.pending };
+};
+window.startBridgePolling = function () {
+  const state = window.__bridgePoll;
+  state.messageHandler = event => {
+    const id = event.data?.id;
+    const resolve = state.pendingResolvers.get(id);
+    if (!resolve) return;
+    state.pendingResolvers.delete(id);
+    state.pending--;
+    state.acknowledged++;
+    resolve();
+  };
+  chrome.webview.addEventListener('message', state.messageHandler);
+  state.timer = setInterval(() => {
+    const audio = window.__audio;
+    if (!audio || audio.paused || audio.ended || state.pending > 0) return;
+    const payload = {
+      id: ++state.nextId,
+      session_id: 1,
+      event: 'timeupdate',
+      position_ms: Math.round(audio.currentTime * 1000),
+      duration_ms: Math.round((audio.duration || 0) * 1000),
+      message: '',
+    };
+    state.sent++;
+    state.pending++;
+    const acknowledgement = new Promise(resolve => state.pendingResolvers.set(payload.id, resolve));
+    chrome.webview.postMessage(payload);
+    void acknowledgement;
+  }, 100);
+};
+window.stopBridgePolling = async function () {
+  const state = window.__bridgePoll;
+  clearInterval(state.timer);
+  const deadline = Date.now() + 5000;
+  while (state.pending > 0 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  if (state.pending === 0 && state.messageHandler) {
+    chrome.webview.removeEventListener('message', state.messageHandler);
+    state.messageHandler = null;
+  }
+  return window.getBridgePollState();
+};
 window.start = async function () {
   const context = new AudioContext({ latencyHint: 'playback' });
   await context.audioWorklet.addModule('/worklet.js');
