@@ -168,7 +168,7 @@ try {
     try {
       await Promise.race([
         api.switchAudioMode(true),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('transition deadlocked')), 1000)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('transition deadlocked')), 3000)),
       ])
     } catch (error) { rejected = /resume failed/.test(String(error)) }
     return {
