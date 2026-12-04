@@ -195,11 +195,6 @@ async function closeAudioContext(context: AudioContext): Promise<boolean> {
 async function disposeAudioWorkletNode(node: AudioWorkletNode | null): Promise<boolean> {
   if (!node) return true
   const port = node.port
-  if (node.context.state !== 'running') {
-    try { port.close() } catch { /* already closed */ }
-    return false
-  }
-
   let timeoutID: number | undefined
   let handler: ((event: MessageEvent) => void) | null = null
   const acknowledgement = new Promise<boolean>(resolve => {
