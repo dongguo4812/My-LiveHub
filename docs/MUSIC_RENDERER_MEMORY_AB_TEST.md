@@ -84,7 +84,7 @@ The diagnostic branch `diagnostics/renderer-polling-memory-v2` adds tests for th
 
 ### 1. JavaScript timer/object/closure retention
 
-- The browser soak's `web-audio-with-bridge` mode now constructs the same small timeupdate payload on each 100 ms tick and runs a request/ack round trip.
+- The browser soak now compares `web-audio` (no timer), `web-audio-with-timer` (per-tick payload/Promise/closure only), and `web-audio-with-bridge` (the same timer plus a cross-process HTTP/JSON request/ack round trip). This separates JS temporary allocation from serialized transport overhead.
 - The WebView2 149 harness adds a 90-second 100 ms timer test. Each tick allocates a fresh payload object and Promise resolver, posts it to the host process, and receives an acknowledgement.
 - JS heap is force-collected and sampled during the run and after stopping the timer. Request counters verify that every sent message is acknowledged and no request remains pending.
 - Interpretation: a stable post-GC JS heap and zero retained pending requests argue against a JS object/closure retention leak in this isolated polling pattern. This does not alone prove the production app has no other retained references.
