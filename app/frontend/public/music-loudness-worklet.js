@@ -87,6 +87,10 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
         this.reset()
       } else if (event.data?.type === 'dispose') {
         this.disposing = true
+        if (!this.disposeAcknowledged) {
+          this.disposeAcknowledged = true
+          this.port.postMessage({ type: 'disposed' })
+        }
       }
     }
   }
@@ -196,13 +200,7 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs) {
-    if (this.disposing) {
-      if (!this.disposeAcknowledged) {
-        this.disposeAcknowledged = true
-        this.port.postMessage({ type: 'disposed' })
-      }
-      return false
-    }
+    if (this.disposing) return false
 
     const output = outputs[0]
     if (!output || output.length === 0) return true
