@@ -69,19 +69,55 @@ function rememberAudibleVolume(volume: number) {
   }
 }
 
+const htmlAudioMemoryDiagnosticsEnabled = import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1'
+let htmlAudioDiagTimerTicks = 0
+let htmlAudioDiagTicksSkippedInFlight = 0
+let htmlAudioDiagReportAttempts = 0
+let htmlAudioDiagReportReturnedNull = 0
+let htmlAudioDiagBindingCallsStarted = 0
+let htmlAudioDiagBindingCallsResolved = 0
+let htmlAudioDiagBindingCallsRejected = 0
+let htmlAudioDiagBindingInFlight = 0
+let htmlAudioDiagBindingInFlightPeak = 0
+
 function report(event: string, message = '', source: HTMLAudioElement = audio): Promise<void> | null {
-  if (source !== audio || !activeSession) return null
+  if (source !== audio || !activeSession) {
+    if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') htmlAudioDiagReportReturnedNull++
+    return null
+  }
   try {
-    return MusicService.ReportHTMLAudioEvent(
+    if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') {
+      htmlAudioDiagReportAttempts++
+      htmlAudioDiagBindingCallsStarted++
+      htmlAudioDiagBindingInFlight++
+      htmlAudioDiagBindingInFlightPeak = Math.max(htmlAudioDiagBindingInFlightPeak, htmlAudioDiagBindingInFlight)
+    }
+    const request = MusicService.ReportHTMLAudioEvent(
       activeSession,
       event,
       Number.isFinite(source.currentTime) ? Math.round(source.currentTime * 1000) : 0,
       Number.isFinite(source.duration) ? Math.round(source.duration * 1000) : 0,
       message,
-    ).catch(error => {
+    )
+    if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') {
+      return request.then(() => {
+        htmlAudioDiagBindingCallsResolved++
+        htmlAudioDiagBindingInFlight--
+      }, error => {
+        htmlAudioDiagBindingCallsRejected++
+        htmlAudioDiagBindingInFlight--
+        console.error('HTMLAudio state bridge failed', error)
+      })
+    }
+    return request.catch(error => {
       console.error('HTMLAudio state bridge failed', error)
     })
   } catch (error) {
+    if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') {
+      htmlAudioDiagReportReturnedNull++
+      htmlAudioDiagBindingCallsRejected++
+      htmlAudioDiagBindingInFlight--
+    }
     console.error('HTMLAudio state bridge failed', error)
     return null
   }
@@ -133,7 +169,12 @@ audio = createAudioElement()
 let playbackTimeSyncInFlight = false
 
 const playbackTimeSyncTimer = window.setInterval(() => {
-  if (disposed || !activeSession || audio.paused || audio.ended || playbackTimeSyncInFlight) return
+  if (htmlAudioMemoryDiagnosticsEnabled) htmlAudioDiagTimerTicks++
+  if (disposed || !activeSession || audio.paused || audio.ended) return
+  if (playbackTimeSyncInFlight) {
+    if (htmlAudioMemoryDiagnosticsEnabled) htmlAudioDiagTicksSkippedInFlight++
+    return
+  }
 
   // Never queue multiple 100ms clock updates in the Wails bridge. If one
   // report takes longer than the interval, skip ticks and send the latest
@@ -148,6 +189,23 @@ const playbackTimeSyncTimer = window.setInterval(() => {
     playbackTimeSyncInFlight = false
   })
 }, 100)
+
+if (htmlAudioMemoryDiagnosticsEnabled) {
+  Object.defineProperty(window, '__myLiveHubMusicMemoryDiagnostics', {
+    configurable: false,
+    value: () => ({
+      timer_ticks: htmlAudioDiagTimerTicks,
+      ticks_skipped_in_flight: htmlAudioDiagTicksSkippedInFlight,
+      report_attempts: htmlAudioDiagReportAttempts,
+      report_returned_null: htmlAudioDiagReportReturnedNull,
+      binding_calls_started: htmlAudioDiagBindingCallsStarted,
+      binding_calls_resolved: htmlAudioDiagBindingCallsResolved,
+      binding_calls_rejected: htmlAudioDiagBindingCallsRejected,
+      binding_in_flight_current: htmlAudioDiagBindingInFlight,
+      binding_in_flight_peak: htmlAudioDiagBindingInFlightPeak,
+    }),
+  })
+}
 
 // Once MediaElementAudioSourceNode is created, that media element cannot be
 // returned to native output. Disabling DSP therefore replaces the element,
