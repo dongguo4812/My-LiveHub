@@ -610,6 +610,55 @@ try {
   // MediaElementAudioSourceNodes, decoder/player teardown and context suspension.
   const mediaPage = await browser.newPage()
   const mediaSession = await mediaPage.context().newCDPSession(mediaPage)
+  const tracingSession = await browser.newBrowserCDPSession()
+  async function captureBlinkMediaObjects() {
+    const tracingComplete = new Promise(resolve => {
+      const handler = event => {
+        tracingSession.off('Tracing.tracingComplete', handler)
+        resolve(event)
+      }
+      tracingSession.on('Tracing.tracingComplete', handler)
+    })
+    await tracingSession.send('Tracing.start', {
+      categories: 'disabled-by-default-memory-infra',
+      transferMode: 'ReturnAsStream',
+    })
+    await tracingSession.send('Tracing.requestMemoryDump', {
+      deterministic: true,
+      levelOfDetail: 'detailed',
+    })
+    await tracingSession.send('Tracing.end')
+    const completed = await tracingComplete
+    const chunks = []
+    while (true) {
+      const chunk = await tracingSession.send('IO.read', { handle: completed.stream, size: 4 * 1024 * 1024 })
+      chunks.push(chunk.base64Encoded ? Buffer.from(chunk.data, 'base64').toString('utf8') : chunk.data)
+      if (chunk.eof) break
+    }
+    await tracingSession.send('IO.close', { handle: completed.stream }).catch(() => {})
+    const trace = JSON.parse(chunks.join(''))
+    const objects = {
+      AudioContext: 0,
+      AudioWorklet: 0,
+      AudioWorkletNode: 0,
+      MediaElementAudioSourceNode: 0,
+      HTMLAudioElement: 0,
+    }
+    const rendererPids = new Set()
+    for (const event of trace.traceEvents ?? []) {
+      const allocators = event.args?.dumps?.allocators
+      if (!allocators) continue
+      for (const [name, dump] of Object.entries(allocators)) {
+        const className = Object.keys(objects).find(candidate =>
+          name.startsWith(`blink_objects/blink_gc/main/${candidate} (`),
+        )
+        if (!className) continue
+        rendererPids.add(event.pid)
+        objects[className] += Number(dump.attrs?.object_count?.value ?? 0)
+      }
+    }
+    return { rendererPids: [...rendererPids], objects }
+  }
   const mediaPlayers = new Map()
   mediaSession.on('Media.playerCreated', event => {
     mediaPlayers.set(event.player.playerId, { created: 1, destroyed: 0 })
@@ -668,6 +717,7 @@ try {
   await mediaSession.send('HeapProfiler.collectGarbage')
   await mediaPage.waitForTimeout(300)
   const retainedWhileRunning = await mediaPage.evaluate(() => window.__mediaSourceRefs.filter(ref => ref.deref()).length)
+  const blinkObjectsWhileRunning = await captureBlinkMediaObjects()
   // Suspending the same shared context must release the detached source nodes.
   await mediaPage.evaluate(() => window.__mediaContext.suspend())
   let retainedAfterSuspend = -1
@@ -686,8 +736,15 @@ try {
     created: mediaPlayers.size,
     destroyed: [...mediaPlayers.values()].reduce((sum, item) => sum + item.destroyed, 0),
   }
+  const blinkObjectsAfterSuspend = await captureBlinkMediaObjects()
   assert(retainedAfterSuspend === 0,
     `suspending the shared AudioContext did not release detached MediaElementAudioSourceNodes (running=${retainedWhileRunning}, suspended=${retainedAfterSuspend})`)
+  assert(blinkObjectsAfterSuspend.objects.AudioContext === 1,
+    'suspending the shared graph did not preserve exactly one reusable AudioContext')
+  assert(blinkObjectsAfterSuspend.objects.MediaElementAudioSourceNode === 0
+    && blinkObjectsAfterSuspend.objects.HTMLAudioElement === 0,
+  'Chromium retained old MediaElementAudioSourceNode or HTMLAudioElement Blink objects after suspension: '
+    + JSON.stringify(blinkObjectsAfterSuspend))
   assert(playerCounts.created === 12 && playerCounts.destroyed === playerCounts.created,
     `real Chromium media players were not fully destroyed after source release: ${JSON.stringify(playerCounts)}`)
   await mediaPage.evaluate(() => window.__mediaContext.close())
@@ -702,7 +759,10 @@ try {
   assert(/playbackRefreshInFlight\s*=\s*false/.test(musicView) && /if\s*\(playbackRefreshInFlight\s*\|\|\s*musicViewUnmounted\)\s*return/.test(musicView), 'MusicView polling can create overlapping bridge request chains')
   assert(/musicViewUnmounted\s*=\s*true/.test(musicView), 'MusicView does not invalidate in-flight polling after unmount')
 
-  console.log('MUSIC_AUDIO_LIFECYCLE_PASS', JSON.stringify({ resume, listeners, partial, queue, cycles, stop, bridge }))
+  console.log('MUSIC_AUDIO_LIFECYCLE_PASS', JSON.stringify({
+    resume, listeners, partial, queue, cycles, stop, bridge, retainedWhileRunning,
+    retainedAfterSuspend, blinkObjectsWhileRunning, blinkObjectsAfterSuspend, playerCounts,
+  }))
 } finally {
   await browser.close()
 }
