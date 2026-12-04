@@ -229,6 +229,44 @@ Additional time-series observations:
 - 目前尚无真实 Wails 主 Renderer 运行数据；没有任何一类内存根因被确认或排除。
 - 120 秒 smoke 只用于确认生产链真实运行、计数对账和采样链路可用。通过后才进入 A/B 30 分钟阶段，不能把 120 秒结果冒充长期内存结论。
 
+## 2026-12-04 执行记录：真实生产链路 120 秒通过
+
+### 真实 Wails 主 Renderer smoke
+
+- Workflow run：`47349002786`（Desktop validation #5299）。
+- Job：`145096248778`（Formal client frontend and Go validation）。
+- 结果：前端诊断构建、标准 Go 全量测试、`musicmemorydiag` Go 测试、Windows GUI 构建、真实 Wails Renderer smoke 全部通过。
+- 证据 artifact：`15849696914`，名称 `my-livehub-wails-main-renderer-memory`，含完整 JSON、Renderer PID、10 秒进程内存样本和 stdout/stderr。
+- 实际 CDP target：`My-LiveHub`，URL `http://wails.localhost/#/`；真实 Renderer PID：`5496`。
+- 真实音源：CI 生成的 10 分钟 PCM WAV，经本机 HTTP server 供给生产 HTMLAudio。
+
+### 120 秒 A 阶段数据
+
+- 采样窗口：120 秒，12 组 CDP/Go 样本；Renderer Private Bytes 每 10 秒采样一次，共 12 个进程样本。
+- 主 Renderer 100ms timer ticks：`1102`；timeupdate binding started/resolved：`1102/1102`；rejected：`0`；in-flight peak：`1`；skipped ticks：`0`。
+- Go timeupdate binding entered/returned：`1102/1102`；Go engine timeupdate entered/returned：`1102/1102`。计数完全对账。
+- Go 全部事件 binding/engine 共 `1106` 次；比 timeupdate 多出的 4 次是同一真实播放过程中其它媒体状态事件，不是轮询调用失配。
+- Go HeapAlloc：首样本约 `4.28 MB`，末样本约 `2.59 MB`；期间 GC 次数 `4 → 20`，HeapObjects `9027 → 25329`。中间样本在 GC 前后上下波动，HeapAlloc 曾回落至约 `1.16 MB`，没有呈现单调累积。
+- JS heap used：首样本约 `6.18 MB`，末样本约 `6.87 MB`，12 个样本范围约 `5.95–8.14 MB`，有明显波动；120 秒不足以证明无泄漏或有泄漏。
+- Renderer Private Bytes：首个进程样本约 `55.46 MB`，末样本约 `63.39 MB`（净增约 `7.93 MB`）；全窗口范围约 `51.52–65.72 MB`，中途有回落。
+- Renderer Working Set：首样本约 `138.69 MB`，末样本约 `117.93 MB`（下降约 `20.76 MB`）；全窗口范围约 `115.04–149.97 MB`。
+- 播放时钟从启动后的 0 推进到约 `109.65 秒`；音频保持播放、readyState=4。确认这是生产主 Renderer 的真实播放和 Wails binding，不是模拟页面。
+
+### 当前判断（仅限已采样范围）
+
+- 已确认每个 100ms timeupdate 调用都能完成返回；没有请求队列积压、没有拒绝、没有持续增长的 in-flight。
+- 120 秒样本中 Go HeapAlloc 在 GC 后明显回落，暂时没有看到 Go 堆对象/分配随请求数单调增长的证据。
+- JS heap 与 Renderer Private Bytes 均有波动；Private Bytes 净增约 7.93 MB，但样本短、进程 allocator 可能保留已释放内存，不能凭这一段把原因归到 JS、IPC 或 Chromium 原生层。
+- **根因仍未找到；任何一层都不能据此排除。**
+
+### 下一阶段：同一 Wails 进程 A/B 30 分钟对照
+
+- 已加入正式 A/B 模式：A 阶段 30 分钟保持真实 100ms polling；B 阶段通过诊断 hook 清除真实 interval，音频继续播放 30 分钟。
+- 两阶段每 10 秒采样 JS heap、Go binding/engine counters、Go HeapAlloc/HeapObjects/HeapSys/NumGC，并从 Windows 进程采集对应 Renderer PID 的 Private Bytes / Working Set。
+- B 阶段必须证明 timer ticks 和 timeupdate calls 保持不变，同时音频时钟继续前进；否则该阶段无效。
+- 通过提交信息标记 `[memory-soak]` 启动长测。该标记仅影响诊断 job 的 A/B 时长，不改变正常构建。
+- 长测通过后仍需重复 A 阶段（D）确认结果可复现，再根据 A/B/A 的斜率和三层计数对账定位根因。
+
 ## 当前执行状态
 
 - [x] 核对真实前端入口：htmlAudio.ts 的 100ms interval 调用 report('timeupdate')。
