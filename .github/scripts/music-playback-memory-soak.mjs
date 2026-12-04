@@ -35,6 +35,7 @@ const server = http.createServer(async (request, response) => {
     const headers = {}
     if (request.headers.range) headers.Range = request.headers.range
     headers['User-Agent'] = 'My-LiveHub playback memory soak'
+    headers['Accept-Encoding'] = 'identity'
     const upstream = await fetch(upstreamURL, { method: request.method, headers, redirect: 'follow' })
     const forwarded = ['accept-ranges', 'content-range', 'content-length', 'content-type', 'etag', 'last-modified']
     for (const name of forwarded) {
@@ -47,7 +48,14 @@ const server = http.createServer(async (request, response) => {
       response.end()
       return
     }
-    Readable.fromWeb(upstream.body).pipe(response)
+    const body = Readable.fromWeb(upstream.body)
+    body.on('error', () => {
+      if (!response.destroyed) response.destroy()
+    })
+    response.on('close', () => {
+      if (!body.destroyed) body.destroy()
+    })
+    body.pipe(response)
   } catch (error) {
     response.writeHead(502).end(String(error))
   }
