@@ -8,6 +8,8 @@ const ts = require('typescript')
 const source = fs.readFileSync(resolve(process.cwd(), 'src/services/htmlAudio.ts'), 'utf8')
   .replace(/^import .*;?\r?\n/gm, '')
   .replace(/^export\s+/gm, '')
+  // Keep the timeout-path regression fast while exercising the production logic.
+  .replace('const AUDIO_CONTEXT_CLOSE_TIMEOUT_MS = 5_000', 'const AUDIO_CONTEXT_CLOSE_TIMEOUT_MS = 25')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText
@@ -100,7 +102,12 @@ async function harness() {
         }
         return Promise.resolve()
       }
-      close() { this.closeCalls++; this.state = 'closed'; return Promise.resolve() }
+      close() {
+        this.closeCalls++
+        if (window.__hangClose) return new Promise(() => {})
+        this.state = 'closed'
+        return Promise.resolve()
+      }
       createMediaElementSource() { const n = new FakeNode(); this.sources.push(n); return n }
       createGain() {
         if (window.__failGainAt && this.gains.length + 1 === window.__failGainAt) throw new Error('injected createGain failure')
@@ -117,6 +124,7 @@ async function harness() {
     }
     window.__elements = []; window.__contexts = []; window.__worklets = []
     window.__rejectResumeOnce = false; window.__failWorkletModule = false
+    window.__hangClose = false
     window.__deferMetadata = false
     window.HTMLMediaElement = { HAVE_METADATA: 1 }
     window.__failWorkletNode = false; window.__failGainAt = 0
@@ -437,6 +445,57 @@ try {
   assert(ended.contextClosed, 'natural end left the AudioContext running')
   assert(ended.elementReplaced && ended.oldListenersDetached && ended.sourceCleared, 'natural end did not release its media element')
   await endedPage.close()
+
+  // A close timeout must not allow a second native graph to overlap the first.
+  // Playback must still recover through native HTMLAudio instead of getting stuck.
+  const closeTimeoutPage = await harness()
+  const closeTimeout = await closeTimeoutPage.evaluate(async () => {
+    const api = window.__api
+    api.enqueueAudioCommand({
+      command: 'load', session_id: 83, track: {},
+      resource: { url: 'https://media.invalid/close-timeout.mp3' },
+      autoplay: true, loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const oldContext = window.__contexts[0]
+    window.__hangClose = true
+    api.enqueueAudioCommand({
+      command: 'pause', session_id: 83, track: {}, resource: { url: '' },
+      loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const paused = {
+      contextStillOpen: oldContext.state !== 'closed',
+      closeCalls: oldContext.closeCalls,
+      contextCount: window.__contexts.length,
+      sourcePreserved: api.audio().src === 'https://media.invalid/close-timeout.mp3',
+      paused: api.audio().paused,
+    }
+    api.enqueueAudioCommand({
+      command: 'play', session_id: 83, track: {}, resource: { url: '' },
+      loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const resumed = {
+      contextCount: window.__contexts.length,
+      nativePlaybackStarted: !api.audio().paused,
+      sourcePreserved: api.audio().src === 'https://media.invalid/close-timeout.mp3',
+    }
+    window.__hangClose = false
+    api.disposeHTMLAudioForShutdown()
+    return { paused, resumed }
+  })
+  assert(closeTimeout.paused.contextStillOpen && closeTimeout.paused.closeCalls === 1,
+    'injected AudioContext close timeout did not leave the old context pending')
+  assert(closeTimeout.paused.contextCount === 1,
+    'pause created another AudioContext before the previous close completed')
+  assert(closeTimeout.paused.sourcePreserved && closeTimeout.paused.paused,
+    'pause did not preserve the media source after close timeout')
+  assert(closeTimeout.resumed.contextCount === 1,
+    'resume created a new AudioContext while the old one was still closing')
+  assert(closeTimeout.resumed.nativePlaybackStarted && closeTimeout.resumed.sourcePreserved,
+    'playback did not fall back to native HTMLAudio after close timeout')
+  await closeTimeoutPage.close()
 
   // A stalled 100ms Go bridge call must remain a single in-flight request,
   // rather than accumulating one retained Promise per timer tick.
