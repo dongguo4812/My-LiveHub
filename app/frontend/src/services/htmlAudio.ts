@@ -155,25 +155,29 @@ const playbackTimeSyncTimer = window.setInterval(() => {
 // Once MediaElementAudioSourceNode is created, that media element cannot be
 // returned to native output. Disabling DSP therefore replaces the element,
 // rather than leaving a disconnected Web Audio node that would mute playback.
+function isAudioContextClosed(context: AudioContext): boolean {
+  return context.state === 'closed'
+}
+
 async function closeAudioContext(context: AudioContext): Promise<boolean> {
-  if (context.state === 'closed') return true
+  if (isAudioContextClosed(context)) return true
   try {
     const closeOperation = context.close()
     // A timeout does not cancel close(). If it completes later, native playback
     // can safely re-enable normalization for a subsequent track.
     void closeOperation.then(() => {
-      if (context.state === 'closed') audioContextShutdownUncertain = false
+      if (isAudioContextClosed(context)) audioContextShutdownUncertain = false
     }).catch(() => {})
     await withAudioOperationTimeout(
       closeOperation,
       AUDIO_CONTEXT_CLOSE_TIMEOUT_MS,
       'AudioContext.close',
     )
-    if (context.state === 'closed') return true
+    if (isAudioContextClosed(context)) return true
     audioContextShutdownUncertain = true
     return false
   } catch (error) {
-    if (context.state === 'closed') return true
+    if (isAudioContextClosed(context)) return true
     // Do not create a replacement graph while the previous context may still
     // own native audio resources. The close promise remains observed above.
     audioContextShutdownUncertain = true
