@@ -123,11 +123,14 @@ try {
     }
   }
   const go = samples.at(-1)?.go
-  if (!go || go.binding_entered !== last.binding_calls_started || go.binding_returned !== last.binding_calls_resolved + last.binding_calls_rejected) {
-    throw new Error(`Renderer and Go binding counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
+  if (!go || go.timeupdate_binding_entered !== last.binding_calls_started ||
+      go.timeupdate_binding_returned !== last.binding_calls_resolved + last.binding_calls_rejected) {
+    throw new Error(`Renderer and Go timeupdate binding counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
   }
-  if (go.engine_entered !== go.binding_entered || go.engine_returned !== go.binding_returned || go.engine_in_flight !== 0) {
-    throw new Error(`Go binding and engine counters do not reconcile: ${JSON.stringify(go)}`)
+  if (go.timeupdate_engine_entered !== go.timeupdate_binding_entered ||
+      go.timeupdate_engine_returned !== go.timeupdate_binding_returned ||
+      go.engine_in_flight !== 0) {
+    throw new Error(`Go timeupdate binding and engine counters do not reconcile: ${JSON.stringify(go)}`)
   }
   const result = {
     target: { title: target.title, url: target.url, type: target.type },
