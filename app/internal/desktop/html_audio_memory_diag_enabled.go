@@ -91,3 +91,24 @@ func startHTMLAudioMemoryDiagnostic(s *MusicService, mediaURL string) error {
 	resource := music.PlaybackResource{URL: mediaURL, SourceID: sourceID, TrackID: track.ID}
 	return resourceEngine.LoadResource(context.Background(), track, resource)
 }
+
+func htmlAudioMemoryDiagnosticSnapshot() HTMLAudioMemoryDiagnosticSnapshot {
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	return HTMLAudioMemoryDiagnosticSnapshot{
+		BindingEntered: htmlAudioMemoryDiag.bindingEntered.Load(),
+		BindingReturned: htmlAudioMemoryDiag.bindingReturned.Load(),
+		BindingErrors: htmlAudioMemoryDiag.bindingErrors.Load(),
+		BindingInFlight: htmlAudioMemoryDiag.bindingInFlight.Load(),
+		BindingPeak: htmlAudioMemoryDiag.bindingPeak.Load(),
+		EngineEntered: htmlAudioMemoryDiag.engineEntered.Load(),
+		EngineReturned: htmlAudioMemoryDiag.engineReturned.Load(),
+		EngineErrors: htmlAudioMemoryDiag.engineErrors.Load(),
+		EngineInFlight: htmlAudioMemoryDiag.engineInFlight.Load(),
+		EnginePeak: htmlAudioMemoryDiag.enginePeak.Load(),
+		HeapAlloc: mem.HeapAlloc,
+		HeapObjects: mem.HeapObjects,
+		HeapSys: mem.HeapSys,
+		NumGC: mem.NumGC,
+	}
+}
