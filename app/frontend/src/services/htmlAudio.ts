@@ -48,6 +48,7 @@ let audioContextShutdownUncertain = false
 
 const AUDIO_OPERATION_TIMEOUT_MS = 10_000
 const AUDIO_CONTEXT_CLOSE_TIMEOUT_MS = 5_000
+const AUDIO_WORKLET_DISPOSE_TIMEOUT_MS = 1_000
 function withAudioOperationTimeout<T>(operation: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timeoutID: number | undefined
   const timeout = new Promise<never>((_, reject) => {
@@ -101,13 +102,14 @@ function bindAudioEvents(element: HTMLAudioElement): () => void {
       report('ended', '', element)
       if (element !== audio) return
       void (async () => {
-        if (webAudioAttached && !(await suspendWebAudioGraph())) {
-          await switchAudioMode(false)
-          return
-        }
-        if (element !== audio) return
         element.removeAttribute('src')
         element.load()
+        if (webAudioAttached) {
+          await releaseWebAudioGraph()
+          if (disposed || element !== audio) return
+          replaceAudioElement()
+          audio.volume = userVolume
+        }
       })()
     }],
     ['error', () => {
@@ -190,6 +192,43 @@ async function closeAudioContext(context: AudioContext): Promise<boolean> {
   }
 }
 
+async function disposeAudioWorkletNode(node: AudioWorkletNode | null): Promise<boolean> {
+  if (!node) return true
+  const port = node.port
+  if (node.context.state !== 'running') {
+    try { port.close() } catch { /* already closed */ }
+    return false
+  }
+
+  let timeoutID: number | undefined
+  let handler: ((event: MessageEvent) => void) | null = null
+  const acknowledgement = new Promise<boolean>(resolve => {
+    handler = event => {
+      if ((event.data as { type?: string } | null)?.type === 'disposed') resolve(true)
+    }
+    port.addEventListener('message', handler)
+    try {
+      port.start()
+      port.postMessage({ type: 'dispose' })
+    } catch {
+      resolve(false)
+    }
+  })
+
+  try {
+    return await Promise.race([
+      acknowledgement,
+      new Promise<boolean>(resolve => {
+        timeoutID = window.setTimeout(() => resolve(false), AUDIO_WORKLET_DISPOSE_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    if (timeoutID !== undefined) window.clearTimeout(timeoutID)
+    if (handler) port.removeEventListener('message', handler)
+    try { port.close() } catch { /* already closed */ }
+  }
+}
+
 async function releaseWebAudioGraph() {
   const context = audioContext
   const source = mediaSource
@@ -204,9 +243,12 @@ async function releaseWebAudioGraph() {
   audioContext = null
   webAudioAttached = false
 
+  const workletDisposed = await disposeAudioWorkletNode(normalizer)
+  if (!workletDisposed && normalizer) {
+    console.warn('music AudioWorklet did not acknowledge disposal before its timeout')
+  }
   try { source?.disconnect() } catch { /* already disconnected */ }
   try { normalizer?.disconnect() } catch { /* already disconnected */ }
-  try { normalizer?.port.close() } catch { /* already closed */ }
   try { gain?.disconnect() } catch { /* already disconnected */ }
 
   if (context) await closeAudioContext(context)
@@ -236,21 +278,12 @@ async function suspendWebAudioGraphInternal(): Promise<boolean> {
 async function replaceAudioElementForTrackInternal(): Promise<boolean> {
   const previous = audio
   previous.pause()
-  if (!(await suspendWebAudioGraphInternal())) {
-    // A failed suspend cannot safely release a MediaElementAudioSourceNode
-    // while the context is running. Close the graph and let the caller fall
-    // back to a fresh graph or native HTMLAudio.
-    await switchAudioModeInternal(false)
-    return false
-  }
-
   previous.removeAttribute('src')
   previous.load()
 
-  // WebView2 149 can retain disconnected MediaElementAudioSourceNodes again
-  // as soon as their AudioContext resumes. Suspending only during replacement
-  // is therefore insufficient: close the old context before the next track,
-  // then let the load command create a fresh context and Worklet graph.
+  // WebView2 149 can retain disconnected MediaElementAudioSourceNodes and
+  // their Worklet graph after a suspended context resumes. Dispose the
+  // processor and close the old context before creating the next graph.
   await releaseWebAudioGraph()
   if (disposed) return false
 
@@ -554,11 +587,15 @@ async function execute(command: Command) {
       pendingAudioPositionRestore = null
       activeSession = 0
       audio.pause()
-      if (webAudioAttached && !(await suspendWebAudioGraph())) {
-        await switchAudioMode(false)
-      }
       audio.removeAttribute('src')
       audio.load()
+      if (webAudioAttached) {
+        await releaseWebAudioGraph()
+        if (!disposed) {
+          replaceAudioElement()
+          audio.volume = userVolume
+        }
+      }
       break
     case 'seek': {
       const requestedTime = Math.max(0, (command.position_ms ?? 0) / 1000)
