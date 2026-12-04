@@ -96,6 +96,10 @@ function bindAudioEvents(element: HTMLAudioElement): () => void {
     ['playing', () => report('playing', '', element)],
     ['pause', () => { if (!element.ended) report('pause', '', element) }],
     ['durationchange', () => report('durationchange', '', element)],
+    // Use the media element's native clock event instead of a separate 10Hz
+    // timer. This keeps Go's playback snapshot current without continuously
+    // scheduling Wails bridge requests while audio is playing.
+    ['timeupdate', () => report('timeupdate', '', element)],
     ['waiting', () => report('waiting', '', element)],
     ['stalled', () => report('stalled', '', element)],
     ['ended', () => {
@@ -126,28 +130,6 @@ function createAudioElement(): HTMLAudioElement {
 }
 
 audio = createAudioElement()
-
-// Publish the real media clock to Go at a fixed 100ms cadence while playing.
-// The desktop lyrics window consumes this snapshot directly; it must not
-// extrapolate playback time independently.
-let playbackTimeSyncInFlight = false
-
-const playbackTimeSyncTimer = window.setInterval(() => {
-  if (disposed || !activeSession || audio.paused || audio.ended || playbackTimeSyncInFlight) return
-
-  // Never queue multiple 100ms clock updates in the Wails bridge. If one
-  // report takes longer than the interval, skip ticks and send the latest
-  // playback position after the current request settles.
-  playbackTimeSyncInFlight = true
-  const request = report('timeupdate')
-  if (!request) {
-    playbackTimeSyncInFlight = false
-    return
-  }
-  void request.finally(() => {
-    playbackTimeSyncInFlight = false
-  })
-}, 100)
 
 // Once MediaElementAudioSourceNode is created, that media element cannot be
 // returned to native output. Disabling DSP therefore replaces the element,
@@ -715,7 +697,6 @@ const unsubscribe = Events.On('music:html-audio:command', event => {
 export function disposeHTMLAudioForShutdown() {
   if (disposed) return
   disposed = true
-  window.clearInterval(playbackTimeSyncTimer)
   unsubscribe()
   pendingCommands.length = 0
   activeSession = 0
