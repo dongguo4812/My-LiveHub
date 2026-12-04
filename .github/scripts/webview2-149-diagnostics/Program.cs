@@ -151,15 +151,19 @@ internal sealed class DiagnosticsForm : Form
                 }
                 var stateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
                 var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
-                if (state.GetProperty("oldSourcesRetained").GetInt32() != 0
-                    || state.GetProperty("oldContextsRetained").GetInt32() != 0
-                    || state.GetProperty("oldWorkletsRetained").GetInt32() != 0)
-                    throw new InvalidOperationException($"Track {track}: old audio graph objects remained alive after context close: {state}");
+                if (state.GetProperty("oldSourcesRetained").GetInt32() != 0)
+                    throw new InvalidOperationException($"Track {track}: old MediaElementAudioSourceNode remained alive after context close: {state}");
+                if (!state.GetProperty("lastDisposeAcknowledged").GetBoolean())
+                    throw new InvalidOperationException($"Track {track}: AudioWorklet processor did not acknowledge disposal: {state}");
+                if (!state.GetProperty("lastContextClosed").GetBoolean())
+                    throw new InvalidOperationException($"Track {track}: previous AudioContext did not reach closed state: {state}");
+                if (state.GetProperty("lastWorkletPortClosed").GetBoolean() != true)
+                    throw new InvalidOperationException($"Track {track}: previous AudioWorklet MessagePort remained open: {state}");
                 var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
                 trackResults.Add(new { track, state, snapshot });
                 if (snapshot.Players.Count != 1)
                     throw new InvalidOperationException($"Track {track}: expected one active WebMediaPlayer, got {snapshot.Players.Count}");
-                foreach (var objectName in new[] { "AudioContext", "MediaElementAudioSourceNode", "HTMLAudioElement" })
+                foreach (var objectName in new[] { "AudioContext", "MediaElementAudioSourceNode", "HTMLAudioElement", "AudioWorkletNode" })
                 {
                     if (snapshot.BlinkObjects.GetValueOrDefault(objectName) != 1)
                         throw new InvalidOperationException($"Track {track}: expected exactly one live {objectName}, got {snapshot.BlinkObjects.GetValueOrDefault(objectName)}");
@@ -655,6 +659,8 @@ window.name = 'main-window';
 window.__oldSourceRefs = [];
 window.__oldContextRefs = [];
 window.__oldWorkletRefs = [];
+window.__lastContextClosed = false;
+window.__lastWorkletPortClosed = false;
 window.start = async function () {
   const context = new AudioContext({ latencyHint: 'playback' });
   await context.audioWorklet.addModule('/worklet.js');
@@ -722,6 +728,8 @@ window.nextTrack = async function (track) {
   oldNormalizer.disconnect();
   oldGain.disconnect();
   await oldContext.close();
+  window.__lastContextClosed = oldContext.state === 'closed';
+  window.__lastWorkletPortClosed = oldNormalizer.port.closed === true;
 
   const context = new AudioContext({ latencyHint: 'playback' });
   await context.audioWorklet.addModule('/worklet.js');
@@ -756,6 +764,8 @@ window.getState = function () {
     oldWorkletsRetained: window.__oldWorkletRefs.filter(ref => ref.deref()).length,
     contextState: window.__context?.state ?? 'missing',
     lastDisposeAcknowledged: window.__lastDisposeAcknowledged ?? null,
+    lastContextClosed: window.__lastContextClosed,
+    lastWorkletPortClosed: window.__lastWorkletPortClosed,
     lastStopDisposeAcknowledged: window.__lastStopDisposeAcknowledged ?? null,
   };
 };
