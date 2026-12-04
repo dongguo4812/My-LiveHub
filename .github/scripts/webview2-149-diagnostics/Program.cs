@@ -650,21 +650,42 @@ window.start = async function () {
   window.__source = source;
 };
 window.nextTrack = async function (track) {
-  await window.__context.suspend();
+  const oldContext = window.__context;
   const oldAudio = window.__audio;
   const oldSource = window.__source;
+  const oldNormalizer = window.__normalizer;
+  const oldGain = window.__gain;
+  await oldContext.suspend();
   oldAudio.pause();
   oldAudio.removeAttribute('src');
   oldAudio.load();
   window.__oldSourceRefs.push(new WeakRef(oldSource));
   oldSource.disconnect();
+  oldNormalizer.disconnect();
+  oldGain.disconnect();
+  await oldContext.close();
+
+  const context = new AudioContext({ latencyHint: 'playback' });
+  await context.audioWorklet.addModule('/worklet.js');
+  const normalizer = new AudioWorkletNode(context, 'mylivehub-loudness-normalizer', {
+    numberOfInputs: 1,
+    numberOfOutputs: 1,
+    channelCount: 2,
+    channelCountMode: 'explicit',
+    outputChannelCount: [2],
+  });
+  const gain = context.createGain();
+  gain.gain.value = 0.8;
   const nextAudio = new Audio('/audio.wav?track=' + track);
   nextAudio.preload = 'auto';
-  const nextSource = window.__context.createMediaElementSource(nextAudio);
-  nextSource.connect(window.__normalizer).connect(window.__gain).connect(window.__context.destination);
+  const nextSource = context.createMediaElementSource(nextAudio);
+  nextSource.connect(normalizer).connect(gain).connect(context.destination);
+  window.__context = context;
+  window.__normalizer = normalizer;
+  window.__gain = gain;
   window.__audio = nextAudio;
   window.__source = nextSource;
-  await window.__context.resume();
+  await context.resume();
   await nextAudio.play();
 };
 window.getState = function () {
