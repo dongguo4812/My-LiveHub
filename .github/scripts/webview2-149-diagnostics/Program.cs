@@ -138,6 +138,7 @@ internal sealed class DiagnosticsForm : Form
             var memory30 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
 
             var trackResults = new List<object>();
+            var trackSnapshots = new List<MemorySnapshot>();
             for (var track = 2; track <= 50; track++)
             {
                 await _main.CoreWebView2.ExecuteScriptAsync($"window.__nextTrackDone = 0; window.nextTrack({track}).then(() => window.__nextTrackDone = {track})");
@@ -156,6 +157,7 @@ internal sealed class DiagnosticsForm : Form
                 if (state.GetProperty("contextState").GetString() != "running")
                     throw new InvalidOperationException($"Track {track}: shared AudioContext was not running: {state}");
                 var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+                trackSnapshots.Add(snapshot);
                 trackResults.Add(new { track, state, snapshot });
                 if (snapshot.Players.Count != 1)
                     throw new InvalidOperationException($"Track {track}: expected one active WebMediaPlayer, got {snapshot.Players.Count}");
@@ -165,6 +167,25 @@ internal sealed class DiagnosticsForm : Form
                         throw new InvalidOperationException($"Track {track}: expected exactly one live {objectName}, got {snapshot.BlinkObjects.GetValueOrDefault(objectName)}");
                 }
             }
+
+            var firstTrackSnapshot = trackSnapshots[0];
+            var lastTrackSnapshot = trackSnapshots[^1];
+            var firstTrackRenderer = firstTrackSnapshot.RendererMemory.FirstOrDefault();
+            var lastTrackRenderer = lastTrackSnapshot.RendererMemory.FirstOrDefault();
+            var memoryTrend = new
+            {
+                tracksTested = trackSnapshots.Count + 1,
+                privateBytesAtFirstTrack = firstTrackSnapshot.ProcessPrivateBytes,
+                privateBytesAtLastTrack = lastTrackSnapshot.ProcessPrivateBytes,
+                privateBytesDeltaAcrossTrackLoop = lastTrackSnapshot.ProcessPrivateBytes - firstTrackSnapshot.ProcessPrivateBytes,
+                privateBytesDeltaFromThirtySecondBaseline = lastTrackSnapshot.ProcessPrivateBytes - memory30.ProcessPrivateBytes,
+                partitionAllocatedDeltaAcrossTrackLoop = (lastTrackRenderer?.PartitionAllocatedBytes ?? 0)
+                    - (firstTrackRenderer?.PartitionAllocatedBytes ?? 0),
+                partitionCommittedDeltaAcrossTrackLoop = (lastTrackRenderer?.PartitionCommittedBytes ?? 0)
+                    - (firstTrackRenderer?.PartitionCommittedBytes ?? 0),
+                minPrivateBytes = trackSnapshots.Min(snapshot => snapshot.ProcessPrivateBytes),
+                maxPrivateBytes = trackSnapshots.Max(snapshot => snapshot.ProcessPrivateBytes),
+            };
 
             var mainPid = mainProcess.ProcessId;
             var activePlayer = memory30.Players.FirstOrDefault();
@@ -188,6 +209,10 @@ internal sealed class DiagnosticsForm : Form
                 || stoppedState.GetProperty("oldWorkletsRetained").GetInt32() != 0)
                 throw new InvalidOperationException($"Stop retained old audio graph objects: {stoppedState}");
             var stopped = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(30));
+            var stopped30 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(30));
+            var stopped60 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
             if (stopped.Players.Count != 0)
                 throw new InvalidOperationException("WebMediaPlayer memory allocations remained after stop: "
                     + JsonSerializer.Serialize(stopped.Players));
@@ -219,7 +244,10 @@ internal sealed class DiagnosticsForm : Form
                 memory15,
                 memory30,
                 trackResults,
+                memoryTrend,
                 stopped,
+                stopped30,
+                stopped60,
                 decoderSummary,
                 destroyedPlayers = mediaPlayers.Values.Sum(),
             }));
