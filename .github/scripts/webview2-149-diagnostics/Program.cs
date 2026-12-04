@@ -146,8 +146,10 @@ internal sealed class DiagnosticsForm : Form
                 await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
                 var stateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
                 var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
-                if (state.GetProperty("oldSourcesRetained").GetInt32() != 0)
-                    throw new InvalidOperationException($"Track {track}: old MediaElementAudioSourceNode remained alive after context close: {state}");
+                if (state.GetProperty("oldSourcesRetained").GetInt32() != 0
+                    || state.GetProperty("oldContextsRetained").GetInt32() != 0
+                    || state.GetProperty("oldWorkletsRetained").GetInt32() != 0)
+                    throw new InvalidOperationException($"Track {track}: old audio graph objects remained alive after context close: {state}");
                 var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
                 trackResults.Add(new { track, state, snapshot });
                 if (snapshot.Players.Count != 1)
@@ -630,6 +632,8 @@ internal sealed class HttpMediaServer : IDisposable
 <script>
 window.name = 'main-window';
 window.__oldSourceRefs = [];
+window.__oldContextRefs = [];
+window.__oldWorkletRefs = [];
 window.start = async function () {
   const context = new AudioContext({ latencyHint: 'playback' });
   await context.audioWorklet.addModule('/worklet.js');
@@ -665,8 +669,16 @@ window.nextTrack = async function (track) {
   oldAudio.removeAttribute('src');
   oldAudio.load();
   window.__oldSourceRefs.push(new WeakRef(oldSource));
+  window.__oldContextRefs.push(new WeakRef(oldContext));
+  window.__oldWorkletRefs.push(new WeakRef(oldNormalizer));
+  window.__context = null;
+  window.__audio = null;
+  window.__source = null;
+  window.__normalizer = null;
+  window.__gain = null;
   oldSource.disconnect();
   oldNormalizer.disconnect();
+  oldNormalizer.port.close();
   oldGain.disconnect();
   await oldContext.close();
 
@@ -699,6 +711,8 @@ window.getState = function () {
     readyState: window.__audio?.readyState ?? 0,
     paused: window.__audio?.paused ?? true,
     oldSourcesRetained: window.__oldSourceRefs.filter(ref => ref.deref()).length,
+    oldContextsRetained: window.__oldContextRefs.filter(ref => ref.deref()).length,
+    oldWorkletsRetained: window.__oldWorkletRefs.filter(ref => ref.deref()).length,
     contextState: window.__context?.state ?? 'missing',
   };
 };
