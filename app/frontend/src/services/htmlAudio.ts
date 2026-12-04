@@ -171,7 +171,7 @@ audio = createAudioElement()
 // extrapolate playback time independently.
 let playbackTimeSyncInFlight = false
 
-let playbackTimeSyncTimer: number | null = window.setInterval(() => {
+function playbackTimeSyncTick() {
   if (htmlAudioMemoryDiagnosticsEnabled) htmlAudioDiagTimerTicks++
   if (disposed || !activeSession || audio.paused || audio.ended) return
   if (playbackTimeSyncInFlight) {
@@ -191,7 +191,15 @@ let playbackTimeSyncTimer: number | null = window.setInterval(() => {
   void request.finally(() => {
     playbackTimeSyncInFlight = false
   })
-}, 100)
+}
+
+function startPlaybackTimeSyncPolling() {
+  if (disposed || playbackTimeSyncTimer !== null) return
+  playbackTimeSyncTimer = window.setInterval(playbackTimeSyncTick, 100)
+}
+
+let playbackTimeSyncTimer: number | null = null
+startPlaybackTimeSyncPolling()
 
 if (htmlAudioMemoryDiagnosticsEnabled) {
   Object.defineProperty(window, '__myLiveHubMusicMemoryDiagnosticsGo', {
@@ -219,6 +227,7 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
           playbackTimeSyncTimer = null
         }
       },
+      start_polling: () => startPlaybackTimeSyncPolling(),
       audio_paused: audio.paused,
       audio_ended: audio.ended,
       audio_current_time: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
