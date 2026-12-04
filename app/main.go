@@ -361,7 +361,14 @@ func main() {
 	wailsLogger := slog.New(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel})).With("module", "主程序")
 	updateTempRoot := paths.TempDir
 	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
+	windowsOptions := application.WindowsOptions{}
+	if os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS") == "1" {
+		// Enable CDP only for the dedicated memory-diagnostics run. Normal launches
+		// keep the default WebView2 browser arguments unchanged.
+		windowsOptions.AdditionalBrowserArgs = []string{"--remote-debugging-port=9222"}
+	}
 	app := application.New(application.Options{
+		Windows: windowsOptions,
 		Logger: wailsLogger,
 		LogLevel: wailsLogLevel,
 		Name:        "My-LiveHub",
