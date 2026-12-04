@@ -55,11 +55,11 @@ async function runMode(mode) {
   const browserCDP = await browser.newBrowserCDPSession()
   const context = await browser.newContext()
   const page = await context.newPage()
-  await page.goto(origin + '/memory-test.html?clock=' + mode, { waitUntil: 'networkidle' })
+  await page.goto(origin + '/memory-test.html?clock=' + mode, { waitUntil: 'domcontentloaded' })
   await page.waitForFunction(() => {
     return window.__musicViewTestReady === true
       && document.querySelectorAll('.lyrics-detail-line').length >= 250
-  }, { timeout: 30_000 })
+  }, null, { timeout: 30_000 })
   await page.bringToFront()
 
   const pageCDP = await context.newCDPSession(page)
