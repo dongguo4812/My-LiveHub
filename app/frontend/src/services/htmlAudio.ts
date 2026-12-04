@@ -211,7 +211,7 @@ async function releaseWebAudioGraph() {
 // Keep one AudioContext for the lifetime of the normalized player. Suspending
 // stops Worklet processing and allows old MediaElementAudioSourceNodes to be
 // collected on Chromium versions where a running context retains them.
-async function suspendWebAudioGraph(): Promise<boolean> {
+async function suspendWebAudioGraphInternal(): Promise<boolean> {
   const context = audioContext
   if (!context || context.state === 'closed' || context.state === 'suspended') return true
   try {
@@ -234,7 +234,7 @@ async function replaceAudioElementForTrack(): Promise<boolean> {
     // A failed suspend cannot safely release a MediaElementAudioSourceNode
     // while the context is running. Close the graph and let the caller fall
     // back to a fresh graph or native HTMLAudio.
-    await switchAudioModeInternal(false)
+    await switchAudioMode(false)
     return false
   }
 
@@ -395,6 +395,17 @@ async function switchAudioModeInternal(enabled: boolean) {
   }
 }
 let audioModeTransition: Promise<void> = Promise.resolve()
+
+// Suspend/resume participates in the same transition chain as graph creation
+// and destruction, preventing a track change from racing a mode toggle.
+function suspendWebAudioGraph(): Promise<boolean> {
+  const transition = audioModeTransition.then(
+    () => suspendWebAudioGraphInternal(),
+    () => suspendWebAudioGraphInternal(),
+  )
+  audioModeTransition = transition.then(() => {}, () => {})
+  return transition
+}
 
 // All callers share one transition chain. In particular, the source-preview
 // gesture and the Go playback command must never initialise two graphs for
