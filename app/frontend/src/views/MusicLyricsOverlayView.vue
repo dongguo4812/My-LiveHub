@@ -140,7 +140,9 @@ async function closeWindow() {
 onMounted(() => {
   loadLyricsStyle()
   void refreshPlayback()
-  refreshTimer = setInterval(() => void refreshPlayback(), 100)
+  // The main audio element now publishes its native timeupdate events.
+  // Poll at 4Hz rather than issuing ten Wails bridge calls per second.
+  refreshTimer = setInterval(() => void refreshPlayback(), 250)
 })
 onUnmounted(() => {
   if (refreshTimer) clearInterval(refreshTimer)
