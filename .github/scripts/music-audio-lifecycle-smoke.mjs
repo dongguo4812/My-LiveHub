@@ -42,6 +42,7 @@ async function harness() {
     const MusicService = { ReportHTMLAudioEvent: (_session, event) => {
       window.__reportCalls.push(event)
       if (event === 'timeupdate' && window.__holdTimeupdate) return new Promise(() => {})
+      if (event === 'pause' && window.__holdPause) return new Promise(() => {})
       return Promise.resolve()
     } }
     class FakeAudio {
@@ -407,6 +408,7 @@ try {
     const original = api.audio()
     const context = window.__contexts[0]
     original.currentTime = 47
+    window.__holdPause = true
     api.enqueueAudioCommand({
       command: 'pause', session_id: 81, track: {}, resource: { url: '' },
       loudness_normalization: true,
@@ -419,6 +421,7 @@ try {
       sourcePreserved: original.src === 'https://media.invalid/paused.mp3',
       position: original.currentTime,
       paused: original.paused,
+      pauseBridgePending: window.__reportCalls.includes('pause'),
     }
     api.enqueueAudioCommand({
       command: 'seek', session_id: 81, track: {}, resource: { url: '' }, position_ms: 73_000,
@@ -453,6 +456,8 @@ try {
   })
   assert(pause.pauseState.sameElement && pause.pauseState.contextSuspended && pause.pauseState.contextNotClosed,
     'pause replaced or closed the shared graph instead of suspending it')
+  assert(pause.pauseState.pauseBridgePending,
+    'pause regression did not exercise a pending Go status bridge')
   assert(pause.pauseState.sourcePreserved && pause.pauseState.paused && pause.pauseState.position === 47,
     'pause did not preserve the media source and playback position')
   assert(pause.seekPosition === 73, 'seek while paused did not update the retained media element')
