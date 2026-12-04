@@ -1,8 +1,10 @@
-import { chromium } from 'playwright'
+import { createRequire } from 'node:module'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
-import path from 'node:path'
+import path, { resolve } from 'node:path'
 
+const require = createRequire(resolve(process.cwd(), 'package.json'))
+const { chromium } = require('playwright')
 const origin = 'http://127.0.0.1:8780'
 const frontendRoot = process.cwd()
 const vitePath = path.join(frontendRoot, 'node_modules', 'vite', 'bin', 'vite.js')
