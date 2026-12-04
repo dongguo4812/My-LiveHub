@@ -192,7 +192,9 @@ func (e *htmlAudioPlaybackEngine) SetVolume(volume float64) error {
 	e.volume = volume
 	return e.commandLocked("volume", 0, volume)
 }
-func (e *htmlAudioPlaybackEngine) Report(sessionID uint64, event string, positionMS, durationMS int64, message string) error {
+func (e *htmlAudioPlaybackEngine) Report(sessionID uint64, event string, positionMS, durationMS int64, message string) (result error) {
+	htmlAudioDiagEngineEnter()
+	defer func() { htmlAudioDiagEngineExit(result) }()
 	e.mu.Lock()
 	if sessionID == 0 || sessionID != e.sessionID || e.refreshing {
 		e.mu.Unlock()
