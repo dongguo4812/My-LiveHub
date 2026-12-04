@@ -47,6 +47,7 @@ async function harness() {
         this.listeners = new Map(); this.attributes = new Map()
         this.paused = true; this.ended = false; this.volume = 1
         this.currentTime = 0; this.duration = 180; this.loadCalls = 0
+        this.currentSrc = ''; this.readyState = 0
         window.__elements.push(this)
       }
       addEventListener(t, f) {
@@ -55,13 +56,25 @@ async function harness() {
       }
       removeEventListener(t, f) { this.listeners.get(t)?.delete(f) }
       listenerCount() { return [...this.listeners.values()].reduce((n, s) => n + s.size, 0) }
-      pause() { this.paused = true }
+      dispatch(t) { for (const listener of this.listeners.get(t) ?? []) listener({ type: t }) }
+      pause() { this.paused = true; this.dispatch('pause') }
       play() { this.paused = false; return Promise.resolve() }
-      removeAttribute(n) { this.attributes.delete(n); if (n === 'src') this._src = '' }
+      removeAttribute(n) {
+        this.attributes.delete(n)
+        if (n === 'src') { this._src = ''; this.currentSrc = ''; this.readyState = 0 }
+      }
       getAttribute(n) { return this.attributes.get(n) ?? null }
-      set src(v) { this._src = v; this.attributes.set('src', v) }
+      set src(v) { this._src = v; this.currentSrc = v; this.attributes.set('src', v) }
       get src() { return this._src || '' }
-      load() { this.loadCalls++ }
+      load() {
+        this.loadCalls++
+        if (!this.src) { this.currentSrc = ''; this.readyState = 0; return }
+        this.currentSrc = this.src
+        if (!window.__deferMetadata) {
+          this.readyState = 1
+          this.dispatch('loadedmetadata')
+        }
+      }
     }
     class FakeNode {
       constructor() {
@@ -104,6 +117,8 @@ async function harness() {
     }
     window.__elements = []; window.__contexts = []; window.__worklets = []
     window.__rejectResumeOnce = false; window.__failWorkletModule = false
+    window.__deferMetadata = false
+    window.HTMLMediaElement = { HAVE_METADATA: 1 }
     window.__failWorkletNode = false; window.__failGainAt = 0
     window.Audio = FakeAudio; window.AudioContext = FakeAudioContext
     window.AudioWorkletNode = FakeAudioWorkletNode
@@ -258,6 +273,170 @@ try {
   assert(stop.before.includes('audio.mp3'), 'load command did not attach the test media URL')
   assert(stop.after === '' && stop.paused && stop.loads >= 2, 'stop did not pause and clear the old media resource')
   await stopPage.close()
+
+  // Preserve a graph prepared during the user's click gesture on the first
+  // load; rebuilding it here could lose autoplay/user-activation permission.
+  const prewarmPage = await harness()
+  const prewarm = await prewarmPage.evaluate(async () => {
+    const api = window.__api
+    await api.switchAudioMode(true)
+    const preparedAudio = api.audio()
+    const preparedContext = window.__contexts[0]
+    api.enqueueAudioCommand({
+      command: 'load', session_id: 79, track: {},
+      resource: { url: 'https://media.invalid/prewarmed-track.mp3' },
+      autoplay: true, loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const result = {
+      sameContext: window.__contexts.length === 1 && window.__contexts[0] === preparedContext,
+      contextOpen: preparedContext.state === 'running',
+      sameElement: api.audio() === preparedAudio,
+      sourceLoaded: api.audio().src === 'https://media.invalid/prewarmed-track.mp3',
+      playing: !api.audio().paused,
+    }
+    api.disposeHTMLAudioForShutdown()
+    return result
+  })
+  assert(prewarm.sameContext && prewarm.contextOpen, 'first load discarded the prewarmed user-gesture AudioContext')
+  assert(prewarm.sameElement && prewarm.sourceLoaded && prewarm.playing, 'first load did not use the prewarmed audio element')
+  await prewarmPage.close()
+
+  // A new track must not reuse the previous MediaElementAudioSourceNode or
+  // its source-format state when HTMLAudioElement.src changes.
+  const sourceChangePage = await harness()
+  const sourceChange = await sourceChangePage.evaluate(async () => {
+    const api = window.__api
+    api.enqueueAudioCommand({
+      command: 'load', session_id: 80, track: {},
+      resource: { url: 'https://media.invalid/first-track.mp3' },
+      autoplay: true, loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const firstAudio = api.audio()
+    const firstContext = window.__contexts[0]
+    api.enqueueAudioCommand({
+      command: 'load', session_id: 81, track: {},
+      resource: { url: 'https://media.invalid/second-track.mp3' },
+      autoplay: true, loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 40))
+    const result = {
+      oldContextClosed: firstContext.state === 'closed' && firstContext.closeCalls === 1,
+      oldElementReplaced: api.audio() !== firstAudio,
+      oldListenersDetached: firstAudio.listenerCount() === 0,
+      newContextCreated: window.__contexts.length === 2,
+      newContextOpen: window.__contexts[1]?.state === 'running',
+      secondSourceLoaded: api.audio().src === 'https://media.invalid/second-track.mp3',
+      playing: !api.audio().paused,
+    }
+    api.disposeHTMLAudioForShutdown()
+    return result
+  })
+  assert(sourceChange.oldContextClosed, 'track change left the previous AudioContext open')
+  assert(sourceChange.oldElementReplaced && sourceChange.oldListenersDetached, 'track change reused the previous media element')
+  assert(sourceChange.newContextCreated && sourceChange.newContextOpen, 'track change did not create a fresh Web Audio graph')
+  assert(sourceChange.secondSourceLoaded && sourceChange.playing, 'track change failed to load and play the second source')
+  await sourceChangePage.close()
+
+  // Pause must close the old graph, preserve the media URL and position,
+  // and recreate a fresh graph when playback resumes. A seek issued before
+  // replacement metadata arrives must override the saved pause position.
+  const pausePage = await harness()
+  const pause = await pausePage.evaluate(async () => {
+    const api = window.__api
+    api.enqueueAudioCommand({
+      command: 'load', session_id: 81, track: {},
+      resource: { url: 'https://media.invalid/paused.mp3' },
+      autoplay: true, loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const original = api.audio()
+    const oldContext = window.__contexts[0]
+    original.currentTime = 47
+    window.__deferMetadata = true
+    api.enqueueAudioCommand({
+      command: 'pause', session_id: 81, track: {}, resource: { url: '' },
+      loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const replacement = api.audio()
+    const pauseState = {
+      replaced: replacement !== original,
+      oldContextClosed: oldContext.state === 'closed' && oldContext.closeCalls === 1,
+      oldListenersDetached: original.listenerCount() === 0,
+      sourcePreserved: replacement.src === 'https://media.invalid/paused.mp3',
+      paused: replacement.paused,
+    }
+    api.enqueueAudioCommand({
+      command: 'seek', session_id: 81, track: {}, resource: { url: '' }, position_ms: 73_000,
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    window.__deferMetadata = false
+    replacement.readyState = 1
+    replacement.dispatch('loadedmetadata')
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const restoredPosition = replacement.currentTime
+    api.enqueueAudioCommand({
+      command: 'play', session_id: 81, track: {}, resource: { url: '' },
+      loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const resumed = {
+      newContextCreated: window.__contexts.length === 2,
+      newContextOpen: window.__contexts[1]?.state === 'running',
+      playing: !api.audio().paused,
+      position: api.audio().currentTime,
+    }
+    api.enqueueAudioCommand({
+      command: 'stop', session_id: 81, track: {}, resource: { url: '' },
+      loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const stopped = {
+      contextClosed: window.__contexts[1]?.state === 'closed',
+      sourceCleared: api.audio().src === '',
+      paused: api.audio().paused,
+    }
+    api.disposeHTMLAudioForShutdown()
+    return { pauseState, restoredPosition, resumed, stopped }
+  })
+  assert(pause.pauseState.replaced, 'pause did not replace the MediaElementAudioSourceNode-bound element')
+  assert(pause.pauseState.oldContextClosed, 'pause left the old AudioContext running')
+  assert(pause.pauseState.oldListenersDetached, 'pause retained listeners on the retired audio element')
+  assert(pause.pauseState.sourcePreserved && pause.pauseState.paused, 'pause did not preserve the media URL in a paused element')
+  assert(Math.abs(pause.restoredPosition - 73) < 0.001, 'a seek during paused metadata reload was overwritten by the saved position')
+  assert(pause.resumed.newContextCreated && pause.resumed.newContextOpen && pause.resumed.playing, 'resume did not create a fresh Web Audio graph and restart playback')
+  assert(pause.stopped.contextClosed && pause.stopped.sourceCleared && pause.stopped.paused, 'stop did not close the resumed graph and clear the media resource')
+  await pausePage.close()
+
+  // Natural end must also release the idle graph and detach the ended element.
+  const endedPage = await harness()
+  const ended = await endedPage.evaluate(async () => {
+    const api = window.__api
+    api.enqueueAudioCommand({
+      command: 'load', session_id: 82, track: {},
+      resource: { url: 'https://media.invalid/ended.mp3' },
+      autoplay: true, loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const original = api.audio()
+    const context = window.__contexts[0]
+    original.ended = true
+    original.dispatch('ended')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const result = {
+      contextClosed: context.state === 'closed' && context.closeCalls === 1,
+      elementReplaced: api.audio() !== original,
+      oldListenersDetached: original.listenerCount() === 0,
+      sourceCleared: api.audio().src === '',
+    }
+    api.disposeHTMLAudioForShutdown()
+    return result
+  })
+  assert(ended.contextClosed, 'natural end left the AudioContext running')
+  assert(ended.elementReplaced && ended.oldListenersDetached && ended.sourceCleared, 'natural end did not release its media element')
+  await endedPage.close()
 
   // A stalled 100ms Go bridge call must remain a single in-flight request,
   // rather than accumulating one retained Promise per timer tick.

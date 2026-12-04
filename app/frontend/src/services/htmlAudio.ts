@@ -44,7 +44,6 @@ let webAudioAttached = false
 
 const AUDIO_OPERATION_TIMEOUT_MS = 10_000
 const AUDIO_CONTEXT_CLOSE_TIMEOUT_MS = 5_000
-
 function withAudioOperationTimeout<T>(operation: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timeoutID: number | undefined
   const timeout = new Promise<never>((_, reject) => {
@@ -84,6 +83,7 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
 }
 
 let detachAudioEvents: (() => void) | null = null
+let pendingAudioPositionRestore: { element: HTMLAudioElement; position: number } | null = null
 
 function bindAudioEvents(element: HTMLAudioElement): () => void {
   const listeners: Array<[string, EventListener]> = [
@@ -93,7 +93,10 @@ function bindAudioEvents(element: HTMLAudioElement): () => void {
     ['durationchange', () => report('durationchange', '', element)],
     ['waiting', () => report('waiting', '', element)],
     ['stalled', () => report('stalled', '', element)],
-    ['ended', () => report('ended', '', element)],
+    ['ended', () => {
+      report('ended', '', element)
+      void switchAudioMode(false)
+    }],
     ['error', () => {
       const code = element.error?.code ?? 0
       const message = element.error?.message || `HTMLAudio media error (code ${code})`
@@ -177,6 +180,7 @@ async function releaseWebAudioGraph() {
 }
 
 function replaceAudioElement() {
+  pendingAudioPositionRestore = null
   detachAudioEvents?.()
   detachAudioEvents = null
   audio = createAudioElement()
@@ -345,11 +349,22 @@ function startAudioPlayback(sessionID: number, failureMode: 'error' | 'autoplayb
 async function execute(command: Command) {
   if (disposed || !command) return
   if (command.command === 'load') {
+    pendingAudioPositionRestore = null
+    const previousSession = activeSession
+    const previousSource = audio.currentSrc || audio.src
     activeSession = 0
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load()
     try {
+      // Recreate the MediaElementAudioSourceNode for each new resource. Older
+      // Chromium builds retain source-format state across HTMLAudioElement src
+      // changes, so a fresh element/context avoids carrying it to the next track.
+      // Keep a prewarmed graph on the first load so its user-gesture activation survives.
+      if (webAudioAttached && previousSession !== 0 && previousSource) {
+        await switchAudioMode(false)
+      } else {
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load()
+      }
       await switchAudioMode(command.loudness_normalization === true)
     } catch (error) {
       console.error('loudness normalization initialisation failed; keeping media audible through native playback', error)
@@ -378,22 +393,68 @@ async function execute(command: Command) {
   if (command.session_id !== activeSession) return
   switch (command.command) {
     case 'play':
+      await switchAudioMode(command.loudness_normalization === true)
       startAudioPlayback(activeSession, 'autoplayblocked')
       break
     case 'pause':
-      audio.pause()
+      if (webAudioAttached) {
+        const sourceURL = audio.currentSrc || audio.src
+        const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0
+        audio.pause()
+        await report('pause')
+        await switchAudioMode(false)
+        if (disposed || !sourceURL) break
+        const replacement = audio
+        if (command.loudness_normalization === true) replacement.crossOrigin = 'anonymous'
+        if (position > 0) {
+          const restoreState = { element: replacement, position }
+          pendingAudioPositionRestore = restoreState
+          const restorePosition = () => {
+            if (audio !== replacement || pendingAudioPositionRestore !== restoreState) return
+            try {
+              replacement.currentTime = Number.isFinite(replacement.duration)
+                ? Math.min(replacement.duration, restoreState.position)
+                : restoreState.position
+              pendingAudioPositionRestore = null
+              void report('timeupdate', '', replacement)
+            } catch { /* metadata or seek state is not ready yet */ }
+          }
+          if (replacement.readyState >= HTMLMediaElement.HAVE_METADATA) restorePosition()
+          else replacement.addEventListener('loadedmetadata', restorePosition, { once: true })
+        }
+        replacement.src = sourceURL
+        if (pendingAudioPositionRestore?.element === replacement) {
+          // Queue the seek before starting the media load so an immediate
+          // resume does not briefly begin playback from zero while metadata loads.
+          try { replacement.currentTime = pendingAudioPositionRestore.position } catch { /* metadata is not ready yet */ }
+        }
+        replacement.load()
+      } else {
+        audio.pause()
+      }
       break
     case 'stop':
+      pendingAudioPositionRestore = null
       activeSession = 0
       audio.pause()
       audio.removeAttribute('src')
       audio.load()
+      await switchAudioMode(false)
       break
     case 'seek': {
       const requestedTime = Math.max(0, (command.position_ms ?? 0) / 1000)
-      audio.currentTime = Number.isFinite(audio.duration)
-        ? Math.min(audio.duration, requestedTime)
-        : requestedTime
+      if (pendingAudioPositionRestore?.element === audio) {
+        pendingAudioPositionRestore.position = requestedTime
+        try {
+          audio.currentTime = Number.isFinite(audio.duration)
+            ? Math.min(audio.duration, requestedTime)
+            : requestedTime
+        } catch { /* loadedmetadata callback will apply the latest pending seek */ }
+      } else {
+        audio.currentTime = Number.isFinite(audio.duration)
+          ? Math.min(audio.duration, requestedTime)
+          : requestedTime
+      }
       break
     }
     case 'loudness-normalization':
