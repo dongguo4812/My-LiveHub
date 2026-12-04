@@ -40,6 +40,9 @@ async function evaluate(expression) {
 
 try {
   await cdp('Runtime.enable')
+  const processInfo = await cdp('SystemInfo.getProcessInfo')
+  const rendererProcesses = (processInfo.processInfo || []).filter(item => item.type === 'renderer')
+  if (rendererProcesses.length === 0) throw new Error(`CDP did not report a Chromium renderer process: ${JSON.stringify(processInfo)}`)
   const samples = []
   const startedAt = Date.now()
   const endAt = startedAt + durationSeconds * 1000
@@ -62,6 +65,7 @@ try {
   if (last.report_attempts !== last.binding_calls_started) throw new Error(`timeupdate report/binding start mismatch: ${JSON.stringify(last)}`)
   const result = {
     target: { title: target.title, url: target.url, type: target.type },
+    renderer_processes: rendererProcesses,
     duration_seconds: durationSeconds,
     sample_count: samples.length,
     elapsed_seconds: Math.round((Date.now() - startedAt) / 1000),
