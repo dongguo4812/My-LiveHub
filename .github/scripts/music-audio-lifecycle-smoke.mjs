@@ -340,12 +340,13 @@ try {
     })
     await new Promise(resolve => setTimeout(resolve, 40))
     const secondAudio = api.audio()
-    const secondSource = firstContext.sources[1]
+    const secondContext = window.__contexts[1]
+    const secondSource = secondContext?.sources[0]
     const secondTrack = {
-      sameContext: window.__contexts.length === 1 && api.audio() !== firstAudio,
+      contextReplaced: window.__contexts.length === 2
+        && firstContext.state === 'closed' && firstContext.closeCalls === 1,
       oldSourceDisconnected: firstSource.disconnectCalls > 0,
       oldListenersDetached: firstAudio.listenerCount() === 0,
-      contextReused: firstContext.state === 'running' && firstContext.closeCalls === 0,
       secondSourceCreated: Boolean(secondSource),
       secondSourceLoaded: secondAudio.src === 'https://media.invalid/second-track.mp3',
       playing: !secondAudio.paused,
@@ -357,8 +358,8 @@ try {
     await new Promise(resolve => setTimeout(resolve, 30))
     const stoppedAudio = api.audio()
     const stoppedState = {
-      contextSuspended: firstContext.state === 'suspended',
-      contextNotClosed: firstContext.closeCalls === 0,
+      contextSuspended: secondContext?.state === 'suspended',
+      contextNotClosed: secondContext?.closeCalls === 0,
       sourceCleared: stoppedAudio.src === '',
     }
     api.enqueueAudioCommand({
@@ -367,31 +368,38 @@ try {
       autoplay: true, loudness_normalization: true,
     })
     await new Promise(resolve => setTimeout(resolve, 40))
+    const thirdContext = window.__contexts[2]
     const result = {
       secondTrack,
       stoppedState,
       contextCount: window.__contexts.length,
-      sourceCount: firstContext.sources.length,
+      firstSourceCount: firstContext.sources.length,
+      secondSourceCount: secondContext?.sources.length ?? 0,
+      thirdSourceCount: thirdContext?.sources.length ?? 0,
+      firstContextClosed: firstContext.state === 'closed',
+      secondContextClosed: secondContext?.state === 'closed',
       thirdTrackLoaded: api.audio().src === 'https://media.invalid/third-track.mp3',
       thirdTrackPlaying: !api.audio().paused,
-      contextRunning: firstContext.state === 'running',
+      contextRunning: thirdContext?.state === 'running',
       oldStoppedElementReplaced: api.audio() !== stoppedAudio,
     }
     api.disposeHTMLAudioForShutdown()
     return result
   })
-  assert(sourceChange.secondTrack.sameContext && sourceChange.secondTrack.contextReused,
-    'track change created a new AudioContext instead of reusing the suspended graph')
+  assert(sourceChange.secondTrack.contextReplaced,
+    'track change did not close the old AudioContext before creating the next graph')
   assert(sourceChange.secondTrack.oldSourceDisconnected && sourceChange.secondTrack.oldListenersDetached,
     'track change retained the previous MediaElementAudioSourceNode or media listeners')
   assert(sourceChange.secondTrack.secondSourceCreated && sourceChange.secondTrack.secondSourceLoaded && sourceChange.secondTrack.playing,
     'track change did not create and play through a fresh MediaElementAudioSourceNode')
   assert(sourceChange.stoppedState.contextSuspended && sourceChange.stoppedState.contextNotClosed && sourceChange.stoppedState.sourceCleared,
-    'stop did not suspend the shared context and clear the media resource')
-  assert(sourceChange.contextCount === 1 && sourceChange.sourceCount === 3,
-    'repeated track changes recreated AudioContexts or failed to replace source nodes')
+    'stop did not suspend the current context and clear the media resource')
+  assert(sourceChange.contextCount === 3
+    && sourceChange.firstContextClosed && sourceChange.secondContextClosed
+    && sourceChange.firstSourceCount === 1 && sourceChange.secondSourceCount === 1 && sourceChange.thirdSourceCount === 1,
+    'track changes did not close each previous AudioContext before creating a new graph')
   assert(sourceChange.thirdTrackLoaded && sourceChange.thirdTrackPlaying && sourceChange.contextRunning && sourceChange.oldStoppedElementReplaced,
-    'loading after stop did not replace the old source node and resume the shared context')
+    'loading after stop did not create a fresh context and replace the old source node')
   await sourceChangePage.close()
 
   // Pause suspends the shared context without replacing the element or
