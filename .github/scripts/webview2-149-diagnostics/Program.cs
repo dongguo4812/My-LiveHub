@@ -707,53 +707,16 @@ window.disposeWorklet = async function (node) {
   return { acknowledged, portClosed: true };
 };
 window.nextTrack = async function (track) {
-  const oldContext = window.__context;
-  const oldAudio = window.__audio;
-  const oldSource = window.__source;
-  const oldNormalizer = window.__normalizer;
-  const oldGain = window.__gain;
-  oldAudio.pause();
-  oldAudio.removeAttribute('src');
-  oldAudio.load();
-  window.__oldSourceRefs.push(new WeakRef(oldSource));
-  window.__oldContextRefs.push(new WeakRef(oldContext));
-  window.__oldWorkletRefs.push(new WeakRef(oldNormalizer));
-  window.__context = null;
-  window.__audio = null;
-  window.__source = null;
-  window.__normalizer = null;
-  window.__gain = null;
-  const disposal = await window.disposeWorklet(oldNormalizer);
-  window.__lastDisposeAcknowledged = disposal.acknowledged;
-  window.__lastWorkletPortClosed = disposal.portClosed;
-  oldSource.disconnect();
-  oldNormalizer.disconnect();
-  oldGain.disconnect();
-  await oldContext.close();
-  window.__lastContextClosed = oldContext.state === 'closed';
-
-  const context = new AudioContext({ latencyHint: 'playback' });
-  await context.audioWorklet.addModule('/worklet.js');
-  const normalizer = new AudioWorkletNode(context, 'mylivehub-loudness-normalizer', {
-    numberOfInputs: 1,
-    numberOfOutputs: 1,
-    channelCount: 2,
-    channelCountMode: 'explicit',
-    outputChannelCount: [2],
-  });
-  const gain = context.createGain();
-  gain.gain.value = 0.8;
-  const nextAudio = new Audio('/audio.wav?track=' + track);
-  nextAudio.preload = 'auto';
-  const nextSource = context.createMediaElementSource(nextAudio);
-  nextSource.connect(normalizer).connect(gain).connect(context.destination);
-  window.__context = context;
-  window.__normalizer = normalizer;
-  window.__gain = gain;
-  window.__audio = nextAudio;
-  window.__source = nextSource;
+  const context = window.__context;
+  const audio = window.__audio;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  if (context.state === 'running') await context.suspend();
+  audio.src = '/audio.wav?track=' + track;
+  audio.load();
   await context.resume();
-  await nextAudio.play();
+  await audio.play();
 };
 window.getState = function () {
   return {
@@ -773,28 +736,10 @@ window.getState = function () {
 window.stopPlayback = async function () {
   const context = window.__context;
   const audio = window.__audio;
-  const source = window.__source;
-  const normalizer = window.__normalizer;
-  const gain = window.__gain;
   audio.pause();
   audio.removeAttribute('src');
   audio.load();
-  window.__oldSourceRefs.push(new WeakRef(source));
-  window.__oldContextRefs.push(new WeakRef(context));
-  window.__oldWorkletRefs.push(new WeakRef(normalizer));
-  window.__context = null;
-  window.__audio = null;
-  window.__source = null;
-  window.__normalizer = null;
-  window.__gain = null;
-  const disposal = await window.disposeWorklet(normalizer);
-  window.__lastStopDisposeAcknowledged = disposal.acknowledged;
-  window.__lastStopWorkletPortClosed = disposal.portClosed;
-  source.disconnect();
-  normalizer.disconnect();
-  gain.disconnect();
-  await context.close();
-  window.__audio = new Audio();
+  if (context.state === 'running') await context.suspend();
 };
 </script>
 </body>
