@@ -4,7 +4,7 @@ const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
-const durationSeconds = phaseASeconds + phaseBSeconds + phaseA2Seconds
+const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
 const fs = await import('node:fs/promises')
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
