@@ -626,10 +626,18 @@ try {
   const retainedWhileRunning = await mediaPage.evaluate(() => window.__mediaSourceRefs.filter(ref => ref.deref()).length)
   // Suspending the same shared context must release the detached source nodes.
   await mediaPage.evaluate(() => window.__mediaContext.suspend())
-  await mediaSession.send('HeapProfiler.collectGarbage')
-  await mediaPage.waitForTimeout(300)
-  const retainedAfterSuspend = await mediaPage.evaluate(() => window.__mediaSourceRefs.filter(ref => ref.deref()).length)
-  await mediaPage.waitForTimeout(300)
+  let retainedAfterSuspend = -1
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await mediaSession.send('HeapProfiler.collectGarbage')
+    await mediaPage.waitForTimeout(150)
+    retainedAfterSuspend = await mediaPage.evaluate(() => window.__mediaSourceRefs.filter(ref => ref.deref()).length)
+    if (retainedAfterSuspend === 0) break
+  }
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const destroyed = [...mediaPlayers.values()].reduce((sum, item) => sum + item.destroyed, 0)
+    if (mediaPlayers.size === 12 && destroyed === 12) break
+    await mediaPage.waitForTimeout(100)
+  }
   const playerCounts = {
     created: mediaPlayers.size,
     destroyed: [...mediaPlayers.values()].reduce((sum, item) => sum + item.destroyed, 0),
@@ -638,7 +646,6 @@ try {
     `suspending the shared AudioContext did not release detached MediaElementAudioSourceNodes (running=${retainedWhileRunning}, suspended=${retainedAfterSuspend})`)
   assert(playerCounts.created === 12 && playerCounts.destroyed === playerCounts.created,
     `real Chromium media players were not fully destroyed after source release: ${JSON.stringify(playerCounts)}`)
-  await mediaSession.send('Runtime.releaseObjectGroup', { objectGroup: 'console' }).catch(() => {})
   await mediaPage.evaluate(() => window.__mediaContext.close())
   await mediaPage.close()
 
