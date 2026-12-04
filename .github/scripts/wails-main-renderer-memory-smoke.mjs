@@ -1,7 +1,10 @@
 const port = Number(process.argv[2] || 9222)
-const durationSeconds = Number(process.argv[3] || 120)
-const outputPath = process.argv[4]
+const phaseASeconds = Number(process.argv[3] || 120)
+const phaseBSeconds = Number(process.argv[4] || 0)
+const outputPath = process.argv[5] || process.argv[4]
 if (!outputPath) throw new Error('output path is required')
+const durationSeconds = phaseASeconds + phaseBSeconds
+const fs = await import('node:fs/promises')
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 let targets = []
@@ -76,11 +79,18 @@ try {
     rendererProcesses = (processInfo.processInfo || []).filter(item => item.type === 'renderer')
   } finally { browserWs.close() }
   if (rendererProcesses.length === 0) throw new Error('CDP browser endpoint did not report a Chromium Renderer PID')
+  await fs.writeFile(outputPath + '.pids.json', JSON.stringify(rendererProcesses, null, 2))
   const samples = []
   const startedAt = Date.now()
-  const endAt = startedAt + durationSeconds * 1000
+  const phaseAEndsAt = startedAt + phaseASeconds * 1000
+  const endAt = phaseAEndsAt + phaseBSeconds * 1000
+  let pollingStopped = false
   while (Date.now() <= endAt) {
-    const raw = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({ diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, go, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() }))`)
+    if (!pollingStopped && phaseBSeconds > 0 && Date.now() >= phaseAEndsAt) {
+      await evaluate(`window.__myLiveHubMusicMemoryDiagnostics?.().stop_polling(); true`)
+      pollingStopped = true
+    }
+    const raw = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({ phase: ${pollingStopped ? "'B'" : "'A'"}, diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, go, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() }))`)
     const sample = JSON.parse(raw)
     samples.push(sample)
     process.stdout.write(JSON.stringify(sample) + '\\n')
@@ -99,6 +109,18 @@ try {
   }
   if (last.binding_in_flight_current !== 0) throw new Error(`Wails binding request remains in flight at test end: ${JSON.stringify(last)}`)
   if (last.report_attempts !== last.binding_calls_started) throw new Error(`timeupdate report/binding start mismatch: ${JSON.stringify(last)}`)
+  if (phaseBSeconds > 0) {
+    const phaseA = samples.filter(sample => sample.phase === 'A')
+    const phaseB = samples.filter(sample => sample.phase === 'B')
+    if (phaseA.length < 2 || phaseB.length < 2) throw new Error('A/B soak did not collect enough samples for both phases')
+    if (phaseB.at(-1).diagnostics.timer_ticks !== phaseB[0].diagnostics.timer_ticks ||
+        phaseB.at(-1).diagnostics.report_attempts !== phaseB[0].diagnostics.report_attempts) {
+      throw new Error('The real 100ms polling interval continued during the disabled phase')
+    }
+    if (phaseB.at(-1).diagnostics.audio_current_time - phaseB[0].diagnostics.audio_current_time < phaseBSeconds * 0.8) {
+      throw new Error('Audio playback did not continue while the 100ms interval was disabled')
+    }
+  }
   const go = samples.at(-1)?.go
   if (!go || go.binding_entered !== last.binding_calls_started || go.binding_returned !== last.binding_calls_resolved + last.binding_calls_rejected) {
     throw new Error(`Renderer and Go binding counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
@@ -110,14 +132,16 @@ try {
     target: { title: target.title, url: target.url, type: target.type },
     renderer_processes: rendererProcesses,
     duration_seconds: durationSeconds,
+    phase_a_seconds: phaseASeconds,
+    phase_b_seconds: phaseBSeconds,
     sample_count: samples.length,
     elapsed_seconds: Math.round((Date.now() - startedAt) / 1000),
     first: samples[0],
     last: samples.at(-1),
     samples,
   }
-  await import('node:fs/promises').then(fs => fs.writeFile(outputPath, JSON.stringify(result, null, 2)))
-  process.stdout.write(`PASS: real Wails main Renderer; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
+  await fs.writeFile(outputPath, JSON.stringify(result, null, 2))
+  process.stdout.write(`PASS: real Wails main Renderer; A=${phaseASeconds}s B=${phaseBSeconds}s; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
 } finally {
   ws.close()
 }
