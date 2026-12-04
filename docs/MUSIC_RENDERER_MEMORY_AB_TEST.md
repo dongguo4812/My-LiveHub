@@ -268,6 +268,46 @@ Additional time-series observations:
 - 通过提交信息标记 `[memory-soak]` 启动长测。该标记仅影响诊断 job 的 A/B 时长，不改变正常构建。
 - 长测通过后仍需重复 A 阶段（D）确认结果可复现，再根据 A/B/A 的斜率和三层计数对账定位根因。
 
+## 2026-12-04 执行记录：真实 Wails 主 Renderer A/B 60 分钟通过
+
+### 运行身份与有效性
+
+- Workflow run：`47350797294`（Desktop validation #5304），commit：`1af236e257cab9df8f49e93d9c3f4eb04743480e`。
+- Job：`145102467830`（Formal client frontend and Go validation），结果 success。
+- 真正启动的应用：My-LiveHub Wails GUI 主窗口；CDP target 为 `My-LiveHub` / `http://wails.localhost/#/`。
+- Wails app PID：`6368`；CDP 对应的主 Renderer PID：`7984`。整个 A/B 过程跟踪的是同一个 Renderer PID。
+- 真实音源：3700 秒 PCM WAV；播放时钟从 0 持续到约 3591.70 秒，跨越 A/B 两阶段，没有因音源结束中断。
+- A：30 分钟真实 100ms interval + 真实 Wails Go binding；B：同一窗口、同一音源继续播放 30 分钟，只清除真实 100ms interval。
+- 每阶段 180 个 10 秒样本；进程 Private Bytes / Working Set 共 360 个样本。测试脚本和正式 Wails 主窗口，不是独立 .NET WebView2 程序或模拟页面。
+- Artifact：`15855543047`（`my-livehub-wails-main-renderer-memory`），包含完整 JSON、Renderer 进程样本及 stdout/stderr。
+
+### A/B 结果
+
+| 指标 | A：轮询开启 | B：轮询关闭、音频继续 |
+|---|---:|---:|
+| Renderer Private Bytes 首→末 | 56.36 → 116.92 MB | 117.09 → 122.05 MB |
+| Private Bytes 净变化 | +60.56 MB | +4.96 MB |
+| Private Bytes 线性斜率 | +1.792 MB/min | +0.169 MB/min |
+| Renderer Working Set 首→末 | 139.65 → 111.91 MB | 112.86 → 50.09 MB |
+| JS heap used 首→末 | 6.40 → 7.57 MB | 8.15 → 7.73 MB |
+| JS heap used 观测范围 | 5.82–9.18 MB | 6.15–9.11 MB |
+| Go HeapAlloc 首→末 | 4.26 → 2.11 MB | 3.19 → 3.25 MB |
+| Go HeapAlloc 观测范围 | 1.12–4.26 MB | 1.12–3.40 MB |
+
+- A 阶段 timer ticks 从 2 增至 17911；timeupdate binding 从 1 增至 17910，约 10 次/秒。
+- B 阶段 timer ticks 固定为 18011，timeupdate binding 固定为 18010；音频时钟仍从约 1800.75 秒前进至 3591.70 秒。
+- 最终 Renderer / Go binding / Go engine 的 timeupdate 次数均为 `18010`；resolved/returned 全部对账，rejected/errors 为 0，in-flight 最终为 0、峰值为 1。
+- Go GC 次数由 A 阶段起始的 4 增至 A 结束的 280，B 结束时为 340。Go HeapAlloc 多次 GC 后回落，没有随 timeupdate 数单调累积。
+- Renderer Private Bytes 的 A 阶段斜率约为 B 阶段的 10.6 倍；B 阶段仍有约 0.169 MB/min 的较低残余增长，说明进程其它活动/分配也存在。
+
+### 当前根因判断
+
+- **已获得强 A/B 证据：主 Renderer Private Bytes 的主要增长与真实 100ms timeupdate → Wails binding 调用开启高度相关。** 同一进程持续播放时，关闭轮询后增长斜率从约 1.792 降至 0.169 MB/min，约降低 90.6%。
+- Go HeapAlloc 在两阶段都受 GC 明显回收，末值没有随轮询累计；Go binding / engine 请求也全部返回且没有积压。当前证据不支持“Go 业务层保留每次 timeupdate 对象”是主要原因。
+- JS heap 的变化幅度远小于 Renderer Private Bytes，且 B 阶段没有继续上升；但当前仅有常规 heap used 采样，尚未做强制 GC 后的 retained-heap 快照，因此不能绝对排除 JS 对象保留。
+- **目前最可能的范围是 Wails IPC / WebView2 / Chromium Renderer 原生分配路径**，而不是 Go engine 的 snapshot 业务逻辑。Private Bytes 是进程级指标，不能单独区分 IPC 序列化临时分配、Chromium 分配器缓存、Blink/其他原生组件；尚不能宣称已经定位到具体 native 对象或具体分配调用点。
+- 下一步必须保持真实 Wails 主窗口，增加可用的 Chromium heap/PartitionAlloc/Blink native memory 细分采样，或对同一真实 binding 增加仅诊断的序列化/IPC 分层对照；并重复 A/B/A，确认斜率可复现后再锁定具体分配层和修复点。不得把当前结果表述成已经完成根因修复。
+
 ## 当前执行状态
 
 - [x] 核对真实前端入口：htmlAudio.ts 的 100ms interval 调用 report('timeupdate')。
