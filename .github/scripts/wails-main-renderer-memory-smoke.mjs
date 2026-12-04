@@ -40,9 +40,35 @@ async function evaluate(expression) {
 
 try {
   await cdp('Runtime.enable')
-  const processInfo = await cdp('SystemInfo.getProcessInfo')
-  const rendererProcesses = (processInfo.processInfo || []).filter(item => item.type === 'renderer')
-  if (rendererProcesses.length === 0) throw new Error(`CDP did not report a Chromium renderer process: ${JSON.stringify(processInfo)}`)
+  const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()
+  const browserWs = new WebSocket(version.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => {
+    browserWs.addEventListener('open', resolve, { once: true })
+    browserWs.addEventListener('error', reject, { once: true })
+  })
+  let browserMessageId = 0
+  const browserPending = new Map()
+  browserWs.addEventListener('message', event => {
+    const message = JSON.parse(event.data)
+    if (!message.id || !browserPending.has(message.id)) return
+    const { resolve, reject } = browserPending.get(message.id)
+    browserPending.delete(message.id)
+    if (message.error) reject(new Error(message.error.message))
+    else resolve(message.result)
+  })
+  const browserCdp = (method, params = {}) => {
+    const id = ++browserMessageId
+    return new Promise((resolve, reject) => {
+      browserPending.set(id, { resolve, reject })
+      browserWs.send(JSON.stringify({ id, method, params }))
+    })
+  }
+  let rendererProcesses
+  try {
+    const processInfo = await browserCdp('SystemInfo.getProcessInfo')
+    rendererProcesses = (processInfo.processInfo || []).filter(item => item.type === 'renderer')
+  } finally { browserWs.close() }
+  if (rendererProcesses.length === 0) throw new Error('CDP browser endpoint did not report a Chromium Renderer PID')
   const samples = []
   const startedAt = Date.now()
   const endAt = startedAt + durationSeconds * 1000
