@@ -319,91 +319,81 @@ try {
   assert(prewarm.sameElement && prewarm.sourceLoaded && prewarm.playing, 'first load did not use the prewarmed audio element')
   await prewarmPage.close()
 
-  // A new track must not reuse the previous MediaElementAudioSourceNode or
-  // its source-format state when HTMLAudioElement.src changes.
+  // Repeated track loads must reuse the same media element, AudioContext,
+  // MediaElementAudioSourceNode and Worklet instead of allocating per track.
   const sourceChangePage = await harness()
   const sourceChange = await sourceChangePage.evaluate(async () => {
     const api = window.__api
-    api.enqueueAudioCommand({
-      command: 'load', session_id: 80, track: {},
-      resource: { url: 'https://media.invalid/first-track.mp3' },
+    const load = (session_id, url) => api.enqueueAudioCommand({
+      command: 'load', session_id, track: {}, resource: { url },
       autoplay: true, loudness_normalization: true,
     })
+    load(80, 'https://media.invalid/first-track.mp3')
     await new Promise(resolve => setTimeout(resolve, 30))
-    const firstAudio = api.audio()
-    const firstContext = window.__contexts[0]
-    const firstSource = firstContext.sources[0]
-    api.enqueueAudioCommand({
-      command: 'load', session_id: 81, track: {},
-      resource: { url: 'https://media.invalid/second-track.mp3' },
-      autoplay: true, loudness_normalization: true,
-    })
+    const originalAudio = api.audio()
+    const originalContext = window.__contexts[0]
+    const originalSource = originalContext.sources[0]
+    const originalWorklet = window.__worklets[0]
+
+    load(81, 'https://media.invalid/second-track.mp3')
     await new Promise(resolve => setTimeout(resolve, 40))
-    const secondAudio = api.audio()
-    const secondContext = window.__contexts[1]
-    const secondSource = secondContext?.sources[0]
     const secondTrack = {
-      contextReplaced: window.__contexts.length === 2
-        && firstContext.state === 'closed' && firstContext.closeCalls === 1,
-      oldSourceDisconnected: firstSource.disconnectCalls > 0,
-      oldListenersDetached: firstAudio.listenerCount() === 0,
-      secondSourceCreated: Boolean(secondSource),
-      secondSourceLoaded: secondAudio.src === 'https://media.invalid/second-track.mp3',
-      playing: !secondAudio.paused,
+      sameAudio: api.audio() === originalAudio,
+      sameContext: window.__contexts.length === 1 && window.__contexts[0] === originalContext,
+      sameSource: originalContext.sources.length === 1 && originalContext.sources[0] === originalSource,
+      sameWorklet: window.__worklets.length === 1 && window.__worklets[0] === originalWorklet,
+      contextRunning: originalContext.state === 'running',
+      sourceLoaded: originalAudio.src === 'https://media.invalid/second-track.mp3',
+      playing: !originalAudio.paused,
     }
+
     api.enqueueAudioCommand({
       command: 'stop', session_id: 81, track: {}, resource: { url: '' },
       loudness_normalization: true,
     })
     await new Promise(resolve => setTimeout(resolve, 30))
-    const stoppedAudio = api.audio()
     const stoppedState = {
-      contextSuspended: secondContext?.state === 'suspended',
-      contextNotClosed: secondContext?.closeCalls === 0,
-      sourceCleared: stoppedAudio.src === '',
+      contextSuspended: originalContext.state === 'suspended',
+      contextNotClosed: originalContext.closeCalls === 0,
+      sourcePreserved: originalContext.sources.length === 1,
+      sameAudio: api.audio() === originalAudio,
+      sourceCleared: originalAudio.src === '',
     }
-    api.enqueueAudioCommand({
-      command: 'load', session_id: 82, track: {},
-      resource: { url: 'https://media.invalid/third-track.mp3' },
-      autoplay: true, loudness_normalization: true,
-    })
+
+    load(82, 'https://media.invalid/third-track.mp3')
     await new Promise(resolve => setTimeout(resolve, 40))
-    const thirdContext = window.__contexts[2]
-    const result = {
-      secondTrack,
-      stoppedState,
+    const thirdTrack = {
       contextCount: window.__contexts.length,
-      firstSourceCount: firstContext.sources.length,
-      secondSourceCount: secondContext?.sources.length ?? 0,
-      thirdSourceCount: thirdContext?.sources.length ?? 0,
-      firstContextClosed: firstContext.state === 'closed',
-      secondContextClosed: secondContext?.state === 'closed',
-      thirdTrackLoaded: api.audio().src === 'https://media.invalid/third-track.mp3',
-      thirdTrackPlaying: !api.audio().paused,
-      contextRunning: thirdContext?.state === 'running',
-      oldStoppedElementReplaced: api.audio() !== stoppedAudio,
-      retiredWorkletPorts: window.__worklets.slice(0, 2).map(node => node.portCloseCalls),
+      sourceCount: originalContext.sources.length,
+      workletCount: window.__worklets.length,
+      sameAudio: api.audio() === originalAudio,
+      sameContext: originalContext.state === 'running',
+      sourceLoaded: originalAudio.src === 'https://media.invalid/third-track.mp3',
+      playing: !originalAudio.paused,
     }
     api.disposeHTMLAudioForShutdown()
-    result.allWorkletPortsClosed = window.__worklets.every(node => node.portCloseCalls === 1)
-    return result
+    return {
+      secondTrack, stoppedState, thirdTrack,
+      contextCloseCalls: originalContext.closeCalls,
+      workletPortCloseCalls: originalWorklet.portCloseCalls,
+    }
   })
-  assert(sourceChange.secondTrack.contextReplaced,
-    'track change did not close the old AudioContext before creating the next graph')
-  assert(sourceChange.secondTrack.oldSourceDisconnected && sourceChange.secondTrack.oldListenersDetached,
-    'track change retained the previous MediaElementAudioSourceNode or media listeners')
-  assert(sourceChange.secondTrack.secondSourceCreated && sourceChange.secondTrack.secondSourceLoaded && sourceChange.secondTrack.playing,
-    'track change did not create and play through a fresh MediaElementAudioSourceNode')
-  assert(sourceChange.stoppedState.contextSuspended && sourceChange.stoppedState.contextNotClosed && sourceChange.stoppedState.sourceCleared,
-    'stop did not suspend the current context and clear the media resource')
-  assert(sourceChange.contextCount === 3
-    && sourceChange.firstContextClosed && sourceChange.secondContextClosed
-    && sourceChange.firstSourceCount === 1 && sourceChange.secondSourceCount === 1 && sourceChange.thirdSourceCount === 1,
-    'track changes did not close each previous AudioContext before creating a new graph')
-  assert(sourceChange.thirdTrackLoaded && sourceChange.thirdTrackPlaying && sourceChange.contextRunning && sourceChange.oldStoppedElementReplaced,
-    'loading after stop did not create a fresh context and replace the old source node')
-  assert(sourceChange.retiredWorkletPorts.every(count => count === 1) && sourceChange.allWorkletPortsClosed,
-    'track replacement or shutdown did not close every retired AudioWorklet message port')
+  assert(sourceChange.secondTrack.sameAudio && sourceChange.secondTrack.sameContext
+    && sourceChange.secondTrack.sameSource && sourceChange.secondTrack.sameWorklet,
+    'second track allocated a new media element, AudioContext, source node or Worklet')
+  assert(sourceChange.secondTrack.contextRunning && sourceChange.secondTrack.sourceLoaded && sourceChange.secondTrack.playing,
+    'second track did not resume and play through the existing graph')
+  assert(sourceChange.stoppedState.contextSuspended && sourceChange.stoppedState.contextNotClosed
+    && sourceChange.stoppedState.sourcePreserved && sourceChange.stoppedState.sameAudio
+    && sourceChange.stoppedState.sourceCleared,
+    'stop did not suspend the reusable graph while clearing the media resource')
+  assert(sourceChange.thirdTrack.contextCount === 1 && sourceChange.thirdTrack.sourceCount === 1
+    && sourceChange.thirdTrack.workletCount === 1 && sourceChange.thirdTrack.sameAudio
+    && sourceChange.thirdTrack.sameContext && sourceChange.thirdTrack.sourceLoaded
+    && sourceChange.thirdTrack.playing,
+    'third track created additional audio objects instead of reusing the existing graph')
+  assert(sourceChange.contextCloseCalls === 1 && sourceChange.workletPortCloseCalls === 1,
+    'shutdown did not close the single shared AudioContext and Worklet port')
   await sourceChangePage.close()
 
   // Pause suspends the shared context without replacing the element or
