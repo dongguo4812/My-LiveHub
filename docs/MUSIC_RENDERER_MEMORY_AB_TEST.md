@@ -73,3 +73,42 @@ Additional time-series observations:
 - No Go backend, media pipeline, Web Audio graph, AudioWorklet, or playback event listener behavior was intentionally changed.
 - No production release branch was changed.
 - Keep the polling changes diagnostic until controlled re-enable tests establish causality or a safe permanent replacement.
+
+## 2026-12-04 — Layered isolation test implementation
+
+The two 100 ms polling paths have now been **restored on `dev`**:
+- Main Renderer `ReportHTMLAudioEvent("timeupdate")`: restored in commit `a8e90b5`.
+- Lyrics Renderer `GetCachedPlaybackStatus()`: restored in commit `32e5e24`.
+
+The diagnostic branch `diagnostics/renderer-polling-memory-v2` adds tests for the three proposed layers without changing production playback code:
+
+### 1. JavaScript timer/object/closure retention
+
+- The browser soak's `web-audio-with-bridge` mode now constructs the same small timeupdate payload on each 100 ms tick and runs a request/ack round trip.
+- The WebView2 149 harness adds a 90-second 100 ms timer test. Each tick allocates a fresh payload object and Promise resolver, posts it to the host process, and receives an acknowledgement.
+- JS heap is force-collected and sampled during the run and after stopping the timer. Request counters verify that every sent message is acknowledged and no request remains pending.
+- Interpretation: a stable post-GC JS heap and zero retained pending requests argue against a JS object/closure retention leak in this isolated polling pattern. This does not alone prove the production app has no other retained references.
+
+### 2. Frontend/backend serialization and request lifecycle
+
+- A Go test measures `ReportHTMLAudioEvent` direct allocations using `testing.AllocsPerRun`.
+- The same test measures JSON encode/decode plus the Go report call as a serialization-cost proxy.
+- The WebView2 harness measures a cross-process `chrome.webview.postMessage` request/ack round trip with the production-shaped fields (`session_id`, `event`, `position_ms`, `duration_ms`, `message`). It records sent, received, acknowledged, failed, and pending counts.
+- The Playwright soak adds a separate local HTTP + JSON round trip to measure browser/network serialization overhead.
+- Important limitation: these isolate Go report allocations and generic serialized IPC costs, but do **not** invoke Wails' private IPC transport. A definitive Wails transport measurement still requires an instrumented running Wails application. The test output must not be described as proof that Wails itself leaks or does not leak.
+
+### 3. Chromium/WebView2 native allocations and allocator retention
+
+- The WebView2 harness captures Chromium memory-infra allocator dumps before polling, during polling, and after polling is stopped and JS GC is forced.
+- It records renderer process Private Bytes / Working Set, PartitionAlloc allocated bytes / committed bytes, Blink object counts, and active media-player allocations.
+- The existing six-minute WebView2 playback soak and 50+50 track-transition checks remain in place.
+- Interpretation:
+  - If allocated bytes and live Blink/media objects rise with Private Bytes, that points to still-live native allocations.
+  - If allocated bytes return near baseline but committed bytes / Private Bytes remain high, allocator retention is more likely than live-object leakage.
+  - If media-player/Blink object counts increase across a fixed graph, investigate native media object lifetime separately.
+
+### Execution status
+
+- Diagnostic code is committed to `diagnostics/renderer-polling-memory-v2`; it is not merged into `dev`.
+- A pull request is required to run the Windows WebView2 149 harness because the workflow gates that job to pull requests or manual dispatch.
+- Results are pending CI execution. No root cause is claimed until the Go allocation test, browser soak, and WebView2 native memory samples have completed and been compared.
