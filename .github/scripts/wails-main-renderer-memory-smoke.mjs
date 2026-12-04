@@ -4,11 +4,18 @@ const outputPath = process.argv[4]
 if (!outputPath) throw new Error('output path is required')
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
-const targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`)
-if (!targetsResponse.ok) throw new Error(`CDP target listing failed: HTTP ${targetsResponse.status}`)
-const targets = await targetsResponse.json()
-const target = targets.find(item => item.type === 'page' && item.title === 'My-LiveHub')
-if (!target?.webSocketDebuggerUrl) throw new Error(`Real My-LiveHub main-window target not found: ${JSON.stringify(targets)}`)
+let targets = []
+let target
+const targetDeadline = Date.now() + 30000
+while (Date.now() < targetDeadline) {
+  const targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`)
+  if (!targetsResponse.ok) throw new Error(`CDP target listing failed: HTTP ${targetsResponse.status}`)
+  targets = await targetsResponse.json()
+  target = targets.find(item => item.type === 'page' && item.title === 'My-LiveHub')
+  if (target?.webSocketDebuggerUrl) break
+  await wait(500)
+}
+if (!target?.webSocketDebuggerUrl) throw new Error(`Real My-LiveHub main-window target not found after CDP became available: ${JSON.stringify(targets)}`)
 
 const ws = new WebSocket(target.webSocketDebuggerUrl)
 await new Promise((resolve, reject) => {
