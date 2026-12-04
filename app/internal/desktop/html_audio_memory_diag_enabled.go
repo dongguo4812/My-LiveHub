@@ -1,0 +1,65 @@
+//go:build musicmemorydiag
+
+package desktop
+
+import (
+	"log"
+	"runtime"
+	"sync/atomic"
+	"time"
+)
+
+var htmlAudioMemoryDiag struct {
+	bindingEntered atomic.Uint64
+	bindingReturned atomic.Uint64
+	bindingErrors atomic.Uint64
+	bindingInFlight atomic.Int64
+	bindingPeak atomic.Int64
+	engineEntered atomic.Uint64
+	engineReturned atomic.Uint64
+	engineErrors atomic.Uint64
+	engineInFlight atomic.Int64
+	enginePeak atomic.Int64
+	lastHeapSample atomic.Int64
+}
+
+func updateHTMLAudioDiagPeak(target *atomic.Int64, value int64) {
+	for current := target.Load(); value > current; current = target.Load() {
+		if target.CompareAndSwap(current, value) { return }
+	}
+}
+
+func htmlAudioDiagBindingEnter() {
+	htmlAudioMemoryDiag.bindingEntered.Add(1)
+	updateHTMLAudioDiagPeak(&htmlAudioMemoryDiag.bindingPeak, htmlAudioMemoryDiag.bindingInFlight.Add(1))
+}
+
+func htmlAudioDiagBindingExit(err error) {
+	htmlAudioMemoryDiag.bindingReturned.Add(1)
+	if err != nil { htmlAudioMemoryDiag.bindingErrors.Add(1) }
+	htmlAudioMemoryDiag.bindingInFlight.Add(-1)
+	htmlAudioDiagMaybeLog()
+}
+
+func htmlAudioDiagEngineEnter() {
+	htmlAudioMemoryDiag.engineEntered.Add(1)
+	updateHTMLAudioDiagPeak(&htmlAudioMemoryDiag.enginePeak, htmlAudioMemoryDiag.engineInFlight.Add(1))
+}
+
+func htmlAudioDiagEngineExit(err error) {
+	htmlAudioMemoryDiag.engineReturned.Add(1)
+	if err != nil { htmlAudioMemoryDiag.engineErrors.Add(1) }
+	htmlAudioMemoryDiag.engineInFlight.Add(-1)
+}
+
+func htmlAudioDiagMaybeLog() {
+	now := time.Now().Unix()
+	last := htmlAudioMemoryDiag.lastHeapSample.Load()
+	if now-last < 60 || !htmlAudioMemoryDiag.lastHeapSample.CompareAndSwap(last, now) { return }
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	log.Printf("HTMLAudio memory diagnostics: binding entered=%d returned=%d errors=%d inflight=%d peak=%d; engine entered=%d returned=%d errors=%d inflight=%d peak=%d; Go heap_alloc=%d heap_objects=%d heap_sys=%d num_gc=%d",
+		htmlAudioMemoryDiag.bindingEntered.Load(), htmlAudioMemoryDiag.bindingReturned.Load(), htmlAudioMemoryDiag.bindingErrors.Load(), htmlAudioMemoryDiag.bindingInFlight.Load(), htmlAudioMemoryDiag.bindingPeak.Load(),
+		htmlAudioMemoryDiag.engineEntered.Load(), htmlAudioMemoryDiag.engineReturned.Load(), htmlAudioMemoryDiag.engineErrors.Load(), htmlAudioMemoryDiag.engineInFlight.Load(), htmlAudioMemoryDiag.enginePeak.Load(),
+		mem.HeapAlloc, mem.HeapObjects, mem.HeapSys, mem.NumGC)
+}
