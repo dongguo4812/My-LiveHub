@@ -157,6 +157,27 @@ func (s *MusicService) setHTMLAudioEventEmitter(emit func(string, any)) {
 }
 
 // ReportHTMLAudioEvent receives state from the one frontend Audio instance.
+type HTMLAudioMemoryDiagnosticSnapshot struct {
+	BindingEntered uint64 `json:"binding_entered"`
+	BindingReturned uint64 `json:"binding_returned"`
+	BindingErrors uint64 `json:"binding_errors"`
+	BindingInFlight int64 `json:"binding_in_flight"`
+	BindingPeak int64 `json:"binding_peak"`
+	EngineEntered uint64 `json:"engine_entered"`
+	EngineReturned uint64 `json:"engine_returned"`
+	EngineErrors uint64 `json:"engine_errors"`
+	EngineInFlight int64 `json:"engine_in_flight"`
+	EnginePeak int64 `json:"engine_peak"`
+	HeapAlloc uint64 `json:"heap_alloc"`
+	HeapObjects uint64 `json:"heap_objects"`
+	HeapSys uint64 `json:"heap_sys"`
+	NumGC uint32 `json:"num_gc"`
+}
+
+func (s *MusicService) GetHTMLAudioMemoryDiagnosticSnapshot() HTMLAudioMemoryDiagnosticSnapshot {
+	return htmlAudioMemoryDiagnosticSnapshot()
+}
+
 // StartHTMLAudioMemoryDiagnostic is inert in normal builds and is used only
 // by the dedicated Windows Wails Renderer memory test.
 func (s *MusicService) StartHTMLAudioMemoryDiagnostic(mediaURL string) error {
