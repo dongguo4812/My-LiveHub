@@ -157,6 +157,12 @@ func (s *MusicService) setHTMLAudioEventEmitter(emit func(string, any)) {
 }
 
 // ReportHTMLAudioEvent receives state from the one frontend Audio instance.
+// StartHTMLAudioMemoryDiagnostic is inert in normal builds and is used only
+// by the dedicated Windows Wails Renderer memory test.
+func (s *MusicService) StartHTMLAudioMemoryDiagnostic(mediaURL string) error {
+	return startHTMLAudioMemoryDiagnostic(s, mediaURL)
+}
+
 func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, positionMS, durationMS int64, message string) (result error) {
 	htmlAudioDiagBindingEnter()
 	defer func() { htmlAudioDiagBindingExit(result) }()
