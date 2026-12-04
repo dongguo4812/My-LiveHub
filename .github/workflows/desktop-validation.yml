@@ -198,12 +198,17 @@ jobs:
           path: app/frontend/node_modules
           key: frontend-node26-${{ runner.os }}-${{ hashFiles('app/frontend/package-lock.json') }}-v1
 
-      - name: Build frontend
+      - name: Build frontend with opt-in HTMLAudio memory diagnostics
         working-directory: app/frontend
+        env:
+          VITE_MUSIC_MEMORY_DIAGNOSTICS: '1'
         run: npm run build
 
       - name: Test all Go packages with the standard test runtime
         run: go test ./...
+
+      - name: Compile and test HTMLAudio memory diagnostic build
+        run: go test -tags musicmemorydiag ./internal/desktop
 
       - name: Measure cached playback status queue allocation
         run: go test -run '^$' -bench '^BenchmarkGetCachedPlaybackStatusCurrentQueueItem$' -benchmem -count=1 ./internal/desktop
@@ -218,13 +223,58 @@ jobs:
           wails3 generate syso -manifest build/windows/My-LiveHub.manifest -icon build/icon.ico -arch amd64 -out rsrc_windows_amd64.syso
           if ($LASTEXITCODE -ne 0) { throw "Embedding Windows application manifest failed" }
 
-      - name: Build Windows executable
+      - name: Build Windows executable with HTMLAudio memory diagnostics
         shell: pwsh
         run: |
-          go build -tags lxproduction -ldflags "-H=windowsgui" -o bin/My-LiveHub.exe .
+          go build -tags "lxproduction musicmemorydiag" -ldflags "-H=windowsgui" -o bin/My-LiveHub.exe .
           if ($LASTEXITCODE -ne 0) { throw "Windows executable build failed" }
           if (!(Test-Path "bin/My-LiveHub.exe")) { throw "Windows executable output is missing" }
           if (!(Test-Path "bin/lxqjs.dll")) { throw "Production QuickJS runtime output is missing" }
+
+      - name: Launch real My-LiveHub Wails window and verify WebView2 CDP
+        shell: pwsh
+        run: |
+          $port = 9222
+          if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
+            throw "CDP port $port is already occupied; refusing to attach to an unrelated browser"
+          }
+          $env:MYLIVEHUB_MEMORY_DIAGNOSTICS = "1"
+          $process = Start-Process -FilePath "bin/My-LiveHub.exe" -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(90)
+            $version = $null
+            while ((Get-Date) -lt $deadline) {
+              if ($process.HasExited) { throw "My-LiveHub exited before its WebView2 CDP endpoint became ready (exit=$($process.ExitCode))" }
+              try {
+                $version = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/version" -TimeoutSec 2
+                break
+              } catch { Start-Sleep -Seconds 2 }
+            }
+            if (!$version) { throw "My-LiveHub did not expose WebView2 CDP on port $port within 90 seconds" }
+            $targets = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/list" -TimeoutSec 10
+            $main = @($targets | Where-Object { $_.type -eq "page" -and $_.title -eq "My-LiveHub" })
+            if ($main.Count -lt 1) {
+              $targets | ConvertTo-Json -Depth 8 | Write-Host
+              throw "CDP is reachable but the real My-LiveHub main-window page target was not found"
+            }
+            $renderers = Get-CimInstance Win32_Process | Where-Object {
+              $_.CommandLine -match '--type=renderer' -and $_.CommandLine -match '--renderer-client-id='
+            } | Select-Object ProcessId, ParentProcessId, CommandLine
+            $result = [ordered]@{
+              app_pid = $process.Id
+              cdp_version = $version
+              main_window_targets = $main
+              renderer_processes = @($renderers)
+              captured_at = (Get-Date).ToString("o")
+            }
+            $result | ConvertTo-Json -Depth 12 | Tee-Object -FilePath "$env:RUNNER_TEMP\my-livehub-wails-cdp-smoke.json"
+            if (@($renderers).Count -lt 1) { throw "Wails main window exists but no Chromium renderer process with client ID was found" }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $process.Id } | ForEach-Object {
+              Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+            }
+          }
 
   real-provider-integration:
     name: Real provider and browser integration
