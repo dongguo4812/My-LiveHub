@@ -41,6 +41,7 @@ function loadLastAudibleVolume(): number {
 
 let lastAudibleVolume = loadLastAudibleVolume()
 let webAudioAttached = false
+let mediaElementHasLoadedTrack = false
 // If a previous AudioContext cannot be confirmed closed, do not create another
 // graph: fall back to native HTMLAudio until that close operation eventually settles.
 let audioContextShutdownUncertain = false
@@ -98,7 +99,16 @@ function bindAudioEvents(element: HTMLAudioElement): () => void {
     ['stalled', () => report('stalled', '', element)],
     ['ended', () => {
       report('ended', '', element)
-      void switchAudioMode(false)
+      if (element !== audio) return
+      void (async () => {
+        if (webAudioAttached && !(await suspendWebAudioGraph())) {
+          await switchAudioMode(false)
+          return
+        }
+        if (element !== audio) return
+        element.removeAttribute('src')
+        element.load()
+      })()
     }],
     ['error', () => {
       const code = element.error?.code ?? 0
@@ -192,6 +202,61 @@ async function releaseWebAudioGraph() {
   try { gain?.disconnect() } catch { /* already disconnected */ }
 
   if (context) await closeAudioContext(context)
+}
+
+// Keep one AudioContext for the lifetime of the normalized player. Suspending
+// stops Worklet processing and allows old MediaElementAudioSourceNodes to be
+// collected on Chromium versions where a running context retains them.
+async function suspendWebAudioGraph(): Promise<boolean> {
+  const context = audioContext
+  if (!context || context.state === 'closed' || context.state === 'suspended') return true
+  try {
+    await withAudioOperationTimeout(
+      context.suspend(),
+      AUDIO_OPERATION_TIMEOUT_MS,
+      'AudioContext.suspend',
+    )
+    return context.state === 'suspended'
+  } catch (error) {
+    console.warn('failed to suspend music AudioContext:', error)
+    return false
+  }
+}
+
+async function replaceAudioElementForTrack(): Promise<boolean> {
+  const previous = audio
+  previous.pause()
+  if (!(await suspendWebAudioGraph())) {
+    // A failed suspend cannot safely release a MediaElementAudioSourceNode
+    // while the context is running. Close the graph and let the caller fall
+    // back to a fresh graph or native HTMLAudio.
+    await switchAudioModeInternal(false)
+    return false
+  }
+
+  previous.removeAttribute('src')
+  previous.load()
+  const previousSource = mediaSource
+  mediaSource = null
+  try { previousSource?.disconnect() } catch { /* already disconnected */ }
+
+  replaceAudioElement()
+  audio.crossOrigin = 'anonymous'
+  try {
+    const context = audioContext
+    if (!context || context.state === 'closed') throw new Error('music AudioContext is unavailable')
+    const source = context.createMediaElementSource(audio)
+    mediaSource = source
+    if (normalizerNode) source.connect(normalizerNode)
+    else if (outputGain) source.connect(outputGain)
+    else throw new Error('music Web Audio output node is unavailable')
+    audio.volume = 1
+    webAudioAttached = true
+    return true
+  } catch (error) {
+    await switchAudioModeInternal(false)
+    throw error
+  }
 }
 
 function replaceAudioElement() {
@@ -368,15 +433,14 @@ async function execute(command: Command) {
   if (disposed || !command) return
   if (command.command === 'load') {
     pendingAudioPositionRestore = null
-    const previousSession = activeSession
-    const previousSource = audio.currentSrc || audio.src
     activeSession = 0
     try {
-      // Recreate the MediaElementAudioSourceNode for each new resource. Older
-      // Chromium builds retain source-format state across HTMLAudioElement src
-      // changes, so a fresh element/context avoids carrying it to the next track.
-      // Keep a prewarmed graph on the first load so its user-gesture activation survives.
-      if (webAudioAttached && previousSession !== 0 && previousSource) {
+      // Preserve the prewarmed element on the first track so user activation
+      // survives. For every later normalized track, suspend the shared context,
+      // replace the element and source node, and reuse the existing DSP graph.
+      if (webAudioAttached && command.loudness_normalization === true && mediaElementHasLoadedTrack) {
+        await replaceAudioElementForTrack()
+      } else if (webAudioAttached && command.loudness_normalization !== true) {
         await switchAudioMode(false)
       } else {
         audio.pause()
@@ -388,6 +452,7 @@ async function execute(command: Command) {
       console.error('loudness normalization initialisation failed; keeping media audible through native playback', error)
     }
     if (disposed || latestLoadSession !== command.session_id) return
+    mediaElementHasLoadedTrack = true
     if (command.loudness_normalization) normalizerNode?.port.postMessage({ type: 'reset' })
     activeSession = command.session_id
     userVolume = Math.min(1, Math.max(0, command.volume ?? userVolume))
@@ -421,15 +486,14 @@ async function execute(command: Command) {
       startAudioPlayback(activeSession, 'autoplayblocked')
       break
     case 'pause':
-      if (webAudioAttached) {
+      audio.pause()
+      await report('pause')
+      if (webAudioAttached && !(await suspendWebAudioGraph())) {
         const sourceURL = audio.currentSrc || audio.src
         const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0
-        audio.pause()
-        await report('pause')
         await switchAudioMode(false)
         if (disposed || !sourceURL) break
         const replacement = audio
-        if (command.loudness_normalization === true) replacement.crossOrigin = 'anonymous'
         if (position > 0) {
           const restoreState = { element: replacement, position }
           pendingAudioPositionRestore = restoreState
@@ -448,22 +512,20 @@ async function execute(command: Command) {
         }
         replacement.src = sourceURL
         if (pendingAudioPositionRestore?.element === replacement) {
-          // Queue the seek before starting the media load so an immediate
-          // resume does not briefly begin playback from zero while metadata loads.
           try { replacement.currentTime = pendingAudioPositionRestore.position } catch { /* metadata is not ready yet */ }
         }
         replacement.load()
-      } else {
-        audio.pause()
       }
       break
     case 'stop':
       pendingAudioPositionRestore = null
       activeSession = 0
       audio.pause()
+      if (webAudioAttached && !(await suspendWebAudioGraph())) {
+        await switchAudioMode(false)
+      }
       audio.removeAttribute('src')
       audio.load()
-      await switchAudioMode(false)
       break
     case 'seek': {
       const requestedTime = Math.max(0, (command.position_ms ?? 0) / 1000)
