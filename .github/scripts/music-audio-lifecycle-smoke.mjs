@@ -89,6 +89,7 @@ async function harness() {
     class FakeAudioContext {
       constructor() {
         this.state = 'running'; this.destination = {}; this.closeCalls = 0
+        this.suspendCalls = 0; this.resumeCalls = 0
         this.sources = []; this.gains = []; this.worklets = []
         this.audioWorklet = { addModule: async () => {
           if (window.__failWorkletModule) throw new Error('injected addModule failure')
@@ -100,6 +101,13 @@ async function harness() {
           window.__rejectResumeOnce = false
           return Promise.reject(new Error('injected resume rejection'))
         }
+        this.resumeCalls++
+        this.state = 'running'
+        return Promise.resolve()
+      }
+      suspend() {
+        this.suspendCalls++
+        this.state = 'suspended'
         return Promise.resolve()
       }
       close() {
@@ -323,33 +331,70 @@ try {
     await new Promise(resolve => setTimeout(resolve, 30))
     const firstAudio = api.audio()
     const firstContext = window.__contexts[0]
+    const firstSource = firstContext.sources[0]
     api.enqueueAudioCommand({
       command: 'load', session_id: 81, track: {},
       resource: { url: 'https://media.invalid/second-track.mp3' },
       autoplay: true, loudness_normalization: true,
     })
     await new Promise(resolve => setTimeout(resolve, 40))
-    const result = {
-      oldContextClosed: firstContext.state === 'closed' && firstContext.closeCalls === 1,
-      oldElementReplaced: api.audio() !== firstAudio,
+    const secondAudio = api.audio()
+    const secondSource = firstContext.sources[1]
+    const secondTrack = {
+      sameContext: window.__contexts.length === 1 && api.audio() !== firstAudio,
+      oldSourceDisconnected: firstSource.disconnectCalls > 0,
       oldListenersDetached: firstAudio.listenerCount() === 0,
-      newContextCreated: window.__contexts.length === 2,
-      newContextOpen: window.__contexts[1]?.state === 'running',
-      secondSourceLoaded: api.audio().src === 'https://media.invalid/second-track.mp3',
-      playing: !api.audio().paused,
+      contextReused: firstContext.state === 'running' && firstContext.closeCalls === 0,
+      secondSourceCreated: Boolean(secondSource),
+      secondSourceLoaded: secondAudio.src === 'https://media.invalid/second-track.mp3',
+      playing: !secondAudio.paused,
+    }
+    api.enqueueAudioCommand({
+      command: 'stop', session_id: 81, track: {}, resource: { url: '' },
+      loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const stoppedAudio = api.audio()
+    const stoppedState = {
+      contextSuspended: firstContext.state === 'suspended',
+      contextNotClosed: firstContext.closeCalls === 0,
+      sourceCleared: stoppedAudio.src === '',
+    }
+    api.enqueueAudioCommand({
+      command: 'load', session_id: 82, track: {},
+      resource: { url: 'https://media.invalid/third-track.mp3' },
+      autoplay: true, loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 40))
+    const result = {
+      secondTrack,
+      stoppedState,
+      contextCount: window.__contexts.length,
+      sourceCount: firstContext.sources.length,
+      thirdTrackLoaded: api.audio().src === 'https://media.invalid/third-track.mp3',
+      thirdTrackPlaying: !api.audio().paused,
+      contextRunning: firstContext.state === 'running',
+      oldStoppedElementReplaced: api.audio() !== stoppedAudio,
     }
     api.disposeHTMLAudioForShutdown()
     return result
   })
-  assert(sourceChange.oldContextClosed, 'track change left the previous AudioContext open')
-  assert(sourceChange.oldElementReplaced && sourceChange.oldListenersDetached, 'track change reused the previous media element')
-  assert(sourceChange.newContextCreated && sourceChange.newContextOpen, 'track change did not create a fresh Web Audio graph')
-  assert(sourceChange.secondSourceLoaded && sourceChange.playing, 'track change failed to load and play the second source')
+  assert(sourceChange.secondTrack.sameContext && sourceChange.secondTrack.contextReused,
+    'track change created a new AudioContext instead of reusing the suspended graph')
+  assert(sourceChange.secondTrack.oldSourceDisconnected && sourceChange.secondTrack.oldListenersDetached,
+    'track change retained the previous MediaElementAudioSourceNode or media listeners')
+  assert(sourceChange.secondTrack.secondSourceCreated && sourceChange.secondTrack.secondSourceLoaded && sourceChange.secondTrack.playing,
+    'track change did not create and play through a fresh MediaElementAudioSourceNode')
+  assert(sourceChange.stoppedState.contextSuspended && sourceChange.stoppedState.contextNotClosed && sourceChange.stoppedState.sourceCleared,
+    'stop did not suspend the shared context and clear the media resource')
+  assert(sourceChange.contextCount === 1 && sourceChange.sourceCount === 3,
+    'repeated track changes recreated AudioContexts or failed to replace source nodes')
+  assert(sourceChange.thirdTrackLoaded && sourceChange.thirdTrackPlaying && sourceChange.contextRunning && sourceChange.oldStoppedElementReplaced,
+    'loading after stop did not replace the old source node and resume the shared context')
   await sourceChangePage.close()
 
-  // Pause must close the old graph, preserve the media URL and position,
-  // and recreate a fresh graph when playback resumes. A seek issued before
-  // replacement metadata arrives must override the saved pause position.
+  // Pause suspends the shared context without replacing the element or
+  // losing the media position. Resume reuses the same graph.
   const pausePage = await harness()
   const pause = await pausePage.evaluate(async () => {
     const api = window.__api
@@ -360,39 +405,35 @@ try {
     })
     await new Promise(resolve => setTimeout(resolve, 30))
     const original = api.audio()
-    const oldContext = window.__contexts[0]
+    const context = window.__contexts[0]
     original.currentTime = 47
-    window.__deferMetadata = true
     api.enqueueAudioCommand({
       command: 'pause', session_id: 81, track: {}, resource: { url: '' },
       loudness_normalization: true,
     })
     await new Promise(resolve => setTimeout(resolve, 30))
-    const replacement = api.audio()
     const pauseState = {
-      replaced: replacement !== original,
-      oldContextClosed: oldContext.state === 'closed' && oldContext.closeCalls === 1,
-      oldListenersDetached: original.listenerCount() === 0,
-      sourcePreserved: replacement.src === 'https://media.invalid/paused.mp3',
-      paused: replacement.paused,
+      sameElement: api.audio() === original,
+      contextSuspended: context.state === 'suspended',
+      contextNotClosed: context.closeCalls === 0,
+      sourcePreserved: original.src === 'https://media.invalid/paused.mp3',
+      position: original.currentTime,
+      paused: original.paused,
     }
     api.enqueueAudioCommand({
       command: 'seek', session_id: 81, track: {}, resource: { url: '' }, position_ms: 73_000,
     })
     await new Promise(resolve => setTimeout(resolve, 10))
-    window.__deferMetadata = false
-    replacement.readyState = 1
-    replacement.dispatch('loadedmetadata')
-    await new Promise(resolve => setTimeout(resolve, 10))
-    const restoredPosition = replacement.currentTime
+    const seekPosition = original.currentTime
     api.enqueueAudioCommand({
       command: 'play', session_id: 81, track: {}, resource: { url: '' },
       loudness_normalization: true,
     })
     await new Promise(resolve => setTimeout(resolve, 30))
     const resumed = {
-      newContextCreated: window.__contexts.length === 2,
-      newContextOpen: window.__contexts[1]?.state === 'running',
+      sameContext: window.__contexts.length === 1 && window.__contexts[0] === context,
+      contextRunning: context.state === 'running',
+      sameElement: api.audio() === original,
       playing: !api.audio().paused,
       position: api.audio().currentTime,
     }
@@ -402,23 +443,26 @@ try {
     })
     await new Promise(resolve => setTimeout(resolve, 30))
     const stopped = {
-      contextClosed: window.__contexts[1]?.state === 'closed',
+      contextSuspended: context.state === 'suspended',
+      contextNotClosed: context.closeCalls === 0,
       sourceCleared: api.audio().src === '',
       paused: api.audio().paused,
     }
     api.disposeHTMLAudioForShutdown()
-    return { pauseState, restoredPosition, resumed, stopped }
+    return { pauseState, seekPosition, resumed, stopped }
   })
-  assert(pause.pauseState.replaced, 'pause did not replace the MediaElementAudioSourceNode-bound element')
-  assert(pause.pauseState.oldContextClosed, 'pause left the old AudioContext running')
-  assert(pause.pauseState.oldListenersDetached, 'pause retained listeners on the retired audio element')
-  assert(pause.pauseState.sourcePreserved && pause.pauseState.paused, 'pause did not preserve the media URL in a paused element')
-  assert(Math.abs(pause.restoredPosition - 73) < 0.001, 'a seek during paused metadata reload was overwritten by the saved position')
-  assert(pause.resumed.newContextCreated && pause.resumed.newContextOpen && pause.resumed.playing, 'resume did not create a fresh Web Audio graph and restart playback')
-  assert(pause.stopped.contextClosed && pause.stopped.sourceCleared && pause.stopped.paused, 'stop did not close the resumed graph and clear the media resource')
+  assert(pause.pauseState.sameElement && pause.pauseState.contextSuspended && pause.pauseState.contextNotClosed,
+    'pause replaced or closed the shared graph instead of suspending it')
+  assert(pause.pauseState.sourcePreserved && pause.pauseState.paused && pause.pauseState.position === 47,
+    'pause did not preserve the media source and playback position')
+  assert(pause.seekPosition === 73, 'seek while paused did not update the retained media element')
+  assert(pause.resumed.sameContext && pause.resumed.contextRunning && pause.resumed.sameElement && pause.resumed.playing && pause.resumed.position === 73,
+    'resume did not restore playback through the existing context and media element')
+  assert(pause.stopped.contextSuspended && pause.stopped.contextNotClosed && pause.stopped.sourceCleared && pause.stopped.paused,
+    'stop did not suspend the context and clear the media resource')
   await pausePage.close()
 
-  // Natural end must also release the idle graph and detach the ended element.
+  // Natural end clears the media resource and suspends the shared graph.
   const endedPage = await harness()
   const ended = await endedPage.evaluate(async () => {
     const api = window.__api
@@ -434,20 +478,22 @@ try {
     original.dispatch('ended')
     await new Promise(resolve => setTimeout(resolve, 30))
     const result = {
-      contextClosed: context.state === 'closed' && context.closeCalls === 1,
-      elementReplaced: api.audio() !== original,
-      oldListenersDetached: original.listenerCount() === 0,
-      sourceCleared: api.audio().src === '',
+      contextSuspended: context.state === 'suspended',
+      contextNotClosed: context.closeCalls === 0,
+      sameElement: api.audio() === original,
+      sourceCleared: original.src === '',
     }
     api.disposeHTMLAudioForShutdown()
     return result
   })
-  assert(ended.contextClosed, 'natural end left the AudioContext running')
-  assert(ended.elementReplaced && ended.oldListenersDetached && ended.sourceCleared, 'natural end did not release its media element')
+  assert(ended.contextSuspended && ended.contextNotClosed,
+    'natural end closed the shared context instead of suspending it')
+  assert(ended.sameElement && ended.sourceCleared,
+    'natural end did not clear the media resource on the current element')
   await endedPage.close()
 
-  // A close timeout must not allow a second native graph to overlap the first.
-  // Playback must still recover through native HTMLAudio instead of getting stuck.
+  // A close timeout must not permit a second context. A subsequent normalized
+  // load must remain audible through native HTMLAudio.
   const closeTimeoutPage = await harness()
   const closeTimeout = await closeTimeoutPage.evaluate(async () => {
     const api = window.__api
@@ -459,42 +505,40 @@ try {
     await new Promise(resolve => setTimeout(resolve, 30))
     const oldContext = window.__contexts[0]
     window.__hangClose = true
-    api.enqueueAudioCommand({
-      command: 'pause', session_id: 83, track: {}, resource: { url: '' },
-      loudness_normalization: true,
-    })
-    await new Promise(resolve => setTimeout(resolve, 100))
-    const paused = {
+    await api.switchAudioMode(false)
+    const disabled = {
       contextStillOpen: oldContext.state !== 'closed',
       closeCalls: oldContext.closeCalls,
       contextCount: window.__contexts.length,
-      sourcePreserved: api.audio().src === 'https://media.invalid/close-timeout.mp3',
-      paused: api.audio().paused,
     }
     api.enqueueAudioCommand({
-      command: 'play', session_id: 83, track: {}, resource: { url: '' },
+      command: 'load', session_id: 84, track: {},
+      resource: { url: 'https://media.invalid/native-fallback.mp3' },
+      autoplay: false, loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    api.enqueueAudioCommand({
+      command: 'play', session_id: 84, track: {}, resource: { url: '' },
       loudness_normalization: true,
     })
     await new Promise(resolve => setTimeout(resolve, 30))
     const resumed = {
       contextCount: window.__contexts.length,
       nativePlaybackStarted: !api.audio().paused,
-      sourcePreserved: api.audio().src === 'https://media.invalid/close-timeout.mp3',
+      sourcePreserved: api.audio().src === 'https://media.invalid/native-fallback.mp3',
     }
     window.__hangClose = false
     api.disposeHTMLAudioForShutdown()
-    return { paused, resumed }
+    return { disabled, resumed }
   })
-  assert(closeTimeout.paused.contextStillOpen && closeTimeout.paused.closeCalls === 1,
+  assert(closeTimeout.disabled.contextStillOpen && closeTimeout.disabled.closeCalls === 1,
     'injected AudioContext close timeout did not leave the old context pending')
-  assert(closeTimeout.paused.contextCount === 1,
-    'pause created another AudioContext before the previous close completed')
-  assert(closeTimeout.paused.sourcePreserved && closeTimeout.paused.paused,
-    'pause did not preserve the media source after close timeout')
+  assert(closeTimeout.disabled.contextCount === 1,
+    'disabling normalization created another context before the previous close completed')
   assert(closeTimeout.resumed.contextCount === 1,
-    'resume created a new AudioContext while the old one was still closing')
+    'normalized load created a second context while the old one was still closing')
   assert(closeTimeout.resumed.nativePlaybackStarted && closeTimeout.resumed.sourcePreserved,
-    'playback did not fall back to native HTMLAudio after close timeout')
+    'playback did not fall back to native HTMLAudio after the close timeout')
   await closeTimeoutPage.close()
 
   // A stalled 100ms Go bridge call must remain a single in-flight request,
