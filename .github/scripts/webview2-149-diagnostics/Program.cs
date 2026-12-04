@@ -138,7 +138,7 @@ internal sealed class DiagnosticsForm : Form
             var memory30 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
 
             var trackResults = new List<object>();
-            for (var track = 2; track <= 10; track++)
+            for (var track = 2; track <= 50; track++)
             {
                 await _main.CoreWebView2.ExecuteScriptAsync($"window.__nextTrackDone = 0; window.nextTrack({track}).then(() => window.__nextTrackDone = {track})");
                 await WaitForJsConditionAsync(_main.CoreWebView2, $"window.__nextTrackDone === {track}", $"track {track} transition");
