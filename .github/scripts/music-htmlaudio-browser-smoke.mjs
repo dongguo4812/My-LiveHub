@@ -156,10 +156,13 @@ try {
   }
 
   await page.waitForTimeout(500)
-  const mediaMemoryDuringPlayback1 = await captureMediaMemory('playing-1')
-  await page.waitForTimeout(1500)
-  const mediaMemoryDuringPlayback2 = await captureMediaMemory('playing-2')
-  if (mediaMemoryDuringPlayback1.players.length === 0 || mediaMemoryDuringPlayback2.players.length === 0) {
+  const mediaMemoryDuringPlayback1 = await captureMediaMemory('playing-0')
+  await page.waitForTimeout(15_000)
+  const mediaMemoryDuringPlayback2 = await captureMediaMemory('playing-15s')
+  await page.waitForTimeout(15_000)
+  const mediaMemoryDuringPlayback3 = await captureMediaMemory('playing-30s')
+  if ([mediaMemoryDuringPlayback1, mediaMemoryDuringPlayback2, mediaMemoryDuringPlayback3]
+    .some(sample => sample.players.length === 0)) {
     throw new Error('Chromium did not expose active WebMediaPlayer memory allocations')
   }
   if (![...mediaPlayerProperties.values()].some(properties => properties.kAudioDecoderName)) {
@@ -228,7 +231,7 @@ try {
   }
   console.log('REAL_HTMLAUDIO_PLAYBACK_PASS', JSON.stringify({
     started, resumed, seekResult, stopped, mediaPlayerSummary,
-    mediaMemoryDuringPlayback1, mediaMemoryDuringPlayback2, mediaMemoryAfterStop,
+    mediaMemoryDuringPlayback1, mediaMemoryDuringPlayback2, mediaMemoryDuringPlayback3, mediaMemoryAfterStop,
   }))
 } finally {
   await browser.close()
