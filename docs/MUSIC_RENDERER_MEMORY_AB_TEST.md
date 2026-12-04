@@ -73,3 +73,124 @@ Additional time-series observations:
 - No Go backend, media pipeline, Web Audio graph, AudioWorklet, or playback event listener behavior was intentionally changed.
 - No production release branch was changed.
 - Keep the polling changes diagnostic until controlled re-enable tests establish causality or a safe permanent replacement.
+
+---
+# 主 Renderer 真实 100ms 轮询根因测试方案（执行依据）
+
+> 本节是后续测试的唯一执行清单。范围严格限定为主窗口 app/frontend/src/services/htmlAudio.ts 中的真实 playbackTimeSyncTimer。不测试歌词 Renderer，不以独立页面、模拟 Promise、HTTP 代理或手写 postMessage 代替生产调用链。
+
+## 目标调用链（必须逐段验证）
+
+生产代码当前调用链：
+
+1. htmlAudio.ts：window.setInterval(..., 100)，播放中且无请求在途时执行 report('timeupdate')。
+2. report()：读取真实 HTMLAudioElement.currentTime/duration，调用生成的 Wails binding MusicService.ReportHTMLAudioEvent(...)。
+3. Wails 生成绑定 / WebView2 与 Wails IPC：把参数序列化并送到 Go 服务。
+4. app/internal/desktop/music_service.go：MusicService.ReportHTMLAudioEvent()。
+5. html_audio_engine.go：bridge.Report() 更新播放快照并通知订阅方（核对实际实现及其分配/引用生命周期）。
+
+任何一段未被真实执行和计数，都不得称为“真实轮询测试”。
+
+## 测试约束
+
+- 使用 dev 的正式前端构建及真实 Wails 主窗口，不用 Playwright 独立创建的 Audio/AudioContext 页面代替。
+- 播放同一首可稳定访问、支持 Range 的音频；三个实验阶段保持同一音源、音量、DSP 设置、窗口状态和采样方式。
+- 只改变主 Renderer 的 100ms 轮询开关；默认运行仍保持开启。诊断开关只用于测试构建/测试会话，不改变正常用户行为。
+- 每个阶段至少 30 分钟，采样间隔 10 秒；先做 5 分钟冒烟确认计数器和采样无误，再跑完整阶段。
+- 每阶段开始前记录进程 PID、创建时间、Renderer client ID、WebView2 版本；阶段结束后再次确认 PID 未变。记录主 Renderer Private Bytes、Working Set、CPU、句柄、线程；同步记录 Chromium JS heap（强制 GC 前后）、DOM 节点数及 Chromium memory-infra allocator dump。
+- 不能用 Working Set 下降代表释放；主要判断 Private Bytes 斜率、GC 后 JS heap、PartitionAlloc、Blink 对象数、media allocator 与请求生命周期。
+
+## 需要增加的诊断观测（不改变调用语义）
+
+仅在诊断构建启用，正常构建不产生持续日志：
+
+### A. Renderer / TypeScript 侧
+
+在真实 playbackTimeSyncTimer 与 report() 路径增加轻量计数器，按固定时间窗（例如 60 秒）汇总一次，不逐 tick 打日志：
+
+- timer_ticks：定时器触发次数。
+- ticks_skipped_in_flight：因 playbackTimeSyncInFlight 跳过次数。
+- report_attempts / report_returned_null。
+- binding_calls_started / binding_calls_resolved / binding_calls_rejected。
+- binding_in_flight_current / binding_in_flight_peak。
+- 每次请求 Promise settle 后递减 in-flight；dispose 时记录剩余数。
+- 记录实际间隔分布（min/mean/max 或直方图），避免把 100ms timer 误认为每秒固定 10 次。
+- 不保存每 tick 的参数、Promise、错误对象或时间戳数组；只保留数值计数和固定大小桶，避免诊断自身制造增长。
+
+必须从 report('timeupdate') 的实际生产调用位置计数，不另建第二个 timer 来模拟。
+
+### B. Wails IPC / Go 服务侧
+
+在真实绑定入口 MusicService.ReportHTMLAudioEvent 与 htmlAudioPlaybackEngine.Report 入口/出口分别增加 atomic 计数：
+
+- wails_binding_entered / wails_binding_returned / wails_binding_errors。
+- engine_report_entered / engine_report_returned / engine_report_errors。
+- 当前并发数及峰值。
+- Go heap：runtime.ReadMemStats 的 HeapAlloc、HeapObjects、Sys、GC 次数；按 60 秒采样，不在每次请求中读 MemStats。
+- 诊断结束时输出累计请求数；TS 与 Go 的 binding 调用总数应能对账（考虑阶段边界在途请求）。
+
+计数器使用原子整数或固定字段结构，不将每次调用封装进 slice/channel，不缓存请求对象，不增加新的 goroutine/timer（复用已有诊断采样器或测试控制采样）。
+
+### C. Chromium / WebView2 侧
+
+从真实 My-LiveHub 主窗口 Renderer PID 采集：
+
+- CDP Runtime.getHeapUsage、HeapProfiler.collectGarbage、Memory.getDOMCounters。
+- Chromium memory-infra allocator dump：partition_alloc/allocated_objects、partition_alloc/partitions、blink_objects 中 Audio/Media 相关对象、media/webmediaplayer。
+- Windows 主 Renderer PID Private Bytes / Working Set。
+- 明确区分 Renderer PID 与 Browser/GPU/utility PID；不能把整个 WebView2 进程树的内存混为主 Renderer。
+
+## 实验矩阵（每次只改变一个变量）
+
+每一阶段均用相同生产 Wails 程序、相同媒体和 30 分钟持续播放：
+
+| 阶段 | 主 Renderer 100ms 轮询 | 目的 |
+|---|---|---|
+| A | 开启，真实 Wails binding | 建立真实调用量、各层分配与内存增长基线 |
+| B | 关闭，仅关闭该 interval | 确认内存增长是否依赖该轮询；其他播放行为不变 |
+| C | 开启轮询，但测试构建将报告路径切换为本地 no-op（不跨 Wails） | 区分 timer/JS 临时对象成本与 Wails IPC/Go 路径成本；此阶段仅作为同一生产 Renderer 中的受控对照，不作为真实调用链结果 |
+| D | 开启真实 Wails binding，并保持 in-flight 防重入 | 重复 A，验证可重复性；若 A/B 差异明显，必须重复一次再判定 |
+
+阶段 C 的 no-op 只能在诊断构建通过显式测试参数选择；生产默认始终走真实 binding。C 不能替代 A/B，也不能单独作为根因结论。
+
+## 每阶段必须产出的结果
+
+每阶段生成机器可读 CSV/JSON 与一份摘要，至少包括：
+
+- 阶段标识、commit SHA、构建标识、音源标识、起止时间、Renderer PID/client ID。
+- 实际 timer tick 数、跳过数、binding 调用数、成功/失败数、平均请求耗时、最大 in-flight。
+- TS 与 Go 侧请求数对账差值。
+- 每 10 秒 Private Bytes / Working Set / JS heap / DOM nodes / PartitionAlloc / media allocator。
+- GC 前后 JS heap 与对象数变化。
+- Go HeapAlloc / HeapObjects / Sys / NumGC。
+- 线性斜率（MB/min）、首末值、最大值、最小值、阶段结束后停止播放并等待 5 分钟的回收趋势。
+
+## 如何据证据定位三类原因
+
+1. **JS 对象 / Promise / 闭包未释放**：A 中 timer/binding 数量持续增加但 in-flight 有界；GC 后 JS heap 或特定对象数仍随累计调用数单调增长；B 显著消除该增长。用 heap snapshot 对比保留路径，指出具体构造点与 retaining path。若 GC 后回落且没有随累计调用数增长的保留对象，不得判为 JS 泄漏。
+2. **Wails IPC / 序列化 / Go 侧资源**：TS binding calls 与 Go binding entered 数量对账；如果 TS settle 但 Go 返回数落后，检查挂起调用；若 Go HeapObjects/HeapAlloc 随调用量持续增长，采 heap profile 找到分配栈；若 Go heap 稳定而 Renderer Private Bytes 增长，继续检查 WebView2 IPC/序列化缓冲。必须取得分配栈或对象保留证据，不能只凭 Report() 代码短或 AllocsPerRun 为零排除。
+3. **Chromium/WebView2 原生分配器 / 媒体层**：GC 后 JS heap 稳定、Go heap 稳定，但主 Renderer Private Bytes 或 PartitionAlloc/media allocator 随请求数增长；停止轮询后增长停止，停止播放/销毁媒体后相关 allocator 回落或对象销毁。需要用 allocator dump 的具体分区/对象计数确定归属；单纯 Private Bytes 增长不足以归因 Chromium 媒体层。
+
+## 判定标准
+
+- 根因必须同时满足：真实生产调用链被证实执行；对应层指标与累计调用量相关；关闭对应环节后增长显著下降；重复实验可复现；并取得对象保留路径、Go heap profile 或 Chromium allocator 分区证据之一。
+- 如果 A/B 无显著差异，结论是“该 100ms 轮询不是本次增长的必要条件”，不能继续归咎于轮询。
+- 如果 A/B 有差异但无法定位具体分配层，只能报告“轮询相关，层级未定”，不得宣称修复。
+- 测试被取消、缺样、Renderer PID 变化、音源中断、TS/Go 计数无法对账，该阶段判定无效并重跑。
+- 任何修复必须先记录修复前的可复现指标，再做最小修改，最后按相同实验矩阵复测；不可先改代码再倒推原因。
+
+## 当前执行状态
+
+- [x] 核对真实前端入口：htmlAudio.ts 的 100ms interval 调用 report('timeupdate')。
+- [x] 核对真实 Wails 绑定方法：MusicService.ReportHTMLAudioEvent 转发给 htmlAudioPlaybackEngine.Report。
+- [ ] 核对 html_audio_engine.go 的完整 Report 生命周期与订阅者/快照持有关系。
+- [ ] 增加诊断构建专用的 TS 计数器，并确保不保存逐 tick 对象。
+- [ ] 增加 Go 绑定入口与 engine 入口/出口计数及定时 heap 指标。
+- [ ] 在真实 Wails 主窗口接入 CDP/Windows 进程采样；验证 PID/client ID 对应关系。
+- [ ] 先跑 5 分钟冒烟，验证 TS/Go 计数对账、采样完整性和真实音频播放。
+- [ ] 完成 A：真实轮询开启 30 分钟。
+- [ ] 完成 B：仅主 Renderer 轮询关闭 30 分钟。
+- [ ] 完成 C：轮询开启、仅报告路径 no-op 30 分钟。
+- [ ] 完成 D：重复真实轮询开启 30 分钟。
+- [ ] 对比各层斜率、heap/allocator 与请求数量，形成根因结论。
+- [ ] 如找到根因，先复核证据，再最小修复，并完整复测。
