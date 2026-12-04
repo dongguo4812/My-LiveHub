@@ -50,7 +50,6 @@ const lyricsError = ref('')
 let lyricsTrackKey = ''
 let lyricsRequestID = 0
 let activeLyricsRequestID = ''
-let refreshTimer: ReturnType<typeof setInterval> | undefined
 let refreshing = false
 
 const activeLyric = computed(() => {
@@ -139,11 +138,11 @@ async function closeWindow() {
 
 onMounted(() => {
   loadLyricsStyle()
+  // Diagnostic A/B test (2026-12-04): keep the initial snapshot but disable
+  // the 100ms GetCachedPlaybackStatus polling until the memory test completes.
   void refreshPlayback()
-  refreshTimer = setInterval(() => void refreshPlayback(), 100)
 })
 onUnmounted(() => {
-  if (refreshTimer) clearInterval(refreshTimer)
   lyricsRequestID++
   if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
 })
