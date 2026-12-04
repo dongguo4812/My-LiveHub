@@ -781,7 +781,7 @@ internal sealed class HttpMediaServer : IDisposable
                         || contentLength < 1
                         || contentLength > 1024 * 1024)
                     {
-                        await WriteResponseAsync(stream, method, 400, "Bad Request", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\\"error\\":\\"invalid content length\\"}"), null);
+                        await WriteResponseAsync(stream, method, 400, "Bad Request", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("""{"error":"invalid content length"}"""), null);
                         return;
                     }
 
@@ -795,7 +795,7 @@ internal sealed class HttpMediaServer : IDisposable
                         || root.GetProperty("method").GetInt32() != 0
                         || string.IsNullOrWhiteSpace(callId))
                     {
-                        await WriteResponseAsync(stream, method, 400, "Bad Request", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\\"error\\":\\"invalid runtime call\\"}"), null);
+                        await WriteResponseAsync(stream, method, 400, "Bad Request", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("""{"error":"invalid runtime call"}"""), null);
                         return;
                     }
 
