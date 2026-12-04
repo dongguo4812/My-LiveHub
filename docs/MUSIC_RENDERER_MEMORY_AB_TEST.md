@@ -183,7 +183,7 @@ Additional time-series observations:
 
 - [x] 核对真实前端入口：htmlAudio.ts 的 100ms interval 调用 report('timeupdate')。
 - [x] 核对真实 Wails 绑定方法：MusicService.ReportHTMLAudioEvent 转发给 htmlAudioPlaybackEngine.Report。
-- [ ] 核对 html_audio_engine.go 的完整 Report 生命周期与订阅者/快照持有关系。
+- [x] 核对 html_audio_engine.go 的 Report 生命周期：持有 e.mu 更新固定 PlaybackSnapshot；timeupdate/durationchange/waiting/stalled 只更新 PositionMS/DurationMS，不创建逐请求队列、不保留每次事件对象；当前代码路径未发现随 tick 累积的 slice/map/channel。此为静态代码审查，不等于运行时排除。
 - [ ] 增加诊断构建专用的 TS 计数器，并确保不保存逐 tick 对象。
 - [ ] 增加 Go 绑定入口与 engine 入口/出口计数及定时 heap 指标。
 - [ ] 在真实 Wails 主窗口接入 CDP/Windows 进程采样；验证 PID/client ID 对应关系。
