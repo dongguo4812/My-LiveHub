@@ -212,9 +212,9 @@ async function releaseWebAudioGraph() {
   if (context) await closeAudioContext(context)
 }
 
-// Keep one AudioContext for the lifetime of the normalized player. Suspending
-// stops Worklet processing and allows old MediaElementAudioSourceNodes to be
-// collected on Chromium versions where a running context retains them.
+// Keep the current track's AudioContext while paused so resume is immediate.
+// Track replacement closes the old context because WebView2 149 may retain
+// disconnected MediaElementAudioSourceNodes after the context resumes.
 async function suspendWebAudioGraphInternal(): Promise<boolean> {
   const context = audioContext
   if (!context) return true
@@ -246,27 +246,18 @@ async function replaceAudioElementForTrackInternal(): Promise<boolean> {
 
   previous.removeAttribute('src')
   previous.load()
-  const previousSource = mediaSource
-  mediaSource = null
-  try { previousSource?.disconnect() } catch { /* already disconnected */ }
+
+  // WebView2 149 can retain disconnected MediaElementAudioSourceNodes again
+  // as soon as their AudioContext resumes. Suspending only during replacement
+  // is therefore insufficient: close the old context before the next track,
+  // then let the load command create a fresh context and Worklet graph.
+  await releaseWebAudioGraph()
+  if (disposed) return false
 
   replaceAudioElement()
   audio.crossOrigin = 'anonymous'
-  try {
-    const context = audioContext
-    if (!context || context.state === 'closed') throw new Error('music AudioContext is unavailable')
-    const source = context.createMediaElementSource(audio)
-    mediaSource = source
-    if (normalizerNode) source.connect(normalizerNode)
-    else if (outputGain) source.connect(outputGain)
-    else throw new Error('music Web Audio output node is unavailable')
-    audio.volume = 1
-    webAudioAttached = true
-    return true
-  } catch (error) {
-    await switchAudioModeInternal(false)
-    throw error
-  }
+  audio.volume = userVolume
+  return true
 }
 
 function restoreAudioSourceAfterGraphRelease(sourceURL: string, position: number) {
@@ -492,8 +483,8 @@ async function execute(command: Command) {
     activeSession = 0
     try {
       // Preserve the prewarmed element on the first track so user activation
-      // survives. For every later normalized track, suspend the shared context,
-      // replace the element and source node, and reuse the existing DSP graph.
+      // survives. For later normalized tracks, close the previous context and
+      // replace the element; switchAudioMode below creates a fresh DSP graph.
       if (webAudioAttached && command.loudness_normalization === true && mediaElementHasLoadedTrack) {
         await replaceAudioElementForTrack()
       } else if (webAudioAttached && command.loudness_normalization !== true) {
