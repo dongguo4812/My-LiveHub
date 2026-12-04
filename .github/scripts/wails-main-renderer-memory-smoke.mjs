@@ -1,6 +1,6 @@
 const port = Number(process.argv[2] || 9222)
 const phaseASeconds = Number(process.argv[3] || 120)
-const legacyInvocation = Boolean(process.argv[4] && !/^\\d+$/.test(process.argv[4]))
+const legacyInvocation = Boolean(process.argv[4] && !/^\d+$/.test(process.argv[4]))
 const phaseBSeconds = legacyInvocation ? 0 : Number(process.argv[4] || 0)
 const outputPath = legacyInvocation ? process.argv[4] : process.argv[5]
 if (!outputPath) throw new Error('output path is required')
