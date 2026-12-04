@@ -171,7 +171,7 @@ audio = createAudioElement()
 // extrapolate playback time independently.
 let playbackTimeSyncInFlight = false
 
-const playbackTimeSyncTimer = window.setInterval(() => {
+let playbackTimeSyncTimer: number | null = window.setInterval(() => {
   if (htmlAudioMemoryDiagnosticsEnabled) htmlAudioDiagTimerTicks++
   if (disposed || !activeSession || audio.paused || audio.ended) return
   if (playbackTimeSyncInFlight) {
@@ -213,6 +213,12 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
       start_requested: htmlAudioDiagStartRequested,
       start_completed: htmlAudioDiagStartCompleted,
       start_error: htmlAudioDiagStartError,
+      stop_polling: () => {
+        if (playbackTimeSyncTimer !== null) {
+          window.clearInterval(playbackTimeSyncTimer)
+          playbackTimeSyncTimer = null
+        }
+      },
       audio_paused: audio.paused,
       audio_ended: audio.ended,
       audio_current_time: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
