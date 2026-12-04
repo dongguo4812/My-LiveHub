@@ -323,3 +323,14 @@ Additional time-series observations:
 - [ ] 完成 D：重复真实轮询开启 30 分钟。
 - [ ] 对比各层斜率、heap/allocator 与请求数量，形成根因结论。
 - [ ] 如找到根因，先复核证据，再最小修复，并完整复测。
+
+
+## 2026-12-05：Chromium CDP 细分采样与 A/B/A 接入
+
+### 本次代码改动（待 CI 实际运行验证）
+
+- 真实 Wails 主 Renderer CDP 脚本增加能力探测：`Runtime.getHeapUsage`、`HeapProfiler.collectGarbage`、`Memory.getDOMCounters`、`Performance.getMetrics`。每项方法单独记录是否支持及原始错误；不支持的 Chromium/WebView2 指标不会伪造。
+- 每个实验阶段开始和结束时，先读取 GC 前 heap，再请求强制 GC，随后读取 GC 后 heap、DOM counters 和 Performance metrics。该对照用于检查 GC 后仍保留的 JS heap，不等价于完整 heap snapshot/retaining path。
+- 真实 Renderer smoke 参数扩展为 A1/B/A2；正式 memory-soak 仍在同一个 Wails 主窗口、同一 Renderer 和持续播放音源下运行 30/30/30 分钟。B 只停止真实 interval，A2 通过生产模块诊断 hook 重新启动同一轮询。
+- `htmlAudio.ts` 仅在诊断 hook 中增加 `start_polling`，复用同一 tick 函数；正常产品行为不变。
+- **尚未完成的验证**：当前提交尚未跑 CI；还没有 CDP 能力结果、GC 前后实测值或 A/B/A 斜率数据。此改动不构成根因结论或修复。
