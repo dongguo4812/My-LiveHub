@@ -143,7 +143,12 @@ internal sealed class DiagnosticsForm : Form
                 await _main.CoreWebView2.ExecuteScriptAsync($"window.__nextTrackDone = 0; window.nextTrack({track}).then(() => window.__nextTrackDone = {track})");
                 await WaitForJsConditionAsync(_main.CoreWebView2, $"window.__nextTrackDone === {track}", $"track {track} transition");
                 await WaitForPlaybackAsync(_main.CoreWebView2);
-                await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+                await Task.Delay(1500);
+                for (var collection = 0; collection < 3; collection++)
+                {
+                    await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+                    await Task.Delay(250);
+                }
                 var stateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
                 var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
                 if (state.GetProperty("oldSourcesRetained").GetInt32() != 0
