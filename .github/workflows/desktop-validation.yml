@@ -231,49 +231,97 @@ jobs:
           if (!(Test-Path "bin/My-LiveHub.exe")) { throw "Windows executable output is missing" }
           if (!(Test-Path "bin/lxqjs.dll")) { throw "Production QuickJS runtime output is missing" }
 
-      - name: Launch real My-LiveHub Wails window and verify WebView2 CDP
+      - name: Run real HTMLAudio polling through the Wails main Renderer
         shell: pwsh
         run: |
           $port = 9222
-          if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
-            throw "CDP port $port is already occupied; refusing to attach to an unrelated browser"
-          }
-          $env:MYLIVEHUB_MEMORY_DIAGNOSTICS = "1"
-          $process = Start-Process -FilePath "bin/My-LiveHub.exe" -PassThru
+          if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { throw "CDP port $port is already occupied" }
+          if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) { throw "Media fixture port 8765 is already occupied" }
+
+          # Produce a real, decodable 10-minute PCM WAV fixture (not a mocked media element).
+          $wavPath = Join-Path $env:RUNNER_TEMP "my-livehub-memory-diagnostic.wav"
+          $sampleRate = 22050
+          $durationSeconds = 600
+          $dataLength = [int64]$sampleRate * 2 * $durationSeconds
+          $stream = [System.IO.File]::Open($wavPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write)
           try {
+            $writer = [System.IO.BinaryWriter]::new($stream)
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("RIFF"))
+            $writer.Write([uint32](36 + $dataLength))
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("WAVE"))
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("fmt "))
+            $writer.Write([uint32]16)
+            $writer.Write([uint16]1)
+            $writer.Write([uint16]1)
+            $writer.Write([uint32]$sampleRate)
+            $writer.Write([uint32]($sampleRate * 2))
+            $writer.Write([uint16]2)
+            $writer.Write([uint16]16)
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("data"))
+            $writer.Write([uint32]$dataLength)
+            $buffer = [byte[]]::new(65536)
+            for ($i = 0; $i -lt $buffer.Length; $i += 2) {
+              $sample = [int16](1200 * [Math]::Sin(2 * [Math]::PI * 440 * ($i / 2) / $sampleRate))
+              $bytes = [BitConverter]::GetBytes($sample)
+              $buffer[$i] = $bytes[0]; $buffer[$i + 1] = $bytes[1]
+            }
+            $remaining = $dataLength
+            while ($remaining -gt 0) {
+              $count = [int][Math]::Min($buffer.Length, $remaining)
+              $stream.Write($buffer, 0, $count)
+              $remaining -= $count
+            }
+          } finally { $stream.Dispose() }
+
+          $serverScript = Join-Path $env:RUNNER_TEMP "my-livehub-memory-media-server.cjs"
+          @'
+          const http = require('node:http')
+          const fs = require('node:fs')
+          const file = process.argv[2]
+          http.createServer((req, res) => {
+            const size = fs.statSync(file).size
+            res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': size, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' })
+            fs.createReadStream(file).pipe(res)
+          }).listen(8765, '127.0.0.1')
+          '@ | Set-Content -Path $serverScript -Encoding utf8
+          $mediaServer = Start-Process -FilePath "node" -ArgumentList @($serverScript, $wavPath) -PassThru -WindowStyle Hidden
+          $process = $null
+          try {
+            $serverDeadline = (Get-Date).AddSeconds(20)
+            while ((Get-Date) -lt $serverDeadline -and !(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
+            if (!(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) { throw "Local diagnostic WAV server did not start" }
+
+            $env:MYLIVEHUB_MEMORY_DIAGNOSTICS = "1"
+            $env:MYLIVEHUB_MEMORY_DIAGNOSTICS_MEDIA_URL = "http://127.0.0.1:8765/diagnostic.wav"
+            $process = Start-Process -FilePath "bin/My-LiveHub.exe" -PassThru
             $deadline = (Get-Date).AddSeconds(90)
             $version = $null
             while ((Get-Date) -lt $deadline) {
-              if ($process.HasExited) { throw "My-LiveHub exited before its WebView2 CDP endpoint became ready (exit=$($process.ExitCode))" }
-              try {
-                $version = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/version" -TimeoutSec 2
-                break
-              } catch { Start-Sleep -Seconds 2 }
+              if ($process.HasExited) { throw "My-LiveHub exited before WebView2 CDP became ready (exit=$($process.ExitCode))" }
+              try { $version = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/version" -TimeoutSec 2; break }
+              catch { Start-Sleep -Seconds 2 }
             }
-            if (!$version) { throw "My-LiveHub did not expose WebView2 CDP on port $port within 90 seconds" }
-            $targets = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/list" -TimeoutSec 10
-            $main = @($targets | Where-Object { $_.type -eq "page" -and $_.title -eq "My-LiveHub" })
-            if ($main.Count -lt 1) {
-              $targets | ConvertTo-Json -Depth 8 | Write-Host
-              throw "CDP is reachable but the real My-LiveHub main-window page target was not found"
+            if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
+
+            node ../../.github/scripts/wails-main-renderer-memory-smoke.mjs $port 120 "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory.json"
+            if ($LASTEXITCODE -ne 0) { throw "Real Wails main Renderer HTMLAudio polling smoke failed" }
+
+            $result = Get-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory.json" -Raw | ConvertFrom-Json
+            $rendererMetrics = @()
+            foreach ($renderer in $result.renderer_processes) {
+              $proc = Get-Process -Id ([int]$renderer.id) -ErrorAction SilentlyContinue
+              if ($proc) {
+                $rendererMetrics += [ordered]@{ pid = $proc.Id; private_bytes = $proc.PrivateMemorySize64; working_set = $proc.WorkingSet64 }
+              }
             }
-            $renderers = Get-CimInstance Win32_Process | Where-Object {
-              $_.CommandLine -match '--type=renderer' -and $_.CommandLine -match '--renderer-client-id='
-            } | Select-Object ProcessId, ParentProcessId, CommandLine
-            $result = [ordered]@{
-              app_pid = $process.Id
-              cdp_version = $version
-              main_window_targets = $main
-              renderer_processes = @($renderers)
-              captured_at = (Get-Date).ToString("o")
-            }
-            $result | ConvertTo-Json -Depth 12 | Tee-Object -FilePath "$env:RUNNER_TEMP\my-livehub-wails-cdp-smoke.json"
-            if (@($renderers).Count -lt 1) { throw "Wails main window exists but no Chromium renderer process with client ID was found" }
+            if ($rendererMetrics.Count -lt 1) { throw "Could not map the CDP main Renderer PID to a Windows process" }
+            [ordered]@{ app_pid = $process.Id; cdp_version = $version; renderer_metrics = $rendererMetrics; test_result = $result } |
+              ConvertTo-Json -Depth 20 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
+            Write-Host "Verified real Wails main-window playback and timeupdate binding calls. Renderer metrics:"
+            $rendererMetrics | Format-Table | Out-String | Write-Host
           } finally {
-            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-            Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $process.Id } | ForEach-Object {
-              Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
-            }
+            if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
+            if ($mediaServer -and !$mediaServer.HasExited) { Stop-Process -Id $mediaServer.Id -Force -ErrorAction SilentlyContinue }
           }
 
   real-provider-integration:
