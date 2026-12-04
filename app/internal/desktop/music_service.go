@@ -1422,7 +1422,7 @@ func (s *MusicService) GetCachedPlaybackStatus() (music.PlaybackSnapshot, error)
 }
 
 func (s *MusicService) attachCurrentQueueTrack(snapshot music.PlaybackSnapshot) music.PlaybackSnapshot {
-	current := s.queue.Snapshot().Current
+	current := s.queue.Current()
 	// During URL resolution the queue already points at the requested next
 	// track, but HTMLAudio may still be playing the previous track. Keep the
 	// engine snapshot's track metadata until the new resource is actually
