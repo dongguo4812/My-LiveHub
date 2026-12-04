@@ -704,7 +704,7 @@ window.disposeWorklet = async function (node) {
   if (timeoutId) clearTimeout(timeoutId);
   if (handler) port.removeEventListener('message', handler);
   port.close();
-  return acknowledged;
+  return { acknowledged, portClosed: true };
 };
 window.nextTrack = async function (track) {
   const oldContext = window.__context;
@@ -723,13 +723,14 @@ window.nextTrack = async function (track) {
   window.__source = null;
   window.__normalizer = null;
   window.__gain = null;
-  window.__lastDisposeAcknowledged = await window.disposeWorklet(oldNormalizer);
+  const disposal = await window.disposeWorklet(oldNormalizer);
+  window.__lastDisposeAcknowledged = disposal.acknowledged;
+  window.__lastWorkletPortClosed = disposal.portClosed;
   oldSource.disconnect();
   oldNormalizer.disconnect();
   oldGain.disconnect();
   await oldContext.close();
   window.__lastContextClosed = oldContext.state === 'closed';
-  window.__lastWorkletPortClosed = oldNormalizer.port.closed === true;
 
   const context = new AudioContext({ latencyHint: 'playback' });
   await context.audioWorklet.addModule('/worklet.js');
@@ -786,7 +787,9 @@ window.stopPlayback = async function () {
   window.__source = null;
   window.__normalizer = null;
   window.__gain = null;
-  window.__lastStopDisposeAcknowledged = await window.disposeWorklet(normalizer);
+  const disposal = await window.disposeWorklet(normalizer);
+  window.__lastStopDisposeAcknowledged = disposal.acknowledged;
+  window.__lastStopWorkletPortClosed = disposal.portClosed;
   source.disconnect();
   normalizer.disconnect();
   gain.disconnect();
