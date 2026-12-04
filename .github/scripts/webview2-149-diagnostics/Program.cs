@@ -802,7 +802,7 @@ window.start = async function () {
   const gain = context.createGain();
   gain.gain.value = 0.8;
   const audio = new Audio('/audio.wav?track=1');
-  audio.preload = 'auto';
+  audio.preload = 'none';
   const source = context.createMediaElementSource(audio);
   source.connect(normalizer).connect(gain).connect(context.destination);
   await context.resume();
