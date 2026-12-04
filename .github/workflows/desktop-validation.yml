@@ -442,6 +442,10 @@ jobs:
           if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft') {
             throw "Fixed WebView2 Runtime binary does not have a valid Microsoft Authenticode signature"
           }
+          icacls $runtimeTarget /grant '*S-1-15-2-2:(OI)(CI)(RX)' /T /C
+          if ($LASTEXITCODE -ne 0) { throw "Failed to grant AppContainer read access to fixed WebView2 Runtime" }
+          icacls $runtimeTarget /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /C
+          if ($LASTEXITCODE -ne 0) { throw "Failed to grant restricted AppContainer read access to fixed WebView2 Runtime" }
 
       - name: Run exact WebView2 149 media, lifecycle and frame-to-PID diagnostics
         shell: pwsh
