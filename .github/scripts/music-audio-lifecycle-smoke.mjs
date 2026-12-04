@@ -14,7 +14,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] })
 const assert = (ok, message) => { if (!ok) throw new Error(message) }
 
 async function harness() {
@@ -561,6 +561,88 @@ try {
   assert(bridge.activeIntervals === 0, 'dispose did not clear the playback sync interval')
   assert(bridge.subscriptions === 1 && bridge.unsubscribed, 'dispose did not release its single Wails event subscription')
   await bridgePage.close()
+
+  // Exercise the real Chromium media pipeline: detached HTMLAudio elements,
+  // MediaElementAudioSourceNodes, decoder/player teardown and context suspension.
+  const mediaPage = await browser.newPage()
+  const mediaSession = await mediaPage.context().newCDPSession(mediaPage)
+  const mediaPlayers = new Map()
+  mediaSession.on('Media.playerCreated', event => {
+    mediaPlayers.set(event.player.playerId, { created: 1, destroyed: 0 })
+  })
+  mediaSession.on('Media.playerEventsAdded', event => {
+    for (const item of event.events ?? []) {
+      let payload
+      try { payload = JSON.parse(item.value ?? '{}') } catch { continue }
+      if (payload.event !== 'kWebMediaPlayerDestroyed') continue
+      const record = mediaPlayers.get(event.playerId) ?? { created: 0, destroyed: 0 }
+      record.destroyed++
+      mediaPlayers.set(event.playerId, record)
+    }
+  })
+  await mediaSession.send('Media.enable')
+  await mediaPage.setContent('<!doctype html><html><body></body></html>')
+  const sampleRate = 48_000
+  const frameCount = 4_800
+  const wav = Buffer.alloc(44 + frameCount * 4)
+  wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4)
+  wav.write('WAVE', 8); wav.write('fmt ', 12); wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22)
+  wav.writeUInt32LE(sampleRate, 24); wav.writeUInt32LE(sampleRate * 4, 28)
+  wav.writeUInt16LE(4, 32); wav.writeUInt16LE(16, 34)
+  wav.write('data', 36); wav.writeUInt32LE(frameCount * 4, 40)
+  for (let i = 0; i < frameCount; i++) {
+    const sample = Math.round(Math.sin(2 * Math.PI * 440 * i / sampleRate) * 4_000)
+    wav.writeInt16LE(sample, 44 + i * 4)
+    wav.writeInt16LE(sample, 46 + i * 4)
+  }
+  const mediaURL = `data:audio/wav;base64,${wav.toString('base64')}`
+  await mediaPage.evaluate(async src => {
+    const context = new AudioContext({ latencyHint: 'playback' })
+    const sourceRefs = []
+    for (let i = 0; i < 12; i++) {
+      if (context.state === 'suspended') await context.resume()
+      const element = new Audio()
+      element.src = src
+      const source = context.createMediaElementSource(element)
+      const gain = context.createGain()
+      source.connect(gain).connect(context.destination)
+      await element.play()
+      await new Promise(resolve => setTimeout(resolve, 40))
+      element.pause()
+      element.removeAttribute('src')
+      element.load()
+      source.disconnect()
+      gain.disconnect()
+      sourceRefs.push(new WeakRef(source))
+      // Drop every reference to the old element and source before suspending.
+      // Older Chromium builds retain MediaElementAudioSourceNodes while their
+      // AudioContext runs, then collect them after suspension.
+      await context.suspend()
+    }
+    window.__mediaContext = context
+    window.__mediaSourceRefs = sourceRefs
+  }, mediaURL)
+  await mediaSession.send('HeapProfiler.collectGarbage')
+  await mediaPage.waitForTimeout(300)
+  const retainedBeforeSuspend = await mediaPage.evaluate(() => window.__mediaSourceRefs.filter(ref => ref.deref()).length)
+  // The loop leaves the shared context suspended. A second collection verifies
+  // that detached source nodes no longer remain strongly retained.
+  await mediaSession.send('HeapProfiler.collectGarbage')
+  await mediaPage.waitForTimeout(300)
+  const retainedAfterSuspend = await mediaPage.evaluate(() => window.__mediaSourceRefs.filter(ref => ref.deref()).length)
+  await mediaPage.waitForTimeout(300)
+  const playerCounts = {
+    created: mediaPlayers.size,
+    destroyed: [...mediaPlayers.values()].reduce((sum, item) => sum + item.destroyed, 0),
+  }
+  assert(retainedAfterSuspend === 0,
+    `suspending the shared AudioContext did not release detached MediaElementAudioSourceNodes (retained=${retainedAfterSuspend})`)
+  assert(playerCounts.created === 12 && playerCounts.destroyed === playerCounts.created,
+    `real Chromium media players were not fully destroyed after source release: ${JSON.stringify(playerCounts)}`)
+  await mediaSession.send('Runtime.releaseObjectGroup', { objectGroup: 'console' }).catch(() => {})
+  await mediaPage.evaluate(() => window.__mediaContext.close())
+  await mediaPage.close()
 
   // Component timer cleanup is verified against the actual Vue source files.
   const musicView = fs.readFileSync(resolve(process.cwd(), 'src/views/MusicView.vue'), 'utf8')
