@@ -147,11 +147,16 @@ internal sealed class DiagnosticsForm : Form
                 var stateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
                 var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
                 if (state.GetProperty("oldSourcesRetained").GetInt32() != 0)
-                    throw new InvalidOperationException($"Track {track}: old MediaElementAudioSourceNode remained alive after suspension: {state}");
+                    throw new InvalidOperationException($"Track {track}: old MediaElementAudioSourceNode remained alive after context close: {state}");
                 var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
                 trackResults.Add(new { track, state, snapshot });
                 if (snapshot.Players.Count != 1)
                     throw new InvalidOperationException($"Track {track}: expected one active WebMediaPlayer, got {snapshot.Players.Count}");
+                foreach (var objectName in new[] { "AudioContext", "MediaElementAudioSourceNode", "HTMLAudioElement" })
+                {
+                    if (snapshot.BlinkObjects.GetValueOrDefault(objectName) != 1)
+                        throw new InvalidOperationException($"Track {track}: expected exactly one live {objectName}, got {snapshot.BlinkObjects.GetValueOrDefault(objectName)}");
+                }
             }
 
             var mainPid = mainProcess.ProcessId;
