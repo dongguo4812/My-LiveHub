@@ -80,8 +80,14 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
     this.peakIndices = new Float64Array(this.dequeLength)
     this.dequeHead = 0
     this.dequeTail = 0
+    this.disposing = false
+    this.disposeAcknowledged = false
     this.port.onmessage = event => {
-      if (event.data?.type === 'reset') this.reset()
+      if (event.data?.type === 'reset') {
+        this.reset()
+      } else if (event.data?.type === 'dispose') {
+        this.disposing = true
+      }
     }
   }
 
@@ -190,6 +196,14 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs) {
+    if (this.disposing) {
+      if (!this.disposeAcknowledged) {
+        this.disposeAcknowledged = true
+        this.port.postMessage({ type: 'disposed' })
+      }
+      return false
+    }
+
     const output = outputs[0]
     if (!output || output.length === 0) return true
     const input = inputs[0]
