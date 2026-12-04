@@ -213,9 +213,18 @@ internal sealed class DiagnosticsForm : Form
             var stopped30 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
             await Task.Delay(TimeSpan.FromSeconds(30));
             var stopped60 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
-            if (stopped.Players.Count != 0)
-                throw new InvalidOperationException("WebMediaPlayer memory allocations remained after stop: "
-                    + JsonSerializer.Serialize(stopped.Players));
+            foreach (var stoppedSnapshot in new[] { stopped, stopped30, stopped60 })
+            {
+                if (stoppedSnapshot.Players.Count != 0)
+                    throw new InvalidOperationException("WebMediaPlayer memory allocations remained after stop: "
+                        + JsonSerializer.Serialize(stoppedSnapshot.Players));
+                foreach (var objectName in new[] { "AudioContext", "MediaElementAudioSourceNode", "HTMLAudioElement", "AudioWorkletNode" })
+                {
+                    if (stoppedSnapshot.BlinkObjects.GetValueOrDefault(objectName) != 1)
+                        throw new InvalidOperationException($"Stopped renderer did not retain exactly one reusable {objectName}: "
+                            + JsonSerializer.Serialize(stoppedSnapshot.BlinkObjects));
+                }
+            }
             if (stopped.BlinkObjects.GetValueOrDefault("AudioContext") != 1
                 || stopped.BlinkObjects.GetValueOrDefault("MediaElementAudioSourceNode") != 1
                 || stopped.BlinkObjects.GetValueOrDefault("HTMLAudioElement") != 1
