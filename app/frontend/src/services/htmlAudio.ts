@@ -101,8 +101,10 @@ function bindAudioEvents(element: HTMLAudioElement): () => void {
     ['ended', () => {
       report('ended', '', element)
       if (element !== audio) return
-      // Natural completion is a stopped transport, not a reason to destroy
-      // and recreate the Web Audio graph. Suspend it until the next track.
+      // Release the completed media player while retaining the reusable
+      // Web Audio graph. Suspend it until the next track is loaded.
+      element.removeAttribute('src')
+      element.load()
       if (webAudioAttached) void suspendWebAudioGraph()
     }],
     ['error', () => {
