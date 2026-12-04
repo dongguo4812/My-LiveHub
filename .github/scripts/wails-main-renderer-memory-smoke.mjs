@@ -86,9 +86,10 @@ try {
   const unsupported = []
   const startedAt = Date.now()
   const phases = [
-    { name: 'A1', seconds: phaseASeconds, polling: true },
-    { name: 'B', seconds: phaseBSeconds, polling: false },
-    { name: 'A2', seconds: phaseA2Seconds, polling: true },
+    { name: 'A1-full', seconds: phaseASeconds, mode: 'full', polling: true },
+    { name: 'B-ipc-noop', seconds: phaseBSeconds, mode: 'ipc-noop', polling: true },
+    { name: 'C-local', seconds: phaseBSeconds, mode: 'local', polling: true },
+    { name: 'A2-full', seconds: phaseA2Seconds, mode: 'full', polling: true },
   ].filter(phase => phase.seconds > 0)
   const endAt = startedAt + durationSeconds * 1000
   let phaseIndex = 0
@@ -116,6 +117,14 @@ try {
       performance_metrics: metrics ? Object.fromEntries(metrics.map(item => [item.name, item.value])) : null,
     })
   }
+  const hookDeadline = Date.now() + 60000
+  while (Date.now() < hookDeadline) {
+    const ready = await evaluate(`Boolean(window.__myLiveHubMusicMemoryDiagnostics && window.__myLiveHubMusicMemoryDiagnostics().start_completed)`)
+    if (ready) break
+    await wait(500)
+  }
+  const hookReady = await evaluate(`Boolean(window.__myLiveHubMusicMemoryDiagnostics && window.__myLiveHubMusicMemoryDiagnostics().start_completed)`)
+  if (!hookReady) throw new Error('Production music diagnostic hook/playback did not become ready within 60 seconds')
   await cdpOptional('Performance.enable')
   await cdpOptional('HeapProfiler.enable')
   await cdpOptional('Memory.getDOMCounters')
@@ -129,7 +138,7 @@ try {
       phaseIndex++
       if (phaseIndex >= phases.length) break
       const next = phases[phaseIndex]
-      await evaluate(`window.__myLiveHubMusicMemoryDiagnostics?.().${next.polling ? 'start_polling' : 'stop_polling'}(); true`)
+      await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(next.mode)}); if (${next.polling}) d?.start_polling?.(); else d?.stop_polling?.(); return true })()`)
       phaseStartedAt = Date.now()
       await collectBoundary(next.name, 'start')
       continue
@@ -140,8 +149,9 @@ try {
     process.stdout.write(JSON.stringify(sample) + '\\n')
     await wait(Math.min(10000, Math.max(0, current.seconds * 1000 - (Date.now() - phaseStartedAt))))
   }
-  const last = samples.at(-1)?.diagnostics
-  if (!last) throw new Error('Production htmlAudio.ts diagnostic hook is absent in the Wails main Renderer')
+  const validSamples = samples.filter(sample => sample.diagnostics)
+  if (validSamples.length === 0) throw new Error('Production htmlAudio.ts diagnostic hook is absent in the Wails main Renderer')
+  const last = validSamples.at(-1).diagnostics
   if (!last.start_requested || !last.start_completed || last.start_error) {
     throw new Error(`Production Renderer did not complete the Go diagnostic playback command: ${JSON.stringify(last)}`)
   }
@@ -153,15 +163,20 @@ try {
   }
   if (last.binding_in_flight_current !== 0) throw new Error(`Wails binding request remains in flight at test end: ${JSON.stringify(last)}`)
   if (last.report_attempts !== last.binding_calls_started) throw new Error(`timeupdate report/binding start mismatch: ${JSON.stringify(last)}`)
-  for (const phaseName of ['A1', 'B', 'A2']) {
-    const phaseSamples = samples.filter(sample => sample.phase === phaseName)
-    if (phaseSamples.length === 0) continue
-    if (phaseName === 'B' && (phaseSamples.at(-1).diagnostics.timer_ticks !== phaseSamples[0].diagnostics.timer_ticks ||
-        phaseSamples.at(-1).diagnostics.report_attempts !== phaseSamples[0].diagnostics.report_attempts)) {
-      throw new Error('The real 100ms polling interval continued during B phase')
+  for (const phaseName of ['A1-full', 'B-ipc-noop', 'C-local', 'A2-full']) {
+    const phaseSamples = samples.filter(sample => sample.phase === phaseName && sample.diagnostics)
+    if (phaseSamples.length < 2) throw new Error(`Insufficient valid samples for ${phaseName}`)
+    if (phaseSamples.some(sample => !sample.diagnostics)) throw new Error(`Missing Renderer diagnostics in ${phaseName}`)
+    const first = phaseSamples[0].diagnostics
+    const final = phaseSamples.at(-1).diagnostics
+    if (phaseName === 'B-ipc-noop' && final.noop_calls_started - first.noop_calls_started < phaseSamples.length * 5) {
+      throw new Error('Wails IPC no-op calls did not run at the expected cadence')
     }
-    if (phaseName !== 'B' && phaseSamples.at(-1).diagnostics.report_attempts - phaseSamples[0].diagnostics.report_attempts < phaseSamples.length * 5) {
-      throw new Error(`Real polling did not resume/continue during ${phaseName}`)
+    if (phaseName === 'C-local' && final.local_ticks - first.local_ticks < phaseSamples.length * 5) {
+      throw new Error('Renderer-local ticks did not run at the expected cadence')
+    }
+    if ((phaseName === 'A1-full' || phaseName === 'A2-full') && final.report_attempts - first.report_attempts < phaseSamples.length * 5) {
+      throw new Error(`Real production timeupdate polling did not run during ${phaseName}`)
     }
     if (phaseSamples.at(-1).diagnostics.audio_current_time - phaseSamples[0].diagnostics.audio_current_time < phaseSamples.length * 5) {
       throw new Error(`Audio playback did not continue during ${phaseName}`)
@@ -177,6 +192,10 @@ try {
       go.engine_in_flight !== 0) {
     throw new Error(`Go timeupdate binding and engine counters do not reconcile: ${JSON.stringify(go)}`)
   }
+  if (go.noop_binding_entered !== last.noop_calls_started ||
+      go.noop_binding_returned !== last.noop_calls_resolved + last.noop_calls_rejected) {
+    throw new Error(`Renderer and Go no-op IPC counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
+  }
   const result = {
     target: { title: target.title, url: target.url, type: target.type },
     renderer_processes: rendererProcesses,
@@ -188,12 +207,12 @@ try {
     unsupported_cdp_methods: unsupported,
     sample_count: samples.length,
     elapsed_seconds: Math.round((Date.now() - startedAt) / 1000),
-    first: samples[0],
-    last: samples.at(-1),
+    first: validSamples[0],
+    last: validSamples.at(-1),
     samples,
   }
   await fs.writeFile(outputPath, JSON.stringify(result, null, 2))
-  process.stdout.write(`PASS: real Wails main Renderer; A1=${phaseASeconds}s B=${phaseBSeconds}s A2=${phaseA2Seconds}s; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
+  process.stdout.write(`PASS: real Wails main Renderer; full=${phaseASeconds}s IPC-noop=${phaseBSeconds}s local=${phaseBSeconds}s full-repeat=${phaseA2Seconds}s; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
 } finally {
   ws.close()
 }
