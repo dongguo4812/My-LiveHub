@@ -303,7 +303,7 @@ jobs:
             }
             if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
 
-            node ../../.github/scripts/wails-main-renderer-memory-smoke.mjs $port 120 "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory.json"
+            node ../.github/scripts/wails-main-renderer-memory-smoke.mjs $port 120 "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory.json"
             if ($LASTEXITCODE -ne 0) { throw "Real Wails main Renderer HTMLAudio polling smoke failed" }
 
             $result = Get-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory.json" -Raw | ConvertFrom-Json
