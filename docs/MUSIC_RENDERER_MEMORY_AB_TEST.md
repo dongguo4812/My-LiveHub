@@ -334,3 +334,30 @@ Additional time-series observations:
 - 真实 Renderer smoke 参数扩展为 A1/B/A2；正式 memory-soak 仍在同一个 Wails 主窗口、同一 Renderer 和持续播放音源下运行 30/30/30 分钟。B 只停止真实 interval，A2 通过生产模块诊断 hook 重新启动同一轮询。
 - `htmlAudio.ts` 仅在诊断 hook 中增加 `start_polling`，复用同一 tick 函数；正常产品行为不变。
 - **尚未完成的验证**：当前提交尚未跑 CI；还没有 CDP 能力结果、GC 前后实测值或 A/B/A 斜率数据。此改动不构成根因结论或修复。
+
+
+## 2026-12-05：分层隔离测试（修复 #5310 冒烟脚本初始化缺陷）
+
+### #5310 运行结果与测试框架问题
+
+- Run：`47448752977`，Job：`145444943506`，真实 Wails 窗口已启动，真实音源播放正常。
+- A1 阶段约 110 秒内完成约 1,097 次真实 timeupdate Wails binding 调用；Renderer 与 Go binding/engine 计数一致，0 rejected，in-flight peak=1。
+- 失败原因不是产品播放或内存异常：页面初始加载阶段第一次采样时诊断 hook 尚未安装，脚本把该样本的 `diagnostics: null` 放入数组，最后验证阶段直接读取 `null.report_attempts` 并抛 TypeError。长测没有执行完，不能算 A/B/A 证据。
+- 本次修正：等待真实音乐诊断 hook 和播放启动完成后才开始阶段采样；验证阶段过滤 hook 尚未就绪的初始样本，且要求每阶段至少两个有效样本。
+
+### 新的分层对照设计（待 CI 实测）
+
+同一个真实 Wails 主窗口、同一 Renderer、同一 HTMLAudio 音源，依次执行：
+
+1. **A1-full（15 分钟）**：生产 100ms tick → `MusicService.ReportHTMLAudioEvent` → `htmlAudioPlaybackEngine.Report`。
+2. **B-ipc-noop（15 分钟）**：同一 100ms tick → 诊断专用 `MusicService.ReportHTMLAudioMemoryDiagnosticNoop`，只经过 Wails generated binding/IPC，不进入 playback engine。
+3. **C-local（15 分钟）**：同一 100ms timer 只增加本地计数，不创建 Wails 请求或 Promise，不触碰 Go。
+4. **A2-full（15 分钟）**：重新执行完整生产路径，验证 A1 结果可复现。
+
+判读边界：
+- full 明显增长、IPC-noop 同样增长、local 不增长：增长发生在 Wails IPC / binding 序列化或其 Renderer 接收路径，需再做协议/对象分配细分。
+- full 增长而 IPC-noop/local 不增长：重点转向 Go binding 之后的 playback engine 调用或 full 请求参数/返回处理；Go heap counters 用于继续排除/确认。
+- local 同样增长：优先检查 Renderer timer/JS 执行本身及 Chromium allocator，而非 Wails IPC。
+- CDP GC 前后 heap、DOM counters、Performance metrics 作为辅助；不支持的 CDP 方法记录为 unsupported，不伪造结果。
+
+诊断 no-op binding 仅在 `musicmemorydiag` 构建中由测试显式调用，不改变正常产品流程。尚未运行完成前不下根因结论、不修复产品路径。
