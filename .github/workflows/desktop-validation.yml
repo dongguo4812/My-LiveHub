@@ -306,25 +306,27 @@ jobs:
 
             $phaseA = 120
             $phaseB = 0
+            $phaseA2 = 0
             $runMemorySoak = $env:GITHUB_EVENT_NAME -eq "workflow_dispatch"
             if (!$runMemorySoak -and (Test-Path $env:GITHUB_EVENT_PATH)) {
               $eventData = Get-Content $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
               $runMemorySoak = $eventData.head_commit.message -match '\[memory-soak\]'
             }
             if ($runMemorySoak) {
-              # Formal A/B soak: 30 minutes with the real 100ms polling interval,
-              # then 30 minutes with that interval cleared while audio keeps playing.
+              # Formal A/B/A soak: 30 minutes polling on, 30 minutes off,
+              # then 30 minutes polling on again in the same Wails Renderer.
               $phaseA = 1800
               $phaseB = 1800
+              $phaseA2 = 1800
             }
             $outputPath = Join-Path $env:RUNNER_TEMP "my-livehub-wails-main-renderer-memory.json"
             $pidPath = "$outputPath.pids.json"
             $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
             $stdoutPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stdout.log"
             $stderrPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stderr.log"
-            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", $outputPath) -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath) -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
             $rendererMetrics = [System.Collections.Generic.List[object]]::new()
-            $deadline = (Get-Date).AddSeconds($phaseA + $phaseB + 300)
+            $deadline = (Get-Date).AddSeconds($phaseA + $phaseB + $phaseA2 + 300)
             while (!$nodeProcess.HasExited -and (Get-Date) -lt $deadline) {
               if (Test-Path $pidPath) {
                 $rendererList = Get-Content $pidPath -Raw | ConvertFrom-Json
@@ -346,7 +348,7 @@ jobs:
             $nodeProcess.Refresh()
             if (!$nodeProcess.HasExited) {
               Stop-Process -Id $nodeProcess.Id -Force -ErrorAction SilentlyContinue
-              throw "Real Wails Renderer soak exceeded its $($phaseA + $phaseB)-second deadline"
+              throw "Real Wails Renderer soak exceeded its $($phaseA + $phaseB + $phaseA2)-second deadline"
             }
             if ($nodeProcess.ExitCode -ne 0) {
               if (Test-Path $stdoutPath) { Get-Content $stdoutPath -Tail 30 | Write-Host }
@@ -361,7 +363,7 @@ jobs:
               renderer_memory_samples = @($rendererMetrics)
               test_result = $result
             } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
-            Write-Host "Verified real Wails main-window playback and Renderer memory sampling. A=$phaseA seconds B=$phaseB seconds"
+            Write-Host "Verified real Wails main-window playback and Renderer memory sampling. A1=$phaseA seconds B=$phaseB seconds A2=$phaseA2 seconds"
             Get-Content $stdoutPath -Tail 20 | Write-Host
           } finally {
             if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
