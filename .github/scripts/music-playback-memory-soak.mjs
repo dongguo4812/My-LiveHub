@@ -27,6 +27,19 @@ const server = http.createServer(async (request, response) => {
     response.end(worklet)
     return
   }
+  if (request.url === '/bridge' && request.method === 'POST') {
+    try {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      response.setHeader('Content-Type', 'application/json; charset=utf-8')
+      response.setHeader('Cache-Control', 'no-store')
+      response.end(JSON.stringify({ id: payload.id, received: true }))
+    } catch (error) {
+      response.writeHead(400).end(String(error))
+    }
+    return
+  }
   if (request.url !== '/media' || !['GET', 'HEAD'].includes(request.method ?? '')) {
     response.writeHead(404).end()
     return
@@ -172,21 +185,54 @@ try {
         audio.volume = 1
       }
       let bridgeCalls = 0
+      let bridgeCompleted = 0
+      let bridgeFailed = 0
       let bridgeInFlight = false
+      let bridgeMaxInFlight = 0
       let bridgeTimer = 0
       if (mode === 'web-audio-with-bridge') {
         bridgeTimer = window.setInterval(() => {
           if (audio.paused || audio.ended || bridgeInFlight) return
           bridgeInFlight = true
-          bridgeCalls++
-          Promise.resolve().then(() => ({
-            position: Math.round(audio.currentTime * 1000),
-            duration: Math.round((audio.duration || 0) * 1000),
-          })).finally(() => { bridgeInFlight = false })
+          bridgeMaxInFlight = Math.max(bridgeMaxInFlight, 1)
+          const payload = {
+            id: ++bridgeCalls,
+            session_id: 1,
+            event: 'timeupdate',
+            position_ms: Math.round(audio.currentTime * 1000),
+            duration_ms: Math.round((audio.duration || 0) * 1000),
+            message: '',
+          }
+          // Cross-process HTTP + JSON round trip stands in for a serialized
+          // frontend/backend bridge. It is intentionally labelled a proxy:
+          // it does not claim to execute Wails' private IPC implementation.
+          void fetch('/bridge', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          }).then(async response => {
+            if (!response.ok) throw new Error('bridge proxy HTTP ' + response.status)
+            const acknowledgement = await response.json()
+            if (acknowledgement.id !== payload.id || acknowledgement.received !== true) {
+              throw new Error('bridge proxy acknowledgement mismatch')
+            }
+            bridgeCompleted++
+          }).catch(() => {
+            bridgeFailed++
+          }).finally(() => {
+            bridgeInFlight = false
+          })
         }, 100)
       }
       await audio.play()
-      window.__soak = { audio, context, source, worklet, gain, bridgeTimer, getBridgeCalls: () => bridgeCalls }
+      window.__soak = {
+        audio, context, source, worklet, gain, bridgeTimer,
+        getBridgeCalls: () => bridgeCalls,
+        getBridgeCompleted: () => bridgeCompleted,
+        getBridgeFailed: () => bridgeFailed,
+        getBridgePending: () => bridgeInFlight ? 1 : 0,
+        getBridgeMaxInFlight: () => bridgeMaxInFlight,
+      }
       return { mode, playing: !audio.paused, crossOrigin: audio.crossOrigin }
     }, { mode, port: address.port })
     if (!setup.playing) throw new Error(mode + ' failed to start playback')
@@ -206,6 +252,10 @@ try {
         paused: window.__soak.audio.paused,
         readyState: window.__soak.audio.readyState,
         bridgeCalls: window.__soak.getBridgeCalls(),
+        bridgeCompleted: window.__soak.getBridgeCompleted(),
+        bridgeFailed: window.__soak.getBridgeFailed(),
+        bridgePending: window.__soak.getBridgePending(),
+        bridgeMaxInFlight: window.__soak.getBridgeMaxInFlight(),
         audioContextState: window.__soak.context?.state ?? 'native',
       }))
       samples.push({
@@ -244,6 +294,10 @@ try {
       samples,
       afterStopJsHeapUsedMB: Number((afterStop.usedSize / 1048576).toFixed(2)),
       bridgeCalls: samples.at(-1)?.bridgeCalls ?? 0,
+      bridgeCompleted: samples.at(-1)?.bridgeCompleted ?? 0,
+      bridgeFailed: samples.at(-1)?.bridgeFailed ?? 0,
+      bridgePendingAtFinalSample: samples.at(-1)?.bridgePending ?? 0,
+      bridgeMaxInFlight: samples.at(-1)?.bridgeMaxInFlight ?? 0,
     })
     await page.close()
   }
