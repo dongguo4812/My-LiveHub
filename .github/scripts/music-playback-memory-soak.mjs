@@ -64,6 +64,73 @@ const browser = await chromium.launch({
   args: ['--autoplay-policy=no-user-gesture-required', '--ignore-certificate-errors'],
 })
 const results = []
+async function captureMemoryInfra(session) {
+  const completed = new Promise(resolve => {
+    const handler = event => {
+      session.off('Tracing.tracingComplete', handler)
+      resolve(event)
+    }
+    session.on('Tracing.tracingComplete', handler)
+  })
+  await session.send('Tracing.start', {
+    categories: 'disabled-by-default-memory-infra',
+    transferMode: 'ReturnAsStream',
+  })
+  await session.send('Tracing.requestMemoryDump', { deterministic: true, levelOfDetail: 'detailed' })
+  await session.send('Tracing.end')
+  const result = await completed
+  const chunks = []
+  while (true) {
+    const chunk = await session.send('IO.read', { handle: result.stream, size: 4 * 1024 * 1024 })
+    chunks.push(chunk.base64Encoded ? Buffer.from(chunk.data, 'base64').toString('utf8') : chunk.data)
+    if (chunk.eof) break
+  }
+  await session.send('IO.close', { handle: result.stream }).catch(() => {})
+  const trace = JSON.parse(chunks.join(''))
+  const latest = new Map()
+  for (const event of trace.traceEvents ?? []) {
+    const allocators = event.args?.dumps?.allocators
+    if (!allocators) continue
+    const pid = event.pid
+    const previous = latest.get(pid)
+    if (!previous || (event.ts ?? 0) > previous.timestamp) {
+      latest.set(pid, { timestamp: event.ts ?? 0, allocators })
+    }
+  }
+  const snapshots = []
+  for (const [pid, item] of latest) {
+    const allocators = item.allocators
+    const readHex = name => {
+      const raw = allocators[name]?.attrs?.size?.value
+      if (raw === undefined || raw === null) return 0
+      return Number.parseInt(String(raw).replace(/^0x/i, ''), 16) || 0
+    }
+    const blinkObjects = {}
+    for (const candidate of ['AudioContext', 'MediaElementAudioSourceNode', 'HTMLAudioElement', 'AudioWorkletNode']) {
+      let count = 0
+      for (const [name, dump] of Object.entries(allocators)) {
+        if (!name.startsWith('blink_objects/blink_gc/main/' + candidate + ' (')) continue
+        count += Number(dump.attrs?.object_count?.value ?? 0)
+      }
+      if (count) blinkObjects[candidate] = count
+    }
+    const mediaAllocators = Object.fromEntries(
+      Object.keys(allocators)
+        .filter(name => name === 'media/webmediaplayer' || name.startsWith('media/webmediaplayer/'))
+        .map(name => [name, readHex(name)]),
+    )
+    if (Object.keys(blinkObjects).length || Object.keys(mediaAllocators).length) {
+      snapshots.push({
+        pid,
+        partitionAllocatedBytes: readHex('partition_alloc/allocated_objects'),
+        partitionCommittedBytes: readHex('partition_alloc/partitions'),
+        blinkObjects,
+        mediaAllocators,
+      })
+    }
+  }
+  return snapshots
+}
 try {
   for (const mode of ['native', 'web-audio', 'web-audio-with-bridge']) {
     const page = await browser.newPage()
@@ -116,6 +183,7 @@ try {
     }, { mode, port: address.port })
     if (!setup.playing) throw new Error(mode + ' failed to start playback')
 
+    const memoryBefore = await captureMemoryInfra(session)
     const samples = []
     const startedAt = Date.now()
     for (let second = 0; second <= 90; second += 15) {
@@ -143,6 +211,7 @@ try {
       if (state.paused || state.currentTime <= 0) throw new Error(mode + ' stopped unexpectedly: ' + JSON.stringify(state))
     }
 
+    const memoryAfterPlayback = await captureMemoryInfra(session)
     await page.evaluate(async () => {
       const item = window.__soak
       if (item.bridgeTimer) clearInterval(item.bridgeTimer)
@@ -156,8 +225,12 @@ try {
     })
     await session.send('HeapProfiler.collectGarbage')
     const afterStop = await session.send('HeapProfiler.getHeapUsage')
+    const memoryAfterStop = await captureMemoryInfra(session)
     results.push({
       mode,
+      memoryBefore,
+      memoryAfterPlayback,
+      memoryAfterStop,
       samples,
       afterStopJsHeapUsedMB: Number((afterStop.usedSize / 1048576).toFixed(2)),
       bridgeCalls: samples.at(-1)?.bridgeCalls ?? 0,
