@@ -378,3 +378,58 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node ../../.github/scripts/music-lyrics-overlay-browser-smoke.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  webview2-149-native-media-diagnostics:
+    name: WebView2 149 native media and renderer mapping
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache fixed WebView2 149 runtime and SDK
+        uses: actions/cache@v4
+        with:
+          path: ~\.nuget\packages
+          key: webview2-149-dotnet8-${{ runner.os }}-${{ hashFiles('.github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj') }}
+
+      - name: Restore WebView2 149 diagnostics harness
+        shell: pwsh
+        run: dotnet restore .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj
+
+      - name: Build WebView2 149 diagnostics harness
+        shell: pwsh
+        run: dotnet build .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj --configuration Release --no-restore
+
+      - name: Install and verify Microsoft-signed fixed WebView2 Runtime 149
+        shell: pwsh
+        run: |
+          $packageRoot = Join-Path $env:USERPROFILE '.nuget\packages\webview2.runtime.x64\149.0.4022.62'
+          $runtimeExe = Get-ChildItem $packageRoot -Recurse -Filter 'msedgewebview2.exe' | Select-Object -First 1
+          if (!$runtimeExe) { throw "Fixed WebView2 Runtime 149 package did not contain msedgewebview2.exe" }
+          $runtimeSource = $runtimeExe.Directory.FullName
+          $output = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/webview2-149-diagnostics/bin/Release/net8.0-windows'
+          $runtimeTarget = Join-Path $output 'WebView2'
+          New-Item -ItemType Directory -Force -Path $runtimeTarget | Out-Null
+          Copy-Item (Join-Path $runtimeSource '*') $runtimeTarget -Recurse -Force
+          $targetExe = Join-Path $runtimeTarget 'msedgewebview2.exe'
+          $version = (Get-Item $targetExe).VersionInfo.FileVersion
+          $signature = Get-AuthenticodeSignature $targetExe
+          Write-Host "Fixed Runtime version: $version"
+          Write-Host "Signer: $($signature.SignerCertificate.Subject)"
+          if ($version -notlike '149.0.4022.62*') { throw "Expected Runtime 149.0.4022.62, found $version" }
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft') {
+            throw "Fixed WebView2 Runtime binary does not have a valid Microsoft Authenticode signature"
+          }
+
+      - name: Run exact WebView2 149 media, lifecycle and frame-to-PID diagnostics
+        shell: pwsh
+        run: |
+          dotnet run --project .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj --configuration Release --no-build -- app/frontend/public/music-loudness-worklet.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
