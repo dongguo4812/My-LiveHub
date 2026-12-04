@@ -157,7 +157,9 @@ func (s *MusicService) setHTMLAudioEventEmitter(emit func(string, any)) {
 }
 
 // ReportHTMLAudioEvent receives state from the one frontend Audio instance.
-func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, positionMS, durationMS int64, message string) error {
+func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, positionMS, durationMS int64, message string) (result error) {
+	htmlAudioDiagBindingEnter()
+	defer func() { htmlAudioDiagBindingExit(result) }()
 	if s == nil { return errors.New("music service is unavailable") }
 	s.mu.RLock()
 	engine := s.engine
