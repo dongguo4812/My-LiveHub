@@ -190,7 +190,7 @@ try {
       const wait = startedAt + second * 1000 - Date.now()
       if (wait > 0) await page.waitForTimeout(wait)
       await session.send('HeapProfiler.collectGarbage')
-      const heap = await session.send('HeapProfiler.getHeapUsage')
+      const heap = await session.send('Runtime.getHeapUsage')
       const dom = await session.send('Memory.getDOMCounters')
       const state = await page.evaluate(() => ({
         currentTime: window.__soak.audio.currentTime,
@@ -222,9 +222,11 @@ try {
       try { item.worklet?.disconnect() } catch {}
       try { item.gain?.disconnect() } catch {}
       if (item.context && item.context.state !== 'closed') await item.context.close()
+      try { item.worklet?.port.close() } catch {}
+      delete window.__soak
     })
     await session.send('HeapProfiler.collectGarbage')
-    const afterStop = await session.send('HeapProfiler.getHeapUsage')
+    const afterStop = await session.send('Runtime.getHeapUsage')
     const memoryAfterStop = await captureMemoryInfra(session)
     results.push({
       mode,
