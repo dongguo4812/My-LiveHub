@@ -163,6 +163,10 @@ type HTMLAudioMemoryDiagnosticSnapshot struct {
 	BindingErrors uint64 `json:"binding_errors"`
 	BindingInFlight int64 `json:"binding_in_flight"`
 	BindingPeak int64 `json:"binding_peak"`
+	TimeupdateBindingEntered uint64 `json:"timeupdate_binding_entered"`
+	TimeupdateBindingReturned uint64 `json:"timeupdate_binding_returned"`
+	TimeupdateEngineEntered uint64 `json:"timeupdate_engine_entered"`
+	TimeupdateEngineReturned uint64 `json:"timeupdate_engine_returned"`
 	EngineEntered uint64 `json:"engine_entered"`
 	EngineReturned uint64 `json:"engine_returned"`
 	EngineErrors uint64 `json:"engine_errors"`
@@ -185,8 +189,8 @@ func (s *MusicService) StartHTMLAudioMemoryDiagnostic(mediaURL string) error {
 }
 
 func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, positionMS, durationMS int64, message string) (result error) {
-	htmlAudioDiagBindingEnter()
-	defer func() { htmlAudioDiagBindingExit(result) }()
+	htmlAudioDiagBindingEnter(event)
+	defer func() { htmlAudioDiagBindingExit(event, result) }()
 	if s == nil { return errors.New("music service is unavailable") }
 	s.mu.RLock()
 	engine := s.engine
