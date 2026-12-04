@@ -136,6 +136,14 @@ internal sealed class DiagnosticsForm : Form
             var memory15 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
             await Task.Delay(TimeSpan.FromSeconds(15));
             var memory30 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            var memory45 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            var memory60 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            var memory75 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            var memory90 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
 
             var trackResults = new List<object>();
             var trackSnapshots = new List<MemorySnapshot>();
@@ -179,6 +187,7 @@ internal sealed class DiagnosticsForm : Form
                 privateBytesAtLastTrack = lastTrackSnapshot.ProcessPrivateBytes,
                 privateBytesDeltaAcrossTrackLoop = lastTrackSnapshot.ProcessPrivateBytes - firstTrackSnapshot.ProcessPrivateBytes,
                 privateBytesDeltaFromThirtySecondBaseline = lastTrackSnapshot.ProcessPrivateBytes - memory30.ProcessPrivateBytes,
+                privateBytesDeltaFromNinetySecondBaseline = lastTrackSnapshot.ProcessPrivateBytes - memory90.ProcessPrivateBytes,
                 partitionAllocatedDeltaAcrossTrackLoop = (lastTrackRenderer?.PartitionAllocatedBytes ?? 0)
                     - (firstTrackRenderer?.PartitionAllocatedBytes ?? 0),
                 partitionCommittedDeltaAcrossTrackLoop = (lastTrackRenderer?.PartitionCommittedBytes ?? 0)
@@ -315,6 +324,10 @@ internal sealed class DiagnosticsForm : Form
                 memory0,
                 memory15,
                 memory30,
+                memory45,
+                memory60,
+                memory75,
+                memory90,
                 trackResults,
                 memoryTrend,
                 noSuspendResults,
