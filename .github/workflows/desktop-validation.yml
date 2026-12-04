@@ -309,7 +309,7 @@ jobs:
             $runMemorySoak = $env:GITHUB_EVENT_NAME -eq "workflow_dispatch"
             if (!$runMemorySoak -and (Test-Path $env:GITHUB_EVENT_PATH)) {
               $eventData = Get-Content $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
-              $runMemorySoak = $eventData.head_commit.message -match '\\[memory-soak\\]'
+              $runMemorySoak = $eventData.head_commit.message -match '\[memory-soak\]'
             }
             if ($runMemorySoak) {
               # Formal A/B soak: 30 minutes with the real 100ms polling interval,
