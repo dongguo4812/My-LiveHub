@@ -75,6 +75,9 @@ func TestHTMLAudioReportAllocations(t *testing.T) {
 // request-map lifecycle used by MessageProcessor.processCallMethod. It does
 // not exercise the WebView2 transport itself.
 func TestWailsBindingDispatcherAllocations(t *testing.T) {
+	if application.Get() == nil {
+		application.New(application.Options{})
+	}
 	service := newHTMLAudioReportBenchmarkService()
 	bindings := application.NewBindings(nil, nil)
 	if err := bindings.Add(application.NewService(service)); err != nil {
