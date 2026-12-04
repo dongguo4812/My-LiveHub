@@ -138,7 +138,7 @@ internal sealed class DiagnosticsForm : Form
             var memory30 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
 
             var trackResults = new List<object>();
-            for (var track = 2; track <= 3; track++)
+            for (var track = 2; track <= 10; track++)
             {
                 await _main.CoreWebView2.ExecuteScriptAsync($"window.__nextTrackDone = 0; window.nextTrack({track}).then(() => window.__nextTrackDone = {track})");
                 await WaitForJsConditionAsync(_main.CoreWebView2, $"window.__nextTrackDone === {track}", $"track {track} transition");
@@ -153,12 +153,8 @@ internal sealed class DiagnosticsForm : Form
                 var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
                 if (state.GetProperty("oldSourcesRetained").GetInt32() != 0)
                     throw new InvalidOperationException($"Track {track}: old MediaElementAudioSourceNode remained alive after context close: {state}");
-                if (!state.GetProperty("lastDisposeAcknowledged").GetBoolean())
-                    throw new InvalidOperationException($"Track {track}: AudioWorklet processor did not acknowledge disposal: {state}");
-                if (!state.GetProperty("lastContextClosed").GetBoolean())
-                    throw new InvalidOperationException($"Track {track}: previous AudioContext did not reach closed state: {state}");
-                if (state.GetProperty("lastWorkletPortClosed").GetBoolean() != true)
-                    throw new InvalidOperationException($"Track {track}: previous AudioWorklet MessagePort remained open: {state}");
+                if (state.GetProperty("contextState").GetString() != "running")
+                    throw new InvalidOperationException($"Track {track}: shared AudioContext was not running: {state}");
                 var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
                 trackResults.Add(new { track, state, snapshot });
                 if (snapshot.Players.Count != 1)
@@ -195,11 +191,12 @@ internal sealed class DiagnosticsForm : Form
             if (stopped.Players.Count != 0)
                 throw new InvalidOperationException("WebMediaPlayer memory allocations remained after stop: "
                     + JsonSerializer.Serialize(stopped.Players));
-            foreach (var objectName in new[] { "AudioContext", "MediaElementAudioSourceNode", "AudioWorkletNode" })
-            {
-                if (stopped.BlinkObjects.GetValueOrDefault(objectName) != 0)
-                    throw new InvalidOperationException($"Stop retained {objectName}: {stopped.BlinkObjects.GetValueOrDefault(objectName)}");
-            }
+            if (stopped.BlinkObjects.GetValueOrDefault("AudioContext") != 1
+                || stopped.BlinkObjects.GetValueOrDefault("MediaElementAudioSourceNode") != 1
+                || stopped.BlinkObjects.GetValueOrDefault("HTMLAudioElement") != 1
+                || stopped.BlinkObjects.GetValueOrDefault("AudioWorkletNode") != 1)
+                throw new InvalidOperationException("Stop did not retain exactly one suspended reusable audio graph: "
+                    + JsonSerializer.Serialize(stopped.BlinkObjects));
 
             var decoderSummary = mediaProperties.Values.Select(properties => new
             {
