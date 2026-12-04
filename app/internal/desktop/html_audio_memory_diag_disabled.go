@@ -2,10 +2,10 @@
 
 package desktop
 
-func htmlAudioDiagBindingEnter() {}
-func htmlAudioDiagBindingExit(error) {}
-func htmlAudioDiagEngineEnter() {}
-func htmlAudioDiagEngineExit(error) {}
+func htmlAudioDiagBindingEnter(string) {}
+func htmlAudioDiagBindingExit(string, error) {}
+func htmlAudioDiagEngineEnter(string) {}
+func htmlAudioDiagEngineExit(string, error) {}
 
 func startHTMLAudioMemoryDiagnostic(*MusicService, string) error { return nil }
 
