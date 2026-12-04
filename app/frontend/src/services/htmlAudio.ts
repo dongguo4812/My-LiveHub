@@ -159,6 +159,10 @@ function isAudioContextClosed(context: AudioContext): boolean {
   return context.state === 'closed'
 }
 
+function isAudioContextSuspended(context: AudioContext): boolean {
+  return context.state === 'suspended'
+}
+
 async function closeAudioContext(context: AudioContext): Promise<boolean> {
   if (isAudioContextClosed(context)) return true
   try {
@@ -213,14 +217,14 @@ async function releaseWebAudioGraph() {
 // collected on Chromium versions where a running context retains them.
 async function suspendWebAudioGraphInternal(): Promise<boolean> {
   const context = audioContext
-  if (!context || context.state === 'closed' || context.state === 'suspended') return true
+  if (!context || isAudioContextClosed(context) || isAudioContextSuspended(context)) return true
   try {
     await withAudioOperationTimeout(
       context.suspend(),
       AUDIO_OPERATION_TIMEOUT_MS,
       'AudioContext.suspend',
     )
-    return context.state === 'suspended'
+    return isAudioContextSuspended(context)
   } catch (error) {
     console.warn('failed to suspend music AudioContext:', error)
     return false
