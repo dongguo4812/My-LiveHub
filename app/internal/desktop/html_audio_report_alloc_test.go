@@ -56,6 +56,12 @@ func TestHTMLAudioReportAllocations(t *testing.T) {
 		t.Fatal(htmlAudioReportErr)
 	}
 
+	if directAllocs != 0 {
+		t.Fatalf("direct ReportHTMLAudioEvent unexpectedly allocates: %.2f allocs/op", directAllocs)
+	}
+	if serializedAllocs <= directAllocs {
+		t.Fatalf("JSON encode/decode proxy did not show additional allocations: direct=%.2f serialized=%.2f allocs/op", directAllocs, serializedAllocs)
+	}
 	t.Logf("HTMLAudio ReportHTMLAudioEvent direct: %.2f allocs/op", directAllocs)
 	t.Logf("HTMLAudio JSON encode/decode + Report proxy: %.2f allocs/op", serializedAllocs)
 }
