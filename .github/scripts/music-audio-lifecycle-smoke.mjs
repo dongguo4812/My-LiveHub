@@ -615,19 +615,17 @@ try {
       source.disconnect()
       gain.disconnect()
       sourceRefs.push(new WeakRef(source))
-      // Drop every reference to the old element and source before suspending.
-      // Older Chromium builds retain MediaElementAudioSourceNodes while their
-      // AudioContext runs, then collect them after suspension.
-      await context.suspend()
+      // Drop every reference to the old element and source while the context
+      // remains running. Older Chromium builds retain these nodes until suspend.
     }
     window.__mediaContext = context
     window.__mediaSourceRefs = sourceRefs
   }, mediaURL)
   await mediaSession.send('HeapProfiler.collectGarbage')
   await mediaPage.waitForTimeout(300)
-  const retainedBeforeSuspend = await mediaPage.evaluate(() => window.__mediaSourceRefs.filter(ref => ref.deref()).length)
-  // The loop leaves the shared context suspended. A second collection verifies
-  // that detached source nodes no longer remain strongly retained.
+  const retainedWhileRunning = await mediaPage.evaluate(() => window.__mediaSourceRefs.filter(ref => ref.deref()).length)
+  // Suspending the same shared context must release the detached source nodes.
+  await mediaPage.evaluate(() => window.__mediaContext.suspend())
   await mediaSession.send('HeapProfiler.collectGarbage')
   await mediaPage.waitForTimeout(300)
   const retainedAfterSuspend = await mediaPage.evaluate(() => window.__mediaSourceRefs.filter(ref => ref.deref()).length)
@@ -637,7 +635,7 @@ try {
     destroyed: [...mediaPlayers.values()].reduce((sum, item) => sum + item.destroyed, 0),
   }
   assert(retainedAfterSuspend === 0,
-    `suspending the shared AudioContext did not release detached MediaElementAudioSourceNodes (retained=${retainedAfterSuspend})`)
+    `suspending the shared AudioContext did not release detached MediaElementAudioSourceNodes (running=${retainedWhileRunning}, suspended=${retainedAfterSuspend})`)
   assert(playerCounts.created === 12 && playerCounts.destroyed === playerCounts.created,
     `real Chromium media players were not fully destroyed after source release: ${JSON.stringify(playerCounts)}`)
   await mediaSession.send('Runtime.releaseObjectGroup', { objectGroup: 'console' }).catch(() => {})
