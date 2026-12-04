@@ -396,7 +396,9 @@ jobs:
       - name: Cache fixed WebView2 149 runtime and SDK
         uses: actions/cache@v4
         with:
-          path: ~/.nuget/packages
+          path: |
+            ~/.nuget/packages
+            ~/.cache/webview2-runtime-149
           key: webview2-149-dotnet8-${{ runner.os }}-${{ hashFiles('.github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj') }}
 
       - name: Restore WebView2 149 diagnostics harness
@@ -410,24 +412,22 @@ jobs:
       - name: Install and verify Microsoft-signed fixed WebView2 Runtime 149
         shell: pwsh
         run: |
-          $packageRoot = Join-Path $env:USERPROFILE '.nuget\packages\webview2.runtime.x64\149.0.4022.62'
-          $runtimeExe = Get-ChildItem $packageRoot -Recurse -Filter 'msedgewebview2.exe' | Select-Object -First 1
-          if (!$runtimeExe) {
-            $cab = Get-ChildItem $packageRoot -Recurse -File |
-              Where-Object { $_.Name -eq 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe' -or $_.Extension -eq '.cab' } |
-              Select-Object -First 1
-            if (!$cab) {
-              Write-Host "WebView2 NuGet package contents:"
-              Get-ChildItem $packageRoot -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
-              throw "Fixed WebView2 Runtime package contained neither an extracted runtime nor its fixed-version CAB"
-            }
-            $extractRoot = Join-Path $env:RUNNER_TEMP 'webview2-runtime-149-extracted'
-            New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
-            & expand.exe -F:* $cab.FullName $extractRoot
-            if ($LASTEXITCODE -ne 0) { throw "Failed to extract fixed WebView2 Runtime CAB: $($cab.FullName)" }
-            $runtimeExe = Get-ChildItem $extractRoot -Recurse -Filter 'msedgewebview2.exe' | Select-Object -First 1
+          $downloadRoot = Join-Path $env:USERPROFILE '.cache\webview2-runtime-149'
+          New-Item -ItemType Directory -Force -Path $downloadRoot | Out-Null
+          $fixedRuntimeCab = Join-Path $downloadRoot 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+          if (!(Test-Path $fixedRuntimeCab)) {
+            Invoke-WebRequest -Uri 'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/a8b227e8-58f7-417a-85f9-0b6c4e773904/MicrosoftEdgeWebView2RuntimeInstallerX64.exe' -OutFile $fixedRuntimeCab
           }
-          if (!$runtimeExe) { throw "Extracted WebView2 Runtime 149 did not contain msedgewebview2.exe" }
+          $sha256 = (Get-FileHash $fixedRuntimeCab -Algorithm SHA256).Hash
+          if ($sha256 -ne '87E43BB3ABFB535FA18D77EB5169ABA82F10DA058AA629DAC78916B07446B9F6') {
+            throw "Fixed WebView2 Runtime archive SHA-256 mismatch: $sha256"
+          }
+          $extractRoot = Join-Path $env:RUNNER_TEMP 'webview2-runtime-149-extracted'
+          New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
+          & expand.exe -F:* $fixedRuntimeCab $extractRoot
+          if ($LASTEXITCODE -ne 0) { throw "Failed to extract official WebView2 Runtime 149 archive" }
+          $runtimeExe = Get-ChildItem $extractRoot -Recurse -Filter 'msedgewebview2.exe' | Select-Object -First 1
+          if (!$runtimeExe) { throw "Extracted official WebView2 Runtime 149 did not contain msedgewebview2.exe" }
           $runtimeSource = $runtimeExe.Directory.FullName
           $output = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/webview2-149-diagnostics/bin/Release/net8.0-windows'
           $runtimeTarget = Join-Path $output 'WebView2'
