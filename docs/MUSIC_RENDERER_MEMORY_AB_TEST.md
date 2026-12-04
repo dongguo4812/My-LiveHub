@@ -361,3 +361,11 @@ Additional time-series observations:
 - CDP GC 前后 heap、DOM counters、Performance metrics 作为辅助；不支持的 CDP 方法记录为 unsupported，不伪造结果。
 
 诊断 no-op binding 仅在 `musicmemorydiag` 构建中由测试显式调用，不改变正常产品流程。尚未运行完成前不下根因结论、不修复产品路径。
+
+
+### 分层测试执行触发
+
+- 采用 15 分钟 × 4 阶段，共 60 分钟：A1-full / B-ipc-noop / C-local / A2-full。
+- 音源为 3700 秒，覆盖完整 3600 秒测试窗口。
+- 修正阶段总时长计算：B-ipc-noop 与 C-local 都使用 phaseBSeconds，故总时长必须为 `phaseA + 2*phaseB + phaseA2`；已在 smoke 脚本中修正。
+- 本次提交使用 `[memory-soak]` 标记触发完整 Windows Wails 主 Renderer 分层长测。
