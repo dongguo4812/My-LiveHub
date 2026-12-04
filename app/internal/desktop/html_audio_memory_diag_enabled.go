@@ -18,11 +18,15 @@ var htmlAudioMemoryDiag struct {
 	bindingErrors atomic.Uint64
 	bindingInFlight atomic.Int64
 	bindingPeak atomic.Int64
+	timeupdateBindingEntered atomic.Uint64
+	timeupdateBindingReturned atomic.Uint64
 	engineEntered atomic.Uint64
 	engineReturned atomic.Uint64
 	engineErrors atomic.Uint64
 	engineInFlight atomic.Int64
 	enginePeak atomic.Int64
+	timeupdateEngineEntered atomic.Uint64
+	timeupdateEngineReturned atomic.Uint64
 	lastHeapSample atomic.Int64
 }
 
@@ -32,25 +36,29 @@ func updateHTMLAudioDiagPeak(target *atomic.Int64, value int64) {
 	}
 }
 
-func htmlAudioDiagBindingEnter() {
+func htmlAudioDiagBindingEnter(event string) {
 	htmlAudioMemoryDiag.bindingEntered.Add(1)
+	if event == "timeupdate" { htmlAudioMemoryDiag.timeupdateBindingEntered.Add(1) }
 	updateHTMLAudioDiagPeak(&htmlAudioMemoryDiag.bindingPeak, htmlAudioMemoryDiag.bindingInFlight.Add(1))
 }
 
-func htmlAudioDiagBindingExit(err error) {
+func htmlAudioDiagBindingExit(event string, err error) {
 	htmlAudioMemoryDiag.bindingReturned.Add(1)
+	if event == "timeupdate" { htmlAudioMemoryDiag.timeupdateBindingReturned.Add(1) }
 	if err != nil { htmlAudioMemoryDiag.bindingErrors.Add(1) }
 	htmlAudioMemoryDiag.bindingInFlight.Add(-1)
 	htmlAudioDiagMaybeLog()
 }
 
-func htmlAudioDiagEngineEnter() {
+func htmlAudioDiagEngineEnter(event string) {
 	htmlAudioMemoryDiag.engineEntered.Add(1)
+	if event == "timeupdate" { htmlAudioMemoryDiag.timeupdateEngineEntered.Add(1) }
 	updateHTMLAudioDiagPeak(&htmlAudioMemoryDiag.enginePeak, htmlAudioMemoryDiag.engineInFlight.Add(1))
 }
 
-func htmlAudioDiagEngineExit(err error) {
+func htmlAudioDiagEngineExit(event string, err error) {
 	htmlAudioMemoryDiag.engineReturned.Add(1)
+	if event == "timeupdate" { htmlAudioMemoryDiag.timeupdateEngineReturned.Add(1) }
 	if err != nil { htmlAudioMemoryDiag.engineErrors.Add(1) }
 	htmlAudioMemoryDiag.engineInFlight.Add(-1)
 }
