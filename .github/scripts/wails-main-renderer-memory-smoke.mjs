@@ -80,7 +80,7 @@ try {
   const startedAt = Date.now()
   const endAt = startedAt + durationSeconds * 1000
   while (Date.now() <= endAt) {
-    const raw = await evaluate(`JSON.stringify({ diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() })`)
+    const raw = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({ diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, go, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() }))`)
     const sample = JSON.parse(raw)
     samples.push(sample)
     process.stdout.write(JSON.stringify(sample) + '\\n')
@@ -99,6 +99,13 @@ try {
   }
   if (last.binding_in_flight_current !== 0) throw new Error(`Wails binding request remains in flight at test end: ${JSON.stringify(last)}`)
   if (last.report_attempts !== last.binding_calls_started) throw new Error(`timeupdate report/binding start mismatch: ${JSON.stringify(last)}`)
+  const go = samples.at(-1)?.go
+  if (!go || go.binding_entered !== last.binding_calls_started || go.binding_returned !== last.binding_calls_resolved + last.binding_calls_rejected) {
+    throw new Error(`Renderer and Go binding counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
+  }
+  if (go.engine_entered !== go.binding_entered || go.engine_returned !== go.binding_returned || go.engine_in_flight !== 0) {
+    throw new Error(`Go binding and engine counters do not reconcile: ${JSON.stringify(go)}`)
+  }
   const result = {
     target: { title: target.title, url: target.url, type: target.type },
     renderer_processes: rendererProcesses,
