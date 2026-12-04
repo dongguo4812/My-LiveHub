@@ -8,3 +8,7 @@ func htmlAudioDiagEngineEnter() {}
 func htmlAudioDiagEngineExit(error) {}
 
 func startHTMLAudioMemoryDiagnostic(*MusicService, string) error { return nil }
+
+func htmlAudioMemoryDiagnosticSnapshot() HTMLAudioMemoryDiagnosticSnapshot {
+	return HTMLAudioMemoryDiagnosticSnapshot{}
+}
