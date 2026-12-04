@@ -808,7 +808,10 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
 export function disposeHTMLAudioForShutdown() {
   if (disposed) return
   disposed = true
-  window.clearInterval(playbackTimeSyncTimer)
+  if (playbackTimeSyncTimer !== null) {
+    window.clearInterval(playbackTimeSyncTimer)
+    playbackTimeSyncTimer = null
+  }
   unsubscribe()
   pendingCommands.length = 0
   activeSession = 0
