@@ -264,6 +264,7 @@ Additional time-series observations:
 - 已加入正式 A/B 模式：A 阶段 30 分钟保持真实 100ms polling；B 阶段通过诊断 hook 清除真实 interval，音频继续播放 30 分钟。
 - 两阶段每 10 秒采样 JS heap、Go binding/engine counters、Go HeapAlloc/HeapObjects/HeapSys/NumGC，并从 Windows 进程采集对应 Renderer PID 的 Private Bytes / Working Set。
 - B 阶段必须证明 timer ticks 和 timeupdate calls 保持不变，同时音频时钟继续前进；否则该阶段无效。
+- 当前 A/B workflow 使用 61 分钟、8 kHz/16-bit/mono 的真实 PCM WAV 音源，确保 60 分钟对照期间音频不会自然结束。
 - 通过提交信息标记 `[memory-soak]` 启动长测。该标记仅影响诊断 job 的 A/B 时长，不改变正常构建。
 - 长测通过后仍需重复 A 阶段（D）确认结果可复现，再根据 A/B/A 的斜率和三层计数对账定位根因。
 
