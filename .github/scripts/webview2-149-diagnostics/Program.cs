@@ -356,7 +356,7 @@ internal sealed class DiagnosticsForm : Form
             catch { }
 
             using var traceDocument = JsonDocument.Parse(trace.ToString());
-            var snapshot = ParseMemorySnapshot(traceDocument.RootElement);
+            var snapshot = ParseMemorySnapshot(traceDocument.RootElement, rendererPid);
             var processMemory = ReadProcessMemory(rendererPid);
             return snapshot with
             {
@@ -370,7 +370,7 @@ internal sealed class DiagnosticsForm : Form
         }
     }
 
-    private static MemorySnapshot ParseMemorySnapshot(JsonElement trace)
+    private static MemorySnapshot ParseMemorySnapshot(JsonElement trace, int rendererPid)
     {
         var players = new List<PlayerMemory>();
         var rendererMemory = new List<RendererMemory>();
@@ -383,14 +383,28 @@ internal sealed class DiagnosticsForm : Form
         };
 
         if (!trace.TryGetProperty("traceEvents", out var events)) return new MemorySnapshot(players, rendererMemory, blinkObjects);
-        foreach (var item in events.EnumerateArray())
-        {
-            if (!item.TryGetProperty("args", out var args)
-                || !args.TryGetProperty("dumps", out var dumps)
-                || !dumps.TryGetProperty("allocators", out var allocators))
-                continue;
 
-            var pid = item.TryGetProperty("pid", out var pidElement) ? pidElement.GetInt32() : 0;
+        // A memory trace contains dumps from several WebView2 processes and may
+        // contain more than one dump event for a renderer. Never sum object_count
+        // across those events: doing so double-counts the same live Blink objects.
+        // Select only the latest allocator dump for the main frame's renderer PID.
+        var rendererDumps = events.EnumerateArray()
+            .Where(item => item.TryGetProperty("pid", out var pidElement)
+                && pidElement.GetInt32() == rendererPid
+                && item.TryGetProperty("args", out var args)
+                && args.TryGetProperty("dumps", out var dumps)
+                && dumps.TryGetProperty("allocators", out _))
+            .OrderByDescending(item => item.TryGetProperty("ts", out var timestamp)
+                ? timestamp.GetDouble()
+                : 0)
+            .Take(1);
+
+        foreach (var item in rendererDumps)
+        {
+            var args = item.GetProperty("args");
+            var dumps = args.GetProperty("dumps");
+            var allocators = dumps.GetProperty("allocators");
+            var pid = rendererPid;
             var allocated = ReadHexSize(allocators, "partition_alloc/allocated_objects");
             var committed = ReadHexSize(allocators, "partition_alloc/partitions");
             if (allocated > 0 || committed > 0)
