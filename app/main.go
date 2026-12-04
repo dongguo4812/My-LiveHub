@@ -474,15 +474,6 @@ func main() {
 	// WebView before the native event loop and break transparent composition.
 	mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
 		logMainWindowState("runtime_ready")
-		if os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS") == "1" {
-			if mediaURL := os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS_MEDIA_URL"); mediaURL != "" {
-				if err := musicService.StartHTMLAudioMemoryDiagnostic(mediaURL); err != nil {
-					log.Printf("start real HTMLAudio memory diagnostic playback: %v", err)
-				} else {
-					log.Printf("started real HTMLAudio memory diagnostic playback through the main Wails window")
-				}
-			}
-		}
 		if danmakuWindowConfig.OpenOnStartup {
 			if err := danmakuDisplayService.OpenWindow(); err != nil {
 				log.Printf("restore danmaku overlay window: %v", err)
