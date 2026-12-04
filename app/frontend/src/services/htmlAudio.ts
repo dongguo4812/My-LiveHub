@@ -548,8 +548,9 @@ async function execute(command: Command) {
       break
     }
     case 'pause':
+      // The media event listener reports pause asynchronously. Never let a
+      // stalled Go bridge prevent the Web Audio graph from being suspended.
       audio.pause()
-      await report('pause')
       if (webAudioAttached && !(await suspendWebAudioGraph())) {
         const sourceURL = audio.currentSrc || audio.src
         const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0
