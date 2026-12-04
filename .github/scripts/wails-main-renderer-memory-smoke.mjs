@@ -1,0 +1,76 @@
+const port = Number(process.argv[2] || 9222)
+const durationSeconds = Number(process.argv[3] || 120)
+const outputPath = process.argv[4]
+if (!outputPath) throw new Error('output path is required')
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+const targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`)
+if (!targetsResponse.ok) throw new Error(`CDP target listing failed: HTTP ${targetsResponse.status}`)
+const targets = await targetsResponse.json()
+const target = targets.find(item => item.type === 'page' && item.title === 'My-LiveHub')
+if (!target?.webSocketDebuggerUrl) throw new Error(`Real My-LiveHub main-window target not found: ${JSON.stringify(targets)}`)
+
+const ws = new WebSocket(target.webSocketDebuggerUrl)
+await new Promise((resolve, reject) => {
+  ws.addEventListener('open', resolve, { once: true })
+  ws.addEventListener('error', reject, { once: true })
+})
+let nextId = 0
+const pending = new Map()
+ws.addEventListener('message', event => {
+  const message = JSON.parse(event.data)
+  if (!message.id || !pending.has(message.id)) return
+  const { resolve, reject } = pending.get(message.id)
+  pending.delete(message.id)
+  if (message.error) reject(new Error(message.error.message))
+  else resolve(message.result)
+})
+function cdp(method, params = {}) {
+  const id = ++nextId
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject })
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+}
+async function evaluate(expression) {
+  const response = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+  if (response.exceptionDetails) throw new Error(response.exceptionDetails.text || 'CDP evaluation failed')
+  return response.result?.value
+}
+
+try {
+  await cdp('Runtime.enable')
+  const samples = []
+  const startedAt = Date.now()
+  const endAt = startedAt + durationSeconds * 1000
+  while (Date.now() <= endAt) {
+    const raw = await evaluate(`JSON.stringify({ diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() })`)
+    const sample = JSON.parse(raw)
+    samples.push(sample)
+    process.stdout.write(JSON.stringify(sample) + '\\n')
+    await wait(Math.min(10000, Math.max(0, endAt - Date.now())))
+  }
+  const last = samples.at(-1)?.diagnostics
+  if (!last) throw new Error('Production htmlAudio.ts diagnostic hook is absent in the Wails main Renderer')
+  if (last.audio_paused || last.audio_current_time < 5 || last.audio_ready_state < 2) {
+    throw new Error(`Production HTMLAudio is not audibly progressing: ${JSON.stringify(last)}`)
+  }
+  if (last.binding_calls_started < 10 || last.binding_calls_resolved + last.binding_calls_rejected !== last.binding_calls_started) {
+    throw new Error(`Wails binding calls do not reconcile: ${JSON.stringify(last)}`)
+  }
+  if (last.binding_in_flight_current !== 0) throw new Error(`Wails binding request remains in flight at test end: ${JSON.stringify(last)}`)
+  if (last.report_attempts !== last.binding_calls_started) throw new Error(`timeupdate report/binding start mismatch: ${JSON.stringify(last)}`)
+  const result = {
+    target: { title: target.title, url: target.url, type: target.type },
+    duration_seconds: durationSeconds,
+    sample_count: samples.length,
+    elapsed_seconds: Math.round((Date.now() - startedAt) / 1000),
+    first: samples[0],
+    last: samples.at(-1),
+    samples,
+  }
+  await import('node:fs/promises').then(fs => fs.writeFile(outputPath, JSON.stringify(result, null, 2)))
+  process.stdout.write(`PASS: real Wails main Renderer; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
+} finally {
+  ws.close()
+}
