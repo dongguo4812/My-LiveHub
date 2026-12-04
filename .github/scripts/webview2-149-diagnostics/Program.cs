@@ -127,7 +127,8 @@ internal sealed class DiagnosticsForm : Form
             eventsReceiver.DevToolsProtocolEventReceived += eventsHandler;
             await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("Media.enable", "{}");
 
-            await _main.CoreWebView2.ExecuteScriptAsync("window.start()");
+            await _main.CoreWebView2.ExecuteScriptAsync("window.__startDone = false; window.start().then(() => window.__startDone = true)");
+            await WaitForJsConditionAsync(_main.CoreWebView2, "window.__startDone === true", "initial audio graph creation");
             await WaitForPlaybackAsync(_main.CoreWebView2);
 
             var memory0 = await CaptureMemoryDumpAsync(_main.CoreWebView2);
@@ -139,11 +140,14 @@ internal sealed class DiagnosticsForm : Form
             var trackResults = new List<object>();
             for (var track = 2; track <= 3; track++)
             {
-                await _main.CoreWebView2.ExecuteScriptAsync($"window.nextTrack({track})");
-                await Task.Delay(500);
+                await _main.CoreWebView2.ExecuteScriptAsync($"window.__nextTrackDone = 0; window.nextTrack({track}).then(() => window.__nextTrackDone = {track})");
+                await WaitForJsConditionAsync(_main.CoreWebView2, $"window.__nextTrackDone === {track}", $"track {track} transition");
+                await WaitForPlaybackAsync(_main.CoreWebView2);
                 await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
                 var stateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
                 var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
+                if (state.GetProperty("oldSourcesRetained").GetInt32() != 0)
+                    throw new InvalidOperationException($"Track {track}: old MediaElementAudioSourceNode remained alive after suspension: {state}");
                 var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2);
                 trackResults.Add(new { track, state, snapshot });
                 if (snapshot.Players.Count != 1)
@@ -219,6 +223,17 @@ internal sealed class DiagnosticsForm : Form
         };
         core.NavigationCompleted += handler;
         return completion.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private static async Task WaitForJsConditionAsync(CoreWebView2 core, string expression, string description)
+    {
+        for (var attempt = 0; attempt < 80; attempt++)
+        {
+            var result = await core.ExecuteScriptAsync(expression);
+            if (bool.TryParse(result, out var ready) && ready) return;
+            await Task.Delay(250);
+        }
+        throw new TimeoutException($"WebView2 timed out waiting for {description}");
     }
 
     private static async Task WaitForPlaybackAsync(CoreWebView2 core)
@@ -588,15 +603,24 @@ window.name = 'main-window';
 window.__oldSourceRefs = [];
 window.start = async function () {
   const context = new AudioContext({ latencyHint: 'playback' });
-  await context.resume();
+  await context.audioWorklet.addModule('/worklet.js');
+  const normalizer = new AudioWorkletNode(context, 'mylivehub-loudness-normalizer', {
+    numberOfInputs: 1,
+    numberOfOutputs: 1,
+    channelCount: 2,
+    channelCountMode: 'explicit',
+    outputChannelCount: [2],
+  });
   const gain = context.createGain();
   gain.gain.value = 0.8;
   const audio = new Audio('/audio.wav?track=1');
   audio.preload = 'auto';
   const source = context.createMediaElementSource(audio);
-  source.connect(gain).connect(context.destination);
+  source.connect(normalizer).connect(gain).connect(context.destination);
+  await context.resume();
   await audio.play();
   window.__context = context;
+  window.__normalizer = normalizer;
   window.__gain = gain;
   window.__audio = audio;
   window.__source = source;
@@ -613,7 +637,7 @@ window.nextTrack = async function (track) {
   const nextAudio = new Audio('/audio.wav?track=' + track);
   nextAudio.preload = 'auto';
   const nextSource = window.__context.createMediaElementSource(nextAudio);
-  nextSource.connect(window.__gain).connect(window.__context.destination);
+  nextSource.connect(window.__normalizer).connect(window.__gain).connect(window.__context.destination);
   window.__audio = nextAudio;
   window.__source = nextSource;
   await window.__context.resume();
@@ -634,6 +658,7 @@ window.stopPlayback = async function () {
   window.__audio.removeAttribute('src');
   window.__audio.load();
   window.__source.disconnect();
+  window.__normalizer.disconnect();
   window.__gain.disconnect();
 };
 </script>
@@ -657,7 +682,7 @@ window.stopPlayback = async function () {
     }
 }
 
-internal sealed record FrameProcessMapping(uint FrameId, int ProcessId, string Source, string Name);
+internal sealed record FrameProcessMapping(ulong FrameId, int ProcessId, string Source, string Name);
 internal sealed record PlayerMemory(int RendererPid, string PlayerId, string State, long TotalBytes, long AudioBytes, long DataSourceBytes, long DemuxerBytes);
 internal sealed record RendererMemory(int ProcessId, long PartitionAllocatedBytes, long PartitionCommittedBytes);
 internal sealed record MemorySnapshot(List<PlayerMemory> Players, List<RendererMemory> RendererMemory, Dictionary<string, int> BlinkObjects);
