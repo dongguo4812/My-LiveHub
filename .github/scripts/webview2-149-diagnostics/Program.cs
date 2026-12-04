@@ -173,13 +173,29 @@ internal sealed class DiagnosticsForm : Form
             if (activePlayer.RendererPid != mainPid)
                 throw new InvalidOperationException($"Media renderer PID {activePlayer.RendererPid} does not match main frame PID {mainPid}");
 
-            await _main.CoreWebView2.ExecuteScriptAsync("window.stopPlayback()");
-            await Task.Delay(500);
-            await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+            await _main.CoreWebView2.ExecuteScriptAsync("window.__stopDone = false; window.stopPlayback().then(() => window.__stopDone = true)");
+            await WaitForJsConditionAsync(_main.CoreWebView2, "window.__stopDone === true", "audio graph stop and disposal");
+            await Task.Delay(1500);
+            for (var collection = 0; collection < 3; collection++)
+            {
+                await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+                await Task.Delay(250);
+            }
+            var stoppedStateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
+            var stoppedState = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stoppedStateJson) ?? "{}");
+            if (stoppedState.GetProperty("oldSourcesRetained").GetInt32() != 0
+                || stoppedState.GetProperty("oldContextsRetained").GetInt32() != 0
+                || stoppedState.GetProperty("oldWorkletsRetained").GetInt32() != 0)
+                throw new InvalidOperationException($"Stop retained old audio graph objects: {stoppedState}");
             var stopped = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
             if (stopped.Players.Count != 0)
                 throw new InvalidOperationException("WebMediaPlayer memory allocations remained after stop: "
                     + JsonSerializer.Serialize(stopped.Players));
+            foreach (var objectName in new[] { "AudioContext", "MediaElementAudioSourceNode", "AudioWorkletNode" })
+            {
+                if (stopped.BlinkObjects.GetValueOrDefault(objectName) != 0)
+                    throw new InvalidOperationException($"Stop retained {objectName}: {stopped.BlinkObjects.GetValueOrDefault(objectName)}");
+            }
 
             var decoderSummary = mediaProperties.Values.Select(properties => new
             {
@@ -663,13 +679,33 @@ window.start = async function () {
   window.__audio = audio;
   window.__source = source;
 };
+window.disposeWorklet = async function (node) {
+  const port = node.port;
+  let timeoutId;
+  let handler;
+  const acknowledgement = new Promise(resolve => {
+    handler = event => {
+      if (event.data?.type === 'disposed') resolve(true);
+    };
+    port.addEventListener('message', handler);
+    port.start();
+    port.postMessage({ type: 'dispose' });
+  });
+  const acknowledged = await Promise.race([
+    acknowledgement,
+    new Promise(resolve => { timeoutId = setTimeout(() => resolve(false), 1000); }),
+  ]);
+  if (timeoutId) clearTimeout(timeoutId);
+  if (handler) port.removeEventListener('message', handler);
+  port.close();
+  return acknowledged;
+};
 window.nextTrack = async function (track) {
   const oldContext = window.__context;
   const oldAudio = window.__audio;
   const oldSource = window.__source;
   const oldNormalizer = window.__normalizer;
   const oldGain = window.__gain;
-  await oldContext.suspend();
   oldAudio.pause();
   oldAudio.removeAttribute('src');
   oldAudio.load();
@@ -681,9 +717,9 @@ window.nextTrack = async function (track) {
   window.__source = null;
   window.__normalizer = null;
   window.__gain = null;
+  window.__lastDisposeAcknowledged = await window.disposeWorklet(oldNormalizer);
   oldSource.disconnect();
   oldNormalizer.disconnect();
-  oldNormalizer.port.close();
   oldGain.disconnect();
   await oldContext.close();
 
@@ -719,16 +755,33 @@ window.getState = function () {
     oldContextsRetained: window.__oldContextRefs.filter(ref => ref.deref()).length,
     oldWorkletsRetained: window.__oldWorkletRefs.filter(ref => ref.deref()).length,
     contextState: window.__context?.state ?? 'missing',
+    lastDisposeAcknowledged: window.__lastDisposeAcknowledged ?? null,
+    lastStopDisposeAcknowledged: window.__lastStopDisposeAcknowledged ?? null,
   };
 };
 window.stopPlayback = async function () {
-  await window.__context.suspend();
-  window.__audio.pause();
-  window.__audio.removeAttribute('src');
-  window.__audio.load();
-  window.__source.disconnect();
-  window.__normalizer.disconnect();
-  window.__gain.disconnect();
+  const context = window.__context;
+  const audio = window.__audio;
+  const source = window.__source;
+  const normalizer = window.__normalizer;
+  const gain = window.__gain;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  window.__oldSourceRefs.push(new WeakRef(source));
+  window.__oldContextRefs.push(new WeakRef(context));
+  window.__oldWorkletRefs.push(new WeakRef(normalizer));
+  window.__context = null;
+  window.__audio = null;
+  window.__source = null;
+  window.__normalizer = null;
+  window.__gain = null;
+  window.__lastStopDisposeAcknowledged = await window.disposeWorklet(normalizer);
+  source.disconnect();
+  normalizer.disconnect();
+  gain.disconnect();
+  await context.close();
+  window.__audio = new Audio();
 };
 </script>
 </body>
