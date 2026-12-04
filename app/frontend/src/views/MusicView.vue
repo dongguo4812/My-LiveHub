@@ -90,6 +90,10 @@ const success = ref('')
 
 let statusTimer: ReturnType<typeof setInterval> | undefined
 let playbackClockTimer: ReturnType<typeof setInterval> | undefined
+type MusicViewClockDiagnostics = { disablePlaybackClock?: boolean; ticks?: number }
+const musicViewClockDiagnostics = typeof window !== 'undefined'
+  ? (window as Window & { __MYLIVEHUB_MUSIC_CLOCK_DIAGNOSTICS__?: MusicViewClockDiagnostics }).__MYLIVEHUB_MUSIC_CLOCK_DIAGNOSTICS__
+  : undefined
 let playbackRefreshInFlight = false
 let musicViewUnmounted = false
 let playbackPositionAnchor = 0
@@ -497,7 +501,14 @@ onMounted(() => {
   void refreshPlayback()
   void refreshMusicStatus()
   statusTimer = setInterval(() => void refreshPlayback(), 1500)
-  playbackClockTimer = setInterval(updatePlaybackClock, 100)
+  // Test-only switch used by the renderer memory A/B harness. Normal app
+  // startup never defines this global, so the production clock remains 100ms.
+  if (!musicViewClockDiagnostics?.disablePlaybackClock) {
+    playbackClockTimer = setInterval(() => {
+      if (musicViewClockDiagnostics) musicViewClockDiagnostics.ticks = (musicViewClockDiagnostics.ticks ?? 0) + 1
+      updatePlaybackClock()
+    }, 100)
+  }
 })
 onUnmounted(() => {
   musicViewUnmounted = true
