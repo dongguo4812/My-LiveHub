@@ -131,11 +131,11 @@ internal sealed class DiagnosticsForm : Form
             await WaitForJsConditionAsync(_main.CoreWebView2, "window.__startDone === true", "initial audio graph creation");
             await WaitForPlaybackAsync(_main.CoreWebView2);
 
-            var memory0 = await CaptureMemoryDumpAsync(_main.CoreWebView2);
+            var memory0 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
             await Task.Delay(TimeSpan.FromSeconds(15));
-            var memory15 = await CaptureMemoryDumpAsync(_main.CoreWebView2);
+            var memory15 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
             await Task.Delay(TimeSpan.FromSeconds(15));
-            var memory30 = await CaptureMemoryDumpAsync(_main.CoreWebView2);
+            var memory30 = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
 
             var trackResults = new List<object>();
             for (var track = 2; track <= 3; track++)
@@ -148,7 +148,7 @@ internal sealed class DiagnosticsForm : Form
                 var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
                 if (state.GetProperty("oldSourcesRetained").GetInt32() != 0)
                     throw new InvalidOperationException($"Track {track}: old MediaElementAudioSourceNode remained alive after suspension: {state}");
-                var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2);
+                var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
                 trackResults.Add(new { track, state, snapshot });
                 if (snapshot.Players.Count != 1)
                     throw new InvalidOperationException($"Track {track}: expected one active WebMediaPlayer, got {snapshot.Players.Count}");
@@ -164,7 +164,7 @@ internal sealed class DiagnosticsForm : Form
             await _main.CoreWebView2.ExecuteScriptAsync("window.stopPlayback()");
             await Task.Delay(500);
             await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
-            var stopped = await CaptureMemoryDumpAsync(_main.CoreWebView2);
+            var stopped = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
             if (stopped.Players.Count != 0)
                 throw new InvalidOperationException("WebMediaPlayer memory allocations remained after stop: "
                     + JsonSerializer.Serialize(stopped.Players));
@@ -271,7 +271,7 @@ internal sealed class DiagnosticsForm : Form
         return result;
     }
 
-    private static async Task<MemorySnapshot> CaptureMemoryDumpAsync(CoreWebView2 core)
+    private static async Task<MemorySnapshot> CaptureMemoryDumpAsync(CoreWebView2 core, int rendererPid)
     {
         var receiver = core.GetDevToolsProtocolEventReceiver("Tracing.tracingComplete");
         var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -327,7 +327,13 @@ internal sealed class DiagnosticsForm : Form
             catch { }
 
             using var traceDocument = JsonDocument.Parse(trace.ToString());
-            return ParseMemorySnapshot(traceDocument.RootElement);
+            var snapshot = ParseMemorySnapshot(traceDocument.RootElement);
+            var processMemory = ReadProcessMemory(rendererPid);
+            return snapshot with
+            {
+                ProcessPrivateBytes = processMemory.PrivateBytes,
+                ProcessWorkingSetBytes = processMemory.WorkingSetBytes,
+            };
         }
         finally
         {
@@ -393,6 +399,24 @@ internal sealed class DiagnosticsForm : Form
         }
 
         return new MemorySnapshot(players, rendererMemory, blinkObjects);
+    }
+
+    private static (long PrivateBytes, long WorkingSetBytes) ReadProcessMemory(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            process.Refresh();
+            return (process.PrivateMemorySize64, process.WorkingSet64);
+        }
+        catch (ArgumentException)
+        {
+            return (0, 0);
+        }
+        catch (InvalidOperationException)
+        {
+            return (0, 0);
+        }
     }
 
     private static long ReadHexSize(JsonElement allocators, string name)
@@ -685,4 +709,4 @@ window.stopPlayback = async function () {
 internal sealed record FrameProcessMapping(uint FrameId, int ProcessId, string Source, string Name);
 internal sealed record PlayerMemory(int RendererPid, string PlayerId, string State, long TotalBytes, long AudioBytes, long DataSourceBytes, long DemuxerBytes);
 internal sealed record RendererMemory(int ProcessId, long PartitionAllocatedBytes, long PartitionCommittedBytes);
-internal sealed record MemorySnapshot(List<PlayerMemory> Players, List<RendererMemory> RendererMemory, Dictionary<string, int> BlinkObjects);
+internal sealed record MemorySnapshot(List<PlayerMemory> Players, List<RendererMemory> RendererMemory, Dictionary<string, int> BlinkObjects, long ProcessPrivateBytes = 0, long ProcessWorkingSetBytes = 0);
