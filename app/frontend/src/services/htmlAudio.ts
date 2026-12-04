@@ -194,6 +194,10 @@ const playbackTimeSyncTimer = window.setInterval(() => {
 }, 100)
 
 if (htmlAudioMemoryDiagnosticsEnabled) {
+  Object.defineProperty(window, '__myLiveHubMusicMemoryDiagnosticsGo', {
+    configurable: false,
+    value: () => MusicService.GetHTMLAudioMemoryDiagnosticSnapshot(),
+  })
   Object.defineProperty(window, '__myLiveHubMusicMemoryDiagnostics', {
     configurable: false,
     value: () => ({
