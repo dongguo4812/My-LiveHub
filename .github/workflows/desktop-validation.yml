@@ -304,26 +304,75 @@ jobs:
             }
             if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
 
-            node ../.github/scripts/wails-main-renderer-memory-smoke.mjs $port 120 "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory.json"
-            if ($LASTEXITCODE -ne 0) { throw "Real Wails main Renderer HTMLAudio polling smoke failed" }
-
-            $result = Get-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory.json" -Raw | ConvertFrom-Json
-            $rendererMetrics = @()
-            foreach ($renderer in $result.renderer_processes) {
-              $proc = Get-Process -Id ([int]$renderer.id) -ErrorAction SilentlyContinue
-              if ($proc) {
-                $rendererMetrics += [ordered]@{ pid = $proc.Id; private_bytes = $proc.PrivateMemorySize64; working_set = $proc.WorkingSet64 }
-              }
+            $phaseA = 120
+            $phaseB = 0
+            if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") {
+              # Formal A/B soak: 30 minutes with the real 100ms polling interval,
+              # then 30 minutes with that interval cleared while audio keeps playing.
+              $phaseA = 1800
+              $phaseB = 1800
             }
-            if ($rendererMetrics.Count -lt 1) { throw "Could not map the CDP main Renderer PID to a Windows process" }
-            [ordered]@{ app_pid = $process.Id; cdp_version = $version; renderer_metrics = $rendererMetrics; test_result = $result } |
-              ConvertTo-Json -Depth 20 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
-            Write-Host "Verified real Wails main-window playback and timeupdate binding calls. Renderer metrics:"
-            $rendererMetrics | Format-Table | Out-String | Write-Host
+            $outputPath = Join-Path $env:RUNNER_TEMP "my-livehub-wails-main-renderer-memory.json"
+            $pidPath = "$outputPath.pids.json"
+            $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
+            $stdoutPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stdout.log"
+            $stderrPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stderr.log"
+            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", $outputPath) -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+            $rendererMetrics = [System.Collections.Generic.List[object]]::new()
+            $deadline = (Get-Date).AddSeconds($phaseA + $phaseB + 300)
+            while (!$nodeProcess.HasExited -and (Get-Date) -lt $deadline) {
+              if (Test-Path $pidPath) {
+                $rendererList = Get-Content $pidPath -Raw | ConvertFrom-Json
+                foreach ($renderer in $rendererList) {
+                  $proc = Get-Process -Id ([int]$renderer.id) -ErrorAction SilentlyContinue
+                  if ($proc) {
+                    $rendererMetrics.Add([ordered]@{
+                      sampled_at = (Get-Date).ToString("o")
+                      pid = $proc.Id
+                      private_bytes = $proc.PrivateMemorySize64
+                      working_set = $proc.WorkingSet64
+                    })
+                  }
+                }
+              }
+              Start-Sleep -Seconds 10
+              $nodeProcess.Refresh()
+            }
+            $nodeProcess.Refresh()
+            if (!$nodeProcess.HasExited) {
+              Stop-Process -Id $nodeProcess.Id -Force -ErrorAction SilentlyContinue
+              throw "Real Wails Renderer soak exceeded its $($phaseA + $phaseB)-second deadline"
+            }
+            if ($nodeProcess.ExitCode -ne 0) {
+              if (Test-Path $stdoutPath) { Get-Content $stdoutPath -Tail 30 | Write-Host }
+              if (Test-Path $stderrPath) { Get-Content $stderrPath -Tail 30 | Write-Host }
+              throw "Real Wails main Renderer HTMLAudio polling test failed (exit=$($nodeProcess.ExitCode))"
+            }
+            $result = Get-Content $outputPath -Raw | ConvertFrom-Json
+            if ($rendererMetrics.Count -lt 2) { throw "Could not collect repeated Windows memory samples for the CDP Renderer PID" }
+            [ordered]@{
+              app_pid = $process.Id
+              cdp_version = $version
+              renderer_memory_samples = @($rendererMetrics)
+              test_result = $result
+            } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
+            Write-Host "Verified real Wails main-window playback and Renderer memory sampling. A=$phaseA seconds B=$phaseB seconds"
+            Get-Content $stdoutPath -Tail 20 | Write-Host
           } finally {
             if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
             if ($mediaServer -and !$mediaServer.HasExited) { Stop-Process -Id $mediaServer.Id -Force -ErrorAction SilentlyContinue }
           }
+
+      - name: Upload real Wails main Renderer memory evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-livehub-wails-main-renderer-memory
+          path: |
+            ${{ runner.temp }}/my-livehub-wails-main-renderer-memory*.json
+            ${{ runner.temp }}/my-livehub-renderer-smoke.*.log
+          if-no-files-found: warn
+          retention-days: 30
 
   real-provider-integration:
     name: Real provider and browser integration
