@@ -239,10 +239,10 @@ jobs:
           if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { throw "CDP port $port is already occupied" }
           if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) { throw "Media fixture port 8765 is already occupied" }
 
-          # Produce a real, decodable 61-minute PCM WAV fixture for the full A/B soak.
+          # Produce a real, decodable 92-minute PCM WAV fixture for the full A/B/A soak.
           $wavPath = Join-Path $env:RUNNER_TEMP "my-livehub-memory-diagnostic.wav"
           $sampleRate = 8000
-          $durationSeconds = 3700
+          $durationSeconds = 5500
           $dataLength = [int64]$sampleRate * 2 * $durationSeconds
           $stream = [System.IO.File]::Open($wavPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write)
           try {
