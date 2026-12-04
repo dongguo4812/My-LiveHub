@@ -3,10 +3,13 @@
 package desktop
 
 import (
+	"context"
 	"log"
 	"runtime"
 	"sync/atomic"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 )
 
 var htmlAudioMemoryDiag struct {
@@ -62,4 +65,29 @@ func htmlAudioDiagMaybeLog() {
 		htmlAudioMemoryDiag.bindingEntered.Load(), htmlAudioMemoryDiag.bindingReturned.Load(), htmlAudioMemoryDiag.bindingErrors.Load(), htmlAudioMemoryDiag.bindingInFlight.Load(), htmlAudioMemoryDiag.bindingPeak.Load(),
 		htmlAudioMemoryDiag.engineEntered.Load(), htmlAudioMemoryDiag.engineReturned.Load(), htmlAudioMemoryDiag.engineErrors.Load(), htmlAudioMemoryDiag.engineInFlight.Load(), htmlAudioMemoryDiag.enginePeak.Load(),
 		mem.HeapAlloc, mem.HeapObjects, mem.HeapSys, mem.NumGC)
+}
+
+func (s *MusicService) StartHTMLAudioMemoryDiagnostic(mediaURL string) error {
+	if s == nil { return nil }
+	if !s.GetStatus().Running {
+		if err := s.start(context.Background()); err != nil { return err }
+	}
+	s.mu.RLock()
+	engine := s.engine
+	s.mu.RUnlock()
+	resourceEngine, ok := engine.(interface {
+		LoadResource(context.Context, music.Track, music.PlaybackResource) error
+	})
+	if !ok { return nil }
+	const sourceID = "mylivehub-memory-diagnostic"
+	track := music.Track{
+		ID: "wails-memory-diagnostic",
+		SourceID: sourceID,
+		LXSourceKey: sourceID,
+		Title: "My-LiveHub memory diagnostic",
+		Artist: "diagnostic",
+		DurationMS: 3600000,
+	}
+	resource := music.PlaybackResource{URL: mediaURL, SourceID: sourceID, TrackID: track.ID}
+	return resourceEngine.LoadResource(context.Background(), track, resource)
 }
