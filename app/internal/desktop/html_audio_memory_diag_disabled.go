@@ -7,4 +7,4 @@ func htmlAudioDiagBindingExit(error) {}
 func htmlAudioDiagEngineEnter() {}
 func htmlAudioDiagEngineExit(error) {}
 
-func (s *MusicService) StartHTMLAudioMemoryDiagnostic(string) error { return nil }
+func startHTMLAudioMemoryDiagnostic(*MusicService, string) error { return nil }
