@@ -82,7 +82,21 @@ async function harness() {
     class FakeNode {
       constructor() {
         this.disconnectCalls = 0; this.portCloseCalls = 0; this.gain = { value: 1 }
-        this.port = { postMessage() {}, close: () => { this.portCloseCalls++ } }
+        const listeners = new Map()
+        this.port = {
+          addEventListener: (type, listener) => {
+            if (!listeners.has(type)) listeners.set(type, new Set())
+            listeners.get(type).add(listener)
+          },
+          removeEventListener: (type, listener) => listeners.get(type)?.delete(listener),
+          start() {},
+          postMessage: message => {
+            if (message?.type === 'dispose') {
+              for (const listener of listeners.get('message') ?? []) listener({ data: { type: 'disposed' } })
+            }
+          },
+          close: () => { this.portCloseCalls++ },
+        }
       }
       connect() {}
       disconnect() { this.disconnectCalls++ }
