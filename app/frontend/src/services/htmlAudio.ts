@@ -101,16 +101,9 @@ function bindAudioEvents(element: HTMLAudioElement): () => void {
     ['ended', () => {
       report('ended', '', element)
       if (element !== audio) return
-      void (async () => {
-        element.removeAttribute('src')
-        element.load()
-        if (webAudioAttached) {
-          await releaseWebAudioGraph()
-          if (disposed || element !== audio) return
-          replaceAudioElement()
-          audio.volume = userVolume
-        }
-      })()
+      // Natural completion is a stopped transport, not a reason to destroy
+      // and recreate the Web Audio graph. Suspend it until the next track.
+      if (webAudioAttached) void suspendWebAudioGraph()
     }],
     ['error', () => {
       const code = element.error?.code ?? 0
@@ -249,9 +242,9 @@ async function releaseWebAudioGraph() {
   if (context) await closeAudioContext(context)
 }
 
-// Keep the current track's AudioContext while paused so resume is immediate.
-// Track replacement closes the old context because WebView2 149 may retain
-// disconnected MediaElementAudioSourceNodes after the context resumes.
+// Keep one AudioContext, MediaElementAudioSourceNode and Worklet graph for
+// the lifetime of the normalization mode. Reusing the same media element and
+// source node across src changes avoids per-track native object accumulation.
 async function suspendWebAudioGraphInternal(): Promise<boolean> {
   const context = audioContext
   if (!context) return true
@@ -271,20 +264,19 @@ async function suspendWebAudioGraphInternal(): Promise<boolean> {
 }
 
 async function replaceAudioElementForTrackInternal(): Promise<boolean> {
-  const previous = audio
-  previous.pause()
-  previous.removeAttribute('src')
-  previous.load()
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
 
-  // WebView2 149 can retain disconnected MediaElementAudioSourceNodes and
-  // their Worklet graph after a suspended context resumes. Dispose the
-  // processor and close the old context before creating the next graph.
-  await releaseWebAudioGraph()
+  if (webAudioAttached && !(await suspendWebAudioGraphInternal())) {
+    throw new Error('music AudioContext could not be suspended before track replacement')
+  }
   if (disposed) return false
 
-  replaceAudioElement()
-  audio.crossOrigin = 'anonymous'
-  audio.volume = userVolume
+  // Keep the existing HTMLAudioElement attached to its original
+  // MediaElementAudioSourceNode. A new src is loaded into that same element
+  // by execute(load), so no per-track AudioContext/source/worklet is created.
+  audio.volume = 1
   return true
 }
 
@@ -510,9 +502,8 @@ async function execute(command: Command) {
     pendingAudioPositionRestore = null
     activeSession = 0
     try {
-      // Preserve the prewarmed element on the first track so user activation
-      // survives. For later normalized tracks, close the previous context and
-      // replace the element; switchAudioMode below creates a fresh DSP graph.
+      // Preserve the prewarmed element and reuse the same media element,
+      // source node and DSP graph for every normalized track.
       if (webAudioAttached && command.loudness_normalization === true && mediaElementHasLoadedTrack) {
         await replaceAudioElementForTrack()
       } else if (webAudioAttached && command.loudness_normalization !== true) {
@@ -585,12 +576,15 @@ async function execute(command: Command) {
       audio.removeAttribute('src')
       audio.load()
       if (webAudioAttached) {
-        await releaseWebAudioGraph()
-        if (!disposed) {
-          replaceAudioElement()
-          audio.volume = userVolume
+        if (await suspendWebAudioGraph()) {
+          audio.volume = 1
+        } else {
+          // If suspension fails, release the graph rather than leave an idle
+          // Worklet running. The next normalized track can rebuild it safely.
+          await switchAudioMode(false)
         }
       }
+      if (!webAudioAttached) audio.volume = userVolume
       break
     case 'seek': {
       const requestedTime = Math.max(0, (command.position_ms ?? 0) / 1000)
