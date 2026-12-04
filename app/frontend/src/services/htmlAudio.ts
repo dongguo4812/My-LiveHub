@@ -82,6 +82,11 @@ let htmlAudioDiagBindingInFlightPeak = 0
 let htmlAudioDiagStartRequested = false
 let htmlAudioDiagStartCompleted = false
 let htmlAudioDiagStartError = ''
+let htmlAudioDiagTimeupdateMode: 'full' | 'ipc-noop' | 'local' = 'full'
+let htmlAudioDiagNoopCallsStarted = 0
+let htmlAudioDiagNoopCallsResolved = 0
+let htmlAudioDiagNoopCallsRejected = 0
+let htmlAudioDiagLocalTicks = 0
 
 function report(event: string, message = '', source: HTMLAudioElement = audio): Promise<void> | null {
   if (source !== audio || !activeSession) {
@@ -182,7 +187,25 @@ function playbackTimeSyncTick() {
   // Never queue multiple 100ms clock updates in the Wails bridge. If one
   // report takes longer than the interval, skip ticks and send the latest
   // playback position after the current request settles.
+  if (htmlAudioMemoryDiagnosticsEnabled && htmlAudioDiagTimeupdateMode === 'local') {
+    htmlAudioDiagLocalTicks++
+    return
+  }
+
   playbackTimeSyncInFlight = true
+  if (htmlAudioMemoryDiagnosticsEnabled && htmlAudioDiagTimeupdateMode === 'ipc-noop') {
+    htmlAudioDiagNoopCallsStarted++
+    const request = MusicService.ReportHTMLAudioMemoryDiagnosticNoop()
+    void request.then(() => {
+      htmlAudioDiagNoopCallsResolved++
+    }, error => {
+      htmlAudioDiagNoopCallsRejected++
+      console.error('HTMLAudio diagnostic no-op bridge failed', error)
+    }).finally(() => {
+      playbackTimeSyncInFlight = false
+    })
+    return
+  }
   const request = report('timeupdate')
   if (!request) {
     playbackTimeSyncInFlight = false
@@ -228,6 +251,12 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
         }
       },
       start_polling: () => startPlaybackTimeSyncPolling(),
+      set_mode: (mode: 'full' | 'ipc-noop' | 'local') => { htmlAudioDiagTimeupdateMode = mode },
+      timeupdate_mode: htmlAudioDiagTimeupdateMode,
+      noop_calls_started: htmlAudioDiagNoopCallsStarted,
+      noop_calls_resolved: htmlAudioDiagNoopCallsResolved,
+      noop_calls_rejected: htmlAudioDiagNoopCallsRejected,
+      local_ticks: htmlAudioDiagLocalTicks,
       audio_paused: audio.paused,
       audio_ended: audio.ended,
       audio_current_time: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
