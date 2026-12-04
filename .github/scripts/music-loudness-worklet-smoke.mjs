@@ -61,24 +61,43 @@ try {
       squareSum += sample * sample
       peak = Math.max(peak, Math.abs(sample))
     }
+    await context.suspend()
+    const suspendedState = context.state
+    await new Promise(resolveWait => setTimeout(resolveWait, 250))
+    await context.resume()
+    await new Promise(resolveWait => setTimeout(resolveWait, 900))
+    const resumedSamples = new Float32Array(analyser.fftSize)
+    analyser.getFloatTimeDomainData(resumedSamples)
+    let resumedSquareSum = 0
+    for (const sample of resumedSamples) resumedSquareSum += sample * sample
+    const resumedRms = Math.sqrt(resumedSquareSum / resumedSamples.length)
+
     outputGain.gain.value = 0.35
     await new Promise(resolveWait => setTimeout(resolveWait, 100))
     const attenuatedSamples = new Float32Array(analyser.fftSize)
     analyser.getFloatTimeDomainData(attenuatedSamples)
     let attenuatedSquareSum = 0
     for (const sample of attenuatedSamples) attenuatedSquareSum += sample * sample
+    const resumedState = context.state
     oscillator.stop()
     await context.close()
     return {
       rms: Math.sqrt(squareSum / samples.length),
       peak,
+      suspendedState,
+      resumedState,
+      resumedRms,
       attenuatedRms: Math.sqrt(attenuatedSquareSum / attenuatedSamples.length),
     }
   })
   if (!(normalized.rms > 0.01 && normalized.rms < 0.2)) {
     throw new Error('quiet media was not raised toward the configured loudness target: ' + JSON.stringify(normalized))
   }
-  const volumeRatio = normalized.attenuatedRms / normalized.rms
+  if (normalized.suspendedState !== 'suspended' || normalized.resumedState !== 'running'
+    || !(normalized.resumedRms > 0.01 && normalized.resumedRms < 0.2)) {
+    throw new Error('real AudioWorklet graph did not survive AudioContext suspend/resume: ' + JSON.stringify(normalized))
+  }
+  const volumeRatio = normalized.attenuatedRms / normalized.resumedRms
   if (!(volumeRatio > 0.30 && volumeRatio < 0.40)) {
     throw new Error('post-normalization user volume gain was not preserved: ' + JSON.stringify({ normalized, volumeRatio }))
   }

@@ -41,10 +41,14 @@ function loadLastAudibleVolume(): number {
 
 let lastAudibleVolume = loadLastAudibleVolume()
 let webAudioAttached = false
+let mediaElementHasLoadedTrack = false
+// If a previous AudioContext cannot be confirmed closed, do not create another
+// graph: fall back to native HTMLAudio until that close operation eventually settles.
+let audioContextShutdownUncertain = false
 
 const AUDIO_OPERATION_TIMEOUT_MS = 10_000
 const AUDIO_CONTEXT_CLOSE_TIMEOUT_MS = 5_000
-
+const AUDIO_WORKLET_DISPOSE_TIMEOUT_MS = 1_000
 function withAudioOperationTimeout<T>(operation: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timeoutID: number | undefined
   const timeout = new Promise<never>((_, reject) => {
@@ -84,6 +88,7 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
 }
 
 let detachAudioEvents: (() => void) | null = null
+let pendingAudioPositionRestore: { element: HTMLAudioElement; position: number } | null = null
 
 function bindAudioEvents(element: HTMLAudioElement): () => void {
   const listeners: Array<[string, EventListener]> = [
@@ -93,7 +98,15 @@ function bindAudioEvents(element: HTMLAudioElement): () => void {
     ['durationchange', () => report('durationchange', '', element)],
     ['waiting', () => report('waiting', '', element)],
     ['stalled', () => report('stalled', '', element)],
-    ['ended', () => report('ended', '', element)],
+    ['ended', () => {
+      report('ended', '', element)
+      if (element !== audio) return
+      // Release the completed media player while retaining the reusable
+      // Web Audio graph. Suspend it until the next track is loaded.
+      element.removeAttribute('src')
+      element.load()
+      if (webAudioAttached) void suspendWebAudioGraph()
+    }],
     ['error', () => {
       const code = element.error?.code ?? 0
       const message = element.error?.message || `HTMLAudio media error (code ${code})`
@@ -139,18 +152,70 @@ const playbackTimeSyncTimer = window.setInterval(() => {
 // Once MediaElementAudioSourceNode is created, that media element cannot be
 // returned to native output. Disabling DSP therefore replaces the element,
 // rather than leaving a disconnected Web Audio node that would mute playback.
-async function closeAudioContext(context: AudioContext) {
-  if (context.state === 'closed') return
+function isAudioContextClosed(context: AudioContext): boolean {
+  return context.state === 'closed'
+}
+
+function isAudioContextSuspended(context: AudioContext): boolean {
+  return context.state === 'suspended'
+}
+
+async function closeAudioContext(context: AudioContext): Promise<boolean> {
+  if (isAudioContextClosed(context)) return true
   try {
+    const closeOperation = context.close()
+    // A timeout does not cancel close(). If it completes later, native playback
+    // can safely re-enable normalization for a subsequent track.
+    void closeOperation.then(() => {
+      if (isAudioContextClosed(context)) audioContextShutdownUncertain = false
+    }).catch(() => {})
     await withAudioOperationTimeout(
-      context.close(),
+      closeOperation,
       AUDIO_CONTEXT_CLOSE_TIMEOUT_MS,
       'AudioContext.close',
     )
+    if (isAudioContextClosed(context)) return true
+    audioContextShutdownUncertain = true
+    return false
   } catch (error) {
-    // Continue releasing the remaining resources even if the browser refuses
-    // to close the context or its close operation never settles.
-    console.warn('failed to close music AudioContext:', error)
+    if (isAudioContextClosed(context)) return true
+    // Do not create a replacement graph while the previous context may still
+    // own native audio resources. The close promise remains observed above.
+    audioContextShutdownUncertain = true
+    console.warn('failed to close music AudioContext; normalization disabled until closure completes:', error)
+    return false
+  }
+}
+
+async function disposeAudioWorkletNode(node: AudioWorkletNode | null): Promise<boolean> {
+  if (!node) return true
+  const port = node.port
+  let timeoutID: number | undefined
+  let handler: ((event: MessageEvent) => void) | null = null
+  const acknowledgement = new Promise<boolean>(resolve => {
+    handler = event => {
+      if ((event.data as { type?: string } | null)?.type === 'disposed') resolve(true)
+    }
+    port.addEventListener('message', handler)
+    try {
+      port.start()
+      port.postMessage({ type: 'dispose' })
+    } catch {
+      resolve(false)
+    }
+  })
+
+  try {
+    return await Promise.race([
+      acknowledgement,
+      new Promise<boolean>(resolve => {
+        timeoutID = window.setTimeout(() => resolve(false), AUDIO_WORKLET_DISPOSE_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    if (timeoutID !== undefined) window.clearTimeout(timeoutID)
+    if (handler) port.removeEventListener('message', handler)
+    try { port.close() } catch { /* already closed */ }
   }
 }
 
@@ -168,15 +233,83 @@ async function releaseWebAudioGraph() {
   audioContext = null
   webAudioAttached = false
 
+  const workletDisposed = await disposeAudioWorkletNode(normalizer)
+  if (!workletDisposed && normalizer) {
+    console.warn('music AudioWorklet did not acknowledge disposal before its timeout')
+  }
   try { source?.disconnect() } catch { /* already disconnected */ }
   try { normalizer?.disconnect() } catch { /* already disconnected */ }
-  try { normalizer?.port.close() } catch { /* already closed */ }
   try { gain?.disconnect() } catch { /* already disconnected */ }
 
   if (context) await closeAudioContext(context)
 }
 
+// Keep one AudioContext, MediaElementAudioSourceNode and Worklet graph for
+// the lifetime of the normalization mode. Reusing the same media element and
+// source node across src changes avoids per-track native object accumulation.
+async function suspendWebAudioGraphInternal(): Promise<boolean> {
+  const context = audioContext
+  if (!context) return true
+  if (isAudioContextClosed(context)) return false
+  if (isAudioContextSuspended(context)) return true
+  try {
+    await withAudioOperationTimeout(
+      context.suspend(),
+      AUDIO_OPERATION_TIMEOUT_MS,
+      'AudioContext.suspend',
+    )
+    return isAudioContextSuspended(context)
+  } catch (error) {
+    console.warn('failed to suspend music AudioContext:', error)
+    return false
+  }
+}
+
+async function replaceAudioElementForTrackInternal(): Promise<boolean> {
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
+
+  if (webAudioAttached && !(await suspendWebAudioGraphInternal())) {
+    throw new Error('music AudioContext could not be suspended before track replacement')
+  }
+  if (disposed) return false
+
+  // Keep the existing HTMLAudioElement attached to its original
+  // MediaElementAudioSourceNode. A new src is loaded into that same element
+  // by execute(load), so no per-track AudioContext/source/worklet is created.
+  audio.volume = 1
+  return true
+}
+
+function restoreAudioSourceAfterGraphRelease(sourceURL: string, position: number) {
+  if (!sourceURL) return
+  const replacement = audio
+  if (position > 0) {
+    const restoreState = { element: replacement, position }
+    pendingAudioPositionRestore = restoreState
+    const restorePosition = () => {
+      if (audio !== replacement || pendingAudioPositionRestore !== restoreState) return
+      try {
+        replacement.currentTime = Number.isFinite(replacement.duration)
+          ? Math.min(replacement.duration, restoreState.position)
+          : restoreState.position
+        pendingAudioPositionRestore = null
+        void report('timeupdate', '', replacement)
+      } catch { /* metadata or seek state is not ready yet */ }
+    }
+    if (replacement.readyState >= HTMLMediaElement.HAVE_METADATA) restorePosition()
+    else replacement.addEventListener('loadedmetadata', restorePosition, { once: true })
+  }
+  replacement.src = sourceURL
+  if (pendingAudioPositionRestore?.element === replacement) {
+    try { replacement.currentTime = pendingAudioPositionRestore.position } catch { /* metadata is not ready yet */ }
+  }
+  replacement.load()
+}
+
 function replaceAudioElement() {
+  pendingAudioPositionRestore = null
   detachAudioEvents?.()
   detachAudioEvents = null
   audio = createAudioElement()
@@ -184,6 +317,9 @@ function replaceAudioElement() {
 
 async function switchAudioModeInternal(enabled: boolean) {
   if (disposed) return
+  if (enabled && audioContextShutdownUncertain) {
+    throw new Error('previous AudioContext has not confirmed closure; using native HTMLAudio')
+  }
   if (enabled && webAudioAttached) {
     if (!audioContext || audioContext.state === 'closed') {
       await switchAudioModeInternal(false)
@@ -305,6 +441,26 @@ async function switchAudioModeInternal(enabled: boolean) {
 }
 let audioModeTransition: Promise<void> = Promise.resolve()
 
+// Suspend/resume participates in the same transition chain as graph creation
+// and destruction, preventing a track change from racing a mode toggle.
+function suspendWebAudioGraph(): Promise<boolean> {
+  const transition = audioModeTransition.then(
+    () => suspendWebAudioGraphInternal(),
+    () => suspendWebAudioGraphInternal(),
+  )
+  audioModeTransition = transition.then(() => {}, () => {})
+  return transition
+}
+
+function replaceAudioElementForTrack(): Promise<boolean> {
+  const transition = audioModeTransition.then(
+    () => replaceAudioElementForTrackInternal(),
+    () => replaceAudioElementForTrackInternal(),
+  )
+  audioModeTransition = transition.then(() => {}, () => {})
+  return transition
+}
+
 // All callers share one transition chain. In particular, the source-preview
 // gesture and the Go playback command must never initialise two graphs for
 // the same HTMLAudioElement concurrently.
@@ -345,16 +501,26 @@ function startAudioPlayback(sessionID: number, failureMode: 'error' | 'autoplayb
 async function execute(command: Command) {
   if (disposed || !command) return
   if (command.command === 'load') {
+    pendingAudioPositionRestore = null
     activeSession = 0
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load()
     try {
+      // Preserve the prewarmed element and reuse the same media element,
+      // source node and DSP graph for every normalized track.
+      if (webAudioAttached && command.loudness_normalization === true && mediaElementHasLoadedTrack) {
+        await replaceAudioElementForTrack()
+      } else if (webAudioAttached && command.loudness_normalization !== true) {
+        await switchAudioMode(false)
+      } else {
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load()
+      }
       await switchAudioMode(command.loudness_normalization === true)
     } catch (error) {
       console.error('loudness normalization initialisation failed; keeping media audible through native playback', error)
     }
     if (disposed || latestLoadSession !== command.session_id) return
+    mediaElementHasLoadedTrack = true
     if (command.loudness_normalization) normalizerNode?.port.postMessage({ type: 'reset' })
     activeSession = command.session_id
     userVolume = Math.min(1, Math.max(0, command.volume ?? userVolume))
@@ -377,23 +543,65 @@ async function execute(command: Command) {
   }
   if (command.session_id !== activeSession) return
   switch (command.command) {
-    case 'play':
+    case 'play': {
+      const sourceURL = audio.currentSrc || audio.src
+      const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0
+      try {
+        await switchAudioMode(command.loudness_normalization === true)
+      } catch (error) {
+        if (command.loudness_normalization !== true) throw error
+        await switchAudioMode(false)
+        if (sourceURL && !audio.getAttribute('src')) {
+          restoreAudioSourceAfterGraphRelease(sourceURL, position)
+        }
+        console.warn('music normalization is unavailable; continuing with native HTMLAudio', error)
+      }
       startAudioPlayback(activeSession, 'autoplayblocked')
       break
+    }
     case 'pause':
+      // The media event listener reports pause asynchronously. Never let a
+      // stalled Go bridge prevent the Web Audio graph from being suspended.
       audio.pause()
+      if (webAudioAttached && !(await suspendWebAudioGraph())) {
+        const sourceURL = audio.currentSrc || audio.src
+        const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0
+        await switchAudioMode(false)
+        if (disposed || !sourceURL) break
+        restoreAudioSourceAfterGraphRelease(sourceURL, position)
+      }
       break
     case 'stop':
+      pendingAudioPositionRestore = null
       activeSession = 0
       audio.pause()
       audio.removeAttribute('src')
       audio.load()
+      if (webAudioAttached) {
+        if (await suspendWebAudioGraph()) {
+          audio.volume = 1
+        } else {
+          // If suspension fails, release the graph rather than leave an idle
+          // Worklet running. The next normalized track can rebuild it safely.
+          await switchAudioMode(false)
+        }
+      }
+      if (!webAudioAttached) audio.volume = userVolume
       break
     case 'seek': {
       const requestedTime = Math.max(0, (command.position_ms ?? 0) / 1000)
-      audio.currentTime = Number.isFinite(audio.duration)
-        ? Math.min(audio.duration, requestedTime)
-        : requestedTime
+      if (pendingAudioPositionRestore?.element === audio) {
+        pendingAudioPositionRestore.position = requestedTime
+        try {
+          audio.currentTime = Number.isFinite(audio.duration)
+            ? Math.min(audio.duration, requestedTime)
+            : requestedTime
+        } catch { /* loadedmetadata callback will apply the latest pending seek */ }
+      } else {
+        audio.currentTime = Number.isFinite(audio.duration)
+          ? Math.min(audio.duration, requestedTime)
+          : requestedTime
+      }
       break
     }
     case 'loudness-normalization':
