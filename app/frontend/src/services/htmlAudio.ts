@@ -217,7 +217,9 @@ async function releaseWebAudioGraph() {
 // collected on Chromium versions where a running context retains them.
 async function suspendWebAudioGraphInternal(): Promise<boolean> {
   const context = audioContext
-  if (!context || isAudioContextClosed(context) || isAudioContextSuspended(context)) return true
+  if (!context) return true
+  if (isAudioContextClosed(context)) return false
+  if (isAudioContextSuspended(context)) return true
   try {
     await withAudioOperationTimeout(
       context.suspend(),
@@ -265,6 +267,32 @@ async function replaceAudioElementForTrackInternal(): Promise<boolean> {
     await switchAudioModeInternal(false)
     throw error
   }
+}
+
+function restoreAudioSourceAfterGraphRelease(sourceURL: string, position: number) {
+  if (!sourceURL) return
+  const replacement = audio
+  if (position > 0) {
+    const restoreState = { element: replacement, position }
+    pendingAudioPositionRestore = restoreState
+    const restorePosition = () => {
+      if (audio !== replacement || pendingAudioPositionRestore !== restoreState) return
+      try {
+        replacement.currentTime = Number.isFinite(replacement.duration)
+          ? Math.min(replacement.duration, restoreState.position)
+          : restoreState.position
+        pendingAudioPositionRestore = null
+        void report('timeupdate', '', replacement)
+      } catch { /* metadata or seek state is not ready yet */ }
+    }
+    if (replacement.readyState >= HTMLMediaElement.HAVE_METADATA) restorePosition()
+    else replacement.addEventListener('loadedmetadata', restorePosition, { once: true })
+  }
+  replacement.src = sourceURL
+  if (pendingAudioPositionRestore?.element === replacement) {
+    try { replacement.currentTime = pendingAudioPositionRestore.position } catch { /* metadata is not ready yet */ }
+  }
+  replacement.load()
 }
 
 function replaceAudioElement() {
@@ -503,16 +531,22 @@ async function execute(command: Command) {
   }
   if (command.session_id !== activeSession) return
   switch (command.command) {
-    case 'play':
+    case 'play': {
+      const sourceURL = audio.currentSrc || audio.src
+      const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0
       try {
         await switchAudioMode(command.loudness_normalization === true)
       } catch (error) {
-        if (command.loudness_normalization !== true || !audioContextShutdownUncertain) throw error
-        console.warn('music normalization is unavailable because the previous AudioContext is still closing; continuing with native HTMLAudio', error)
+        if (command.loudness_normalization !== true) throw error
         await switchAudioMode(false)
+        if (sourceURL && !audio.getAttribute('src')) {
+          restoreAudioSourceAfterGraphRelease(sourceURL, position)
+        }
+        console.warn('music normalization is unavailable; continuing with native HTMLAudio', error)
       }
       startAudioPlayback(activeSession, 'autoplayblocked')
       break
+    }
     case 'pause':
       audio.pause()
       await report('pause')
@@ -521,28 +555,7 @@ async function execute(command: Command) {
         const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0
         await switchAudioMode(false)
         if (disposed || !sourceURL) break
-        const replacement = audio
-        if (position > 0) {
-          const restoreState = { element: replacement, position }
-          pendingAudioPositionRestore = restoreState
-          const restorePosition = () => {
-            if (audio !== replacement || pendingAudioPositionRestore !== restoreState) return
-            try {
-              replacement.currentTime = Number.isFinite(replacement.duration)
-                ? Math.min(replacement.duration, restoreState.position)
-                : restoreState.position
-              pendingAudioPositionRestore = null
-              void report('timeupdate', '', replacement)
-            } catch { /* metadata or seek state is not ready yet */ }
-          }
-          if (replacement.readyState >= HTMLMediaElement.HAVE_METADATA) restorePosition()
-          else replacement.addEventListener('loadedmetadata', restorePosition, { once: true })
-        }
-        replacement.src = sourceURL
-        if (pendingAudioPositionRestore?.element === replacement) {
-          try { replacement.currentTime = pendingAudioPositionRestore.position } catch { /* metadata is not ready yet */ }
-        }
-        replacement.load()
+        restoreAudioSourceAfterGraphRelease(sourceURL, position)
       }
       break
     case 'stop':
