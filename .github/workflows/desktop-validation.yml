@@ -206,7 +206,7 @@ jobs:
         run: go test ./...
 
       - name: Measure cached playback status queue allocation
-        run: go test -run '^$' -bench '^BenchmarkGetCachedPlaybackStatusQueueSnapshot$' -benchmem -count=1 ./internal/desktop
+        run: go test -run '^$' -bench '^BenchmarkGetCachedPlaybackStatusCurrentQueueItem$' -benchmem -count=1 ./internal/desktop
 
       - name: Test production LX runtime and capability import paths
         if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
