@@ -462,6 +462,50 @@ try {
     'stop did not suspend the context and clear the media resource')
   await pausePage.close()
 
+  // If resume fails and the graph must be closed, playback is restored through
+  // a replacement native HTMLAudio element at the same position.
+  const resumeFallbackPage = await harness()
+  const resumeFallback = await resumeFallbackPage.evaluate(async () => {
+    const api = window.__api
+    api.enqueueAudioCommand({
+      command: 'load', session_id: 85, track: {},
+      resource: { url: 'https://media.invalid/resume-fallback.mp3' },
+      autoplay: true, loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const oldAudio = api.audio()
+    const oldContext = window.__contexts[0]
+    oldAudio.currentTime = 31
+    api.enqueueAudioCommand({
+      command: 'pause', session_id: 85, track: {}, resource: { url: '' },
+      loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    window.__rejectResumeOnce = true
+    api.enqueueAudioCommand({
+      command: 'play', session_id: 85, track: {}, resource: { url: '' },
+      loudness_normalization: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const result = {
+      oldContextClosed: oldContext.state === 'closed',
+      elementReplaced: api.audio() !== oldAudio,
+      sourceRestored: api.audio().src === 'https://media.invalid/resume-fallback.mp3',
+      positionRestored: api.audio().currentTime === 31,
+      nativePlaybackStarted: !api.audio().paused,
+      contextCount: window.__contexts.length,
+    }
+    api.disposeHTMLAudioForShutdown()
+    return result
+  })
+  assert(resumeFallback.oldContextClosed && resumeFallback.elementReplaced,
+    'resume failure did not retire the unusable Web Audio graph')
+  assert(resumeFallback.sourceRestored && resumeFallback.positionRestored && resumeFallback.nativePlaybackStarted,
+    'resume failure did not restore native playback and the saved position')
+  assert(resumeFallback.contextCount === 1,
+    'resume failure unexpectedly created a replacement AudioContext')
+  await resumeFallbackPage.close()
+
   // Natural end clears the media resource and suspends the shared graph.
   const endedPage = await harness()
   const ended = await endedPage.evaluate(async () => {
