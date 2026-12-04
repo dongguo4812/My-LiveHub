@@ -334,6 +334,11 @@ jobs:
           path: ~\AppData\Local\ms-playwright
           key: playwright-${{ runner.os }}-chromium-1255-v1
 
+      - name: Isolate MusicView 100ms local clock update memory
+        shell: pwsh
+        working-directory: app/frontend
+        run: node ../../.github/scripts/music-view-clock-memory-soak.mjs
+
       - name: Verify live QuickJS search across QQ, Kuwo, Kugou, Netease and Migu
         shell: pwsh
         env:
