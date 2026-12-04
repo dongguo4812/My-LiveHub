@@ -112,3 +112,44 @@ The diagnostic branch `diagnostics/renderer-polling-memory-v2` adds tests for th
 - Diagnostic code is committed to `diagnostics/renderer-polling-memory-v2`; it is not merged into `dev`.
 - A pull request is required to run the Windows WebView2 149 harness because the workflow gates that job to pull requests or manual dispatch.
 - Results are pending CI execution. No root cause is claimed until the Go allocation test, browser soak, and WebView2 native memory samples have completed and been compared.
+## 2026-12-04 — First layered test results (Windows CI)
+
+### JS timer and transient object test — passed
+
+Real source playback in Chromium was run for 90 seconds per mode: `native`, `web-audio`, `web-audio-with-timer`, and `web-audio-with-bridge`.
+- Timer-only mode: 911 calls, 911 completed, 0 failed, 0 pending.
+- HTTP/JSON proxy mode: 908 calls, 908 completed, 0 failed, 0 pending.
+- Post-GC JS heap stayed around 0.66–0.70 MB during the tests; after stop it was 0.68 MB for timer-only and 0.69 MB for the bridge proxy.
+- The extra JS heap after the timer/bridge modes was only about 0.04 MB and did not continue growing after GC.
+- PartitionAlloc after playback differed by about 0.08 MB between Web Audio and timer-only, and about 0.31 MB between timer-only and HTTP/JSON proxy. This is far below the earlier 134.37 MB main Renderer growth and is not evidence of a retained JS object leak.
+
+### WebView2 149 100 ms proxy test — passed
+
+Runtime: `149.0.4022.62`; the test used the main Renderer frame and kept the same Web Audio graph active.
+- 90-second polling window: 917 messages sent/received/acknowledged, 0 failed, 0 pending.
+- JS heap used: 607,192 bytes before polling and 649,620 bytes after stop/GC (about +42 KB).
+- PartitionAlloc allocated bytes: 884,428 before polling and 884,860 after stop (about +432 bytes); committed bytes increased by about 12 KB.
+- Renderer Private Bytes moved from 43.09 MB before the proxy test to 45.13 MB after it, but samples fluctuated rather than increasing monotonically.
+- This proxy uses WebView2 `postMessage`, not Wails' private IPC. It rules out a generic WebView2 message backlog in this harness, but does not yet rule out a Wails-specific transport issue.
+
+### Native media and track lifecycle — passed
+
+- Six-minute playback with **no polling**: Renderer Private Bytes increased from 43,085,824 to 47,230,976 bytes (+4,145,152 bytes). Media data-source allocation increased from 6,291,456 to 8,355,840 bytes (+2,064,384 bytes), with fluctuations during the interval.
+- 50 shared-graph track transitions: Private Bytes changed by only +233,472 bytes; PartitionAlloc allocated bytes changed by +152,048 bytes and committed bytes by +143,360 bytes.
+- 50 further transitions without suspending the graph: Private Bytes changed by +45,056 bytes; PartitionAlloc allocated bytes by +5,488 bytes and committed bytes by +8,192 bytes.
+- Every transition reported zero retained old media sources, contexts, and worklets; the harness observed exactly one active WebMediaPlayer and one of each expected Blink audio object.
+- 100 WebMediaPlayer instances were destroyed over the two transition loops. After stopping, Renderer Private Bytes fell to 35,614,720 bytes at 30 seconds and 34,193,408 bytes at 60 seconds.
+- Interpretation: this does not show a per-track native media-object leak. It does show modest native media-buffer growth during continuous playback, but the memory falls after stop and the growth is much smaller than the earlier user reproduction.
+
+### Wails-specific dispatcher test
+
+- The Go service method itself passed the zero-allocation assertion (`0 allocs/op`). JSON encode/decode adds transient allocations.
+- An additional test now exercises Wails v3.1's actual `BoundMethod.Call` decoder/reflection path and mirrors `MessageProcessor.processCallMethod` argument/result JSON marshaling and request-map insertion/deletion. Its CI result is pending.
+- The WebView2 proxy is not a substitute for Wails transport. No conclusion about a Wails-specific Renderer leak will be made until this dispatcher test and any remaining transport-level evidence are reviewed.
+
+### Current conclusion
+
+- Hypothesis 1 (JS per-tick objects/closures retained): **not reproduced** in the 90-second timer-only test; post-GC heap is stable.
+- Hypothesis 2 (generic request/response backlog): **not reproduced** in the WebView2 proxy; all 917 requests were acknowledged. Wails-specific dispatch/transport remains under test.
+- Hypothesis 3 (native media allocations): modest native data-source growth exists during playback, but the 50+50 track tests show no cumulative per-track object leak and memory falls after stop. This does not yet explain the earlier 134.37 MB growth.
+- The original production cause is therefore **not yet identified**. Next, inspect the Wails dispatcher allocation result; if that is also non-retaining, instrument the actual Wails transport in the running app rather than inferring from the proxy.
