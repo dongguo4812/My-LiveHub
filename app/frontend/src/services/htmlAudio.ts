@@ -203,6 +203,12 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
       binding_calls_rejected: htmlAudioDiagBindingCallsRejected,
       binding_in_flight_current: htmlAudioDiagBindingInFlight,
       binding_in_flight_peak: htmlAudioDiagBindingInFlightPeak,
+      audio_paused: audio.paused,
+      audio_ended: audio.ended,
+      audio_current_time: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
+      audio_duration: Number.isFinite(audio.duration) ? audio.duration : 0,
+      audio_ready_state: audio.readyState,
+      audio_network_state: audio.networkState,
     }),
   })
 }
