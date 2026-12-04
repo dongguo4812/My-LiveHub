@@ -187,6 +187,54 @@ internal sealed class DiagnosticsForm : Form
                 maxPrivateBytes = trackSnapshots.Max(snapshot => snapshot.ProcessPrivateBytes),
             };
 
+            // The production htmlAudio.ts keeps the same AudioContext running when
+            // replacing a track. The preceding loop suspends before source changes;
+            // this second loop deliberately mirrors production's no-suspend path.
+            var noSuspendResults = new List<object>();
+            var noSuspendSnapshots = new List<MemorySnapshot>();
+            for (var track = 51; track <= 100; track++)
+            {
+                await _main.CoreWebView2.ExecuteScriptAsync($"window.__nextTrackDone = 0; window.nextTrackWithoutSuspend({track}).then(() => window.__nextTrackDone = {track})");
+                await WaitForJsConditionAsync(_main.CoreWebView2, $"window.__nextTrackDone === {track}", $"no-suspend track {track} transition");
+                await WaitForPlaybackAsync(_main.CoreWebView2);
+                await Task.Delay(1500);
+                for (var collection = 0; collection < 3; collection++)
+                {
+                    await _main.CoreWebView2.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}");
+                    await Task.Delay(250);
+                }
+                var stateJson = await _main.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.getState())");
+                var state = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Deserialize<string>(stateJson) ?? "{}");
+                var snapshot = await CaptureMemoryDumpAsync(_main.CoreWebView2, mainProcess.ProcessId);
+                noSuspendSnapshots.Add(snapshot);
+                noSuspendResults.Add(new { track, state, snapshot });
+                if (snapshot.Players.Count != 1)
+                    throw new InvalidOperationException($"No-suspend track {track}: expected one active WebMediaPlayer, got {snapshot.Players.Count}");
+                foreach (var objectName in new[] { "AudioContext", "MediaElementAudioSourceNode", "HTMLAudioElement", "AudioWorkletNode" })
+                {
+                    if (snapshot.BlinkObjects.GetValueOrDefault(objectName) != 1)
+                        throw new InvalidOperationException($"No-suspend track {track}: expected exactly one live {objectName}, got {snapshot.BlinkObjects.GetValueOrDefault(objectName)}");
+                }
+            }
+
+            var firstNoSuspendSnapshot = noSuspendSnapshots[0];
+            var lastNoSuspendSnapshot = noSuspendSnapshots[^1];
+            var firstNoSuspendRenderer = firstNoSuspendSnapshot.RendererMemory.FirstOrDefault();
+            var lastNoSuspendRenderer = lastNoSuspendSnapshot.RendererMemory.FirstOrDefault();
+            var memoryTrendWithoutSuspend = new
+            {
+                tracksTested = noSuspendSnapshots.Count,
+                privateBytesAtFirstTrack = firstNoSuspendSnapshot.ProcessPrivateBytes,
+                privateBytesAtLastTrack = lastNoSuspendSnapshot.ProcessPrivateBytes,
+                privateBytesDeltaAcrossTrackLoop = lastNoSuspendSnapshot.ProcessPrivateBytes - firstNoSuspendSnapshot.ProcessPrivateBytes,
+                partitionAllocatedDeltaAcrossTrackLoop = (lastNoSuspendRenderer?.PartitionAllocatedBytes ?? 0)
+                    - (firstNoSuspendRenderer?.PartitionAllocatedBytes ?? 0),
+                partitionCommittedDeltaAcrossTrackLoop = (lastNoSuspendRenderer?.PartitionCommittedBytes ?? 0)
+                    - (firstNoSuspendRenderer?.PartitionCommittedBytes ?? 0),
+                minPrivateBytes = noSuspendSnapshots.Min(snapshot => snapshot.ProcessPrivateBytes),
+                maxPrivateBytes = noSuspendSnapshots.Max(snapshot => snapshot.ProcessPrivateBytes),
+            };
+
             var mainPid = mainProcess.ProcessId;
             var activePlayer = memory30.Players.FirstOrDefault();
             if (activePlayer is null)
@@ -254,6 +302,8 @@ internal sealed class DiagnosticsForm : Form
                 memory30,
                 trackResults,
                 memoryTrend,
+                noSuspendResults,
+                memoryTrendWithoutSuspend,
                 stopped,
                 stopped30,
                 stopped60,
@@ -764,6 +814,15 @@ window.nextTrack = async function (track) {
   audio.src = '/audio.wav?track=' + track;
   audio.load();
   await context.resume();
+  await audio.play();
+};
+window.nextTrackWithoutSuspend = async function (track) {
+  const audio = window.__audio;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  audio.src = '/audio.wav?track=' + track;
+  audio.load();
   await audio.play();
 };
 window.getState = function () {
