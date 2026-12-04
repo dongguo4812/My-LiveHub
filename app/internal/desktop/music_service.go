@@ -176,10 +176,20 @@ type HTMLAudioMemoryDiagnosticSnapshot struct {
 	HeapObjects uint64 `json:"heap_objects"`
 	HeapSys uint64 `json:"heap_sys"`
 	NumGC uint32 `json:"num_gc"`
+	NoopBindingEntered uint64 `json:"noop_binding_entered"`
+	NoopBindingReturned uint64 `json:"noop_binding_returned"`
 }
 
 func (s *MusicService) GetHTMLAudioMemoryDiagnosticSnapshot() HTMLAudioMemoryDiagnosticSnapshot {
 	return htmlAudioMemoryDiagnosticSnapshot()
+}
+
+// ReportHTMLAudioMemoryDiagnosticNoop traverses the generated Wails binding
+// and IPC path but deliberately does not touch the playback engine.
+func (s *MusicService) ReportHTMLAudioMemoryDiagnosticNoop() error {
+	htmlAudioDiagNoopBindingEnter()
+	defer htmlAudioDiagNoopBindingExit()
+	return nil
 }
 
 // StartHTMLAudioMemoryDiagnostic is inert in normal builds and is used only
