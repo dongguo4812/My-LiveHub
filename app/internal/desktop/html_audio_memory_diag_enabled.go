@@ -67,7 +67,7 @@ func htmlAudioDiagMaybeLog() {
 		mem.HeapAlloc, mem.HeapObjects, mem.HeapSys, mem.NumGC)
 }
 
-func (s *MusicService) StartHTMLAudioMemoryDiagnostic(mediaURL string) error {
+func startHTMLAudioMemoryDiagnostic(s *MusicService, mediaURL string) error {
 	if s == nil { return nil }
 	if !s.GetStatus().Running {
 		if err := s.start(context.Background()); err != nil { return err }
