@@ -81,6 +81,9 @@ try {
   }
   const last = samples.at(-1)?.diagnostics
   if (!last) throw new Error('Production htmlAudio.ts diagnostic hook is absent in the Wails main Renderer')
+  if (!last.start_requested || !last.start_completed || last.start_error) {
+    throw new Error(`Production Renderer did not complete the Go diagnostic playback command: ${JSON.stringify(last)}`)
+  }
   if (last.audio_paused || last.audio_current_time < 5 || last.audio_ready_state < 2) {
     throw new Error(`Production HTMLAudio is not audibly progressing: ${JSON.stringify(last)}`)
   }
