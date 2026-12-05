@@ -6,8 +6,6 @@ import (
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-
-	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 )
 
 const htmlAudioTimeupdateRawMessageType = "mylivehub:html-audio-timeupdate"
@@ -28,15 +26,6 @@ func AttachHTMLAudioPlayback(service *MusicService, app *application.App) {
 		}
 		if window, ok := app.Window.GetByName("main-window"); ok {
 			window.EmitEvent(name, data)
-		}
-	})
-	service.setPlaybackSnapshotEmitter(func(snapshot music.PlaybackSnapshot) {
-		if app == nil { return }
-		if window, ok := app.Window.GetByName("main-window"); ok {
-			window.EmitEvent("music:playback:snapshot", snapshot)
-		}
-		if window, ok := app.Window.GetByName("music-lyrics-overlay"); ok {
-			window.EmitEvent("music:playback:snapshot", snapshot)
 		}
 	})
 }
