@@ -161,6 +161,7 @@ func (s *TFTService) ClearRecognitionHistoryAndScreenshots() error {
 	if err := s.writeRecognitionHistory([]TFTAugmentRecognition{}); err != nil {
 		return fmt.Errorf("清空识别记录失败：%w", err)
 	}
+	s.emitEvent("tft:recognition-cleared", []TFTAugmentRecognition{})
 	s.captureGeneration++
 	dir := filepath.Join(s.augmentDataDir(), "screenshots")
 	if err := os.MkdirAll(dir, 0700); err != nil { return err }
@@ -240,6 +241,7 @@ func (s *TFTService) recognizeSelectedScreenshot(ctx context.Context, sourcePath
 	if generationAtStart != s.captureGeneration { _ = os.Remove(path); return TFTAugmentRecognition{}, errors.New("截图识别已因清理操作失效") }
 	if _, statErr := os.Stat(path); statErr != nil { return TFTAugmentRecognition{}, errors.New("截图已被清理，取消保存识别结果") }
 	if err=s.saveRecognitionHistory(result);err!=nil{return TFTAugmentRecognition{},err}
+	s.emitEvent("tft:recognition-added", result)
 	s.logf("[TFT] 共享截图识别已保存：%s；Set=%d status=%s matched=%d lines=%d",path,result.SetNumber,result.Status,countRecognizedTFTItems(result.Items),len(result.Items))
 	return result,nil
 }
