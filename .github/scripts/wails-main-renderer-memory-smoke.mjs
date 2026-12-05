@@ -163,7 +163,9 @@ try {
   }
   if (last.binding_in_flight_current !== 0) throw new Error(`Wails binding request remains in flight at test end: ${JSON.stringify(last)}`)
   if (last.report_attempts !== last.binding_calls_started) throw new Error(`timeupdate report/binding start mismatch: ${JSON.stringify(last)}`)
-  for (const phaseName of ['A1-full', 'B-ipc-noop', 'C-local', 'A2-full']) {
+  // Standard CI runs only the short A1 smoke phase. The four-phase
+  // isolation assertions apply only when the memory-soak phases were enabled.
+  for (const phaseName of phases.map(phase => phase.name)) {
     const phaseSamples = samples.filter(sample => sample.phase === phaseName && sample.diagnostics)
     if (phaseSamples.length < 2) throw new Error(`Insufficient valid samples for ${phaseName}`)
     if (phaseSamples.some(sample => !sample.diagnostics)) throw new Error(`Missing Renderer diagnostics in ${phaseName}`)
