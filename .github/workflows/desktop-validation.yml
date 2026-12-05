@@ -406,7 +406,7 @@ jobs:
               renderer_memory_samples = @($rendererMetrics)
               test_result = $result
             } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
-            Write-Host "Verified five-minute A-only isolation: main MusicView binding polling remained off and lyrics overlay binding polling remained active for 300s."
+            Write-Host "Verified five-minute A-only isolation: MusicView and core status have no recurring Wails binding polling; heartbeat and lyrics updates use native JSON messages for 300s."
             Get-Content $stdoutPath -Tail 20 | Write-Host
           } finally {
             if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }

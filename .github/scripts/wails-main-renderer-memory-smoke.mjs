@@ -126,6 +126,8 @@ if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || pha
     return response.result?.value
   }
   await overlayCdp('Runtime.enable')
+  await overlayCdp('HeapProfiler.enable')
+  await overlayCdp('Performance.enable')
   const overlayHookDeadline = Date.now() + 60000
   while (Date.now() < overlayHookDeadline) {
     const ready = await evaluateOverlay(`Boolean(window.__myLiveHubLyricsMemoryDiagnostics)`)
@@ -255,16 +257,32 @@ let appPollingAtStop = null
       return { supported: false, error: String(error.message || error) }
     }
   }
+  async function overlayCdpOptional(method, params = {}) {
+    try { return { supported: true, result: await overlayCdp(method, params) } }
+    catch (error) {
+      unsupported.push({ method: `lyricsOverlay.${method}`, error: String(error.message || error) })
+      return { supported: false, error: String(error.message || error) }
+    }
+  }
   async function collectBoundary(phase, point) {
-    const nativeDump = traceStarted
-      ? await cdpOptional('Tracing.requestMemoryDump', { levelOfDetail: 'detailed' })
-      : { supported: false, error: 'Tracing.start is unavailable' }
+    // Force GC in both Renderers before requesting the shared native memory dump.
+    // The lyrics overlay previously had no forced-GC boundary, so its Blink/V8
+    // allocator growth could not be distinguished from pending garbage.
+    const overlayBefore = overlayTarget ? await overlayCdpOptional('Runtime.getHeapUsage') : null
+    const overlayGC = overlayTarget ? await overlayCdpOptional('HeapProfiler.collectGarbage') : null
+    const overlayAfter = overlayTarget ? await overlayCdpOptional('Runtime.getHeapUsage') : null
+    const overlayDom = overlayTarget ? await overlayCdpOptional('Memory.getDOMCounters') : null
+    const overlayPerformance = overlayTarget ? await overlayCdpOptional('Performance.getMetrics') : null
+    const overlayMetrics = overlayPerformance?.result?.metrics
     const before = await cdpOptional('Runtime.getHeapUsage')
     const gc = await cdpOptional('HeapProfiler.collectGarbage')
     const after = await cdpOptional('Runtime.getHeapUsage')
     const dom = await cdpOptional('Memory.getDOMCounters')
     const performance = await cdpOptional('Performance.getMetrics')
     const metrics = performance.result?.metrics
+    const nativeDump = traceStarted
+      ? await cdpOptional('Tracing.requestMemoryDump', { levelOfDetail: 'detailed' })
+      : { supported: false, error: 'Tracing.start is unavailable' }
     phaseBoundaries.push({
       phase, point, timestamp: Date.now(),
       native_memory_dump: nativeDump.result ?? null,
@@ -273,6 +291,13 @@ let appPollingAtStop = null
       heap_after_gc: after.result ?? null,
       dom_counters: dom.result ?? null,
       performance_metrics: metrics ? Object.fromEntries(metrics.map(item => [item.name, item.value])) : null,
+      lyrics_overlay: overlayTarget ? {
+        heap_before_gc: overlayBefore?.result ?? null,
+        forced_gc: overlayGC?.supported ?? false,
+        heap_after_gc: overlayAfter?.result ?? null,
+        dom_counters: overlayDom?.result ?? null,
+        performance_metrics: overlayMetrics ? Object.fromEntries(overlayMetrics.map(item => [item.name, item.value])) : null,
+      } : null,
     })
   }
   const hookDeadline = Date.now() + 60000

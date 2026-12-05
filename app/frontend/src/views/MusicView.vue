@@ -299,8 +299,16 @@ async function refreshPlayback(startUpdates = false) {
     const snapshot = startUpdates
       ? await MusicService.StartMusicViewUpdates()
       : await MusicService.GetMusicViewSnapshot()
-    if (musicViewUnmounted) return
     if (startUpdates) musicViewUpdatesStarted = true
+    if (musicViewUnmounted) {
+      // The view may unmount while StartMusicViewUpdates is still resolving.
+      // In that race onUnmounted cannot see the started flag, so stop here.
+      if (startUpdates && musicViewUpdatesStarted) {
+        musicViewUpdatesStarted = false
+        void MusicService.StopMusicViewUpdates()
+      }
+      return
+    }
     applyMusicViewSnapshot(snapshot)
   } catch { /* Keep the last known playback snapshot if the cache is unavailable. */ }
   finally {

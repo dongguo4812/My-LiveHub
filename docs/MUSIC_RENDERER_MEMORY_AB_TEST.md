@@ -811,3 +811,34 @@ Chromium 的 `NetworkResourcesData` 以 request ID 为键保存 `ResourceData`�
 - **阶段结论：歌词窗口高频 Wails HTTP binding 引起的 Chromium ResourceData 累积已解决。** 这是对歌词窗口这一条链路的修复确认，不代表主 Renderer 的剩余 Private Bytes 增长已解决。
 - 后续按用户要求进入第二阶段：仅在此修复结果确认后，逐条将其它已确认的高频 binding 轮询改为原生 JSON 推送，并为每条链路做针对性验证；不得一次性扩大改造范围。
 - 浏览器回归脚本已同步改为主动派发 `mylivehub:lyrics-playback` JSON 快照，验证播放进度、切歌取消、错误重试和空歌词行为，同时断言初始播放状态 binding 只调用一次。
+
+
+## 2026-12-05：歌词与主窗口已确认高频 binding 链路全部改为原生 JSON（CI #5424）
+
+- Workflow：[ #5424 ](https://github.com/dongguo4812/My-LiveHub/actions/runs/47515630420)，**success**；commit：`dab025c8544ae9aae0e271ebeef2cb63a66ffab8`；artifact：`15931576125`（`renderer-memory-run-5424.zip`）。
+- 300 秒 A-only，30 个样本，正式 HTMLAudio JSON WebView2 `postMessage` 播放。没有运行 B 阶段。
+- 本轮覆盖此前 A 阶段确认的全部高频 binding 链路：
+  - 歌词窗口 100ms：移除周期性 `GetCachedPlaybackStatus()` binding，只保留一次初始化快照；后续由 Go 定向 `ExecJS` 发送 `mylivehub:lyrics-playback` JSON。
+  - MusicView 1.5 秒：移除周期性 binding 链，Go 端生成完整快照并通过 `mylivehub:music-view-snapshot` 定向推送 JSON。
+  - App.vue CoreService 3 秒：移除定时 binding，改为 CoreService 状态变化时推送 `mylivehub:core-status` JSON。
+  - App.vue heartbeat 10 秒：保留心跳节奏，但改为 WebView2 原生 `postMessage` JSON，不再调用 Wails binding。
+- 前端诊断首末：
+  - 歌词窗口：binding 初始化调用 1 次、resolved 1、rejected 0、in-flight 0、timer inactive；原生 JSON 接收数 6 → **2,908**。
+  - MusicView：初始化快照调用 1 次、timer inactive、native updates active；原生 JSON 接收数 2 → **196**。
+  - App.vue：CoreService binding 调用保持 1 次，core status timer inactive；heartbeat 原生 JSON 发送数 1 → **30**，heartbeat timer active。
+  - 正式 HTMLAudio 播放 300 秒，原生 timeupdate JSON 发送 2,915 次，失败 0；前端 timeupdate binding 调用 0，in-flight 0。
+- Edge 158 `ResourceData`：
+  - 歌词 Renderer PID 6172：24 → 24，**+0**；分配大小 7,104 → 7,104 bytes，**+0**；owner 数量保持 4。
+  - 主 Renderer PID 9092：51 → 81，+30；分配大小 +8,880 bytes；owner 数量保持 4。
+  - 因此高频轮询造成的持续请求记录累积已停止；主 Renderer 的 +30 是本轮其余请求记录增量，不能归因于已移除的轮询。
+- Windows Private Bytes 采样（31 点）：
+  - 歌词 Renderer PID 6172：38.78 → 41.38 MiB；前 5 点均值 36.07 MiB，后 5 点均值 39.68 MiB。
+  - 主 Renderer PID 9092：65.97 → 64.11 MiB；前 5 点均值 60.45 MiB，后 5 点均值 66.99 MiB；首尾下降，但后段均值仍高于前段。
+  - Chromium process private footprint 首末：歌词 Renderer 39.02 → 41.38 MiB（+2.36 MiB）；主 Renderer 68.26 → 70.32 MiB（+2.06 MiB）。
+- 主 Renderer 强制 GC 后 JS heap：5.02 → 5.40 MiB（约 +0.36 MiB）；DOM Nodes 554 → 553，JS listeners 157 → 157。主 Renderer 的 DOM/listener 数量没有持续增长。
+- 初步 allocator 差值（memory-infra trace 279 events）：
+  - 歌词 Renderer：V8 old-space `allocated_objects_size` +3,188,880 bytes；Blink GC heap `allocated_objects_size` +2,420,440 bytes；`blink_objects/Node` +252、`LayoutObject` +263。当前测试尚未对歌词 Renderer 执行强制 GC，不能把这些计数直接判定为 retained leak。
+  - 主 Renderer：`media/webmediaplayer/data_source/player_0x0` +1,736,704 bytes；PartitionAlloc buffer allocated objects +2,455,312 bytes；Blink GC heap committed size +4,587,520 bytes，但其 allocated objects size 仅 +143,776 bytes。当前证据显示有媒体数据缓冲和 GC heap page growth，需要结合歌词 Renderer 强制 GC 后数据继续区分缓存、待回收对象和真正 retained 对象。
+- **阶段结论：** 已确认的 A 阶段高频 Wails binding 请求链路已全部移除，Chromium `ResourceData` 的持续累积问题已解决。Private Bytes 仍有约 2 MiB 的首末变化和更明显的短期波动，尚不能宣称所有原生内存增长均已解决。
+- 后续针对性诊断：在歌词 Renderer 上也执行 `HeapProfiler.collectGarbage`，同时采集其 GC 前后 JS heap、DOM Nodes、listeners，并在两窗口 GC 后请求 memory-infra dump，以确认歌词 Renderer 的 V8/Blink 增量是否为未回收对象。该诊断不改变生产行为。
+- 补充说明：#5420 的 5 分钟 memory 子任务本身成功，但该次 workflow 整体因浏览器回归脚本仍假设旧轮询而失败；#5421 更新脚本为主动派发原生 JSON 快照后，完整 workflow success。#5424 再次验证了本节所列的全部 A 阶段原生消息改造。
