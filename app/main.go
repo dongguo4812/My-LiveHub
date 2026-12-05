@@ -456,6 +456,12 @@ func main() {
 	musicService.SetMusicViewSnapshotEmitter(func(snapshot desktop.MusicViewSnapshot) {
 		if mainWindow.IsVisible() { desktop.ExecWindowJSON(mainWindow, "mylivehub:music-view-snapshot", snapshot) }
 	})
+	monitorService.SetSystemMetricsEmitter(func(snapshot desktop.SystemMetricsSnapshot) {
+		if !mainWindow.IsVisible() { return }
+		mainWindow.EmitEvent("monitor:metrics", snapshot)
+		mainWindow.EmitEvent("monitor:webview2", monitorService.GetWebView2Instances())
+		mainWindow.EmitEvent("monitor:game-services", gameServicesMonitorService.GetSnapshot())
+	})
 	logMainWindowState := func(reason string) {
 		log.Printf("main-window diagnostic: event=%s visible=%t minimised=%t maximised=%t focused=%t",
 			reason, mainWindow.IsVisible(), mainWindow.IsMinimised(), mainWindow.IsMaximised(), mainWindow.IsFocused())
