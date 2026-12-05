@@ -221,7 +221,12 @@ try {
     }
   }
   const go = samples.at(-1)?.go
-  if (!go || go.timeupdate_binding_entered !== 0 || go.timeupdate_binding_returned !== 0 ||
+  // The Go counters are named "timeupdate_binding" for historical reasons:
+  // both the legacy binding handler and the native WebMessage handler enter
+  // the same ReportHTMLAudioEvent engine. In native mode these must match the
+  // sent message count, while the Renderer-side Wails binding count stays zero.
+  if (!go || go.timeupdate_binding_entered !== last.native_messages_sent ||
+      go.timeupdate_binding_returned !== last.native_messages_sent ||
       go.timeupdate_engine_entered !== last.native_messages_sent ||
       go.timeupdate_engine_returned !== last.native_messages_sent || go.engine_in_flight !== 0) {
     throw new Error(`Native Renderer messages and Go engine counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
