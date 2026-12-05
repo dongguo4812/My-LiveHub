@@ -110,18 +110,10 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     const request = bindingOnly
       ? MusicService.ReportHTMLAudioEventDiagnosticBindingOnly(activeSession, event, positionMS, durationMS, message)
       : MusicService.ReportHTMLAudioEvent(activeSession, event, positionMS, durationMS, message)
-    if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') {
-      return request.then(() => {
-        htmlAudioDiagBindingCallsResolved++
-        if (bindingOnly) htmlAudioDiagBindingOnlyCallsResolved++
-        htmlAudioDiagBindingInFlight--
-      }, error => {
-        htmlAudioDiagBindingCallsRejected++
-        if (bindingOnly) htmlAudioDiagBindingOnlyCallsRejected++
-        htmlAudioDiagBindingInFlight--
-        console.error('HTMLAudio state bridge failed', error)
-      })
-    }
+    // The 100ms clock path owns settlement handling in playbackTimeSyncTick.
+    // Return the original Wails promise so this path does not build a catch()
+    // promise here and then another finally() promise in the polling loop.
+    if (event === 'timeupdate') return request
     return request.catch(error => {
       console.error('HTMLAudio state bridge failed', error)
     })
@@ -204,9 +196,25 @@ function playbackTimeSyncTick() {
     playbackTimeSyncInFlight = false
     return
   }
-  void request.finally(() => {
-    playbackTimeSyncInFlight = false
-  })
+  void request.then(
+    () => {
+      if (htmlAudioMemoryDiagnosticsEnabled) {
+        htmlAudioDiagBindingCallsResolved++
+        if (htmlAudioDiagTimeupdateMode === 'binding-only') htmlAudioDiagBindingOnlyCallsResolved++
+        htmlAudioDiagBindingInFlight--
+      }
+      playbackTimeSyncInFlight = false
+    },
+    error => {
+      if (htmlAudioMemoryDiagnosticsEnabled) {
+        htmlAudioDiagBindingCallsRejected++
+        if (htmlAudioDiagTimeupdateMode === 'binding-only') htmlAudioDiagBindingOnlyCallsRejected++
+        htmlAudioDiagBindingInFlight--
+      }
+      console.error('HTMLAudio state bridge failed', error)
+      playbackTimeSyncInFlight = false
+    },
+  )
 }
 
 function startPlaybackTimeSyncPolling() {
