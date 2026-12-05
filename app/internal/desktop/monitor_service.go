@@ -16,6 +16,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
+	applogging "github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 type ProcessMemorySnapshot struct {
@@ -79,6 +80,7 @@ type FrontendHeartbeatSnapshot struct {
 
 type MonitorService struct {
 	startedAt time.Time
+	frontendLogLimiter *applogging.RateLimiter
 	logDir string
 	mu sync.Mutex
 	webViewApp *application.App
@@ -111,7 +113,7 @@ func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorServi
 }
 
 func NewMonitorServiceWithPlatformManager(logDir string, manager *platform.Manager, _ ...string) *MonitorService {
-	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager}
+	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager, frontendLogLimiter: applogging.NewRateLimiter()}
 }
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
@@ -269,6 +271,14 @@ func (s *MonitorService) WriteFrontendLog(level, message string) {
 	message = strings.ReplaceAll(message, "\n", "\\n")
 	if len(message) > 32768 {
 		message = message[:32768] + "…[truncated]"
+	}
+	// Repeated normal frontend diagnostics add no new information. Keep the
+	// first occurrence and at most one repeat per minute; warnings and errors
+	// are never rate-limited so every failure remains available for diagnosis.
+	if (level == "INFO" || level == "DEBUG") &&
+		s.frontendLogLimiter != nil &&
+		!s.frontendLogLimiter.Allow(level+"\x00"+message, time.Minute) {
+		return
 	}
 	log.Printf("frontend [%s] %s", level, message)
 }
