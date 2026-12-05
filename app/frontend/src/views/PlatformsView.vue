@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
+import { Events } from '@wailsio/runtime'
 import { ElMessage } from 'element-plus'
 import { connectPlatform, disconnectPlatform, platformActionError, platforms, platformsError, refreshPlatforms } from '../services/platforms'
 import { bilibiliAccount, bilibiliAuthBusy, bilibiliAuthError, bilibiliCookieBusy, bilibiliLoginSession, bilibiliLoginStatus, logoutBilibili, pollBilibiliLogin, refreshBilibiliAccount, startBilibiliLogin, loginBilibiliWithCookie } from '../services/bilibiliAuth'
@@ -23,7 +24,7 @@ const statusTypes: Record<string, 'info'|'warning'|'success'|'danger'> = { disco
 const liveStatusLabels: Record<string, string> = { live: '直播中', offline: '未开播', loop: '轮播中', unknown: '等待状态同步' }
 const liveStatusTypes: Record<string, 'info'|'success'> = { live: 'success', offline: 'info', loop: 'info', unknown: 'info' }
 let pollTimer: ReturnType<typeof setInterval> | undefined
-let eventTimer: ReturnType<typeof setInterval> | undefined
+let unsubscribePlatformStatus: (() => void) | undefined
 const bilibiliConnected = computed(() => platforms.value.some(item => item.platform_id === 'bilibili' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 
 async function submitBrowserCookie() {
@@ -48,10 +49,11 @@ onMounted(() => {
   void refreshBilibiliAccount()
   void loadBilibiliSettings().then(() => { roomID.value = bilibiliSettings.value.room_id })
   pollTimer = setInterval(() => { if (bilibiliLoginSession.value) void pollBilibiliLogin() }, 2000)
-  eventTimer = setInterval(() => { void refreshPlatforms() }, 1500)
+  unsubscribePlatformStatus = Events.On('platform:status', event => { platforms.value = event.data as typeof platforms.value })
 })
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer)
+  unsubscribePlatformStatus?.()
 })
 </script>
 
