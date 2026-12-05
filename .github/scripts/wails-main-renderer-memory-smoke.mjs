@@ -3,7 +3,7 @@ const phaseASeconds = Number(process.argv[3] || 120)
 const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
 const phaseMode = process.argv[7] || 'full'
-if (!['full', 'local'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
+if (!['full', 'local', 'stopped'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
@@ -109,6 +109,8 @@ try {
   const startedAt = Date.now()
   const phases = phaseMode === 'local'
     ? [{ name: 'C-local', seconds: phaseASeconds, mode: 'local', polling: true }]
+    : phaseMode === 'stopped'
+      ? [{ name: 'D-stopped', seconds: phaseASeconds, mode: 'local', polling: false }]
     : [
         { name: 'A1-full', seconds: phaseASeconds, mode: 'full', polling: true },
         { name: 'B-binding-only', seconds: phaseBSeconds, mode: 'binding-only', polling: true },
@@ -166,7 +168,7 @@ try {
     },
   })
   traceStarted = traceStart.supported
-  await evaluate(`window.__myLiveHubMusicMemoryDiagnostics?.().set_mode?.(${JSON.stringify(phases[0].mode)})`)
+  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); ${phaseMode === 'stopped' ? 'd?.stop_polling?.();' : ''} return true })()`)
   await collectBoundary(phases[0].name, 'start')
   while (Date.now() <= endAt) {
     const current = phases[phaseIndex]
@@ -197,12 +199,15 @@ try {
   if (last.audio_paused || last.audio_current_time < 5 || last.audio_ready_state < 2) {
     throw new Error(`Production HTMLAudio is not audibly progressing: ${JSON.stringify(last)}`)
   }
-  if (phaseMode === 'local') {
+  if (phaseMode === 'local' || phaseMode === 'stopped') {
     const firstDiagnostics = validSamples[0].diagnostics
-    if (last.local_ticks - firstDiagnostics.local_ticks < 10 ||
+    const timerAdvanced = last.timer_ticks !== firstDiagnostics.timer_ticks
+    const localTicksAdvanced = last.local_ticks !== firstDiagnostics.local_ticks
+    if ((phaseMode === 'local' && !localTicksAdvanced) ||
+        (phaseMode === 'stopped' && (timerAdvanced || localTicksAdvanced)) ||
         last.native_messages_sent !== firstDiagnostics.native_messages_sent ||
         last.report_attempts !== firstDiagnostics.report_attempts) {
-      throw new Error(`Local-only baseline sent additional WebMessages or failed to tick: ${JSON.stringify({ first: firstDiagnostics, last })}`)
+      throw new Error(`Local/stopped baseline counters changed unexpectedly: ${JSON.stringify({ first: firstDiagnostics, last })}`)
     }
   } else if (last.native_messages_sent < 10 || last.native_messages_failed !== 0) {
     throw new Error(`Native WebView2 timeupdate messages did not reconcile: ${JSON.stringify(last)}`)
@@ -224,6 +229,9 @@ try {
     }
     if (phaseName === 'C-local' && final.local_ticks - first.local_ticks < phaseSamples.length * 5) {
       throw new Error('Renderer-local ticks did not run at the expected cadence')
+    }
+    if (phaseName === 'D-stopped' && (final.timer_ticks !== first.timer_ticks || final.local_ticks !== first.local_ticks)) {
+      throw new Error('Renderer polling timer continued after stop_polling')
     }
     if ((phaseName === 'A1-full' || phaseName === 'A2-full') && final.report_attempts - first.report_attempts < phaseSamples.length * 5) {
       throw new Error(`Real production timeupdate polling did not run during ${phaseName}`)
