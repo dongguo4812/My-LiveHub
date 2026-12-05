@@ -34,7 +34,13 @@ const pending = new Map()
 ws.addEventListener('message', event => {
   const message = JSON.parse(event.data)
   if (message.method === 'Tracing.dataCollected') {
-    traceEvents.push(...(message.params?.value || []))
+    for (const item of message.params?.value || []) {
+      const category = String(item.cat || '')
+      const name = String(item.name || '')
+      if (category.includes('memory-infra') || category === 'memory' || /memory|dump/i.test(name) || name === 'process_name' || name === 'thread_name') {
+        traceEvents.push(item)
+      }
+    }
     return
   }
   if (message.method === 'Tracing.tracingComplete') {
@@ -148,7 +154,12 @@ try {
   await cdpOptional('Memory.getDOMCounters')
   const traceStart = await cdpOptional('Tracing.start', {
     transferMode: 'ReportEvents',
-    categories: 'disabled-by-default-memory-infra,disabled-by-default-memory-infra.light,disabled-by-default-memory-infra.partition_alloc,disabled-by-default-memory-infra.malloc',
+    traceConfig: {
+      recordMode: 'recordContinuously',
+      excludedCategories: ['*'],
+      includedCategories: ['disabled-by-default-memory-infra'],
+      memoryDumpConfig: { triggers: [] },
+    },
   })
   traceStarted = traceStart.supported
   await collectBoundary(phases[0].name, 'start')
