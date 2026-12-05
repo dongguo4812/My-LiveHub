@@ -220,5 +220,6 @@ func (s *TFTService) refreshAllHistory(ctx context.Context) ([]TFTHistorySnapsho
 		if err!=nil { if firstErr==nil { firstErr=err }; continue }
 		snapshots=append(snapshots,snapshot)
 	}
+	if len(snapshots) > 0 { s.emitEvent("tft:history", snapshots) }
 	return snapshots,firstErr
 }
