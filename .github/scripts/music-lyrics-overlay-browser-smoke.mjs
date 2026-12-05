@@ -25,6 +25,7 @@ const mockBindings = {
   load(id) {
     if (id === mocks.music) return `
       export async function GetCachedPlaybackStatus() {
+        globalThis.__lyricsSnapshotCalls = (globalThis.__lyricsSnapshotCalls ?? 0) + 1
         return { state: globalThis.__lyricsPlaybackState ?? 'paused', position_ms: globalThis.__lyricsPosition ?? 1000, duration_ms: 10000,
           track: globalThis.__lyricsTrack ?? { id: 'tx_fixture', source_id: 'tx', title: '桌面歌词验收曲', artist: '回归测试' } }
       }
@@ -71,26 +72,37 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(`http://127.0.0.1:${address.port}/lyrics-overlay-smoke.html`)
   const original = page.locator('.original-lyric')
+  const pushPlaybackSnapshot = async () => {
+    const snapshot = await page.evaluate(() => ({
+      state: globalThis.__lyricsPlaybackState ?? 'paused',
+      position_ms: globalThis.__lyricsPosition ?? 1000,
+      duration_ms: 10000,
+      track: globalThis.__lyricsTrack ?? { id: 'tx_fixture', source_id: 'tx', title: '桌面歌词验收曲', artist: '回归测试' },
+    }))
+    await page.evaluate(payload => {
+      window.dispatchEvent(new CustomEvent('mylivehub:lyrics-playback', { detail: payload }))
+    }, snapshot)
+  }
   await original.waitFor({ state: 'visible' })
   await page.waitForFunction(() => document.querySelector('.original-lyric')?.textContent?.includes('第一句'))
   assert.match(await page.locator('.lyrics-track strong').textContent(), /桌面歌词验收曲/)
   assert.equal((await page.locator('.translated-lyric').textContent()).trim(), 'First translation')
 
-  // The fixture starts paused. Repeated playback snapshots must neither cancel
+  // The fixture starts paused. Native playback snapshots must neither cancel
   // nor duplicate the current track's lyric request while playback is paused.
-  await page.waitForTimeout(350)
   assert.equal(await page.evaluate(() => globalThis.__lyricsRequests?.length ?? 0), 1,
-    'paused playback duplicated the active track lyric request')
+    'initial playback duplicated the active track lyric request')
   assert.equal(await page.evaluate(() => globalThis.__cancelledLyricsRequests?.length ?? 0), 0,
-    'paused playback cancelled the active track lyric request')
+    'initial playback cancelled the active track lyric request')
   await page.evaluate(() => { globalThis.__lyricsPlaybackState = 'playing' })
-  await page.waitForTimeout(350)
+  await pushPlaybackSnapshot()
   assert.equal(await page.evaluate(() => globalThis.__lyricsRequests?.length ?? 0), 1,
     'resuming the same track duplicated its lyric request')
   assert.equal(await page.evaluate(() => globalThis.__cancelledLyricsRequests?.length ?? 0), 0,
     'resuming the same track cancelled its lyric request')
 
   await page.evaluate(() => { globalThis.__lyricsPosition = 2600 })
+  await pushPlaybackSnapshot()
   await page.waitForFunction(() => document.querySelector('.original-lyric')?.textContent?.includes('第二句'), null, { timeout: 5000 })
   assert.equal((await page.locator('.translated-lyric').textContent()).trim(), 'Second translation')
 
@@ -98,6 +110,7 @@ try {
     globalThis.__lyricsPosition = 1000
     globalThis.__lyricsTrack = { id: 'tx_fixture_pending', source_id: 'tx', title: '待取消歌词曲', artist: '回归测试' }
   })
+  await pushPlaybackSnapshot()
   await page.waitForFunction(() => document.querySelector('.lyrics-track strong')?.textContent?.includes('待取消歌词曲'))
   await page.waitForFunction(() => (globalThis.__lyricsRequests?.length ?? 0) >= 2)
   const pendingRequestID = await page.evaluate(() => globalThis.__lyricsRequests?.at(-1))
@@ -106,6 +119,7 @@ try {
     globalThis.__lyricsPosition = 1000
     globalThis.__lyricsTrack = { id: 'tx_fixture_next', source_id: 'tx', title: '切歌取消验收曲', artist: '回归测试' }
   })
+  await pushPlaybackSnapshot()
   await page.waitForFunction(() => document.querySelector('.lyrics-track strong')?.textContent?.includes('切歌取消验收曲'))
   await page.waitForFunction(id => globalThis.__cancelledLyricsRequests?.includes(id), pendingRequestID)
   await page.waitForFunction(() => document.querySelector('.original-lyric')?.textContent?.includes('第一句'))
@@ -114,6 +128,7 @@ try {
     globalThis.__lyricsPosition = 1000
     globalThis.__lyricsTrack = { id: 'tx_fixture_error', source_id: 'tx', title: '歌词重试验收曲', artist: '回归测试' }
   })
+  await pushPlaybackSnapshot()
   await page.waitForFunction(() => document.querySelector('.lyrics-track strong')?.textContent?.includes('歌词重试验收曲'))
   await page.locator('.retry-lyrics').waitFor({ state: 'visible' })
   assert.match(await page.locator('.lyrics-error, .translated-lyric').first().textContent(), /模拟歌词请求超时/)
@@ -125,10 +140,13 @@ try {
     globalThis.__lyricsPlaybackState = 'paused'
     globalThis.__lyricsTrack = { id: 'tx_fixture_empty', source_id: 'tx', title: '空歌词验收曲', artist: '回归测试' }
   })
+  await pushPlaybackSnapshot()
   await page.waitForFunction(() => document.querySelector('.lyrics-track strong')?.textContent?.includes('空歌词验收曲'))
   await page.waitForFunction(() => document.querySelector('.original-lyric')?.textContent?.includes('暂无歌词'))
   assert.equal(await page.evaluate(() => globalThis.__lyricsRequests?.length ?? 0), 6,
     'empty-lyrics track did not issue exactly one request')
+  assert.equal(await page.evaluate(() => globalThis.__lyricsSnapshotCalls ?? 0), 1,
+    'lyrics overlay requested playback status more than once instead of using native snapshots')
 
   assert.deepEqual(errors, [], `desktop lyrics overlay browser errors: ${errors.join('; ')}`)
   console.log('Desktop lyrics overlay browser smoke passed: synchronized and translated lyrics render, track changes cancel in-flight requests, and transient failures can be retried.')

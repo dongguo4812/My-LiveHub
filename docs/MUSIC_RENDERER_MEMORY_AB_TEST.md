@@ -783,3 +783,31 @@ Chromium 的 `NetworkResourcesData` 以 request ID 为键保存 `ResourceData`�
 3. 主 Renderer：App.vue 的 3 秒 core status（两次 binding）与 10 秒 heartbeat，合计约 +230 条 / 5 分钟（#5417/#5418 对照确认）。
 
 本轮只增加诊断开关和测试隔离能力，没有改变生产轮询行为。
+
+
+## 2026-12-05：CI #5418 主 Renderer 全局轮询隔离结果补录
+
+- Workflow：[ #5418 ](https://github.com/dongguo4812/My-LiveHub/actions/runs/47510131501)，success；artifact：`15929196282`。
+- A-only 300 秒；关闭 MusicView 1.5 秒轮询、App.vue 3 秒 CoreService 轮询和 10 秒 heartbeat；歌词 100ms binding 轮询保持开启。
+- App 诊断首末均为 `core_status_calls=1`、`heartbeat_calls=1`，两个 timer 均为 inactive，证明全局定时调用已停止。
+- Edge 158 ResourceData：
+  - 主 Renderer PID 2088：57 → 87（+30），分配大小 +8,880 bytes。
+  - 歌词 Renderer PID 1408：26 → 3,026（+3,000），分配大小 +888,000 bytes。
+  - 两个 NetworkResourcesData owner 数量均为 4。
+- Private Bytes：歌词 Renderer 39.36 → 55.30 MiB；主 Renderer 首尾 58.05 → 56.00 MiB，但前 5 点均值 50.78 MiB、后 5 点均值 58.73 MiB，仍存在中段上升趋势。
+- 结论：App.vue 两组全局 binding 定时器解释了主 Renderer 大部分 ResourceData 增量；歌词窗口 100ms binding 是独立且明确的增长来源。
+
+## 2026-12-05：歌词窗口改为定向原生 JSON 推送，A-only 5 分钟回归通过
+
+- Workflow：[#5420](https://github.com/dongguo4812/My-LiveHub/actions/runs/47512854380)；commit：`ad0c14bd0ebd5e52cef42bba53ab5c4229254098`；artifact：`15929503446`（`renderer-memory-run-5420.zip`）。
+- 300 秒 A-only，30 个诊断样本；正式 HTMLAudio JSON WebView2 `postMessage` 播放。MusicView 与 App.vue 全局 binding 定时器关闭。
+- 歌词窗口不再每 100ms 调用 `GetCachedPlaybackStatus()`；只在窗口挂载时请求一次初始快照，之后由 Go 使用目标歌词窗口的 `WebviewWindow.ExecJS` 定向发送 JSON payload，前端通过 `mylivehub:lyrics-playback` 事件接收。
+- 歌词 Renderer PID 5792：`ResourceData` 24 → 24（**+0**），对象分配大小 7,104 → 7,104 bytes（**+0**）；`NetworkResourcesData` owner 数量始终为 4。
+- 主 Renderer PID 1028：`ResourceData` 58 → 88（+30），对象分配大小 +8,880 bytes；歌词窗口不再出现原先每 5 分钟约 +3,000 条记录。
+- 歌词窗口诊断：`GetCachedPlaybackStatus` 仅 1 次，1 次 resolved、0 rejected、in-flight 0，timer inactive；原生 JSON 消息接收数 6 → **2,909**。
+- 歌词 Renderer Private Bytes：38.76 → 40.96 MiB（首尾 +2.20 MiB）；前 5 点均值 36.30 MiB，后 5 点均值 39.69 MiB（+3.39 MiB）。对比 #5418 的 39.36 → 55.30 MiB（+15.94 MiB）和前 5 / 后 5 均值约 +14.41 MiB，增长大幅下降；不能把剩余波动描述为严格零增长。
+- 主 Renderer Private Bytes：58.51 → 57.20 MiB（首尾 -1.31 MiB），但前 5 点均值 51.87 MiB、后 5 点均值 60.04 MiB（+8.17 MiB），说明主 Renderer 仍有独立的内存增长趋势，需要继续调查。
+- Chromium memory-infra trace 成功完成，352 个事件；ResourceData 记录数量与歌词窗口 100ms binding 已停止的诊断相互印证。
+- **阶段结论：歌词窗口高频 Wails HTTP binding 引起的 Chromium ResourceData 累积已解决。** 这是对歌词窗口这一条链路的修复确认，不代表主 Renderer 的剩余 Private Bytes 增长已解决。
+- 后续按用户要求进入第二阶段：仅在此修复结果确认后，逐条将其它已确认的高频 binding 轮询改为原生 JSON 推送，并为每条链路做针对性验证；不得一次性扩大改造范围。
+- 浏览器回归脚本已同步改为主动派发 `mylivehub:lyrics-playback` JSON 快照，验证播放进度、切歌取消、错误重试和空歌词行为，同时断言初始播放状态 binding 只调用一次。
