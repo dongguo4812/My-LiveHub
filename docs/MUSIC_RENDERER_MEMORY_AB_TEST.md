@@ -428,3 +428,37 @@ Additional time-series observations:
 - **结论：已经定位到“完整生产 ReportHTMLAudioEvent 路径相关”，尚未定位到具体分配对象/函数，也尚未修复。** 当前证据还不能区分 Go engine 调用自身、真实参数/结果序列化差异、WebView2 embedder 或 Chromium native 分配。
 - 下一步应在不改变真实调用语义的前提下，进一步对照真实 Report binding 的参数/返回与 engine.Report 入口/出口；同时补齐 A2 结束 GC 边界，并取得可归因的 Chromium native allocator / memory-infra 分区或对象保留证据。只有找到具体分配栈/对象后才能做最小修复。
 
+
+
+## 2026-12-05 纠正排查方向：增长不要求执行 engine.Report
+
+### 用户明确纠正的结论
+
+- **主要 Private Bytes 增长不需要执行 `htmlAudioPlaybackEngine.Report()` 就能复现。**
+- 因此 `htmlAudioPlaybackEngine.Report()` 内部的状态更新逻辑不是当前主要增长的必要条件；不得把它当作首要嫌疑，更不得先修改其状态更新逻辑。
+- 当前应优先追查生产调用共有部分：Wails binding 参数传输/序列化、Go binding 参数接收、Promise settle 与返回值处理，以及这些过程触发的 Renderer/WebView2 原生资源生命周期。
+
+### 对此前实验结论的修正
+
+- 2026-12-04 的 10 分钟 B-ipc-noop 使用的是无参数、立即返回的独立 noop binding。它没有复现主要增长，只能说明这个简化 noop 不足以代表生产事件接口；**不能据此排除生产参数/返回处理路径**。
+- 后续新增的 `ReportHTMLAudioEventDiagnosticBindingOnly(sessionID, event, positionMS, durationMS, message) error` 使用与生产 `ReportHTMLAudioEvent` 相同的参数形状和 `error` 返回形状，经过服务层锁与 engine 类型检查，但不调用 `bridge.Report()`。
+- CI run `47464106624` 的真实 Wails 主 Renderer Artifact `15907753614` 已确认 binding-only 阶段执行并与 Go 端计数对账；但该轮每阶段仅 30 秒，属于 CI 冒烟验证，不能用于计算稳定的长期内存斜率，也不能替代正式时长对照。
+- 因此此前“完整生产 ReportHTMLAudioEvent 路径相关”的表述需要收窄：当前证据指向生产 binding 的参数/返回处理及其周边生命周期；engine.Report 不是必要条件。后续实验必须以同签名 binding-only 为关键对照。
+
+### 最新 Chromium trace 能力与限制
+
+- 真实 Wails 主 Renderer 已成功启动 `disabled-by-default-memory-infra` trace；Artifact 中 trace 完整，`dataLossOccurred=false`，包含 PartitionAlloc、BlinkObjectCounters、WebMediaPlayer_MainThread、IPCChannel 等 provider 的采样活动。
+- 阶段边界的 9 次 `Tracing.requestMemoryDump` 均成功。
+- 但当前导出的 trace 主要是 dump/provider 执行事件，没有可直接比较的 allocator 分区字节数、对象计数快照或具体分配栈；因此不能据此声称已经定位到 Chromium 的某个 allocator。
+- 该轮 CI 仅 120 秒，进程采样只有 13 组，适合验证真实 Wails/CDP/trace 链路，不适合判断持续增长根因。
+
+### 下一步唯一实验（不得扩散）
+
+1. 使用同一个真实 Wails 主 Renderer、同一音源和相同 100ms 节奏。
+2. A：调用真实 `ReportHTMLAudioEvent`，执行 `bridge.Report()`。
+3. B：调用同参数、同返回形状的 `ReportHTMLAudioEventDiagnosticBindingOnly`，跳过 `bridge.Report()`。
+4. 两组只改变是否执行 `bridge.Report()`；分别记录足够长的 Private Bytes 斜率、JS GC 后 heap、TS/Go 请求对账和 in-flight。
+5. 如果 B 组仍复现主要增长，则排除 `bridge.Report()` 为必要条件，下一层只拆参数传输/返回处理与 Renderer 原生生命周期；如果只有 A 增长，才继续检查 engine.Report 内部。
+6. 不修改生产逻辑，不增加歌词 Renderer、切歌、音频图或其他轮询方向的测试。
+
+**当前状态：根因尚未定位，尚未修复。当前排查焦点已纠正为同签名 Wails binding 的参数/返回与 Renderer 原生生命周期；`htmlAudioPlaybackEngine.Report()` 暂不作为首要嫌疑。**
