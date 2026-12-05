@@ -840,5 +840,29 @@ Chromium 的 `NetworkResourcesData` 以 request ID 为键保存 `ResourceData`�
   - 歌词 Renderer：V8 old-space `allocated_objects_size` +3,188,880 bytes；Blink GC heap `allocated_objects_size` +2,420,440 bytes；`blink_objects/Node` +252、`LayoutObject` +263。当前测试尚未对歌词 Renderer 执行强制 GC，不能把这些计数直接判定为 retained leak。
   - 主 Renderer：`media/webmediaplayer/data_source/player_0x0` +1,736,704 bytes；PartitionAlloc buffer allocated objects +2,455,312 bytes；Blink GC heap committed size +4,587,520 bytes，但其 allocated objects size 仅 +143,776 bytes。当前证据显示有媒体数据缓冲和 GC heap page growth，需要结合歌词 Renderer 强制 GC 后数据继续区分缓存、待回收对象和真正 retained 对象。
 - **阶段结论：** 已确认的 A 阶段高频 Wails binding 请求链路已全部移除，Chromium `ResourceData` 的持续累积问题已解决。Private Bytes 仍有约 2 MiB 的首末变化和更明显的短期波动，尚不能宣称所有原生内存增长均已解决。
-- 后续针对性诊断：在歌词 Renderer 上也执行 `HeapProfiler.collectGarbage`，同时采集其 GC 前后 JS heap、DOM Nodes、listeners，并在两窗口 GC 后请求 memory-infra dump，以确认歌词 Renderer 的 V8/Blink 增量是否为未回收对象。该诊断不改变生产行为。
+- 后续针对性诊断已由 CI #5425 完成：在歌词 Renderer 上执行 `HeapProfiler.collectGarbage`，同时采集其 GC 前后 JS heap、DOM Nodes、listeners，并在两窗口 GC 后请求 memory-infra dump；详细结果见下节。该诊断不改变生产行为。
 - 补充说明：#5420 的 5 分钟 memory 子任务本身成功，但该次 workflow 整体因浏览器回归脚本仍假设旧轮询而失败；#5421 更新脚本为主动派发原生 JSON 快照后，完整 workflow success。#5424 再次验证了本节所列的全部 A 阶段原生消息改造。
+
+
+## 2026-12-05：歌词 Renderer 强制 GC 后的 retained-heap 对照（CI #5425）
+
+- Workflow：[ #5425 ](https://github.com/dongguo4812/My-LiveHub/actions/runs/47517090066)，**success**；commit：`bc75066959d3b73b9a7273614b34981b8db06532`；artifact：`15931781871`（`renderer-memory-run-5425.zip`）。
+- 300 秒 A-only，30 个样本。此轮在请求 memory-infra dump 前，分别对主 Renderer 和歌词 Renderer 执行 `HeapProfiler.collectGarbage`，并记录两边 GC 前后 heap、DOM counters 和 Performance metrics。
+- Edge 158 `ResourceData` 与 #5424 一致：
+  - 歌词 Renderer PID 1504：24 → 24，+0；7,104 → 7,104 bytes；owner 数量 4。
+  - 主 Renderer PID 8544：51 → 81，+30；+8,880 bytes；owner 数量 4。
+- 歌词 Renderer（PID 1504）：
+  - GC 前 heap：3,370,920 → 7,437,724 bytes；GC 后 heap：2,704,244 → 3,102,248 bytes，GC 后净增 **398,004 bytes（约 0.38 MiB）**。
+  - DOM Nodes：79 → 79；JS listeners：27 → 27；DetachedScriptStates：0。
+  - Chromium private footprint：40.06 → 39.27 MiB，反而下降约 0.79 MiB。
+  - Blink GC allocated objects size 仅 +71,176 bytes；V8 old-space allocated objects size +161,732 bytes。
+  - **结论：** #5424 中看到的 V8 old-space +3.04 MiB、Blink GC +2.31 MiB 和 Node/LayoutObject 数量增长，绝大部分在强制 GC 后消失；不是持续 retained 的 JS/DOM 泄漏。原生 JSON 消息推送没有造成持续 DOM/listener 增长。
+- 主 Renderer（PID 8544）：
+  - GC 后 JS heap：4,992,800 → 5,423,700 bytes，约 +0.41 MiB；DOM Nodes：553 → 554；JS listeners：157 → 157。
+  - V8 old-space allocated objects size **下降 79,148 bytes**；Blink GC allocated objects size 仅 +14,536 bytes，没有对应的 JS retained-heap 持续增长。
+  - Chromium private footprint：58.03 → 60.81 MiB，增加约 2.78 MiB。
+  - allocator 直接定位到 `media/webmediaplayer/data_source/player_0x0` 增加 **1,736,704 bytes**，以及 `partition_alloc/partitions/buffer` allocated objects 增加 **2,675,430 bytes**。这与 HTMLAudio 媒体数据缓冲路径一致，不是 Wails binding 请求记录。
+  - `parkable_images` 的 on-disk footprint 增加约 1.90 MiB，但 GC 后 `unparked_size` 为 0，不应计入 Renderer 常驻内存泄漏。
+- Windows Private Bytes 采样仍有波动：歌词 Renderer PID 1504 为 40.88 → 39.01 MiB（前 5 点均值 38.31、后 5 点 41.83）；主 Renderer PID 8544 为 60.18 → 64.07 MiB（前 5 点均值 55.94、后 5 点 64.38）。应以强制 GC 后的 heap 和 memory-infra allocator 路径判断 retained 对象，不能只凭短时 Private Bytes 均值认定泄漏。
+- **阶段结论：** 歌词 100ms binding 轮询引起的 `ResourceData` 累积已解决；歌词 Renderer 的 V8/Blink 增量经 GC 后基本回收，DOM/listener 稳定。主 Renderer 剩余的主要增量落在 Chromium HTMLAudio `media/webmediaplayer/data_source` 和 PartitionAlloc buffer 路径，和此前的高频 binding 轮询不是同一问题。
+- 尚未把媒体缓冲增量判定为泄漏：当前证据定位了分配路径，但还没有通过“播放中 vs 暂停”对照确认它是否会有界增长。若继续追查主 Renderer Private Bytes，下一项只需针对媒体数据源缓冲做这一项对照，不再重复已通过的 binding/ResourceData 测试。
