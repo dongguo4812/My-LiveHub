@@ -111,25 +111,33 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     // until Network.disable or a main-frame navigation. Diagnostic builds keep
     // the original binding path so the existing IPC instrumentation stays valid.
     const nativeWebView = (window as any).chrome?.webview
-    if (
-      event === 'timeupdate' &&
-      !htmlAudioDiagForceHTTPBinding &&
-      typeof nativeWebView?.postMessage === 'function'
-    ) {
+    const useNativeTimeupdate = event === 'timeupdate' && !htmlAudioDiagForceHTTPBinding
+    const useNativeStateEvent = event !== 'timeupdate' && !htmlAudioMemoryDiagnosticsEnabled
+    if ((useNativeTimeupdate || useNativeStateEvent) && typeof nativeWebView?.postMessage === 'function') {
       try {
-        nativeWebView.postMessage(htmlAudioMemoryDiagnosticsNativeNoop
-          ? 'mylivehub:html-audio-timeupdate-probe'
+        const payload = event === 'timeupdate'
+          ? (htmlAudioMemoryDiagnosticsNativeNoop
+              ? 'mylivehub:html-audio-timeupdate-probe'
+              : JSON.stringify({
+                  type: 'mylivehub:html-audio-timeupdate',
+                  session_id: activeSession,
+                  position_ms: positionMS,
+                  duration_ms: durationMS,
+                }))
           : JSON.stringify({
-              type: 'mylivehub:html-audio-timeupdate',
+              type: 'mylivehub:html-audio-event',
+              event,
               session_id: activeSession,
               position_ms: positionMS,
               duration_ms: durationMS,
-            }))
-        if (htmlAudioMemoryDiagnosticsEnabled) htmlAudioDiagNativeMessagesSent++
+              message,
+            })
+        nativeWebView.postMessage(payload)
+        if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') htmlAudioDiagNativeMessagesSent++
         return null
       } catch (error) {
-        if (htmlAudioMemoryDiagnosticsEnabled) htmlAudioDiagNativeMessagesFailed++
-        console.error('HTMLAudio native timeupdate bridge failed; falling back to Wails binding', error)
+        if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') htmlAudioDiagNativeMessagesFailed++
+        console.error('HTMLAudio native WebMessage bridge failed; falling back to Wails binding', error)
       }
     }
 

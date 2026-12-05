@@ -50,8 +50,9 @@ const lyricsError = ref('')
 let lyricsTrackKey = ''
 let lyricsRequestID = 0
 let activeLyricsRequestID = ''
-let refreshTimer: ReturnType<typeof setInterval> | undefined
 let refreshing = false
+let playbackUpdateVersion = 0
+let lyricsDiagNativeMessagesReceived = 0
 const lyricsMemoryDiagnosticsEnabled = import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1'
 let lyricsDiagPollCallsStarted = 0
 let lyricsDiagPollCallsResolved = 0
@@ -104,10 +105,38 @@ function retryTrackLyrics() {
   if (track) void loadTrackLyrics(track, lyricsTrackKey)
 }
 
+function applyPlaybackSnapshot(next: PlaybackSnapshot) {
+  playbackUpdateVersion++
+  playback.value = next
+  const duration = next.duration_ms ?? 0
+  const position = Math.max(0, next.position_ms ?? 0)
+  lyricPosition.value = duration > 0 ? Math.min(duration, position) : position
+  const track = next.track
+  const key = track ? `${track.source_id}:${track.id}` : ''
+  if (key !== lyricsTrackKey) {
+    if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
+    lyricsTrackKey = key
+    syncedLyrics.value = []
+    if (track) void loadTrackLyrics(track, key)
+    else {
+      lyricsRequestID++
+      lyricsStatus.value = 'idle'
+    }
+  }
+}
+
+function handleNativePlaybackMessage(event: Event) {
+  const next = (event as CustomEvent<PlaybackSnapshot>).detail
+  if (!next || typeof next !== 'object') return
+  lyricsDiagNativeMessagesReceived++
+  applyPlaybackSnapshot(next)
+}
+
 async function refreshPlayback() {
   if (refreshing) return
   refreshing = true
   let diagnosticRequestPending = false
+  const versionAtRequest = playbackUpdateVersion
   try {
     if (lyricsMemoryDiagnosticsEnabled) {
       lyricsDiagPollCallsStarted++
@@ -121,35 +150,22 @@ async function refreshPlayback() {
       lyricsDiagPollInFlight--
       diagnosticRequestPending = false
     }
-    playback.value = next
-    const duration = next.duration_ms ?? 0
-    const position = Math.max(0, next.position_ms ?? 0)
-    lyricPosition.value = duration > 0 ? Math.min(duration, position) : position
-    const track = next.track
-    const key = track ? `${track.source_id}:${track.id}` : ''
-    if (key !== lyricsTrackKey) {
-      if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
-      lyricsTrackKey = key
-      syncedLyrics.value = []
-      if (track) void loadTrackLyrics(track, key)
-      else {
-        lyricsRequestID++
-        lyricsStatus.value = 'idle'
-      }
-    }
+    if (versionAtRequest === playbackUpdateVersion) applyPlaybackSnapshot(next)
   } catch {
     if (diagnosticRequestPending) {
       lyricsDiagPollCallsRejected++
       lyricsDiagPollInFlight--
       diagnosticRequestPending = false
     }
-    playback.value = null
-    if (lyricsTrackKey) {
-      lyricsTrackKey = ''
-      lyricsRequestID++
-      if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
-      syncedLyrics.value = []
-      lyricsStatus.value = 'idle'
+    if (versionAtRequest === playbackUpdateVersion) {
+      playback.value = null
+      if (lyricsTrackKey) {
+        lyricsTrackKey = ''
+        lyricsRequestID++
+        if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
+        syncedLyrics.value = []
+        lyricsStatus.value = 'idle'
+      }
     }
   } finally {
     refreshing = false
@@ -170,27 +186,22 @@ onMounted(() => {
         poll_calls_rejected: lyricsDiagPollCallsRejected,
         poll_in_flight: lyricsDiagPollInFlight,
         poll_peak: lyricsDiagPollPeak,
-        timer_active: refreshTimer !== undefined,
+        timer_active: false,
+        native_messages_received: lyricsDiagNativeMessagesReceived,
         playback_state: playback.value?.state ?? 'unknown',
         lyric_position_ms: lyricPosition.value,
         heap_used: (performance as any).memory?.usedJSHeapSize ?? null,
-        stop_polling: () => {
-          if (refreshTimer !== undefined) clearInterval(refreshTimer)
-          refreshTimer = undefined
-        },
-        start_polling: () => {
-          if (refreshTimer === undefined) refreshTimer = setInterval(() => void refreshPlayback(), 100)
-        },
+        stop_polling: () => {},
+        start_polling: () => {},
       }),
     })
   }
+  window.addEventListener('mylivehub:lyrics-playback', handleNativePlaybackMessage)
   loadLyricsStyle()
   void refreshPlayback()
-  refreshTimer = setInterval(() => void refreshPlayback(), 100)
 })
 onUnmounted(() => {
-  if (refreshTimer !== undefined) clearInterval(refreshTimer)
-  refreshTimer = undefined
+  window.removeEventListener('mylivehub:lyrics-playback', handleNativePlaybackMessage)
   lyricsRequestID++
   if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
 })

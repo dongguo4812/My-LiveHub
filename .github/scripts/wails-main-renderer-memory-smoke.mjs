@@ -314,7 +314,9 @@ let appPollingAtStop = null
   traceStarted = traceStart.supported
   await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); d?.set_transport?.(${JSON.stringify(phaseMode === 'http-binding' ? 'http-binding' : 'native')}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
   if (phaseMode.startsWith('full-lyrics-overlay-')) {
-    await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().start_polling?.()`)
+    if (phaseMode !== 'full-lyrics-overlay-main-global-poll-off') {
+      await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().start_polling?.()`)
+    }
     if (phaseMode === 'full-lyrics-overlay-overlay-poll-off') await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().stop_polling?.()`)
     if (phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
       const ready = await evaluate(`Boolean(window.__myLiveHubMusicViewPollingDiagnostics)`)
@@ -490,7 +492,7 @@ let appPollingAtStop = null
       throw new Error(`MusicView 1.5s binding polling did not remain active: first=${JSON.stringify(firstPoll)} final=${JSON.stringify(finalPoll)}`)
     }
   }
-  if (phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
+  if (phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off') {
     const firstOverlay = firstSample?.overlay
     const finalOverlay = finalSample?.overlay
     if (!firstOverlay || !finalOverlay || !finalOverlay.timer_active ||
@@ -498,6 +500,15 @@ let appPollingAtStop = null
         finalOverlay.poll_calls_resolved + finalOverlay.poll_calls_rejected !== finalOverlay.poll_calls_started ||
         finalOverlay.poll_in_flight !== 0) {
       throw new Error(`Lyrics 100ms binding polling did not remain active: first=${JSON.stringify(firstOverlay)} final=${JSON.stringify(finalOverlay)}`)
+    }
+  } else if (phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
+    const firstOverlay = firstSample?.overlay
+    const finalOverlay = finalSample?.overlay
+    if (!firstOverlay || !finalOverlay || finalOverlay.timer_active ||
+        finalOverlay.poll_calls_started !== firstOverlay.poll_calls_started ||
+        finalOverlay.poll_in_flight !== 0 ||
+        finalOverlay.native_messages_received - firstOverlay.native_messages_received < samples.length * 5) {
+      throw new Error(`Lyrics overlay native JSON push did not replace binding polling: first=${JSON.stringify(firstOverlay)} final=${JSON.stringify(finalOverlay)}`)
     }
   } else if (phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
     const firstOverlay = firstSample?.overlay
@@ -509,8 +520,12 @@ let appPollingAtStop = null
     }
   }
   const overlayLast = samples.at(-1)?.overlay ?? null
-  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') && (!overlayLast || overlayLast.poll_in_flight !== 0 || (phaseMode !== 'full-lyrics-overlay-poll-ab' && phaseMode !== 'full-lyrics-overlay-overlay-poll-off' && overlayLast.poll_calls_started < 10))) {
-    throw new Error(`Desktop lyrics overlay binding polling did not run cleanly: ${JSON.stringify(overlayLast)}`)
+  const nativeLyricsPushMode = phaseMode === 'full-lyrics-overlay-main-global-poll-off'
+  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') &&
+      (!overlayLast || overlayLast.poll_in_flight !== 0 ||
+       (nativeLyricsPushMode ? overlayLast.native_messages_received < 10 :
+        (phaseMode !== 'full-lyrics-overlay-poll-ab' && phaseMode !== 'full-lyrics-overlay-overlay-poll-off' && overlayLast.poll_calls_started < 10)))) {
+    throw new Error(`Desktop lyrics overlay transport did not run cleanly: ${JSON.stringify(overlayLast)}`)
   }
   const go = samples.at(-1)?.go
   const nativeNoopMode = (go?.native_noop_messages ?? 0) > 0

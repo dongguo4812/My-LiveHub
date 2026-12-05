@@ -105,6 +105,7 @@ type MusicService struct {
 	playbackRefreshResults map[string]music.PlaybackResource
 	fanMedalChecker interface { Check(context.Context, int, int) (bool, int, error) }
 	notices *RequestNoticeBroker
+	playbackSnapshotEmitter func(music.PlaybackSnapshot)
 }
 
 func NewMusicService(manager *config.Manager, value config.MusicConfig, buffers ...*events.Buffer) *MusicService {
@@ -154,6 +155,25 @@ func (s *MusicService) setHTMLAudioEventEmitter(emit func(string, any)) {
 	engine := s.engine
 	s.mu.RUnlock()
 	if bridge, ok := engine.(*htmlAudioPlaybackEngine); ok { bridge.setEmitter(emit) }
+}
+
+// setPlaybackSnapshotEmitter sends current playback snapshots to a specific
+// auxiliary window without creating a Wails HTTP binding request.
+func (s *MusicService) setPlaybackSnapshotEmitter(emit func(music.PlaybackSnapshot)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.playbackSnapshotEmitter = emit
+	s.mu.Unlock()
+}
+
+func (s *MusicService) emitPlaybackSnapshot() {
+	if s == nil { return }
+	s.mu.RLock()
+	emit := s.playbackSnapshotEmitter
+	s.mu.RUnlock()
+	if emit == nil { return }
+	snapshot, err := s.GetPlaybackStatus()
+	if err == nil { emit(snapshot) }
 }
 
 // ReportHTMLAudioEvent receives state from the one frontend Audio instance.
@@ -231,6 +251,7 @@ func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, posi
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("HTMLAudio playback is not active") }
 	err := bridge.Report(sessionID, event, positionMS, durationMS, message)
+	if err == nil { s.emitPlaybackSnapshot() }
 	return err
 }
 

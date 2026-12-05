@@ -9,6 +9,7 @@ import (
 )
 
 const htmlAudioTimeupdateRawMessageType = "mylivehub:html-audio-timeupdate"
+const htmlAudioEventRawMessageType = "mylivehub:html-audio-event"
 const htmlAudioTimeupdateRawMessageNoopType = "mylivehub:html-audio-timeupdate-noop"
 const htmlAudioTimeupdateRawMessageProbe = "mylivehub:html-audio-timeupdate-probe"
 
@@ -32,23 +33,36 @@ func AttachHTMLAudioPlayback(service *MusicService, app *application.App) {
 
 type htmlAudioTimeupdateRawMessage struct {
 	Type       string `json:"type"`
+	Event      string `json:"event,omitempty"`
 	SessionID  uint64 `json:"session_id"`
 	PositionMS int64  `json:"position_ms"`
 	DurationMS int64  `json:"duration_ms"`
+	Message    string `json:"message,omitempty"`
 }
 
 func parseHTMLAudioTimeupdateRawMessage(message string) (htmlAudioTimeupdateRawMessage, bool) {
-	if len(message) == 0 || len(message) > 512 {
+	if len(message) == 0 || len(message) > 2048 {
 		return htmlAudioTimeupdateRawMessage{}, false
 	}
 	var payload htmlAudioTimeupdateRawMessage
 	if err := json.Unmarshal([]byte(message), &payload); err != nil {
 		return htmlAudioTimeupdateRawMessage{}, false
 	}
-	if (payload.Type != htmlAudioTimeupdateRawMessageType && payload.Type != htmlAudioTimeupdateRawMessageNoopType) ||
-		payload.SessionID == 0 ||
-		payload.PositionMS < 0 ||
-		payload.DurationMS < 0 {
+	if payload.SessionID == 0 || payload.PositionMS < 0 || payload.DurationMS < 0 {
+		return htmlAudioTimeupdateRawMessage{}, false
+	}
+	switch payload.Type {
+	case htmlAudioTimeupdateRawMessageType, htmlAudioTimeupdateRawMessageNoopType:
+		if payload.Event != "" && payload.Event != "timeupdate" { return htmlAudioTimeupdateRawMessage{}, false }
+		payload.Event = "timeupdate"
+	case htmlAudioEventRawMessageType:
+		switch payload.Event {
+		case "loadstart", "playing", "pause", "durationchange", "waiting", "stalled", "ended", "error", "autoplayblocked":
+		default:
+			return htmlAudioTimeupdateRawMessage{}, false
+		}
+		if len(payload.Message) > 1024 { return htmlAudioTimeupdateRawMessage{}, false }
+	default:
 		return htmlAudioTimeupdateRawMessage{}, false
 	}
 	return payload, true
@@ -73,7 +87,7 @@ func HandleHTMLAudioTimeupdateRawMessage(service *MusicService, windowName, mess
 		htmlAudioDiagNativeNoopMessage()
 		return true
 	}
-	_ = service.ReportHTMLAudioEvent(payload.SessionID, "timeupdate", payload.PositionMS, payload.DurationMS, "")
+	_ = service.ReportHTMLAudioEvent(payload.SessionID, payload.Event, payload.PositionMS, payload.DurationMS, payload.Message)
 	return true
 }
 

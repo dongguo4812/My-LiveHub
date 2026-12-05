@@ -1,9 +1,11 @@
 package desktop
 
 import (
+	"encoding/json"
 	"errors"
 	"sync"
 
+	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -19,8 +21,27 @@ type MusicLyricsWindowService struct {
 	window *application.WebviewWindow
 }
 
-func NewMusicLyricsWindowService(music *MusicService) *MusicLyricsWindowService {
-	return &MusicLyricsWindowService{music: music}
+func NewMusicLyricsWindowService(musicService *MusicService) *MusicLyricsWindowService {
+	service := &MusicLyricsWindowService{music: musicService}
+	if musicService != nil {
+		musicService.setPlaybackSnapshotEmitter(service.pushPlaybackSnapshot)
+	}
+	return service
+}
+
+// pushPlaybackSnapshot targets only the desktop lyrics WebView. ExecJS uses
+// Wails' native window bridge; it does not create an HTTP binding request or
+// broadcast the payload to unrelated WebViews.
+func (s *MusicLyricsWindowService) pushPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
+	if s == nil { return }
+	payload, err := json.Marshal(snapshot)
+	if err != nil { return }
+	script := "window.dispatchEvent(new CustomEvent('mylivehub:lyrics-playback', { detail: " + string(payload) + " }));"
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.window != nil {
+		s.window.ExecJS(script)
+	}
 }
 
 func AttachMusicLyricsWindowApplication(s *MusicLyricsWindowService, app *application.App) {
