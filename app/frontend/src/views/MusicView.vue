@@ -434,6 +434,10 @@ async function openLyricsWindow() {
   try { await MusicLyricsWindowService.OpenWindow() }
   catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason) }
 }
+
+if (import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1') {
+  ;(window as Window & { __myLiveHubOpenLyricsWindowForMemoryTest?: () => Promise<void> }).__myLiveHubOpenLyricsWindowForMemoryTest = openLyricsWindow
+}
 async function resume() { try { await MusicService.Resume(); await refreshPlayback() } catch (reason) { error.value = String(reason) } }
 async function stopPlayback() {
   error.value = ''
