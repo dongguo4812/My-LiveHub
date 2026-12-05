@@ -80,7 +80,7 @@ type FrontendHeartbeatSnapshot struct {
 
 type MonitorService struct {
 	startedAt time.Time
-	frontendLogLimiter *applogging.RateLimiter
+	frontendLogLimiter *logging.RateLimiter
 	logDir string
 	mu sync.Mutex
 	webViewApp *application.App
@@ -113,7 +113,7 @@ func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorServi
 }
 
 func NewMonitorServiceWithPlatformManager(logDir string, manager *platform.Manager, _ ...string) *MonitorService {
-	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager, frontendLogLimiter: applogging.NewRateLimiter()}
+	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager, frontendLogLimiter: logging.NewRateLimiter()}
 }
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
