@@ -344,3 +344,24 @@ func TestHTMLAudioPlaybackEngineStopReleasesTrackAndResourceReferences(t *testin
 		t.Fatalf("late event repopulated stopped playback: %#v", snapshot)
 	}
 }
+
+
+// BenchmarkHTMLAudioPlaybackEngineReportTimeupdate isolates the Go engine's
+// hot timeupdate branch from Wails serialization and Renderer Promise handling.
+func BenchmarkHTMLAudioPlaybackEngineReportTimeupdate(b *testing.B) {
+	engine := newHTMLAudioPlaybackEngine(nil)
+	engine.setEmitter(func(string, any) {})
+	track := music.Track{ID: "benchmark-track", SourceID: "tx"}
+	resource := music.PlaybackResource{URL: "https://media.example/benchmark.mp3", SourceID: "tx", TrackID: track.ID}
+	if err := engine.LoadResource(context.Background(), track, resource); err != nil {
+		b.Fatal(err)
+	}
+	sessionID := engine.sessionID
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := engine.Report(sessionID, "timeupdate", int64(i), 180000, ""); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
