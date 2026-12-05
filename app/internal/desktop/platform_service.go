@@ -22,6 +22,7 @@ type PlatformService struct {
 	imageCache *imagecache.Manager
 	app        *application.App
 	lightTheme bool
+	unsubscribeEvents func()
 }
 
 func NewPlatformService(manager *platform.Manager, events *eventstream.Buffer, catalogs ...*resource.Catalog) *PlatformService {
@@ -54,6 +55,14 @@ func (s *PlatformService) SetApplication(app *application.App, lightTheme bool) 
 	}
 	s.app = app
 	s.lightTheme = lightTheme
+	if s.unsubscribeEvents == nil && s.events != nil {
+		s.unsubscribeEvents = s.events.Subscribe(func(event eventstream.Event) {
+			if s.app == nil { return }
+			if window, ok := s.app.Window.GetByName("main-window"); ok {
+				window.EmitEvent("platform:event", event)
+			}
+		})
+	}
 }
 
 func (s *PlatformService) GetPlatforms() []platform.ConnectionSnapshot {
