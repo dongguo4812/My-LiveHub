@@ -174,6 +174,13 @@ onMounted(() => {
         playback_state: playback.value?.state ?? 'unknown',
         lyric_position_ms: lyricPosition.value,
         heap_used: (performance as any).memory?.usedJSHeapSize ?? null,
+        stop_polling: () => {
+          if (refreshTimer !== undefined) clearInterval(refreshTimer)
+          refreshTimer = undefined
+        },
+        start_polling: () => {
+          if (refreshTimer === undefined) refreshTimer = setInterval(() => void refreshPlayback(), 100)
+        },
       }),
     })
   }
@@ -182,7 +189,8 @@ onMounted(() => {
   refreshTimer = setInterval(() => void refreshPlayback(), 100)
 })
 onUnmounted(() => {
-  if (refreshTimer) clearInterval(refreshTimer)
+  if (refreshTimer !== undefined) clearInterval(refreshTimer)
+  refreshTimer = undefined
   lyricsRequestID++
   if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
 })
