@@ -1867,6 +1867,17 @@ func (s *MusicService) retryPlaybackWithFallback(ctx context.Context, generation
 
 const musicPlaybackStartTimeout = 10 * time.Second
 
+const shortPlaybackDurationLimitMS int64 = 30_000
+
+// shouldFallbackForShortPlayback identifies a preview/truncated media URL:
+// the matched provider metadata says this is a full-length track, but the
+// actual media element reports a playable duration of 30 seconds or less.
+func shouldFallbackForShortPlayback(expectedDurationMS, actualDurationMS int64) bool {
+	return expectedDurationMS > shortPlaybackDurationLimitMS &&
+		actualDurationMS > 0 &&
+		actualDurationMS <= shortPlaybackDurationLimitMS
+}
+
 // playbackSnapshotEnded mirrors Bili_Live_Danmaku's wait_song_end:
 // after observing real playback, stopped or near-end progress means completion.
 func playbackSnapshotEnded(sawPlaying bool, snapshot music.PlaybackSnapshot) bool {
