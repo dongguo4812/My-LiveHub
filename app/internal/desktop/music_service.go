@@ -1749,6 +1749,30 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if snapshot.State == music.PlaybackPlaying {
 				sawPlaying = true
 			}
+			// A provider can return a clipped preview (30 seconds or less)
+			// even when the matched track metadata describes a full-length song.
+			// Detect this only after playback has actually started, then reuse the
+			// same bounded cross-provider fallback used for asynchronous media errors.
+			if sawPlaying && snapshot.State == music.PlaybackPlaying {
+				currentItem := s.queue.Snapshot().Current
+				if currentItem != nil && shouldFallbackForShortPlayback(currentItem.Track.DurationMS, snapshot.DurationMS) {
+					s.mu.RLock()
+					generationCurrent := s.playGeneration == generation
+					s.mu.RUnlock()
+					if !generationCurrent || ctx.Err() != nil { return }
+					if attempted, fallbackErr := s.retryPlaybackWithFallback(ctx, generation, currentItem); attempted {
+						if fallbackErr == nil { return }
+						message := fmt.Errorf("检测到音源仅返回 %d 秒片段，自动换源失败：%w", snapshot.DurationMS/1000, fallbackErr)
+						s.setLastError(message)
+						s.pushHistory(*currentItem)
+						s.queue.FinishCurrent()
+						if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
+							s.setLastError(fmt.Errorf("短音频换源失败后推进下一首失败：%w", advanceErr))
+						}
+						return
+					}
+				}
+			}
 			if snapshot.State == music.PlaybackError {
 				s.mu.RLock()
 				generationCurrent := s.playGeneration == generation
