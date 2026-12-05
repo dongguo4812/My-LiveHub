@@ -494,20 +494,20 @@ func filterAndSortDatedLogFiles(files []string, date string) []string {
 
 func parseMonitorLogLine(raw string) (MonitorLogEntry, bool) {
 	line := strings.TrimSpace(raw)
-	if line == "" { return MonitorLogEntry{}, false }
-	lower := strings.ToLower(line)
-	level := "INFO"
-	switch {
-	case strings.Contains(lower, "level=error"), strings.Contains(lower, "[error]"), strings.Contains(lower, " error "), strings.Contains(lower, " error:"), strings.Contains(lower, "failed"), strings.Contains(lower, "fatal"): level = "ERROR"
-	case strings.Contains(lower, "level=warn"), strings.Contains(lower, "[warn]"), strings.Contains(lower, "[warning]"), strings.Contains(lower, " warn "), strings.Contains(lower, " warning"): level = "WARN"
-	case strings.Contains(lower, "level=debug"), strings.Contains(lower, "[debug]"), strings.Contains(lower, " debug "): level = "DEBUG"
+	if line == "" {
+		return MonitorLogEntry{}, false
 	}
+
 	stamp, message := "", line
+	header := line
 	if strings.HasPrefix(line, "time=") {
-		value := strings.TrimPrefix(line, "time=")
-		if end := strings.IndexByte(value, ' '); end > 0 {
-			stamp = value[:end]
-			message = strings.TrimSpace(value[end:])
+		// slog TextHandler writes level as a dedicated header field before msg=.
+		if messageStart := strings.Index(line, " msg="); messageStart >= 0 {
+			header = line[:messageStart]
+			message = strings.TrimSpace(line[messageStart+1:])
+		}
+		if end := strings.IndexByte(strings.TrimPrefix(line, "time="), ' '); end > 0 {
+			stamp = strings.TrimPrefix(line, "time=")[:end]
 		}
 	} else if len(line) >= 19 {
 		stamp = line[:19]
@@ -517,8 +517,29 @@ func parseMonitorLogLine(raw string) (MonitorLogEntry, bool) {
 			}
 		}
 		message = strings.TrimSpace(line[len(stamp):])
+		header = message
+	}
+
+	level := "INFO"
+	lowerHeader := strings.ToLower(header)
+	switch {
+	case hasLogLevelField(lowerHeader, "error") || strings.HasPrefix(lowerHeader, "[error]") || strings.HasPrefix(lowerHeader, "error:"):
+		level = "ERROR"
+	case hasLogLevelField(lowerHeader, "warn") || strings.HasPrefix(lowerHeader, "[warn]") || strings.HasPrefix(lowerHeader, "[warning]") || strings.HasPrefix(lowerHeader, "warning:"):
+		level = "WARN"
+	case hasLogLevelField(lowerHeader, "debug") || strings.HasPrefix(lowerHeader, "[debug]") || strings.HasPrefix(lowerHeader, "debug:"):
+		level = "DEBUG"
 	}
 	return MonitorLogEntry{Time: stamp, Level: level, Message: message}, true
+}
+
+func hasLogLevelField(header, level string) bool {
+	for _, field := range strings.Fields(header) {
+		if field == "level="+level {
+			return true
+		}
+	}
+	return false
 }
 
 func monitorLogEntryTime(entry MonitorLogEntry) time.Time {
