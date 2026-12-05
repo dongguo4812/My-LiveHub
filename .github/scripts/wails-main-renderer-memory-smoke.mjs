@@ -209,7 +209,23 @@ try {
     await wait(500)
   }
   const hookReady = await evaluate(`Boolean(window.__myLiveHubMusicMemoryDiagnostics && window.__myLiveHubMusicMemoryDiagnostics().start_completed)`)
-  if (!hookReady) throw new Error('Production music diagnostic hook/playback did not become ready within 60 seconds')
+  if (!hookReady) {
+    const state = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({
+      href: location.href,
+      title: document.title,
+      hook_present: Boolean(window.__myLiveHubMusicMemoryDiagnostics),
+      diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null,
+      go,
+      audio: [...document.querySelectorAll('audio')].map(item => ({
+        paused: item.paused,
+        current_time: Number.isFinite(item.currentTime) ? item.currentTime : 0,
+        ready_state: item.readyState,
+        network_state: item.networkState,
+        src: item.currentSrc || item.src,
+      })),
+    }))`);
+    throw new Error(`Production music diagnostic hook/playback did not become ready within 60 seconds: ${state}; targets=${JSON.stringify(targets.map(item => ({ title: item.title, url: item.url, type: item.type }))) }`);
+  }
   await cdpOptional('Performance.enable')
   await cdpOptional('HeapProfiler.enable')
   await cdpOptional('Memory.getDOMCounters')
