@@ -3,7 +3,7 @@ const phaseASeconds = Number(process.argv[3] || 120)
 const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
 const phaseMode = process.argv[7] || 'full'
-if (!['full', 'local', 'stopped', 'paused', 'warmup-native', 'lyrics-overlay', 'full-lyrics-overlay', 'full-lyrics-overlay-poll-ab', 'full-lyrics-overlay-poll-on', 'http-binding'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
+if (!['full', 'local', 'stopped', 'paused', 'warmup-native', 'lyrics-overlay', 'full-lyrics-overlay', 'full-lyrics-overlay-poll-ab', 'full-lyrics-overlay-poll-on', 'full-lyrics-overlay-main-poll-off', 'full-lyrics-overlay-overlay-poll-off', 'http-binding'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
@@ -31,7 +31,7 @@ await new Promise((resolve, reject) => {
   ws.addEventListener('open', resolve, { once: true })
   ws.addEventListener('error', reject, { once: true })
 })
-if (phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on') {
+if (phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
   const request = async (id, method, params = {}) => {
     const response = new Promise((resolve, reject) => {
       const listener = event => {
@@ -73,7 +73,7 @@ let overlayTarget
 let overlayWs
 let evaluateOverlay = async () => null
 let evaluateMainOpenLyrics = async () => false
-if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on') {
+if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
   const overlayTargetDeadline = Date.now() + 60000
   while (Date.now() < overlayTargetDeadline) {
     const overlayTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
@@ -196,8 +196,12 @@ try {
   const unsupported = []
   let traceStarted = false
   const startedAt = Date.now()
-  const phases = phaseMode === 'full-lyrics-overlay-poll-on'
-    ? [{ name: 'A-lyrics-poll-on', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: true }]
+  const phases = phaseMode === 'full-lyrics-overlay-main-poll-off'
+    ? [{ name: 'A-main-binding-poll-off', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: true }]
+    : phaseMode === 'full-lyrics-overlay-overlay-poll-off'
+      ? [{ name: 'A-lyrics-binding-poll-off', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: false }]
+    : phaseMode === 'full-lyrics-overlay-poll-on'
+      ? [{ name: 'A-binding-polls-on', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: true }]
     : phaseMode === 'full-lyrics-overlay-poll-ab'
     ? [
         { name: 'A-lyrics-poll-on', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: true },
@@ -291,8 +295,16 @@ try {
     },
   })
   traceStarted = traceStart.supported
-  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); d?.set_transport?.(${JSON.stringify(phaseMode === 'http-binding' ? 'http-binding' : 'native')}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
-  if (phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on') await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().start_polling?.()`)
+  await evaluate(`() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); d?.set_transport?.(${JSON.stringify(phaseMode === 'http-binding' ? 'http-binding' : 'native')}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true }`)
+  if (phaseMode.startsWith('full-lyrics-overlay-')) {
+    await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().start_polling?.()`)
+    if (phaseMode === 'full-lyrics-overlay-overlay-poll-off') await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().stop_polling?.()`)
+    if (phaseMode === 'full-lyrics-overlay-main-poll-off') {
+      const ready = await evaluate(`Boolean(window.__myLiveHubMusicViewPollingDiagnostics)`)
+      if (!ready) throw new Error('MusicView binding polling diagnostic hook is unavailable')
+      await evaluate(`window.__myLiveHubMusicViewPollingDiagnostics().stop_polling()`)
+    }
+  }
   await collectBoundary(phases[0].name, 'start')
   while (Date.now() <= endAt) {
     const current = phases[phaseIndex]
@@ -309,9 +321,9 @@ try {
       await collectBoundary(next.name, 'start')
       continue
     }
-    const raw = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({ phase: ${JSON.stringify(current.name)}, diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, go, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() }))`)
+    const raw = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({ phase: ${JSON.stringify(current.name)}, diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, music_view_poll: window.__myLiveHubMusicViewPollingDiagnostics?.() ?? null, go, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() }))`)
     const sample = JSON.parse(raw)
-    if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on') {
+    if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
       sample.overlay = JSON.parse(await evaluateOverlay(`JSON.stringify(window.__myLiveHubLyricsMemoryDiagnostics?.() ?? null)`))
     }
     samples.push(sample)
