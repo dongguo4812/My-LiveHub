@@ -307,7 +307,7 @@ jobs:
             }
             if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
 
-            # Five-minute A-only verification: disable main MusicView and App.vue binding timers; lyrics overlay receives playback through targeted native JSON pushes, with no 100ms binding polling.
+            # Five-minute A-only verification: MusicView, core status and frontend heartbeat use targeted/native JSON messaging; lyrics overlay also receives native playback pushes. No recurring Wails binding polling remains.
             # Production JSON WebView2 postMessage playback remains active. Do not run a B phase.
             $phaseA = 300
             $phaseB = 0

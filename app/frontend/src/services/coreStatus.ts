@@ -10,6 +10,17 @@ export const coreStatus = ref<CoreAppSnapshot | null>(null)
 export const coreModules = ref<ModuleSnapshot[]>([])
 export const coreStatusError = ref('')
 
+export interface CoreStatusPush {
+  status: CoreAppSnapshot
+  modules: ModuleSnapshot[]
+}
+
+export function applyCoreStatusSnapshot(snapshot: CoreStatusPush) {
+  coreStatus.value = snapshot.status
+  coreModules.value = snapshot.modules
+  coreStatusError.value = ''
+}
+
 let refreshing = false
 
 export async function refreshCoreStatus() {
@@ -20,9 +31,7 @@ export async function refreshCoreStatus() {
       CoreService.GetStatus(),
       CoreService.GetModules(),
     ])
-    coreStatus.value = status
-    coreModules.value = modules
-    coreStatusError.value = ''
+    applyCoreStatusSnapshot({ status, modules })
   } catch (error) {
     coreStatusError.value = error instanceof Error ? error.message : String(error)
   } finally {

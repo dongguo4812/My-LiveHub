@@ -138,6 +138,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize core application: %v", err)
 	}
+	coreService := desktop.NewCoreService(coreApp)
 
 	credentialStore, err := bilibili.NewDPAPICredentialStoreAt(paths.SecureDir)
 	if err != nil {
@@ -380,10 +381,11 @@ func main() {
 				origin, topOrigin = originInfo.Origin, originInfo.TopOrigin
 			}
 			desktop.HandleHTMLAudioTimeupdateRawMessage(musicService, window.Name(), message, origin, topOrigin)
+			desktop.HandleFrontendHeartbeatRawMessage(monitorService, window.Name(), message, origin, topOrigin)
 			desktop.HandleBilibiliWebViewRawMessage(bilibiliWebViewService, window.Name(), message, origin, topOrigin)
 		},
 		Services: []application.Service{
-			application.NewService(desktop.NewCoreService(coreApp)),
+			application.NewService(coreService),
 			application.NewService(lolHexService),
 			application.NewService(tftService),
 			application.NewService(updateService),
@@ -434,6 +436,12 @@ func main() {
 	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name: "main-window", Title: "My-LiveHub", Width: 1440, Height: 900,
 		MinWidth: 1100, MinHeight: 680, BackgroundColour: background, URL: "/",
+	})
+	coreService.SetSnapshotEmitter(func(snapshot desktop.CoreStatusSnapshot) {
+		if mainWindow.IsVisible() { desktop.ExecWindowJSON(mainWindow, "mylivehub:core-status", snapshot) }
+	})
+	musicService.SetMusicViewSnapshotEmitter(func(snapshot desktop.MusicViewSnapshot) {
+		if mainWindow.IsVisible() { desktop.ExecWindowJSON(mainWindow, "mylivehub:music-view-snapshot", snapshot) }
 	})
 	logMainWindowState := func(reason string) {
 		log.Printf("main-window diagnostic: event=%s visible=%t minimised=%t maximised=%t focused=%t",

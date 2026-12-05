@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"encoding/json"
 	"errors"
 	"sync"
 
@@ -34,13 +33,10 @@ func NewMusicLyricsWindowService(musicService *MusicService) *MusicLyricsWindowS
 // broadcast the payload to unrelated WebViews.
 func (s *MusicLyricsWindowService) pushPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
 	if s == nil { return }
-	payload, err := json.Marshal(snapshot)
-	if err != nil { return }
-	script := "window.dispatchEvent(new CustomEvent('mylivehub:lyrics-playback', { detail: " + string(payload) + " }));"
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.window != nil {
-		s.window.ExecJS(script)
+		ExecWindowJSON(s.window, "mylivehub:lyrics-playback", snapshot)
 	}
 }
 

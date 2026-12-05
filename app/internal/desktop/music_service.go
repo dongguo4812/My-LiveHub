@@ -41,6 +41,15 @@ type MusicStatus struct {
 	LXRuntimeError string `json:"lx_runtime_error,omitempty"`
 }
 
+type MusicViewSnapshot struct {
+	Queue music.QueueSnapshot `json:"queue"`
+	Status MusicStatus `json:"status"`
+	Playback music.PlaybackSnapshot `json:"playback"`
+	CanPrevious bool `json:"can_previous"`
+	PlaylistPlaybackMode string `json:"playlist_playback_mode"`
+	PlaylistPlaybackActive bool `json:"playlist_playback_active"`
+}
+
 type lyricsRequest struct { generation uint64; cancel context.CancelFunc }
 
 type MusicService struct {
@@ -106,6 +115,10 @@ type MusicService struct {
 	fanMedalChecker interface { Check(context.Context, int, int) (bool, int, error) }
 	notices *RequestNoticeBroker
 	playbackSnapshotEmitter func(music.PlaybackSnapshot)
+	musicViewSnapshotEmitter func(MusicViewSnapshot)
+	musicViewUpdatesMu sync.Mutex
+	musicViewUpdateCancel context.CancelFunc
+	musicViewUpdateDone chan struct{}
 }
 
 func NewMusicService(manager *config.Manager, value config.MusicConfig, buffers ...*events.Buffer) *MusicService {
@@ -173,6 +186,80 @@ func (s *MusicService) emitPlaybackSnapshot() {
 	s.mu.RUnlock()
 	if emit == nil { return }
 	snapshot, err := s.GetPlaybackStatus()
+	if err == nil { emit(snapshot) }
+}
+
+// SetMusicViewSnapshotEmitter targets the main MusicView with native JSON
+// snapshots. The renderer no longer needs a recurring Wails binding chain.
+func (s *MusicService) SetMusicViewSnapshotEmitter(emit func(MusicViewSnapshot)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.musicViewSnapshotEmitter = emit
+	s.mu.Unlock()
+}
+
+func (s *MusicService) GetMusicViewSnapshot() (MusicViewSnapshot, error) {
+	if s == nil { return MusicViewSnapshot{}, errors.New("music service is unavailable") }
+	playback, err := s.GetCachedPlaybackStatus()
+	if err != nil { return MusicViewSnapshot{}, err }
+	return MusicViewSnapshot{
+		Queue: s.GetQueue(),
+		Status: s.GetStatus(),
+		Playback: playback,
+		CanPrevious: s.CanPrevious(),
+		PlaylistPlaybackMode: s.GetPlaylistPlaybackMode(),
+		PlaylistPlaybackActive: s.GetPlaylistPlaybackActive(),
+	}, nil
+}
+
+func (s *MusicService) StartMusicViewUpdates() (MusicViewSnapshot, error) {
+	snapshot, err := s.GetMusicViewSnapshot()
+	if err != nil { return MusicViewSnapshot{}, err }
+	s.musicViewUpdatesMu.Lock()
+	if s.musicViewUpdateCancel == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		s.musicViewUpdateCancel = cancel
+		s.musicViewUpdateDone = done
+		go s.runMusicViewUpdates(ctx, done)
+	}
+	s.musicViewUpdatesMu.Unlock()
+	return snapshot, nil
+}
+
+func (s *MusicService) StopMusicViewUpdates() {
+	if s == nil { return }
+	s.musicViewUpdatesMu.Lock()
+	cancel, done := s.musicViewUpdateCancel, s.musicViewUpdateDone
+	s.musicViewUpdateCancel, s.musicViewUpdateDone = nil, nil
+	s.musicViewUpdatesMu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+}
+
+func (s *MusicService) runMusicViewUpdates(ctx context.Context, done chan struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(1500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.pushMusicViewSnapshot()
+		}
+	}
+}
+
+func (s *MusicService) pushMusicViewSnapshot() {
+	if s == nil { return }
+	s.mu.RLock()
+	emit := s.musicViewSnapshotEmitter
+	s.mu.RUnlock()
+	if emit == nil { return }
+	snapshot, err := s.GetMusicViewSnapshot()
 	if err == nil { emit(snapshot) }
 }
 
@@ -251,7 +338,10 @@ func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, posi
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("HTMLAudio playback is not active") }
 	err := bridge.Report(sessionID, event, positionMS, durationMS, message)
-	if err == nil { s.emitPlaybackSnapshot() }
+	if err == nil {
+		s.emitPlaybackSnapshot()
+		if event != "timeupdate" { s.pushMusicViewSnapshot() }
+	}
 	return err
 }
 

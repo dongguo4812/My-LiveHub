@@ -470,19 +470,21 @@ let appPollingAtStop = null
     const firstApp = firstSample?.app_polling
     const finalApp = finalSample?.app_polling
     if (!appPollingAtStop || !firstApp || !finalApp ||
-        firstApp.core_status_timer_active || firstApp.heartbeat_timer_active ||
-        finalApp.core_status_timer_active || finalApp.heartbeat_timer_active ||
+        firstApp.core_status_timer_active || finalApp.core_status_timer_active ||
+        !firstApp.heartbeat_timer_active || !finalApp.heartbeat_timer_active ||
         firstApp.core_status_calls !== finalApp.core_status_calls ||
-        firstApp.heartbeat_calls !== finalApp.heartbeat_calls) {
-      throw new Error(`App global binding polling was not isolated off: stop=${JSON.stringify(appPollingAtStop)} first=${JSON.stringify(firstApp)} final=${JSON.stringify(finalApp)}`)
+        finalApp.heartbeat_calls - firstApp.heartbeat_calls < samples.length / 2 ||
+        finalApp.heartbeat_native_messages_sent - firstApp.heartbeat_native_messages_sent < samples.length / 2) {
+      throw new Error(`Core status polling was not replaced by change notifications and frontend heartbeat did not use native JSON messages: stop=${JSON.stringify(appPollingAtStop)} first=${JSON.stringify(firstApp)} final=${JSON.stringify(finalApp)}`)
     }
   }
   if (phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
     const firstPoll = firstSample?.music_view_poll
     const finalPoll = finalSample?.music_view_poll
     if (!firstPoll || !finalPoll || finalPoll.timer_active ||
-        finalPoll.refresh_calls !== firstPoll.refresh_calls) {
-      throw new Error(`MusicView 1.5s binding polling was not isolated off: first=${JSON.stringify(firstPoll)} final=${JSON.stringify(finalPoll)}`)
+        finalPoll.refresh_calls !== firstPoll.refresh_calls ||
+        finalPoll.native_messages_received - firstPoll.native_messages_received < samples.length * 5) {
+      throw new Error(`MusicView native JSON pushes did not replace 1.5s binding polling: first=${JSON.stringify(firstPoll)} final=${JSON.stringify(finalPoll)}`)
     }
   } else if (phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
     const firstPoll = firstSample?.music_view_poll

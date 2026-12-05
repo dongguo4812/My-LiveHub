@@ -12,6 +12,7 @@ const htmlAudioTimeupdateRawMessageType = "mylivehub:html-audio-timeupdate"
 const htmlAudioEventRawMessageType = "mylivehub:html-audio-event"
 const htmlAudioTimeupdateRawMessageNoopType = "mylivehub:html-audio-timeupdate-noop"
 const htmlAudioTimeupdateRawMessageProbe = "mylivehub:html-audio-timeupdate-probe"
+const frontendHeartbeatRawMessageType = "mylivehub:frontend-heartbeat"
 
 // AttachHTMLAudioPlayback connects the MusicService command port to the main
 // WebView. Kept as a package helper (not a bound service method) so the Wails
@@ -88,6 +89,18 @@ func HandleHTMLAudioTimeupdateRawMessage(service *MusicService, windowName, mess
 		return true
 	}
 	_ = service.ReportHTMLAudioEvent(payload.SessionID, payload.Event, payload.PositionMS, payload.DurationMS, payload.Message)
+	return true
+}
+
+func HandleFrontendHeartbeatRawMessage(service *MonitorService, windowName, message, origin, topOrigin string) bool {
+	if service == nil || windowName != "main-window" || !isTrustedHTMLAudioMainOrigin(origin, topOrigin) || len(message) == 0 || len(message) > 256 {
+		return false
+	}
+	var payload struct { Type string `json:"type"` }
+	if err := json.Unmarshal([]byte(message), &payload); err != nil || payload.Type != frontendHeartbeatRawMessageType {
+		return false
+	}
+	service.RecordFrontendHeartbeat()
 	return true
 }
 
