@@ -762,13 +762,24 @@ Chromium 的 `NetworkResourcesData` 以 request ID 为键保存 `ResourceData`�
 
 **最小安全修复方向：**停止高频 HTTP binding 轮询，改用定向 `WebviewWindow.ExecJS` 和现有 WebView2 原生 `postMessage` 通道推送状态。不要用广播式事件替代定向窗口更新。已经积累的记录随 Renderer/应用重建释放；修复后不再持续产生同类记录。
 
-### 主 Renderer 剩余 +260 条的待验证来源
+### CI #5418：主 Renderer 全局轮询隔离结果
 
-主窗口 1.5 秒 MusicView 轮询关闭后，`App.vue` 仍有两组全局 binding 定时器：
+- Run：[#5418](https://github.com/dongguo4812/My-LiveHub/actions/runs/47510131501)，结论 success。
+- Artifact：`15929196282`（`renderer-memory-run-5418.zip`）。
+- 条件：MusicView 1.5 秒轮询关闭；App.vue 的 3 秒 core status 与 10 秒 heartbeat 定时器关闭；歌词窗口 100ms binding 轮询继续开启。
+- App 诊断在停止时、首样本和末样本均为 `core_status_calls=1`、`heartbeat_calls=1`，两个 timer 均为 inactive，5 分钟内计数没有增加。
+- Renderer 原生对象计数：
+  - 主 Renderer PID 2088（`--renderer-client-id=5`）：`ResourceData` 57 → 87，增加 **30**；对象分配大小增加 8,880 bytes。
+  - 歌词 Renderer PID 1408（`--renderer-client-id=7`）：`ResourceData` 26 → 3,026，增加 **3,000**；对象分配大小增加 888,000 bytes。
+  - 两个 Renderer 的 `NetworkResourcesData` owner 对象数仍均为 4。
+- 对比 #5417：主 Renderer 在 App 全局轮询开启时为 55 → 315（+260）；#5418 关闭两组 App 定时器后为 57 → 87（+30）。两轮增量相差 **230 条**，与每 3 秒两次 core binding（约 200 次/5 分钟）及每 10 秒一次 heartbeat（约 30 次/5 分钟）的请求量吻合。
+- 因此，App.vue 两组全局 binding 定时器是主 Renderer 剩余 +260 条中的明确来源，合计解释约 230 条；剩余约 30 条属于启动/其它一次性请求或低频请求，当前没有证据表明它们仍在持续定时累积。
+- 主 Renderer Private Bytes 本轮首末为 58.05 → 56.00 MiB，曲线范围约 48.88–59.50 MiB；不以首末差值宣称所有原生内存波动都已消失。强制 GC 后 JS heap 约 4.86 → 4.90 MiB，DOM 节点数 545、监听器数 154 保持不变。
+- 歌词窗口 100ms 轮询约 2,909 次，全部完成、in-flight 归零；歌词 Renderer 的 ResourceData 仍增加 3,000 条。这是独立、持续的增长源。
 
-- `refreshCoreStatus()` 每 3 秒执行一次，内部调用 `CoreService.GetStatus()` 与 `CoreService.GetModules()`，约 200 次 binding 请求 / 5 分钟。
-- `RecordFrontendHeartbeat()` 每 10 秒一次，约 30 次 / 5 分钟。
-
-合计约 230 次，数量级接近主 Renderer 剩余的 260 条 ResourceData，但目前仍是待验证来源，不能仅凭数量吻合定根因。下一轮 CI #5418 将在保持歌词 100ms 轮询开启的同时，关闭 MusicView 轮询和这两组 App 全局定时器，并检查主 Renderer 的 ResourceData 是否停止增长。
+**当前已确认的轮询来源：**
+1. 歌词 Renderer：100ms `GetCachedPlaybackStatus()` binding，约 +3,000 条 / 5 分钟。
+2. 主 Renderer：MusicView 1.5 秒刷新链，单独开启时会产生约 +1,200 条 / 5 分钟（此前 #5407/#5408 隔离结果）。
+3. 主 Renderer：App.vue 的 3 秒 core status（两次 binding）与 10 秒 heartbeat，合计约 +230 条 / 5 分钟（#5417/#5418 对照确认）。
 
 本轮只增加诊断开关和测试隔离能力，没有改变生产轮询行为。
