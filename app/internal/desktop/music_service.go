@@ -196,11 +196,21 @@ func (s *MusicService) ReportHTMLAudioMemoryDiagnosticNoop() error {
 
 // ReportHTMLAudioEventDiagnosticBindingOnly accepts the exact production
 // argument shape and returns the same error result without entering the engine.
-// It exists only in musicmemorydiag builds to isolate Wails argument/result
-// handling from htmlAudioPlaybackEngine.Report.
+// It is used only by the diagnostic Renderer build to isolate Wails argument/result
+// handling and service dispatch from htmlAudioPlaybackEngine.Report.
 func (s *MusicService) ReportHTMLAudioEventDiagnosticBindingOnly(sessionID uint64, event string, positionMS, durationMS int64, message string) (result error) {
 	htmlAudioDiagBindingOnlyEnter(event)
 	defer func() { htmlAudioDiagBindingOnlyExit(event, result) }()
+	if s == nil { return errors.New("music service is unavailable") }
+	s.mu.RLock()
+	engine := s.engine
+	s.mu.RUnlock()
+	if _, ok := engine.(*htmlAudioPlaybackEngine); !ok {
+		return errors.New("HTMLAudio playback is not active")
+	}
+	// Deliberately stop immediately before Report: service locking, engine
+	// lookup/type assertion, Wails arguments, and error result shape match
+	// production; only the engine method itself is omitted.
 	return nil
 }
 
