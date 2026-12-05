@@ -82,7 +82,10 @@ let htmlAudioDiagBindingInFlightPeak = 0
 let htmlAudioDiagStartRequested = false
 let htmlAudioDiagStartCompleted = false
 let htmlAudioDiagStartError = ''
-let htmlAudioDiagTimeupdateMode: 'full' | 'ipc-noop' | 'local' = 'full'
+let htmlAudioDiagTimeupdateMode: 'full' | 'binding-only' | 'local' = 'full'
+let htmlAudioDiagBindingOnlyCallsStarted = 0
+let htmlAudioDiagBindingOnlyCallsResolved = 0
+let htmlAudioDiagBindingOnlyCallsRejected = 0
 let htmlAudioDiagNoopCallsStarted = 0
 let htmlAudioDiagNoopCallsResolved = 0
 let htmlAudioDiagNoopCallsRejected = 0
@@ -100,19 +103,21 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
       htmlAudioDiagBindingInFlight++
       htmlAudioDiagBindingInFlightPeak = Math.max(htmlAudioDiagBindingInFlightPeak, htmlAudioDiagBindingInFlight)
     }
-    const request = MusicService.ReportHTMLAudioEvent(
-      activeSession,
-      event,
-      Number.isFinite(source.currentTime) ? Math.round(source.currentTime * 1000) : 0,
-      Number.isFinite(source.duration) ? Math.round(source.duration * 1000) : 0,
-      message,
-    )
+    const positionMS = Number.isFinite(source.currentTime) ? Math.round(source.currentTime * 1000) : 0
+    const durationMS = Number.isFinite(source.duration) ? Math.round(source.duration * 1000) : 0
+    const bindingOnly = htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate' && htmlAudioDiagTimeupdateMode === 'binding-only'
+    if (bindingOnly) htmlAudioDiagBindingOnlyCallsStarted++
+    const request = bindingOnly
+      ? MusicService.ReportHTMLAudioEventDiagnosticBindingOnly(activeSession, event, positionMS, durationMS, message)
+      : MusicService.ReportHTMLAudioEvent(activeSession, event, positionMS, durationMS, message)
     if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') {
       return request.then(() => {
         htmlAudioDiagBindingCallsResolved++
+        if (bindingOnly) htmlAudioDiagBindingOnlyCallsResolved++
         htmlAudioDiagBindingInFlight--
       }, error => {
         htmlAudioDiagBindingCallsRejected++
+        if (bindingOnly) htmlAudioDiagBindingOnlyCallsRejected++
         htmlAudioDiagBindingInFlight--
         console.error('HTMLAudio state bridge failed', error)
       })
@@ -193,20 +198,7 @@ function playbackTimeSyncTick() {
   }
 
   playbackTimeSyncInFlight = true
-  if (htmlAudioMemoryDiagnosticsEnabled && htmlAudioDiagTimeupdateMode === 'ipc-noop') {
-    htmlAudioDiagNoopCallsStarted++
-    const request = MusicService.ReportHTMLAudioMemoryDiagnosticNoop()
-    void request.then(() => {
-      htmlAudioDiagNoopCallsResolved++
-    }, error => {
-      htmlAudioDiagNoopCallsRejected++
-      console.error('HTMLAudio diagnostic no-op bridge failed', error)
-    }).finally(() => {
-      playbackTimeSyncInFlight = false
-    })
-    return
-  }
-  const request = report('timeupdate')
+    const request = report('timeupdate')
   if (!request) {
     playbackTimeSyncInFlight = false
     return
@@ -251,12 +243,15 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
         }
       },
       start_polling: () => startPlaybackTimeSyncPolling(),
-      set_mode: (mode: 'full' | 'ipc-noop' | 'local') => { htmlAudioDiagTimeupdateMode = mode },
+      set_mode: (mode: 'full' | 'binding-only' | 'local') => { htmlAudioDiagTimeupdateMode = mode },
       timeupdate_mode: htmlAudioDiagTimeupdateMode,
       noop_calls_started: htmlAudioDiagNoopCallsStarted,
       noop_calls_resolved: htmlAudioDiagNoopCallsResolved,
       noop_calls_rejected: htmlAudioDiagNoopCallsRejected,
       local_ticks: htmlAudioDiagLocalTicks,
+      binding_only_calls_started: htmlAudioDiagBindingOnlyCallsStarted,
+      binding_only_calls_resolved: htmlAudioDiagBindingOnlyCallsResolved,
+      binding_only_calls_rejected: htmlAudioDiagBindingOnlyCallsRejected,
       audio_paused: audio.paused,
       audio_ended: audio.ended,
       audio_current_time: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
