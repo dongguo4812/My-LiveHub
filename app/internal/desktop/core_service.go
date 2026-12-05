@@ -26,7 +26,7 @@ func NewCoreService(app *core.App) *CoreService {
 	return &CoreService{app: app}
 }
 
-func (s *CoreService) SetSnapshotEmitter(emit func(CoreStatusSnapshot)) {
+func AttachCoreStatusSnapshotEmitter(s *CoreService, emit func(CoreStatusSnapshot)) {
 	if s == nil { return }
 	s.mu.Lock()
 	s.snapshotEmitter = emit
