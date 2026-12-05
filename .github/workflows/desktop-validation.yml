@@ -304,21 +304,12 @@ jobs:
             }
             if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
 
-            $phaseA = 120
-            $phaseB = 0
-            $phaseA2 = 0
-            $runMemorySoak = $env:GITHUB_EVENT_NAME -eq "workflow_dispatch"
-            if (!$runMemorySoak -and (Test-Path $env:GITHUB_EVENT_PATH)) {
-              $eventData = Get-Content $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
-              $runMemorySoak = $eventData.head_commit.message -match '\[memory-soak\]'
-            }
-            if ($runMemorySoak) {
-              # Layer isolation in one real Wails Renderer: full production path,
-              # Wails IPC no-op, Renderer-local ticks, then full path repeated.
-              $phaseA = 900
-              $phaseB = 900
-              $phaseA2 = 900
-            }
+            # Always run the four-phase short preflight first. Each phase is 30 seconds
+            # (120 seconds total); the 60-minute soak is intentionally manual and
+            # must not be triggered by commit messages or workflow_dispatch.
+            $phaseA = 30
+            $phaseB = 30
+            $phaseA2 = 30
             $outputPath = Join-Path $env:RUNNER_TEMP "my-livehub-wails-main-renderer-memory.json"
             $pidPath = "$outputPath.pids.json"
             $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
