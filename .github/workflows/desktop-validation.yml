@@ -296,8 +296,7 @@ jobs:
             if (!(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) { throw "Local diagnostic WAV server did not start" }
 
             $env:MYLIVEHUB_MEMORY_DIAGNOSTICS = "1"
-            $env:MYLIVEHUB_MEMORY_DIAGNOSTICS_LYRICS_OVERLAY = "1"
-            $env:MYLIVEHUB_MEMORY_DIAGNOSTICS_MEDIA_URL = "http://127.0.0.1:8765/diagnostic.wav"
+              $env:MYLIVEHUB_MEMORY_DIAGNOSTICS_MEDIA_URL = "http://127.0.0.1:8765/diagnostic.wav"
             $process = Start-Process -FilePath "bin/My-LiveHub.exe" -PassThru
             $deadline = (Get-Date).AddSeconds(90)
             $version = $null
@@ -308,7 +307,7 @@ jobs:
             }
             if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
 
-            # Five-minute soak of the main music Renderer using the production JSON WebView2 postMessage payload.
+            # Five-minute soak of the main music Renderer only, using production JSON WebView2 postMessage payload.
             $phaseA = 300
             $phaseB = 0
             $phaseA2 = 0

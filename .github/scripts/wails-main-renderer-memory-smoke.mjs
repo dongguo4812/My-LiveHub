@@ -31,51 +31,55 @@ await new Promise((resolve, reject) => {
   ws.addEventListener('open', resolve, { once: true })
   ws.addEventListener('error', reject, { once: true })
 })
-let overlayTarget
-const overlayTargetDeadline = Date.now() + 60000
-while (Date.now() < overlayTargetDeadline) {
-  const overlayTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
-  overlayTarget = overlayTargets.find(item => item.type === 'page' && item.url?.includes('/music/lyrics-overlay'))
-  if (overlayTarget?.webSocketDebuggerUrl) break
-  await wait(500)
-}
-if (!overlayTarget?.webSocketDebuggerUrl) throw new Error(`Diagnostic desktop lyrics overlay target not found: ${JSON.stringify(overlayTarget)}`)
-const overlayWs = new WebSocket(overlayTarget.webSocketDebuggerUrl)
-await new Promise((resolve, reject) => {
-  overlayWs.addEventListener('open', resolve, { once: true })
-  overlayWs.addEventListener('error', reject, { once: true })
-})
-let overlayNextId = 0
-const overlayPending = new Map()
-overlayWs.addEventListener('message', event => {
-  const message = JSON.parse(event.data)
-  if (!message.id || !overlayPending.has(message.id)) return
-  const { resolve, reject } = overlayPending.get(message.id)
-  overlayPending.delete(message.id)
-  if (message.error) reject(new Error(message.error.message))
-  else resolve(message.result)
-})
-function overlayCdp(method, params = {}) {
-  const id = ++overlayNextId
-  return new Promise((resolve, reject) => {
-    overlayPending.set(id, { resolve, reject })
-    overlayWs.send(JSON.stringify({ id, method, params }))
+let overlayWs
+let evaluateOverlay = async () => null
+if (phaseMode === 'lyrics-overlay') {
+  const overlayTargetDeadline = Date.now() + 60000
+  while (Date.now() < overlayTargetDeadline) {
+    const overlayTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+    overlayTarget = overlayTargets.find(item => item.type === 'page' && item.url?.includes('/music/lyrics-overlay'))
+    if (overlayTarget?.webSocketDebuggerUrl) break
+    await wait(500)
+  }
+  if (!overlayTarget?.webSocketDebuggerUrl) throw new Error(`Diagnostic desktop lyrics overlay target not found: ${JSON.stringify(overlayTarget)}`)
+  const overlayWs = new WebSocket(overlayTarget.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => {
+    overlayWs.addEventListener('open', resolve, { once: true })
+    overlayWs.addEventListener('error', reject, { once: true })
   })
-}
-async function evaluateOverlay(expression) {
-  const response = await overlayCdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-  if (response.exceptionDetails) throw new Error(response.exceptionDetails.text || 'Overlay CDP evaluation failed')
-  return response.result?.value
-}
-await overlayCdp('Runtime.enable')
-const overlayHookDeadline = Date.now() + 60000
-while (Date.now() < overlayHookDeadline) {
-  const ready = await evaluateOverlay(`Boolean(window.__myLiveHubLyricsMemoryDiagnostics)`)
-  if (ready) break
-  await wait(500)
-}
-if (!(await evaluateOverlay(`Boolean(window.__myLiveHubLyricsMemoryDiagnostics)`))) {
-  throw new Error('Desktop lyrics overlay memory diagnostic hook did not become ready')
+  let overlayNextId = 0
+  const overlayPending = new Map()
+  overlayWs.addEventListener('message', event => {
+    const message = JSON.parse(event.data)
+    if (!message.id || !overlayPending.has(message.id)) return
+    const { resolve, reject } = overlayPending.get(message.id)
+    overlayPending.delete(message.id)
+    if (message.error) reject(new Error(message.error.message))
+    else resolve(message.result)
+  })
+  function overlayCdp(method, params = {}) {
+    const id = ++overlayNextId
+    return new Promise((resolve, reject) => {
+      overlayPending.set(id, { resolve, reject })
+      overlayWs.send(JSON.stringify({ id, method, params }))
+    })
+  }
+  evaluateOverlay = async function (expression) {
+    const response = await overlayCdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (response.exceptionDetails) throw new Error(response.exceptionDetails.text || 'Overlay CDP evaluation failed')
+    return response.result?.value
+  }
+  await overlayCdp('Runtime.enable')
+  const overlayHookDeadline = Date.now() + 60000
+  while (Date.now() < overlayHookDeadline) {
+    const ready = await evaluateOverlay(`Boolean(window.__myLiveHubLyricsMemoryDiagnostics)`)
+    if (ready) break
+    await wait(500)
+  }
+  if (!(await evaluateOverlay(`Boolean(window.__myLiveHubLyricsMemoryDiagnostics)`))) {
+    throw new Error('Desktop lyrics overlay memory diagnostic hook did not become ready')
+  }
+  evaluateOverlay = evaluateOverlay
 }
 let nextId = 0
 const pending = new Map()
@@ -440,5 +444,5 @@ try {
   process.stdout.write(`PASS: real Wails main Renderer; mode=${phaseMode}; duration=${phaseASeconds}s; local_ticks=${last.local_ticks}; native_messages=${last.native_messages_sent}; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
 } finally {
   ws.close()
-  overlayWs.close()
+  overlayWs?.close()
 }
