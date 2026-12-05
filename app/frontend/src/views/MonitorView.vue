@@ -136,7 +136,7 @@ onUnmounted(() => {
         <p class="muted">只读查看服务、直播连接、互动事件和点播状态，不在此页面执行控制操作。</p>
       </div>
       <div class="refresh-meta">
-        <span>自动刷新：每 2 秒</span>
+        <span>状态变化原生推送；系统资源按采样间隔更新</span>
         <span>最近更新：{{ lastUpdated?.toLocaleTimeString() ?? '—' }}</span>
         <el-button :loading="refreshing" @click="refreshAll">立即刷新</el-button>
       </div>
