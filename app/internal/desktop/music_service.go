@@ -191,7 +191,7 @@ func (s *MusicService) emitPlaybackSnapshot() {
 
 // SetMusicViewSnapshotEmitter targets the main MusicView with native JSON
 // snapshots. The renderer no longer needs a recurring Wails binding chain.
-func (s *MusicService) SetMusicViewSnapshotEmitter(emit func(MusicViewSnapshot)) {
+func AttachMusicViewSnapshotEmitter(s *MusicService, emit func(MusicViewSnapshot)) {
 	if s == nil { return }
 	s.mu.Lock()
 	s.musicViewSnapshotEmitter = emit
