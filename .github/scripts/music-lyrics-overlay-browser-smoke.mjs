@@ -103,7 +103,21 @@ try {
 
   await page.evaluate(() => { globalThis.__lyricsPosition = 2600 })
   await pushPlaybackSnapshot()
-  await page.waitForFunction(() => document.querySelector('.original-lyric')?.textContent?.includes('第二句'), null, { timeout: 5000 })
+  try {
+    await page.waitForFunction(() => document.querySelector('.original-lyric')?.textContent?.includes('第二句'), null, { timeout: 5000 })
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      original: document.querySelector('.original-lyric')?.textContent ?? null,
+      translation: document.querySelector('.translated-lyric')?.textContent ?? null,
+      footer: document.querySelector('.lyrics-footer')?.textContent ?? null,
+      track: document.querySelector('.lyrics-track strong')?.textContent ?? null,
+      position: globalThis.__lyricsPosition ?? null,
+      snapshotCalls: globalThis.__lyricsSnapshotCalls ?? 0,
+      requests: globalThis.__lyricsRequests?.length ?? 0,
+      cancelled: globalThis.__cancelledLyricsRequests?.length ?? 0,
+    }))
+    throw new Error(`native lyrics playback snapshot did not advance the active line: ${error.message}; state=${JSON.stringify(state)}`)
+  }
   assert.equal((await page.locator('.translated-lyric').textContent()).trim(), 'Second translation')
 
   await page.evaluate(() => {
