@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Loading } from '@element-plus/icons-vue'
+import { Events } from '@wailsio/runtime'
 import * as VoiceService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/voice/voiceservice.js'
 import { disableVoiceAudioAndForget, enableVoiceAudioAndRemember, voiceAudioPlaying, voiceAudioUnlocked, unlockVoiceAudio } from '../services/voiceAudio'
 
@@ -17,7 +18,7 @@ const voiceLoading = ref(false)
 const error = ref('')
 const success = ref('')
 const testText = ref('My-LiveHub 语音播报测试。')
-let statusTimer: ReturnType<typeof setInterval> | undefined
+let unsubscribeStatus: (() => void) | undefined
 
 const rate = computed({
   get: () => Number.parseInt(config.value?.rate ?? '+0%', 10) || 0,
@@ -139,12 +140,12 @@ async function stopSpeech() {
 
 onMounted(() => {
   void loadConfig()
-  statusTimer = setInterval(async () => {
-    try { status.value = await VoiceService.GetStatus() } catch { /* Keep the last known status. */ }
-  }, 1000)
+  unsubscribeStatus = Events.On('voice:status', event => {
+    status.value = event.data as VoiceStatus
+  })
 })
 onUnmounted(() => {
-  if (statusTimer) clearInterval(statusTimer)
+  unsubscribeStatus?.()
 })
 </script>
 
