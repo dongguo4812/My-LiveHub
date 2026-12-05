@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Events } from '@wailsio/runtime'
 import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
 import * as TFTService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/tft/tftservice.js'
 import * as SceneService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/sceneservice.js'
@@ -124,7 +125,6 @@ const history = ref<TFTHistory | null>(null)
 const busy = ref(false)
 const historyBusy = ref(false)
 const autoHistoryRefreshDone = ref(false)
-let lastHistorySnapshotPollAt = 0
 const saving = ref(false)
 const settingsLoaded = ref(false)
 const rankImageFailed = ref(false)
@@ -272,21 +272,6 @@ async function loadHistory(refreshFirst = false) {
   }
 }
 
-async function pollHistorySnapshot() {
-  if (moduleStatus.value !== 'running' || historyBusy.value) return
-  const now = Date.now()
-  if (now - lastHistorySnapshotPollAt < 5000) return
-  lastHistorySnapshotPollAt = now
-  try {
-    const snapshot = await TFTService.GetHistorySnapshot(settings.value.ranked_mode) as TFTHistory
-    if (snapshot.updated_at !== history.value?.updated_at || snapshot.rank_status !== history.value?.rank_status) {
-      history.value = snapshot
-      rankImageFailed.value = false
-    }
-  } catch {
-    // 自动同步期间 LCU 可能短暂不可用；保留当前展示，下一轮继续检查。
-  }
-}
 
 async function toggleModule() {
   if (busy.value) return
@@ -331,17 +316,45 @@ async function startNewBatch() {
   }
 }
 
-let timer: ReturnType<typeof setInterval> | undefined
+let onCoreStatus: ((event: Event) => void) | undefined
+let unsubscribeGameServices: (() => void) | undefined
+let unsubscribeHealth: (() => void) | undefined
+let unsubscribeHistory: (() => void) | undefined
+let unsubscribeRecognitionAdded: (() => void) | undefined
+let unsubscribeRecognitionCleared: (() => void) | undefined
 onMounted(async () => {
+  onCoreStatus = event => {
+    const payload = (event as CustomEvent<{ modules?: Array<{ name: string; status: string }> }>).detail
+    moduleStatus.value = payload.modules?.find(item => item.name === 'tft')?.status ?? moduleStatus.value
+  }
+  window.addEventListener('mylivehub:core-status', onCoreStatus)
+  unsubscribeGameServices = Events.On('monitor:game-services', event => { gameServices.value = event.data as GameServicesSnapshot })
+  unsubscribeHealth = Events.On('tft:health', event => { health.value = event.data as TFTHealth })
+  unsubscribeHistory = Events.On('tft:history', event => {
+    const snapshots = event.data as TFTHistory[]
+    const updated = snapshots.find(item => item.mode === settings.value.ranked_mode)
+    if (updated) { history.value = updated; rankImageFailed.value = false }
+  })
+  unsubscribeRecognitionAdded = Events.On('tft:recognition-added', event => {
+    const record = event.data as TFTRecognition
+    recognitionHistory.value = [record, ...recognitionHistory.value.filter(item => item.recognized_at !== record.recognized_at)].slice(0, 50)
+  })
+  unsubscribeRecognitionCleared = Events.On('tft:recognition-cleared', () => { recognitionHistory.value = [] })
   await refreshHealth()
   await loadRankIcons()
   await refreshOverlayURL()
   await refreshAugmentOverlayURL()
   await loadAugmentIndex()
   await loadCaptureSettings()
-  timer = setInterval(() => { void refreshHealth(); void refreshRecognitionHistory(); void pollHistorySnapshot() }, 3000)
 })
-onUnmounted(() => { if (timer) clearInterval(timer) })
+onUnmounted(() => {
+  if (onCoreStatus) window.removeEventListener('mylivehub:core-status', onCoreStatus)
+  unsubscribeGameServices?.()
+  unsubscribeHealth?.()
+  unsubscribeHistory?.()
+  unsubscribeRecognitionAdded?.()
+  unsubscribeRecognitionCleared?.()
+})
 </script>
 
 <template>

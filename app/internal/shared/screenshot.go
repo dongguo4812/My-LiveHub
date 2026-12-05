@@ -18,8 +18,6 @@ import (
 type ScreenshotSelectorService struct {
 	runtimeDir       string
 	pythonRuntimeDir string
-	hexRuntimeDir    string
-	configPath    string
 	mu sync.Mutex
 	consumer string
 	cmd *exec.Cmd
@@ -39,21 +37,13 @@ type ScreenshotSelectorService struct {
 	watchDone chan struct{}
 }
 
-func NewScreenshotSelectorService(runtimeDir, pythonRuntimeDir, hexRuntimeDir, configPath string, storageRoots ...string) (*ScreenshotSelectorService, error) {
-	if strings.TrimSpace(runtimeDir) == "" {
-		return nil, errors.New("shared screenshot runtime directory is empty")
-	}
-	if strings.TrimSpace(pythonRuntimeDir) == "" {
-		return nil, errors.New("shared Python runtime directory is empty")
-	}
-	if strings.TrimSpace(hexRuntimeDir) == "" {
-		return nil, errors.New("LOL Hex runtime directory is empty")
-	}
+func NewScreenshotSelectorService(runtimeDir, pythonRuntimeDir, screenshotDir, tempRoot string) (*ScreenshotSelectorService, error) {
+	if strings.TrimSpace(runtimeDir) == "" { return nil, errors.New("shared screenshot runtime directory is empty") }
+	if strings.TrimSpace(pythonRuntimeDir) == "" { return nil, errors.New("shared Python runtime directory is empty") }
+	if strings.TrimSpace(screenshotDir) == "" { return nil, errors.New("LOL Hex screenshot directory is empty") }
 	return &ScreenshotSelectorService{
-		runtimeDir: runtimeDir, pythonRuntimeDir: pythonRuntimeDir, hexRuntimeDir: hexRuntimeDir,
-		configPath: strings.TrimSpace(configPath),
-		hexScreenshotDir: func() string { if len(storageRoots)>0 { return strings.TrimSpace(storageRoots[0]) }; return "" }(),
-		tempRoot: func() string { if len(storageRoots)>1 { return strings.TrimSpace(storageRoots[1]) }; return "" }(),
+		runtimeDir: runtimeDir, pythonRuntimeDir: pythonRuntimeDir,
+		hexScreenshotDir: strings.TrimSpace(screenshotDir), tempRoot: strings.TrimSpace(tempRoot),
 		events: make(chan string, 16), logger: log.Default(),
 	}, nil
 }
@@ -154,21 +144,11 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	s.triggerFile=filepath.Join(workDir,"trigger")
 	s.eventDir=filepath.Join(workDir,"events")
 	if err=os.MkdirAll(s.eventDir,0700);err!=nil { s.mu.Unlock(); _=os.RemoveAll(workDir); return err }
-	if consumer=="hex" && s.hexScreenshotDir != "" {
+	if consumer == "hex" {
 		s.outputDir = s.hexScreenshotDir
-	} else if consumer=="hex" {
-		rawDir:="screenshots/inbox"
-		if s.configPath!="" {
-			if data,readErr:=os.ReadFile(s.configPath);readErr==nil {
-				var cfg struct{ ScreenshotDir string `json:"screenshot_dir"` }
-				if json.Unmarshal(data,&cfg)==nil && strings.TrimSpace(cfg.ScreenshotDir)!="" { rawDir=strings.TrimSpace(cfg.ScreenshotDir) }
-			}
-		}
-		rawDir=os.ExpandEnv(rawDir)
-		if strings.HasPrefix(rawDir,"~/") || strings.HasPrefix(rawDir,"~\\") { if home,homeErr:=os.UserHomeDir();homeErr==nil { rawDir=filepath.Join(home,rawDir[2:]) } }
-		if !filepath.IsAbs(rawDir) { rawDir=filepath.Join(s.hexRuntimeDir,rawDir) }
-		s.outputDir=filepath.Clean(rawDir)
-	} else { s.outputDir=filepath.Join(workDir,"captures") }
+	} else {
+		s.outputDir = filepath.Join(workDir, "captures")
+	}
 	if err=os.MkdirAll(s.outputDir,0700);err!=nil { s.mu.Unlock(); _=os.RemoveAll(workDir); return err }
 	statusFile,stopFile,triggerFile,eventDir,outputDir:=s.statusFile,s.stopFile,s.triggerFile,s.eventDir,s.outputDir
 	s.mu.Unlock()

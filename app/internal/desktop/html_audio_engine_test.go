@@ -344,3 +344,102 @@ func TestHTMLAudioPlaybackEngineStopReleasesTrackAndResourceReferences(t *testin
 		t.Fatalf("late event repopulated stopped playback: %#v", snapshot)
 	}
 }
+
+
+// BenchmarkHTMLAudioPlaybackEngineReportTimeupdate isolates the Go engine's
+// hot timeupdate branch from Wails serialization and Renderer Promise handling.
+func BenchmarkHTMLAudioPlaybackEngineReportTimeupdate(b *testing.B) {
+	engine := newHTMLAudioPlaybackEngine(nil)
+	engine.setEmitter(func(string, any) {})
+	track := music.Track{ID: "benchmark-track", SourceID: "tx"}
+	resource := music.PlaybackResource{URL: "https://media.example/benchmark.mp3", SourceID: "tx", TrackID: track.ID}
+	if err := engine.LoadResource(context.Background(), track, resource); err != nil {
+		b.Fatal(err)
+	}
+	sessionID := engine.sessionID
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := engine.Report(sessionID, "timeupdate", int64(i), 180000, ""); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+
+func TestParseHTMLAudioTimeupdateRawMessage(t *testing.T) {
+	valid := `{"type":"mylivehub:html-audio-timeupdate","session_id":7,"position_ms":1200,"duration_ms":9000}`
+	payload, ok := parseHTMLAudioTimeupdateRawMessage(valid)
+	if !ok {
+		t.Fatal("valid native timeupdate message was rejected")
+	}
+	if payload.SessionID != 7 || payload.PositionMS != 1200 || payload.DurationMS != 9000 {
+		t.Fatalf("unexpected parsed payload: %#v", payload)
+	}
+
+	invalid := []string{
+		"",
+		strings.Repeat("x", 513),
+		`{"type":"other","session_id":7,"position_ms":1,"duration_ms":2}`,
+		`{"type":"mylivehub:html-audio-timeupdate","session_id":0,"position_ms":1,"duration_ms":2}`,
+		`{"type":"mylivehub:html-audio-timeupdate","session_id":7,"position_ms":-1,"duration_ms":2}`,
+		`{"type":"mylivehub:html-audio-timeupdate","session_id":7,"position_ms":1,"duration_ms":-2}`,
+		`not-json`,
+	}
+	for _, message := range invalid {
+		if _, ok := parseHTMLAudioTimeupdateRawMessage(message); ok {
+			t.Errorf("invalid message was accepted: %q", message)
+		}
+	}
+}
+
+func TestIsTrustedHTMLAudioMainOrigin(t *testing.T) {
+	valid := [][2]string{
+		{"http://wails.localhost/#/", "http://wails.localhost/#/"},
+		{"http://localhost:8769/", "http://localhost:8769/"},
+		{"http://127.0.0.1:8769/", "http://127.0.0.1:8769/"},
+	}
+	for _, pair := range valid {
+		if !isTrustedHTMLAudioMainOrigin(pair[0], pair[1]) {
+			t.Errorf("trusted local origin was rejected: %q", pair[0])
+		}
+	}
+	invalid := [][2]string{
+		{"https://wails.localhost/", "https://wails.localhost/"},
+		{"http://wails.localhost/", "http://evil.example/"},
+		{"http://evil.example/", "http://evil.example/"},
+		{"", "http://wails.localhost/"},
+	}
+	for _, pair := range invalid {
+		if isTrustedHTMLAudioMainOrigin(pair[0], pair[1]) {
+			t.Errorf("untrusted origin was accepted: %q", pair[0])
+		}
+	}
+}
+
+
+func TestHandleHTMLAudioTimeupdateRawMessageUpdatesPlaybackEngine(t *testing.T) {
+	engine := newHTMLAudioPlaybackEngine(nil)
+	engine.setEmitter(func(name string, payload any) {
+		if name != musicHTMLAudioCommandEvent {
+			t.Fatalf("unexpected event %q", name)
+		}
+	})
+	track := music.Track{ID: "raw-message-track", SourceID: "tx", DurationMS: 9000}
+	resource := music.PlaybackResource{URL: "https://media.example/raw-message.mp3", SourceID: "tx", TrackID: track.ID}
+	if err := engine.LoadResource(context.Background(), track, resource); err != nil {
+		t.Fatal(err)
+	}
+	service := &MusicService{engine: engine}
+	message := `{"type":"mylivehub:html-audio-timeupdate","session_id":1,"position_ms":2468,"duration_ms":9000}`
+	if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", message, "http://wails.localhost/", "http://wails.localhost/") {
+		t.Fatal("trusted native timeupdate message was not dispatched")
+	}
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.PositionMS != 2468 || snapshot.DurationMS != 9000 {
+		t.Fatalf("native timeupdate did not update playback snapshot: position=%d duration=%d", snapshot.PositionMS, snapshot.DurationMS)
+	}
+}

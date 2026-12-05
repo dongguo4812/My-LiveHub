@@ -39,8 +39,6 @@ type TFTHealthSnapshot struct {
 type TFTService struct {
 	config  config.TFTConfig
 	configManager *config.Manager
-	rootDir string
-	dataDir string
 	cacheDir string
 	lcuService *lcu.Service
 	ocrService *ocr.Service
@@ -57,48 +55,47 @@ type TFTService struct {
 	matchEnded bool // guarded by mu; blocks queued screenshots after a confirmed game end
 	logger *log.Logger
 	screenshotSelector *shared.ScreenshotSelectorService
+	eventEmitter func(string, any)
 	screenshotDone chan struct{}
 	augmentVersionDone chan struct{}
 	captureResults chan tftCaptureResult
 }
 
-func NewTFTService(cfg config.TFTConfig, dataRoot string) *TFTService {
+// AttachEventEmitter connects TFT state changes to the native renderer without exposing a callback as a Wails binding.
+func AttachEventEmitter(service *TFTService, emitter func(string, any)) {
+	if service == nil { return }
+	service.mu.Lock()
+	service.eventEmitter = emitter
+	service.mu.Unlock()
+	service.emitEvent("tft:health", service.GetHealth())
+}
+
+func (s *TFTService) emitEvent(name string, data any) {
+	if s == nil { return }
+	s.mu.RLock()
+	emitter := s.eventEmitter
+	s.mu.RUnlock()
+	if emitter != nil { emitter(name, data) }
+}
+
+func NewTFTService(cfg config.TFTConfig, cacheDir string) *TFTService {
 	return &TFTService{
-		config:  cfg,
-		rootDir: strings.TrimSpace(dataRoot),
-		dataDir: filepath.Join(strings.TrimSpace(dataRoot), "data"),
-		cacheDir: filepath.Join(strings.TrimSpace(dataRoot), "cache"),
+		config: cfg, cacheDir: strings.TrimSpace(cacheDir),
 		captureResults: make(chan tftCaptureResult, 1),
-		health: TFTHealthSnapshot{
-			Status:     "stopped",
-			RankedMode: cfg.RankedMode,
-		},
+		health: TFTHealthSnapshot{Status: "stopped", RankedMode: cfg.RankedMode},
 	}
 }
 
-// NewTFTServiceWithSharedServices injects the application's single LCU and OCR
-// instances; TFT never constructs private copies of either dependency.
-func NewTFTServiceWithSharedServices(cfg config.TFTConfig, dataRoot string, lcuService *lcu.Service, ocrService *ocr.Service) *TFTService {
-	return NewTFTServiceWithConfigManager(cfg, dataRoot, lcuService, ocrService, nil)
-}
-
-func NewTFTServiceWithPaths(cfg config.TFTConfig, dataDir, cacheDir, logDir string, lcuService *lcu.Service, ocrService *ocr.Service, manager *config.Manager) *TFTService {
-	service := NewTFTService(cfg, dataDir)
-	service.dataDir, service.cacheDir = strings.TrimSpace(dataDir), strings.TrimSpace(cacheDir)
-	service.configManager, service.lcuService, service.ocrService = manager, lcuService, ocrService
-	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(service.dataDir, "history"))
-	return service
-}
-
-func NewTFTServiceWithConfigManager(cfg config.TFTConfig, dataRoot string, lcuService *lcu.Service, ocrService *ocr.Service, manager *config.Manager) *TFTService {
-	service := NewTFTService(cfg, dataRoot)
+// NewTFTServiceWithConfigManager injects the application's shared LCU/OCR
+// services and persists TFT history under the module cache root.
+func NewTFTServiceWithConfigManager(cfg config.TFTConfig, cacheDir string, lcuService *lcu.Service, ocrService *ocr.Service, manager *config.Manager) *TFTService {
+	service := NewTFTService(cfg, cacheDir)
 	service.configManager = manager
 	service.lcuService = lcuService
 	service.ocrService = ocrService
-	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(service.dataDir, "history"))
+	service.historyService = NewTFTHistoryService(lcuService, filepath.Join(service.cacheDir, "history"))
 	return service
 }
-
 
  // SetLogger routes TFT diagnostics to the shared application log file.
 func (s *TFTService) SetScreenshotSelector(selector *shared.ScreenshotSelectorService) {
@@ -268,13 +265,13 @@ func (s *TFTService) Start(ctx context.Context) error {
 	if alreadyRunning {
 		return nil
 	}
-	s.logf("[TFT] 模块启动开始：data_root=%s", s.rootDir)
+	s.logf("[TFT] 模块启动开始：cache_root=%s", s.cacheDir)
 	if err := ctx.Err(); err != nil {
 		s.setStartFailure(err)
 		return err
 	}
-	if s.rootDir == "" {
-		err := errors.New("TFT 数据目录未配置")
+	if s.cacheDir == "" {
+		err := errors.New("TFT 缓存目录未配置")
 		s.setStartFailure(err)
 		return err
 	}
@@ -282,25 +279,18 @@ func (s *TFTService) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.health = TFTHealthSnapshot{Status: "starting", RankedMode: s.config.RankedMode, LogDirectoryReady: true}
 	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 
-	directories := []struct {
-		path string
-		mark func(*TFTHealthSnapshot)
-	}{
-		{s.dataDir, func(h *TFTHealthSnapshot) { h.DataDirectoryReady = true }},
-		{s.cacheDir, func(h *TFTHealthSnapshot) { h.CacheDirectoryReady = true }},
+	if err := os.MkdirAll(s.cacheDir, 0o700); err != nil {
+		wrapped := fmt.Errorf("初始化 TFT 专属缓存目录 %q: %w", s.cacheDir, err)
+		s.setStartFailure(wrapped)
+		return wrapped
 	}
-	for _, directory := range directories {
-		if err := os.MkdirAll(directory.path, 0o700); err != nil {
-			wrapped := fmt.Errorf("初始化 TFT 专属目录 %q: %w", directory.path, err)
-			s.setStartFailure(wrapped)
-			return wrapped
-		}
-		s.mu.Lock()
-		directory.mark(&s.health)
-		s.mu.Unlock()
-		s.logf("[TFT] 模块目录已就绪：%s", directory.path)
-	}
+	s.mu.Lock()
+	s.health.DataDirectoryReady = true
+	s.health.CacheDirectoryReady = true
+	s.mu.Unlock()
+	s.logf("[TFT] 模块缓存目录已就绪：%s", s.cacheDir)
 	if err := ctx.Err(); err != nil {
 		s.setStartFailure(err)
 		return err
@@ -315,6 +305,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 	s.health.Status = "ready"
 	s.health.Error = ""
 	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 	go func() {
 		defer close(monitorDone)
 		s.watchTFTStats(runtimeCtx)
@@ -342,11 +333,12 @@ func (s *TFTService) Start(ctx context.Context) error {
 
 func (s *TFTService) setStartFailure(err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.runtimeCtx = nil
 	s.cancel = nil
 	s.health.Status = "failed"
 	s.health.Error = err.Error()
+	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 }
 
 func (s *TFTService) Stop(context.Context) error {
@@ -363,6 +355,7 @@ func (s *TFTService) Stop(context.Context) error {
 	augmentVersionDone := s.augmentVersionDone
 	s.health.Status = "stopping"
 	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 	if cancel != nil {
 		cancel()
 	}
@@ -381,6 +374,7 @@ func (s *TFTService) Stop(context.Context) error {
 	s.health.Error = ""
 	s.logf("[TFT] 模块已停止")
 	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 	return nil
 }
 

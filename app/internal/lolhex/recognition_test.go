@@ -37,7 +37,7 @@ func newRecognitionTestPipeline(t *testing.T, recognizer SharedOCRRecognizer) (*
 	if err := os.MkdirAll(screenshotDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	store, err := NewHexCardStore(filepath.Join(root, "data", "state.json"), screenshotDir)
+	store, err := NewHexCardStore(filepath.Join(root, "cache", "lolhex", "state.json"), screenshotDir)
 	if err != nil {
 		t.Fatal(err)
 	}

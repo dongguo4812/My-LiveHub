@@ -674,7 +674,7 @@ func (s *SceneService) handleRequestNotices(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	channel, cancel := broker.Subscribe()
+	channel, cancel := broker.subscribe()
 	defer cancel()
 	flusher.Flush()
 	heartbeat := time.NewTicker(20 * time.Second)

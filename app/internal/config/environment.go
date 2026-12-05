@@ -26,11 +26,8 @@ func ResolveEnvironment(args []string) Environment {
 }
 
 type ModulePaths struct {
-	DataDir string
 	CacheDir string
 	LogsDir string
-	// ImportsDir remains an alias of CacheDir for existing module constructors.
-	ImportsDir string
 	TempDir string
 }
 
@@ -40,10 +37,8 @@ func (p Paths) ForModule(name string) (ModulePaths, error) {
 		return ModulePaths{}, fmt.Errorf("invalid module path segment %q", name)
 	}
 	return ModulePaths{
-		DataDir: filepath.Join(p.CacheDir, name),
 		CacheDir: filepath.Join(p.CacheDir, name),
 		LogsDir: p.LogsDir,
-		ImportsDir: filepath.Join(p.CacheDir, name),
 		TempDir: filepath.Join(p.TempDir, name),
 	}, nil
 }
@@ -57,21 +52,14 @@ func (p Paths) ConfigPath(filename string) (string, error) {
 }
 
 type Paths struct {
-	// DataDir is the environment root used to locate legacy data during migration;
-	// writable application data is stored under CacheDir.
-	DataDir       string
-	DefaultDir    string
-	LocalDir      string
-	CacheDir      string
-	LogsDir       string
-	PersistentDir string
-	// ImportsDir remains an alias of CacheDir for existing module constructors.
-	ImportsDir    string
-	TempDir       string
-	SecureDir     string
-	// LegacyDir is the former writable application directory used by installer
-	// releases. It is empty for portable packages and development builds.
-	LegacyDir string
+	// DataDir is the environment-specific root for application runtime data.
+	DataDir    string
+	DefaultDir string
+	LocalDir   string
+	CacheDir   string
+	LogsDir    string
+	TempDir    string
+	SecureDir  string
 }
 
 // ResolvePaths calculates configuration locations without creating directories.
@@ -87,8 +75,6 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 			LocalDir:      filepath.Join(workingDir, "config", "local"),
 			CacheDir:      filepath.Join(workingDir, "cache"),
 			LogsDir:       filepath.Join(workingDir, "logs"),
-			PersistentDir: filepath.Join(workingDir, "cache"),
-			ImportsDir:    filepath.Join(workingDir, "cache"),
 			TempDir:       filepath.Join(workingDir, "cache", "temp"),
 			SecureDir:     filepath.Join(workingDir, "cache", "secure"),
 		}, nil
@@ -101,8 +87,6 @@ func ResolvePaths(env Environment, workingDir, applicationDir string) (Paths, er
 			LocalDir:      filepath.Join(applicationDir, "config", "local"),
 			CacheDir:      filepath.Join(applicationDir, "cache"),
 			LogsDir:       filepath.Join(applicationDir, "logs"),
-			PersistentDir: filepath.Join(applicationDir, "cache"),
-			ImportsDir:    filepath.Join(applicationDir, "cache"),
 			TempDir:       filepath.Join(applicationDir, "cache", "temp"),
 			SecureDir:     filepath.Join(applicationDir, "cache", "secure"),
 		}, nil
@@ -117,7 +101,7 @@ const (
 )
 
 // ResolveProductionPaths keeps portable data beside the executable, while
-// installer data lives in the per-user roaming profile and survives app updates.
+// installer data lives in the per-user roaming profile.
 func ResolveProductionPaths(applicationDir, userConfigDir, packageType string) (Paths, error) {
 	dataRoot := applicationDir
 	if packageType == ProductionPackageInstaller {
@@ -131,9 +115,6 @@ func ResolveProductionPaths(applicationDir, userConfigDir, packageType string) (
 	paths, err := ResolvePaths(EnvironmentProduction, "", dataRoot)
 	if err != nil {
 		return Paths{}, err
-	}
-	if packageType == ProductionPackageInstaller {
-		paths.LegacyDir = applicationDir
 	}
 	return paths, nil
 }

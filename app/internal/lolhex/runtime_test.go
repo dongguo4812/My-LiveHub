@@ -82,13 +82,15 @@ func TestHexRuntimeStartsAndStopsWithSharedServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	configPath := filepath.Join(root, "lol_hex_display.json")
-	if err := os.WriteFile(configPath, configBytes, 0600); err != nil {
-		t.Fatal(err)
-	}
+	configDir := filepath.Join(root, "config", "local")
+	if err := os.MkdirAll(configDir, 0700); err != nil { t.Fatal(err) }
+	configPath := filepath.Join(configDir, "lol_hex_display.json")
+	if err := os.WriteFile(configPath, configBytes, 0600); err != nil { t.Fatal(err) }
+	barConfigPath := filepath.Join(configDir, "lol_hex_bar.json")
+	cacheDir := filepath.Join(root, "cache", "lolhex")
 	client := &fakeMatchHistoryLCU{snapshot: lcu.Snapshot{Available: false}, phase: "None"}
 	screenshot := fakeHexScreenshot{events: make(chan string, 1), running: true}
-	runtime, err := NewHexRuntime(root, configPath, client, &fakeSharedOCR{}, screenshot, log.New(io.Discard, "", 0))
+	runtime, err := NewHexRuntime(configPath, barConfigPath, cacheDir, client, &fakeSharedOCR{}, screenshot, log.New(io.Discard, "", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,40 +127,29 @@ func TestHexRuntimeStartsAndStopsWithSharedServices(t *testing.T) {
 	}
 }
 
-func TestHexRuntimeWithStoragePathsSeparatesWritableDirectories(t *testing.T) {
+func TestHexRuntimeUsesUnifiedCacheRoot(t *testing.T) {
 	root := t.TempDir()
-	resourceDir := filepath.Join(root, "internal", "lolhex")
-	if err := os.MkdirAll(resourceDir, 0o700); err != nil { t.Fatal(err) }
 	configDir := filepath.Join(root, "config", "local")
+	if err := os.MkdirAll(configDir, 0700); err != nil { t.Fatal(err) }
 	configPath := filepath.Join(configDir, "lol_hex_display.json")
 	barConfigPath := filepath.Join(configDir, "lol_hex_bar.json")
-	dataDir := filepath.Join(root, "data", "lolhex")
+	if err := os.WriteFile(configPath, []byte(`{"screenshot_dir":"screenshots/inbox"}`), 0600); err != nil { t.Fatal(err) }
 	cacheDir := filepath.Join(root, "cache", "lolhex")
-	logDir := filepath.Join(root, "logs")
-	if err := os.MkdirAll(logDir, 0o700); err != nil { t.Fatal(err) }
-	importsDir := filepath.Join(root, "imports", "lolhex")
 	client := &fakeMatchHistoryLCU{snapshot: lcu.Snapshot{Available: false}, phase: "None"}
 	screenshot := fakeHexScreenshot{events: make(chan string, 1), running: true}
-
-	runtime, err := NewHexRuntimeWithStoragePaths(resourceDir, configPath, barConfigPath, dataDir, cacheDir, logDir, importsDir, client, &fakeSharedOCR{}, screenshot, nil)
-	if err != nil { t.Fatalf("construct Hex runtime with centralized paths: %v", err) }
+	runtime, err := NewHexRuntime(configPath, barConfigPath, cacheDir, client, &fakeSharedOCR{}, screenshot, nil)
+	if err != nil { t.Fatalf("construct Hex runtime with unified cache root: %v", err) }
 	defer runtime.CloseUnstarted()
-
-	expectedScreenshotDir := filepath.Join(importsDir, "screenshots", "inbox")
+	expectedScreenshotDir := filepath.Join(cacheDir, "screenshots", "inbox")
 	if runtime.cacheDir != cacheDir || runtime.screenshotDir != expectedScreenshotDir {
 		t.Fatalf("Hex runtime storage roots were not resolved: cache=%q screenshots=%q", runtime.cacheDir, runtime.screenshotDir)
 	}
 	if runtime.matchHistory == nil || runtime.matchHistory.store.configPath != barConfigPath {
-		t.Fatalf("Hex display configuration is not stored in config/local: %#v", runtime.matchHistory)
+		t.Fatalf("Hex bar configuration is not stored in config/local: %#v", runtime.matchHistory)
 	}
-	for _, dir := range []string{dataDir, cacheDir, logDir, expectedScreenshotDir} {
+	for _, dir := range []string{cacheDir, expectedScreenshotDir} {
 		info, err := os.Stat(dir)
-		if err != nil { t.Fatalf("expected Hex storage directory %q: %v", dir, err) }
-		if !info.IsDir() { t.Fatalf("Hex storage path %q is not a directory", dir) }
-	}
-	if _, err := runtime.matchHistory.store.SaveConfig(DefaultBarConfig()); err != nil { t.Fatalf("save Hex bar config to config/local: %v", err) }
-	if _, err := os.Stat(barConfigPath); err != nil { t.Fatalf("Hex bar config was not written to config/local: %v", err) }
-	for _, legacy := range []string{"data", "cache", "logs", "screenshots"} {
-		if _, err := os.Stat(filepath.Join(resourceDir, legacy)); !os.IsNotExist(err) { t.Fatalf("Hex wrote into source resources at %q: %v", legacy, err) }
+		if err != nil { t.Fatalf("expected Hex cache directory %q: %v", dir, err) }
+		if !info.IsDir() { t.Fatalf("Hex cache path %q is not a directory", dir) }
 	}
 }

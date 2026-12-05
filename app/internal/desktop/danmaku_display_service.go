@@ -20,12 +20,14 @@ type DanmakuDisplayService struct {
 	processor *danmaku.Processor
 	imageCache *imagecache.Manager
 	mu        sync.RWMutex
+	displayMu sync.Mutex
 	current   config.DanmakuDisplayConfig
 	windowCfg config.DanmakuWindowConfig
 	app       *application.App
 	window    *application.WebviewWindow
 	pinned    bool
 	saveTimer *time.Timer
+	unsubscribe func()
 }
 
 func NewDanmakuDisplayService(manager *config.Manager, current config.DanmakuDisplayConfig, windowCfg config.DanmakuWindowConfig, buffer *eventstream.Buffer, imageCache *imagecache.Manager) *DanmakuDisplayService {
@@ -45,13 +47,18 @@ func (s *DanmakuDisplayService) UpdateSettings(next config.DanmakuDisplayConfig)
 	if s == nil || s.manager == nil { return config.DanmakuDisplayConfig{}, errors.New("弹幕显示设置服务不可用") }
 	if err := next.Validate(); err != nil { return config.DanmakuDisplayConfig{}, err }
 	if err := config.SaveTyped(s.manager, "danmaku_display.json", next, func(value config.DanmakuDisplayConfig) error { return value.Validate() }); err != nil { return config.DanmakuDisplayConfig{}, err }
-	s.mu.Lock(); s.current = next; s.mu.Unlock()
+	s.mu.Lock(); s.current = next; window := s.window; s.mu.Unlock()
+	if window != nil { window.EmitEvent("danmaku:settings", next) }
 	return next, nil
 }
 
 // GetDisplayEvents returns a processed snapshot. Cache downloads are scheduled without blocking this call.
 func (s *DanmakuDisplayService) GetDisplayEvents() []danmaku.DisplayEvent {
 	if s == nil || s.events == nil || s.processor == nil { return []danmaku.DisplayEvent{} }
+	// The event bus can deliver concurrently from multiple platform goroutines.
+	// Serialize the stateful processor and cache enrichment for one stable snapshot.
+	s.displayMu.Lock()
+	defer s.displayMu.Unlock()
 	s.mu.RLock(); settings := s.current; s.mu.RUnlock()
 	result := s.processor.Process(s.events.Snapshot(), settings, time.Now())
 	if s.imageCache == nil { return result }
@@ -87,7 +94,18 @@ func (s *DanmakuDisplayService) GetDisplayEvents() []danmaku.DisplayEvent {
 type DanmakuWindowState struct { IsOpen bool `json:"is_open"`; IsPinned bool `json:"is_pinned"` }
 
 func AttachDanmakuDisplayApplication(s *DanmakuDisplayService, app *application.App) {
-	if s == nil { return }; s.mu.Lock(); s.app = app; s.mu.Unlock()
+	if s == nil { return }
+	s.mu.Lock()
+	s.app = app
+	s.mu.Unlock()
+	if s.events != nil {
+		s.unsubscribe = s.events.Subscribe(func(_ eventstream.Event) {
+			s.mu.RLock()
+			window := s.window
+			s.mu.RUnlock()
+			if window != nil { window.EmitEvent("danmaku:events", s.GetDisplayEvents()) }
+		})
+	}
 }
 
 func (s *DanmakuDisplayService) OpenWindow() error {
@@ -127,6 +145,7 @@ func (s *DanmakuDisplayService) OpenWindow() error {
 	if !cfg.PositionSaved { window.Center() }
 	window.Show()
 	if cfg.Pinned { window.SetAlwaysOnTop(true); window.SetIgnoreMouseEvents(true) }
+	window.EmitEvent("danmaku:window-state", DanmakuWindowState{IsOpen:true, IsPinned:cfg.Pinned})
 	return nil
 }
 
@@ -158,6 +177,7 @@ func (s *DanmakuDisplayService) closeWindow(preserveOpenPreference bool) {
 	if s.saveTimer != nil { s.saveTimer.Stop(); s.saveTimer = nil }
 	s.mu.Unlock()
 	if window != nil {
+		window.EmitEvent("danmaku:window-state", DanmakuWindowState{IsOpen:false, IsPinned:false})
 		s.persistWindowGeometryForClose(window, openOnStartup); window.SetIgnoreMouseEvents(false); window.SetAlwaysOnTop(false); window.Close()
 	} else if !preserveOpenPreference && s.manager != nil {
 		s.mu.Lock(); next := s.windowCfg; s.mu.Unlock()
@@ -191,7 +211,9 @@ func (s *DanmakuDisplayService) SetWindowPinned(pinned bool) error {
 		}
 		s.window.SetAlwaysOnTop(false)
 	}
-	s.windowCfg = next; s.pinned = pinned; return nil
+	s.windowCfg = next; s.pinned = pinned
+	s.window.EmitEvent("danmaku:window-state", DanmakuWindowState{IsOpen:true, IsPinned:pinned})
+	return nil
 }
 func (s *DanmakuDisplayService) GetWindowState() DanmakuWindowState {
 	if s == nil { return DanmakuWindowState{} }

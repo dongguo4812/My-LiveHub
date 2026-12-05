@@ -14,14 +14,25 @@ func (s *TFTService) refreshClientStates(ctx context.Context) {
  raw,err:=queryTFTProcessState(detectCtx)
  cancel()
  s.mu.Lock()
- defer s.mu.Unlock()
  s.health.LCUAvailable=lcuAvailable
  s.health.LCUMessage=lcuMessage
- if err!=nil { s.health.TFTDetectionError=err.Error(); return }
+ if err!=nil {
+  s.health.TFTDetectionError=err.Error()
+  s.mu.Unlock()
+  s.emitEvent("tft:health", s.GetHealth())
+  return
+ }
  running,windowFound,title,parseErr:=parseTFTProcessState(raw)
- if parseErr!=nil { s.health.TFTDetectionError="解析 TFT 进程信息失败："+parseErr.Error(); return }
+ if parseErr!=nil {
+  s.health.TFTDetectionError="解析 TFT 进程信息失败："+parseErr.Error()
+  s.mu.Unlock()
+  s.emitEvent("tft:health", s.GetHealth())
+  return
+ }
  s.health.TFTProcessRunning=running
  s.health.TFTWindowFound=windowFound
  s.health.TFTWindowTitle=title
  s.health.TFTDetectionError=""
+ s.mu.Unlock()
+ s.emitEvent("tft:health", s.GetHealth())
 }

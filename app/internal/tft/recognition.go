@@ -156,7 +156,7 @@ func (s *TFTService) augmentIconDataURL(icon string) string {
 	if s == nil || strings.TrimSpace(icon) == "" { return "" }
 	relative := filepath.Clean(filepath.FromSlash(icon))
 	if relative == "." || filepath.IsAbs(relative) || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) { return "" }
-	fullPath := filepath.Join(s.rootDir, "cache", relative)
+	fullPath := filepath.Join(s.cacheDir, relative)
 	data, err := os.ReadFile(fullPath)
 	if err != nil || len(data) == 0 { return "" }
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)

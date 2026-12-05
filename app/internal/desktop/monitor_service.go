@@ -14,8 +14,9 @@ import (
 
 	"regexp"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type ProcessMemorySnapshot struct {
@@ -79,6 +80,7 @@ type FrontendHeartbeatSnapshot struct {
 
 type MonitorService struct {
 	startedAt time.Time
+	frontendLogLimiter *logging.RateLimiter
 	logDir string
 	mu sync.Mutex
 	webViewApp *application.App
@@ -103,6 +105,7 @@ type MonitorService struct {
 	memorySampleCount uint64
 	lastMemorySampleAt time.Time
 	memorySamplerStarted bool
+	systemMetricsEmitter func(SystemMetricsSnapshot)
 }
 
 func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorService {
@@ -110,7 +113,7 @@ func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorServi
 }
 
 func NewMonitorServiceWithPlatformManager(logDir string, manager *platform.Manager, _ ...string) *MonitorService {
-	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager}
+	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager, frontendLogLimiter: logging.NewRateLimiter()}
 }
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
@@ -269,7 +272,32 @@ func (s *MonitorService) WriteFrontendLog(level, message string) {
 	if len(message) > 32768 {
 		message = message[:32768] + "…[truncated]"
 	}
+	// Repeated normal frontend diagnostics add no new information. Keep the
+	// first occurrence and at most one repeat per minute; warnings and errors
+	// are never rate-limited so every failure remains available for diagnosis.
+	if (level == "INFO" || level == "DEBUG") &&
+		s.frontendLogLimiter != nil &&
+		!s.frontendLogLimiter.Allow(level+"\x00"+message, time.Minute) {
+		return
+	}
 	log.Printf("frontend [%s] %s", level, message)
+}
+
+// AttachSystemMetricsEmitter connects the background sampler to the native renderer
+// without adding a callback parameter to the Wails service binding surface.
+func AttachSystemMetricsEmitter(s *MonitorService, emit func(SystemMetricsSnapshot)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.systemMetricsEmitter = emit
+	s.mu.Unlock()
+	if emit != nil { emit(s.GetSystemMetrics()) }
+}
+
+func (s *MonitorService) publishSystemMetrics(snapshot SystemMetricsSnapshot) {
+	s.mu.Lock()
+	emit := s.systemMetricsEmitter
+	s.mu.Unlock()
+	if emit != nil { emit(snapshot) }
 }
 
 // StartSystemMetricsSampler keeps process-memory baselines and deltas current
@@ -291,11 +319,11 @@ func (s *MonitorService) StartSystemMetricsSampler(interval time.Duration) {
 	s.mu.Unlock()
 
 	go func() {
-		_ = s.GetSystemMetrics()
+		s.publishSystemMetrics(s.GetSystemMetrics())
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for range ticker.C {
-			_ = s.GetSystemMetrics()
+			s.publishSystemMetrics(s.GetSystemMetrics())
 		}
 	}()
 }
@@ -466,20 +494,20 @@ func filterAndSortDatedLogFiles(files []string, date string) []string {
 
 func parseMonitorLogLine(raw string) (MonitorLogEntry, bool) {
 	line := strings.TrimSpace(raw)
-	if line == "" { return MonitorLogEntry{}, false }
-	lower := strings.ToLower(line)
-	level := "INFO"
-	switch {
-	case strings.Contains(lower, "level=error"), strings.Contains(lower, "[error]"), strings.Contains(lower, " error "), strings.Contains(lower, " error:"), strings.Contains(lower, "failed"), strings.Contains(lower, "fatal"): level = "ERROR"
-	case strings.Contains(lower, "level=warn"), strings.Contains(lower, "[warn]"), strings.Contains(lower, "[warning]"), strings.Contains(lower, " warn "), strings.Contains(lower, " warning"): level = "WARN"
-	case strings.Contains(lower, "level=debug"), strings.Contains(lower, "[debug]"), strings.Contains(lower, " debug "): level = "DEBUG"
+	if line == "" {
+		return MonitorLogEntry{}, false
 	}
+
 	stamp, message := "", line
+	header := line
 	if strings.HasPrefix(line, "time=") {
-		value := strings.TrimPrefix(line, "time=")
-		if end := strings.IndexByte(value, ' '); end > 0 {
-			stamp = value[:end]
-			message = strings.TrimSpace(value[end:])
+		// slog TextHandler writes level as a dedicated header field before msg=.
+		if messageStart := strings.Index(line, " msg="); messageStart >= 0 {
+			header = line[:messageStart]
+			message = strings.TrimSpace(line[messageStart+1:])
+		}
+		if end := strings.IndexByte(strings.TrimPrefix(line, "time="), ' '); end > 0 {
+			stamp = strings.TrimPrefix(line, "time=")[:end]
 		}
 	} else if len(line) >= 19 {
 		stamp = line[:19]
@@ -489,8 +517,29 @@ func parseMonitorLogLine(raw string) (MonitorLogEntry, bool) {
 			}
 		}
 		message = strings.TrimSpace(line[len(stamp):])
+		header = message
+	}
+
+	level := "INFO"
+	lowerHeader := strings.ToLower(header)
+	switch {
+	case hasLogLevelField(lowerHeader, "error") || strings.HasPrefix(lowerHeader, "[error]") || strings.HasPrefix(lowerHeader, "error:"):
+		level = "ERROR"
+	case hasLogLevelField(lowerHeader, "warn") || strings.HasPrefix(lowerHeader, "[warn]") || strings.HasPrefix(lowerHeader, "[warning]") || strings.HasPrefix(lowerHeader, "warning:"):
+		level = "WARN"
+	case hasLogLevelField(lowerHeader, "debug") || strings.HasPrefix(lowerHeader, "[debug]") || strings.HasPrefix(lowerHeader, "debug:"):
+		level = "DEBUG"
 	}
 	return MonitorLogEntry{Time: stamp, Level: level, Message: message}, true
+}
+
+func hasLogLevelField(header, level string) bool {
+	for _, field := range strings.Fields(header) {
+		if field == "level="+level {
+			return true
+		}
+	}
+	return false
 }
 
 func monitorLogEntryTime(entry MonitorLogEntry) time.Time {

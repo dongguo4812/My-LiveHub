@@ -78,9 +78,9 @@ func TestDownloadMetaTFTAugmentsCommitsEachSuccessfulItem(t *testing.T) {
 	defer server.Close()
 
 	root := t.TempDir()
-	cacheRoot := filepath.Join(root, "cache")
-	cacheDir := filepath.Join(cacheRoot, "augments", "sets", "set19")
-	indexPath := filepath.Join(root, "data", "augments", "sets", "set19", "index.json")
+	cacheRoot := root
+	cacheDir := filepath.Join(cacheRoot, "augments", "icons", "sets", "set19")
+	indexPath := filepath.Join(cacheRoot, "augments", "sets", "set19", "index.json")
 	_, _, _, err := downloadTFTMetaTFTAugments(context.Background(), server.Client(), server.URL, server.URL, testTFTClientVersion19, 19, cacheRoot, cacheDir, indexPath)
 	if err == nil {
 		t.Fatal("second icon failure should leave the update incomplete")
@@ -125,9 +125,9 @@ func TestDownloadMetaTFTAugmentsResumesWithoutRedownloadingCompletedItems(t *tes
 	defer server.Close()
 
 	root := t.TempDir()
-	cacheRoot := filepath.Join(root, "cache")
-	cacheDir := filepath.Join(cacheRoot, "augments", "sets", "set19")
-	indexPath := filepath.Join(root, "data", "augments", "sets", "set19", "index.json")
+	cacheRoot := root
+	cacheDir := filepath.Join(cacheRoot, "augments", "icons", "sets", "set19")
+	indexPath := filepath.Join(cacheRoot, "augments", "sets", "set19", "index.json")
 	for i := 0; i < 2; i++ {
 		if _, _, _, err := downloadTFTMetaTFTAugments(context.Background(), server.Client(), server.URL, server.URL, testTFTClientVersion19, 19, cacheRoot, cacheDir, indexPath); err != nil {
 			t.Fatal(err)
@@ -169,9 +169,9 @@ func TestDownloadMetaTFTAugmentsDeduplicatesByChineseName(t *testing.T) {
 	defer server.Close()
 
 	root := t.TempDir()
-	cacheRoot := filepath.Join(root, "cache")
-	cacheDir := filepath.Join(cacheRoot, "augments", "sets", "set19")
-	indexPath := filepath.Join(root, "data", "augments", "sets", "set19", "index.json")
+	cacheRoot := root
+	cacheDir := filepath.Join(cacheRoot, "augments", "icons", "sets", "set19")
+	indexPath := filepath.Join(cacheRoot, "augments", "sets", "set19", "index.json")
 	index, _, _, err := downloadTFTMetaTFTAugments(context.Background(), server.Client(), server.URL, server.URL, testTFTClientVersion19, 19, cacheRoot, cacheDir, indexPath)
 	if err != nil { t.Fatal(err) }
 	if index.AugmentCount != 2 || len(index.Augments) != 2 {

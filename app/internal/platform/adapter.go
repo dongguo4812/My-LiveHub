@@ -24,3 +24,8 @@ type ConnectionFailureReporter interface {
 type LiveStatusProvider interface {
 	LiveStatus() string
 }
+
+// LiveStatusChangeReporter lets the manager publish asynchronous broadcast-state changes.
+type LiveStatusChangeReporter interface {
+	SetLiveStatusChangeHandler(func())
+}

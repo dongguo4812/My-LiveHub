@@ -63,7 +63,6 @@ const busy = ref(false)
 const saving = ref(false)
 const error = ref('')
 const success = ref('')
-let timer: ReturnType<typeof setInterval> | undefined
 let unsubscribe: (() => void) | undefined
 const visibleItems = computed(() => snapshot.value.items.slice(0, settings.value.video_queue_display_limit))
 const statusText = computed(() => {
@@ -135,11 +134,16 @@ async function closePlayer() {
   catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason) }
 }
 onMounted(() => {
-  unsubscribe = Events.On('bilibili-player-state', () => void refresh())
+  const unsubscribeQueue = Events.On('video:queue-snapshot', event => {
+    snapshot.value = event.data as QueueSnapshot
+  })
+  const unsubscribePlayback = Events.On('bilibili-player-state', event => {
+    snapshot.value = { ...snapshot.value, playback: event.data as PlaybackState }
+  })
+  unsubscribe = () => { unsubscribeQueue(); unsubscribePlayback() }
   void refresh(); void loadSettings()
-  timer = setInterval(() => void refresh(), 1000)
 })
-onUnmounted(() => { unsubscribe?.(); if (timer) clearInterval(timer) })
+onUnmounted(() => { unsubscribe?.() })
 </script>
 
 <template>

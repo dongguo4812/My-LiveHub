@@ -88,8 +88,12 @@ const saving = ref(false)
 const error = ref('')
 const success = ref('')
 
-let statusTimer: ReturnType<typeof setInterval> | undefined
+let musicViewRefreshCalls = 0
+let musicViewNativeMessagesReceived = 0
+let musicViewUpdatesStarted = false
 let playbackClockTimer: ReturnType<typeof setInterval> | undefined
+let playbackRefreshInFlight = false
+let musicViewUnmounted = false
 let playbackPositionAnchor = 0
 let playbackPositionAnchorAt = 0
 const displayedPositionMs = ref(0)
@@ -170,11 +174,11 @@ async function loadConfig() {
   } finally {
   }
 }
-async function refreshMusicStatus() {
-  try { musicStatus.value = await MusicService.GetStatus() } catch { /* Keep the last known runtime state. */ }
-}
 async function refreshQueue() {
-  try { queue.value = await MusicService.GetQueue() } catch { /* Keep the last known queue. */ }
+  try {
+    const snapshot = await MusicService.GetQueue()
+    if (!musicViewUnmounted) queue.value = snapshot
+  } catch { /* Keep the last known queue. */ }
 }
 function startQueueDrag(event: DragEvent, id: string) {
   draggedQueueItemID.value = id
@@ -266,19 +270,50 @@ watch(() => playback.value?.track ? playback.value.track.source_id + ':' + playb
   if (playback.value?.track) void loadPlaybackLyrics(playback.value.track, key)
   else lyricsStatus.value = 'idle'
 })
-async function refreshPlayback() {
-  // Read the local HTMLAudio playback snapshot shared by the music service.
-  // The My-LiveHub queue is the sole source of track transitions.
-  await Promise.all([refreshQueue(), refreshMusicStatus()])
+type MusicViewSnapshot = Awaited<ReturnType<typeof MusicService.StartMusicViewUpdates>>
+
+function applyMusicViewSnapshot(snapshot: MusicViewSnapshot) {
+  queue.value = snapshot.queue
+  musicStatus.value = snapshot.status
+  playback.value = snapshot.playback
+  canPrevious.value = snapshot.can_previous
+  playlistPlaybackMode.value = snapshot.playlist_playback_mode || 'sequential'
+  playlistPlaybackActive.value = snapshot.playlist_playback_active
+  playbackPositionAnchor = snapshot.playback.position_ms ?? 0
+  playbackPositionAnchorAt = Date.now()
+  updatePlaybackClock()
+}
+
+function handleMusicViewSnapshot(event: Event) {
+  const snapshot = (event as CustomEvent<MusicViewSnapshot>).detail
+  if (!snapshot || typeof snapshot !== 'object') return
+  musicViewNativeMessagesReceived++
+  applyMusicViewSnapshot(snapshot)
+}
+
+async function refreshPlayback(startUpdates = false) {
+  musicViewRefreshCalls++
+  if (playbackRefreshInFlight || musicViewUnmounted) return
+  playbackRefreshInFlight = true
   try {
-    playback.value = await MusicService.GetCachedPlaybackStatus()
-    canPrevious.value = await MusicService.CanPrevious()
-    playlistPlaybackMode.value = await MusicService.GetPlaylistPlaybackMode()
-    playlistPlaybackActive.value = await MusicService.GetPlaylistPlaybackActive()
-    playbackPositionAnchor = playback.value.position_ms ?? 0
-    playbackPositionAnchorAt = Date.now()
-    updatePlaybackClock()
+    const snapshot = startUpdates
+      ? await MusicService.StartMusicViewUpdates()
+      : await MusicService.GetMusicViewSnapshot()
+    if (startUpdates) musicViewUpdatesStarted = true
+    if (musicViewUnmounted) {
+      // The view may unmount while StartMusicViewUpdates is still resolving.
+      // In that race onUnmounted cannot see the started flag, so stop here.
+      if (startUpdates && musicViewUpdatesStarted) {
+        musicViewUpdatesStarted = false
+        void MusicService.StopMusicViewUpdates()
+      }
+      return
+    }
+    applyMusicViewSnapshot(snapshot)
   } catch { /* Keep the last known playback snapshot if the cache is unavailable. */ }
+  finally {
+    playbackRefreshInFlight = false
+  }
 }
 async function saveConfig() {
   if (!config.value) return
@@ -415,6 +450,10 @@ async function openLyricsWindow() {
   try { await MusicLyricsWindowService.OpenWindow() }
   catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason) }
 }
+
+if (import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1') {
+  ;(window as Window & { __myLiveHubOpenLyricsWindowForMemoryTest?: () => Promise<void> }).__myLiveHubOpenLyricsWindowForMemoryTest = openLyricsWindow
+}
 async function resume() { try { await MusicService.Resume(); await refreshPlayback() } catch (reason) { error.value = String(reason) } }
 async function stopPlayback() {
   error.value = ''
@@ -474,14 +513,28 @@ function toggleMute() {
 onMounted(() => {
   playbackVolume.value = getHTMLAudioVolume()
   lastAudibleVolume.value = getHTMLAudioLastAudibleVolume()
+  window.addEventListener('mylivehub:music-view-snapshot', handleMusicViewSnapshot)
   void loadConfig()
-  void refreshPlayback()
-  void refreshMusicStatus()
-  statusTimer = setInterval(() => void refreshPlayback(), 1500)
+  void refreshPlayback(true)
   playbackClockTimer = setInterval(updatePlaybackClock, 100)
+  if (import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1') {
+    Object.defineProperty(window, '__myLiveHubMusicViewPollingDiagnostics', {
+      configurable: false,
+      value: () => ({
+        refresh_calls: musicViewRefreshCalls,
+        timer_active: false,
+        native_updates_active: musicViewUpdatesStarted,
+        native_messages_received: musicViewNativeMessagesReceived,
+        stop_polling: () => {},
+        start_polling: () => {},
+      }),
+    })
+  }
 })
 onUnmounted(() => {
-  if (statusTimer) clearInterval(statusTimer)
+  musicViewUnmounted = true
+  window.removeEventListener('mylivehub:music-view-snapshot', handleMusicViewSnapshot)
+  if (musicViewUpdatesStarted) void MusicService.StopMusicViewUpdates()
   if (playbackClockTimer) clearInterval(playbackClockTimer)
   lyricsRequestID++
   if (activeLyricsRequestID) MusicService.CancelLyrics(activeLyricsRequestID)

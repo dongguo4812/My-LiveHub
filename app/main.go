@@ -77,11 +77,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize application data paths: %v", err)
 	}
-	if environment == config.EnvironmentDevelopment {
-		migrateDevelopmentStorage(paths)
-	} else {
-		migrateProductionStorage(paths)
-	}
 	logDirectory := paths.LogsDir
 	applicationLogger, loggerErr := applogging.New(logDirectory)
 	if loggerErr != nil {
@@ -143,6 +138,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize core application: %v", err)
 	}
+	coreService := desktop.NewCoreService(coreApp)
 
 	credentialStore, err := bilibili.NewDPAPICredentialStoreAt(paths.SecureDir)
 	if err != nil {
@@ -188,7 +184,7 @@ func main() {
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
 	videoQueueService.SetRequestNoticeBroker(requestNoticeBroker)
 	cacheDir := paths.CacheDir
-	mediaCatalogRoot := filepath.Join(paths.PersistentDir, "media-resources")
+	mediaCatalogRoot := filepath.Join(paths.CacheDir, "media-resources")
 	mediaCatalog, catalogErr := resource.NewPersistentCatalog(mediaCatalogRoot)
 	if catalogErr != nil {
 		log.Printf("load local media resource catalog: %v", catalogErr)
@@ -239,7 +235,7 @@ func main() {
 	}
 	live2DPaths, pathErr := paths.ForModule("live2d")
 	if pathErr != nil { log.Fatalf("resolve Live2D paths: %v", pathErr) }
-	live2DModelRoot := filepath.Join(live2DPaths.ImportsDir, "models")
+	live2DModelRoot := filepath.Join(live2DPaths.CacheDir, "models")
 	live2dService := desktop.NewLive2DService(configManager, live2dConfig, live2DModelRoot)
 	if err := coreApp.Modules().Register("live2d", desktop.NewLive2DModule(live2dService)); err != nil {
 		log.Fatalf("register Live2D module: %v", err)
@@ -272,10 +268,10 @@ func main() {
 	}
 	hexPaths, pathErr := paths.ForModule("lolhex")
 	if pathErr != nil { log.Fatalf("resolve LOL Hex paths: %v", pathErr) }
-	hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir := hexPaths.DataDir, hexPaths.CacheDir, hexPaths.LogsDir, hexPaths.ImportsDir
+	hexCacheDir := hexPaths.CacheDir
 	// LOL Hex page templates and styles are embedded in the main executable.
 	// Its writable state, cache, logs, and screenshots use centralized paths.
-	lolHexLogDir := hexLogDir
+	lolHexLogDir := hexPaths.LogsDir
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
@@ -299,9 +295,9 @@ func main() {
 	screenshotTempRoot := paths.TempDir
 	screenshotRelativeDir := "screenshots/inbox"
 	if configured, ok := lolHexConfig["screenshot_dir"].(string); ok && configured != "" { screenshotRelativeDir = configured }
-	hexScreenshotDir, err := lolhex.ResolveScreenshotDirectory(hexImportsDir, screenshotRelativeDir)
+	hexScreenshotDir, err := lolhex.ResolveScreenshotDirectory(hexCacheDir, screenshotRelativeDir)
 	if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
-	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, pythonRuntimeRoot, hexImportsDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexScreenshotDir, screenshotTempRoot)
+	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, pythonRuntimeRoot, hexScreenshotDir, screenshotTempRoot)
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
@@ -311,7 +307,7 @@ func main() {
 		log.Fatalf("configure shared game services: %v", err)
 	}
 	var lolHexService *lolhex.LOLHexService
-	lolHexService, err = lolhex.NewLOLHexServiceWithStoragePaths(hexImportsDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), hexPersistentDir, hexCacheDir, hexLogDir, hexImportsDir, lcuService, ocrService, screenshotSelectorService)
+	lolHexService, err = lolhex.NewLOLHexService(hexCacheDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	} else {
@@ -321,7 +317,7 @@ func main() {
 	// runtime data uses the centralized module storage paths in every environment.
 	tftPaths, pathErr := paths.ForModule("tft")
 	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
-	tftService := tft.NewTFTServiceWithPaths(tftConfig, tftPaths.DataDir, tftPaths.CacheDir, tftPaths.LogsDir, lcuService, ocrService, configManager)
+	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftPaths.CacheDir, lcuService, ocrService, configManager)
 	tftService.SetScreenshotSelector(screenshotSelectorService)
 	tftService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
@@ -358,15 +354,22 @@ func main() {
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
 	desktop.AttachTFTDisplayProvider(sceneService, tftService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
-	// Keep debug-level Wails runtime records as well as info/warnings/errors.
+	// Wails DEBUG contains high-frequency internal WebView2, asset-request, and
+	// binding diagnostics. Keep application INFO/WARN/ERROR while suppressing
+	// this noisy runtime trace in both development and production.
 	wailsLogLevel := slog.LevelInfo
-	if environment == config.EnvironmentDevelopment {
-		wailsLogLevel = slog.LevelDebug
-	}
-	wailsLogger := slog.New(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel})).With("module", "主程序")
+	wailsHandler := applogging.NewRateLimitedHandler(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel, AddSource: true}))
+	wailsLogger := slog.New(wailsHandler).With("module", "主程序")
 	updateTempRoot := paths.TempDir
 	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
+	windowsOptions := application.WindowsOptions{}
+	if os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS") == "1" {
+		// Enable CDP only for the dedicated memory-diagnostics run. Normal launches
+		// keep the default WebView2 browser arguments unchanged.
+		windowsOptions.AdditionalBrowserArgs = []string{"--remote-debugging-port=9222", "--autoplay-policy=no-user-gesture-required"}
+	}
 	app := application.New(application.Options{
+		Windows: windowsOptions,
 		Logger: wailsLogger,
 		LogLevel: wailsLogLevel,
 		Name:        "My-LiveHub",
@@ -377,10 +380,12 @@ func main() {
 			if originInfo != nil {
 				origin, topOrigin = originInfo.Origin, originInfo.TopOrigin
 			}
+			desktop.HandleHTMLAudioTimeupdateRawMessage(musicService, window.Name(), message, origin, topOrigin)
+			desktop.HandleFrontendHeartbeatRawMessage(monitorService, window.Name(), message, origin, topOrigin)
 			desktop.HandleBilibiliWebViewRawMessage(bilibiliWebViewService, window.Name(), message, origin, topOrigin)
 		},
 		Services: []application.Service{
-			application.NewService(desktop.NewCoreService(coreApp)),
+			application.NewService(coreService),
 			application.NewService(lolHexService),
 			application.NewService(tftService),
 			application.NewService(updateService),
@@ -403,9 +408,22 @@ func main() {
 	})
 
 	wailsApp = app
+	tft.AttachEventEmitter(tftService, func(name string, data any) {
+		if mainWindow, ok := app.Window.GetByName("main-window"); ok { mainWindow.EmitEvent(name, data) }
+	})
+	desktop.AttachVideoQueueSnapshotEmitter(videoQueueService, func(snapshot desktop.VideoQueueSnapshot) {
+		if mainWindow, ok := app.Window.GetByName("main-window"); ok {
+			mainWindow.EmitEvent("video:queue-snapshot", snapshot)
+		}
+	})
 	monitorService.AttachWebView2Monitoring(app)
 	desktop.AttachHTMLAudioPlayback(musicService, app)
 	platformService.SetApplication(app, appConfig.Appearance.Theme == "light")
+	platformManager.SetSnapshotHandler(func(snapshot []platform.ConnectionSnapshot) {
+		if mainWindow, ok := app.Window.GetByName("main-window"); ok {
+			mainWindow.EmitEvent("platform:status", snapshot)
+		}
+	})
 	desktop.AttachDanmakuDisplayApplication(danmakuDisplayService, app)
 	desktop.AttachMusicLyricsWindowApplication(musicLyricsWindowService, app)
 	desktop.AttachBilibiliWebViewApplication(bilibiliWebViewService, app)
@@ -431,6 +449,18 @@ func main() {
 	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name: "main-window", Title: "My-LiveHub", Width: 1440, Height: 900,
 		MinWidth: 1100, MinHeight: 680, BackgroundColour: background, URL: "/",
+	})
+	desktop.AttachCoreStatusSnapshotEmitter(coreService, func(snapshot desktop.CoreStatusSnapshot) {
+		if mainWindow.IsVisible() { desktop.ExecWindowJSON(mainWindow, "mylivehub:core-status", snapshot) }
+	})
+	desktop.AttachMusicViewSnapshotEmitter(musicService, func(snapshot desktop.MusicViewSnapshot) {
+		if mainWindow.IsVisible() { desktop.ExecWindowJSON(mainWindow, "mylivehub:music-view-snapshot", snapshot) }
+	})
+	desktop.AttachSystemMetricsEmitter(monitorService, func(snapshot desktop.SystemMetricsSnapshot) {
+		if !mainWindow.IsVisible() { return }
+		mainWindow.EmitEvent("monitor:metrics", snapshot)
+		mainWindow.EmitEvent("monitor:webview2", monitorService.GetWebView2Instances())
+		mainWindow.EmitEvent("monitor:game-services", gameServicesMonitorService.GetSnapshot())
 	})
 	logMainWindowState := func(reason string) {
 		log.Printf("main-window diagnostic: event=%s visible=%t minimised=%t maximised=%t focused=%t",
@@ -472,6 +502,11 @@ func main() {
 	// WebView before the native event loop and break transparent composition.
 	mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
 		logMainWindowState("runtime_ready")
+		if os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS_LYRICS_OVERLAY") == "1" {
+			if err := musicLyricsWindowService.OpenWindow(); err != nil {
+				log.Printf("open diagnostic desktop lyrics overlay: %v", err)
+			}
+		}
 		if danmakuWindowConfig.OpenOnStartup {
 			if err := danmakuDisplayService.OpenWindow(); err != nil {
 				log.Printf("restore danmaku overlay window: %v", err)

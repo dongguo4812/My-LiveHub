@@ -135,3 +135,43 @@ func TestSetFrontendMonitoringSuspendedResetsWatchdogGracePeriod(t *testing.T) {
 		t.Fatalf("watchdog grace period was not reset; startedAt=%s", service.startedAt)
 	}
 }
+
+func TestParseMonitorLogLineUsesSeverityHeaderNotMessageContents(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want string
+	}{
+		{
+			name: "debug binding result contains error words",
+			line: `time=2026-12-05T21:32:13.956+08:00 level=DEBUG msg="Binding call complete:" method=MonitorService.GetLogsByDate result="failed error fatal"`,
+			want: "DEBUG",
+		},
+		{
+			name: "info message describes an error",
+			line: `time=2026-12-05T21:32:13.956+08:00 level=INFO msg="last error was recovered"`,
+			want: "INFO",
+		},
+		{
+			name: "explicit error header",
+			line: `time=2026-12-05T21:32:13.956+08:00 level=ERROR msg="request failed"`,
+			want: "ERROR",
+		},
+		{
+			name: "legacy bracketed error header",
+			line: "2026/12/05 21:32:13.956000 [ERROR] request failed",
+			want: "ERROR",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			entry, ok := parseMonitorLogLine(test.line)
+			if !ok {
+				t.Fatal("expected log line to parse")
+			}
+			if entry.Level != test.want {
+				t.Fatalf("level = %q, want %q; entry=%#v", entry.Level, test.want, entry)
+			}
+		})
+	}
+}

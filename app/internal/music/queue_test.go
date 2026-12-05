@@ -9,6 +9,29 @@ func testTrack(id string) Track {
 	return Track{ID:id, SourceID:"netease", Title:"测试歌曲-" + id, Artist:"测试歌手", DurationMS:180000}
 }
 
+func TestQueueCurrentReturnsOnlyCurrentItem(t *testing.T) {
+	queue := NewQueue(3)
+	pending, err := queue.Enqueue(testTrack("pending"), "观众")
+	if err != nil { t.Fatal(err) }
+	if got := queue.Current(); got != nil { t.Fatalf("Current() before playback = %#v, want nil", got) }
+
+	current := QueueItem{ID: "current", Track: testTrack("current")}
+	if err := queue.SetCurrent(current); err != nil { t.Fatal(err) }
+	got := queue.Current()
+	if got == nil || got.ID != current.ID || got.Track.ID != current.Track.ID {
+		t.Fatalf("Current() = %#v, want current item %#v", got, current)
+	}
+	if snapshot := queue.Snapshot(); len(snapshot.Items) != 1 || snapshot.Items[0].ID != pending.ID {
+		t.Fatalf("Current() changed pending queue: %#v", snapshot.Items)
+	}
+	got.ID = "caller-mutated"
+	if actual := queue.Current(); actual == nil || actual.ID != current.ID {
+		t.Fatalf("mutating Current() result changed queue state: %#v", actual)
+	}
+	queue.FinishCurrent()
+	if got := queue.Current(); got != nil { t.Fatalf("Current() after FinishCurrent = %#v, want nil", got) }
+}
+
 func TestQueueEnqueueTakeNextAndFinish(t *testing.T) {
 	queue := NewQueue(2)
 	first, err := queue.Enqueue(testTrack("one"), "观众甲")

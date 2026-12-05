@@ -7,7 +7,7 @@ import {
   HomeFilled, DataLine, Connection, ChatDotRound, User, SetUp,
   Grid, Monitor, Setting, Document, Fold, Expand, Microphone, Headset, VideoPlay,
 } from '@element-plus/icons-vue'
-import { coreStatus, refreshCoreStatus } from './services/coreStatus'
+import { applyCoreStatusSnapshot, coreStatus, refreshCoreStatus, type CoreStatusPush } from './services/coreStatus'
 import { RecordFrontendHeartbeat } from '../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
 
 const route = useRoute()
@@ -37,11 +37,39 @@ const groups = [
   { title: '系统管理', items: [{ path: '/settings', title: '系统设置', icon: Setting }, { path: '/logs', title: '日志诊断', icon: Document }] },
 ]
 
-let refreshTimer: ReturnType<typeof setInterval> | undefined
 let frontendHeartbeatTimer: ReturnType<typeof setInterval> | undefined
+const appMemoryDiagnosticsEnabled = import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1'
+let coreStatusRefreshCalls = 0
+let coreStatusNativeMessagesReceived = 0
+let frontendHeartbeatCalls = 0
+let frontendHeartbeatNativeMessagesSent = 0
 let voiceAudioInitialized = false
 let unsubscribeTrayUpdate: (() => void) | undefined
 function navigate(path: string) { router.push(path) }
+function refreshCoreStatusWithDiagnostics() {
+  if (appMemoryDiagnosticsEnabled) coreStatusRefreshCalls++
+  return refreshCoreStatus()
+}
+function handleCoreStatusPush(event: Event) {
+  const snapshot = (event as CustomEvent<CoreStatusPush>).detail
+  if (!snapshot || typeof snapshot !== 'object') return
+  coreStatusNativeMessagesReceived++
+  applyCoreStatusSnapshot(snapshot)
+}
+function recordFrontendHeartbeatWithDiagnostics() {
+  if (appMemoryDiagnosticsEnabled) frontendHeartbeatCalls++
+  const nativeWebView = (window as Window & { chrome?: { webview?: { postMessage?: (message: string) => void } } }).chrome?.webview
+  if (typeof nativeWebView?.postMessage === 'function') {
+    try {
+      nativeWebView.postMessage(JSON.stringify({ type: 'mylivehub:frontend-heartbeat' }))
+      if (appMemoryDiagnosticsEnabled) frontendHeartbeatNativeMessagesSent++
+      return Promise.resolve()
+    } catch (error) {
+      console.warn('native frontend heartbeat failed; falling back to Wails binding:', error)
+    }
+  }
+  return RecordFrontendHeartbeat()
+}
 
 onMounted(async () => {
   await router.isReady()
@@ -54,22 +82,37 @@ onMounted(async () => {
   })
   // Standalone windows must not initialize main-window audio listeners or services.
   if (route.meta.standalone || route.path.startsWith('/scene/')) return
+  window.addEventListener('mylivehub:core-status', handleCoreStatusPush)
   console.info('main frontend mounted; heartbeat monitoring enabled')
-  void RecordFrontendHeartbeat().catch(error => console.warn('initial frontend heartbeat failed:', error))
-  frontendHeartbeatTimer = setInterval(() => RecordFrontendHeartbeat().catch(error => console.warn('frontend heartbeat failed:', error)), 10_000)
+  void recordFrontendHeartbeatWithDiagnostics().catch(error => console.warn('initial frontend heartbeat failed:', error))
+  frontendHeartbeatTimer = setInterval(() => recordFrontendHeartbeatWithDiagnostics().catch(error => console.warn('frontend heartbeat failed:', error)), 10_000)
   const voiceAudio = await import('./services/voiceAudio')
   voiceAudio.initializeVoiceAudio()
   voiceAudioInitialized = true
   // Restore only when the user previously enabled audio output. The browser
   // may reject this without a fresh gesture; the UI reflects the real state.
   void voiceAudio.restoreVoiceAudioPreference()
-  void refreshCoreStatus()
-  refreshTimer = setInterval(() => refreshCoreStatus(), 3000)
+  void refreshCoreStatusWithDiagnostics()
+  if (appMemoryDiagnosticsEnabled) {
+    Object.defineProperty(window, '__myLiveHubAppPollingDiagnostics', {
+      configurable: false,
+      value: () => ({
+        core_status_calls: coreStatusRefreshCalls,
+        core_status_native_messages_received: coreStatusNativeMessagesReceived,
+        heartbeat_calls: frontendHeartbeatCalls,
+        heartbeat_native_messages_sent: frontendHeartbeatNativeMessagesSent,
+        core_status_timer_active: false,
+        heartbeat_timer_active: frontendHeartbeatTimer !== undefined,
+        stop_polling: () => {},
+        start_polling: () => {},
+      }),
+    })
+  }
 })
 onUnmounted(() => {
   unsubscribeTrayUpdate?.()
+  window.removeEventListener('mylivehub:core-status', handleCoreStatusPush)
   if (voiceAudioInitialized) void import('./services/voiceAudio').then(module => module.disposeVoiceAudio())
-  if (refreshTimer) clearInterval(refreshTimer)
   if (frontendHeartbeatTimer) clearInterval(frontendHeartbeatTimer)
 })
 </script>

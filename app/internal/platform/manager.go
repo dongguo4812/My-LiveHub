@@ -41,10 +41,28 @@ type Manager struct {
 	byID     map[string]*connectionEntry
 	started  bool
 	stopped  bool
+	statusHandler func([]ConnectionSnapshot)
 }
 
 func NewManager() *Manager {
 	return &Manager{byID: make(map[string]*connectionEntry)}
+}
+
+// SetSnapshotHandler publishes connection-state changes to the native renderer.
+func (m *Manager) SetSnapshotHandler(handler func([]ConnectionSnapshot)) {
+	if m == nil { return }
+	m.mu.Lock()
+	m.statusHandler = handler
+	m.mu.Unlock()
+	m.notifySnapshot()
+}
+
+func (m *Manager) notifySnapshot() {
+	if m == nil { return }
+	m.mu.RLock()
+	handler := m.statusHandler
+	m.mu.RUnlock()
+	if handler != nil { handler(m.Snapshot()) }
 }
 
 func (m *Manager) Register(adapter Adapter) error {
@@ -77,6 +95,9 @@ func (m *Manager) Register(adapter Adapter) error {
 			}
 			m.setStatus(entry, StatusFailed, fmt.Errorf("platform %q connection lost: %w", id, cause))
 		})
+	}
+	if reporter, ok := adapter.(LiveStatusChangeReporter); ok {
+		reporter.SetLiveStatusChangeHandler(func() { m.notifySnapshot() })
 	}
 	m.adapters = append(m.adapters, entry)
 	m.byID[id] = entry
@@ -137,6 +158,7 @@ func (m *Manager) Connect(ctx context.Context, platformID string) error {
 	entry.status = StatusConnecting
 	entry.err = nil
 	m.mu.Unlock()
+	m.notifySnapshot()
 
 	if err := entry.adapter.Connect(ctx); err != nil {
 		wrapped := fmt.Errorf("connect platform %q: %w", platformID, err)
@@ -151,6 +173,7 @@ func (m *Manager) Connect(ctx context.Context, platformID string) error {
 		entry.err = nil
 	}
 	m.mu.Unlock()
+	m.notifySnapshot()
 	return nil
 }
 
@@ -188,6 +211,7 @@ func (m *Manager) Disconnect(ctx context.Context, platformID string) error {
 	entry.status = StatusDisconnecting
 	entry.err = nil
 	m.mu.Unlock()
+	m.notifySnapshot()
 
 	if err := entry.adapter.Disconnect(ctx); err != nil {
 		wrapped := fmt.Errorf("disconnect platform %q: %w", platformID, err)
@@ -233,6 +257,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 		entry.status = StatusDisconnecting
 		entry.err = nil
 		m.mu.Unlock()
+		m.notifySnapshot()
 
 		if err := entry.adapter.Disconnect(ctx); err != nil {
 			wrapped := fmt.Errorf("disconnect platform %q during shutdown: %w", entry.adapter.ID(), err)
@@ -247,9 +272,10 @@ func (m *Manager) Stop(ctx context.Context) error {
 
 func (m *Manager) setStatus(entry *connectionEntry, status ConnectionStatus, err error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	entry.status = status
 	entry.err = err
+	m.mu.Unlock()
+	m.notifySnapshot()
 }
 
 func (m *Manager) Snapshot() []ConnectionSnapshot {

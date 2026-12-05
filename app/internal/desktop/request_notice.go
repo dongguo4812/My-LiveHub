@@ -37,7 +37,13 @@ func (b *RequestNoticeBroker) Publish(notice RequestNotice) {
 	b.mu.Unlock()
 }
 
+// Subscribe exposes the broker API to package tests and internal consumers.
+// RequestNoticeBroker is not registered as a Wails service.
 func (b *RequestNoticeBroker) Subscribe() (<-chan RequestNotice, func()) {
+	return b.subscribe()
+}
+
+func (b *RequestNoticeBroker) subscribe() (<-chan RequestNotice, func()) {
 	ch := make(chan RequestNotice, 32)
 	if b == nil { close(ch); return ch, func(){} }
 	b.mu.Lock()

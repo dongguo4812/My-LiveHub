@@ -18,15 +18,15 @@ import (
 
 type TFTCaptureRegion struct { X int `json:"x"`; Y int `json:"y"`; Width int `json:"width"`; Height int `json:"height"` }
 type TFTRecognitionHistory struct { Items []TFTAugmentRecognition `json:"items"` }
-func (s *TFTService) captureRegionPath() string { return filepath.Join(s.rootDir,"data","capture","region.json") }
-func (s *TFTService) recognitionHistoryPath() string { return filepath.Join(s.rootDir,"data","augments","recognition-history.json") }
+func (s *TFTService) captureRegionPath() string { return filepath.Join(s.cacheDir,"capture","region.json") }
+func (s *TFTService) recognitionHistoryPath() string { return filepath.Join(s.augmentDataDir(),"recognition-history.json") }
 func (s *TFTService) GetCaptureRegion() (TFTCaptureRegion,error) {
-	if s==nil || s.rootDir=="" { return TFTCaptureRegion{},errors.New("TFT 数据目录不可用") }
+	if s==nil || s.cacheDir=="" { return TFTCaptureRegion{},errors.New("TFT 数据目录不可用") }
 	raw,err:=os.ReadFile(s.captureRegionPath()); if errors.Is(err,os.ErrNotExist) { return TFTCaptureRegion{},nil }; if err!=nil{return TFTCaptureRegion{},err}
 	var region TFTCaptureRegion; if err=json.Unmarshal(raw,&region);err!=nil{return TFTCaptureRegion{},err}; return region,nil
 }
 func (s *TFTService) UpdateCaptureRegion(region TFTCaptureRegion) (TFTCaptureRegion,error) {
-	if s==nil || s.rootDir=="" { return TFTCaptureRegion{},errors.New("TFT 数据目录不可用") }
+	if s==nil || s.cacheDir=="" { return TFTCaptureRegion{},errors.New("TFT 数据目录不可用") }
 	if region.X<0 || region.Y<0 || region.Width<80 || region.Height<80 || region.Width>4096 || region.Height>4096 { return TFTCaptureRegion{},errors.New("截图选区无效：坐标不能为负，宽高必须在 80 到 4096 像素之间") }
 	path:=s.captureRegionPath(); if err:=os.MkdirAll(filepath.Dir(path),0700);err!=nil{return TFTCaptureRegion{},err}
 	raw,err:=json.MarshalIndent(region,"","  ");if err!=nil{return TFTCaptureRegion{},err}
@@ -35,7 +35,7 @@ func (s *TFTService) UpdateCaptureRegion(region TFTCaptureRegion) (TFTCaptureReg
 	if err!=nil{_ = os.Remove(name);return TFTCaptureRegion{},err};return region,nil
 }
 func (s *TFTService) readRecognitionHistory() ([]TFTAugmentRecognition, error) {
-	if s == nil || s.rootDir == "" { return nil, errors.New("TFT 数据目录不可用") }
+	if s == nil || s.cacheDir == "" { return nil, errors.New("TFT 数据目录不可用") }
 	raw, err := os.ReadFile(s.recognitionHistoryPath())
 	if errors.Is(err, os.ErrNotExist) { return []TFTAugmentRecognition{}, nil }
 	if err != nil { return nil, err }
@@ -99,7 +99,7 @@ func (s *TFTService) saveRecognitionHistory(item TFTAugmentRecognition) error {
 // recognitionScreenshotPath accepts only a direct screenshot filename in TFT's
 // own screenshots directory; arbitrary paths supplied by the UI are rejected.
 func (s *TFTService) recognitionScreenshotPath(imagePath string) (string, error) {
-	dir := filepath.Clean(filepath.Join(s.rootDir, "data", "augments", "screenshots"))
+	dir := filepath.Clean(filepath.Join(s.augmentDataDir(), "screenshots"))
 	candidate := filepath.Clean(strings.TrimSpace(imagePath))
 	if candidate == "" || filepath.Base(candidate) == "." || filepath.Dir(candidate) != dir ||
 		!strings.HasPrefix(filepath.Base(candidate), "tft-") || strings.ToLower(filepath.Ext(candidate)) != ".png" {
@@ -110,7 +110,7 @@ func (s *TFTService) recognitionScreenshotPath(imagePath string) (string, error)
 
 // DeleteRecognition removes one recognition record first, then its corresponding screenshot.
 func (s *TFTService) DeleteRecognition(imagePath string) error {
-	if s == nil || strings.TrimSpace(s.rootDir) == "" { return errors.New("TFT 数据目录不可用") }
+	if s == nil || strings.TrimSpace(s.cacheDir) == "" { return errors.New("TFT 数据目录不可用") }
 	candidate, err := s.recognitionScreenshotPath(imagePath)
 	if err != nil { return err }
 	s.captureMu.Lock()
@@ -132,7 +132,7 @@ func (s *TFTService) DeleteRecognition(imagePath string) error {
 
 
 func (s *TFTService) MoveRecognition(imagePath, direction string) error {
-	if s == nil || strings.TrimSpace(s.rootDir) == "" { return errors.New("TFT 数据目录不可用") }
+	if s == nil || strings.TrimSpace(s.cacheDir) == "" { return errors.New("TFT 数据目录不可用") }
 	candidate, err := s.recognitionScreenshotPath(imagePath)
 	if err != nil { return err }
 	if direction != "up" && direction != "down" { return errors.New("截图排序方向无效") }
@@ -155,14 +155,15 @@ func (s *TFTService) MoveRecognition(imagePath, direction string) error {
 // ClearRecognitionHistoryAndScreenshots clears only TFT recognition history and
 // captured screenshots. It deliberately preserves Set indexes and icon caches.
 func (s *TFTService) ClearRecognitionHistoryAndScreenshots() error {
-	if s == nil || strings.TrimSpace(s.rootDir) == "" { return errors.New("TFT 数据目录不可用") }
+	if s == nil || strings.TrimSpace(s.cacheDir) == "" { return errors.New("TFT 数据目录不可用") }
 	s.captureMu.Lock()
 	defer s.captureMu.Unlock()
 	if err := s.writeRecognitionHistory([]TFTAugmentRecognition{}); err != nil {
 		return fmt.Errorf("清空识别记录失败：%w", err)
 	}
+	s.emitEvent("tft:recognition-cleared", []TFTAugmentRecognition{})
 	s.captureGeneration++
-	dir := filepath.Join(s.rootDir, "data", "augments", "screenshots")
+	dir := filepath.Join(s.augmentDataDir(), "screenshots")
 	if err := os.MkdirAll(dir, 0700); err != nil { return err }
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) { return nil }
@@ -230,7 +231,7 @@ func (s *TFTService) recognizeSelectedScreenshot(ctx context.Context, sourcePath
 	config,_,decodeErr:=image.DecodeConfig(bytes.NewReader(data))
 	if decodeErr!=nil{return TFTAugmentRecognition{},fmt.Errorf("共享截图不是有效图片：%w",decodeErr)}
 	if config.Width<5||config.Height<5{return TFTAugmentRecognition{},errors.New("截图选区太小，已取消识别")}
-	dir:=filepath.Join(s.rootDir,"data","augments","screenshots")
+	dir:=filepath.Join(s.augmentDataDir(),"screenshots")
 	if err=os.MkdirAll(dir,0700);err!=nil{return TFTAugmentRecognition{},err}
 	path:=filepath.Join(dir,fmt.Sprintf("tft-%s.png",time.Now().Format("20060102-150405.000")))
 	if err=os.WriteFile(path,data,0600);err!=nil{return TFTAugmentRecognition{},err}
@@ -240,6 +241,7 @@ func (s *TFTService) recognizeSelectedScreenshot(ctx context.Context, sourcePath
 	if generationAtStart != s.captureGeneration { _ = os.Remove(path); return TFTAugmentRecognition{}, errors.New("截图识别已因清理操作失效") }
 	if _, statErr := os.Stat(path); statErr != nil { return TFTAugmentRecognition{}, errors.New("截图已被清理，取消保存识别结果") }
 	if err=s.saveRecognitionHistory(result);err!=nil{return TFTAugmentRecognition{},err}
+	s.emitEvent("tft:recognition-added", result)
 	s.logf("[TFT] 共享截图识别已保存：%s；Set=%d status=%s matched=%d lines=%d",path,result.SetNumber,result.Status,countRecognizedTFTItems(result.Items),len(result.Items))
 	return result,nil
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { Events } from '@wailsio/runtime'
 import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
 import * as PlatformService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/platformservice.js'
 import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
@@ -31,7 +32,9 @@ const gameServices = ref<GameServicesSnapshot | null>(null)
 const errors = ref<Record<string, string>>({})
 const refreshing = ref(false)
 const lastUpdated = ref<Date | null>(null)
-let timer: ReturnType<typeof setInterval> | undefined
+let unsubscribers: Array<() => void> = []
+let onCoreStatus: ((event: Event) => void) | undefined
+let onMusicSnapshot: ((event: Event) => void) | undefined
 
 const connectedPlatforms = computed(() => platforms.value.filter(item => item.status === 'connected').length)
 const runningModules = computed(() => modules.value.filter(item => item.status === 'running').length)
@@ -95,11 +98,35 @@ async function refreshAll() {
   refreshing.value = false
 }
 onMounted(() => {
+  onCoreStatus = (event: Event) => {
+    const value = (event as CustomEvent<{ status: CoreStatus; modules: ModuleStatus[] }>).detail
+    core.value = value.status
+    modules.value = value.modules
+  }
+  onMusicSnapshot = (event: Event) => {
+    const value = (event as CustomEvent<{ queue: MusicQueue; playback: MusicPlayback }>).detail
+    musicQueue.value = value.queue
+    musicPlayback.value = value.playback
+  }
+  window.addEventListener('mylivehub:core-status', onCoreStatus)
+  window.addEventListener('mylivehub:music-view-snapshot', onMusicSnapshot)
+  unsubscribers = [
+    Events.On('platform:status', event => { platforms.value = event.data as PlatformStatus[] }),
+    Events.On('platform:event', event => { events.value = [...events.value, event.data as LiveEvent].slice(-200) }),
+    Events.On('video:queue-snapshot', event => { video.value = event.data as VideoSnapshot }),
+    Events.On('bilibili-player-state', event => {
+      if (video.value) video.value = { ...video.value, playback: event.data as VideoSnapshot['playback'] }
+    }),
+    Events.On('monitor:metrics', event => { metrics.value = event.data as Metrics; lastUpdated.value = new Date() }),
+    Events.On('monitor:webview2', event => { webView2Instances.value = event.data as WebView2Instance[] }),
+    Events.On('monitor:game-services', event => { gameServices.value = event.data as GameServicesSnapshot }),
+  ]
   void refreshAll()
-  timer = setInterval(() => void refreshAll(), 2000)
 })
 onUnmounted(() => {
-  if (timer) clearInterval(timer)
+  if (onCoreStatus) window.removeEventListener('mylivehub:core-status', onCoreStatus)
+  if (onMusicSnapshot) window.removeEventListener('mylivehub:music-view-snapshot', onMusicSnapshot)
+  for (const unsubscribe of unsubscribers) unsubscribe()
 })
 </script>
 
@@ -112,7 +139,7 @@ onUnmounted(() => {
         <p class="muted">只读查看服务、直播连接、互动事件和点播状态，不在此页面执行控制操作。</p>
       </div>
       <div class="refresh-meta">
-        <span>自动刷新：每 2 秒</span>
+        <span>状态变化原生推送；系统资源按采样间隔更新</span>
         <span>最近更新：{{ lastUpdated?.toLocaleTimeString() ?? '—' }}</span>
         <el-button :loading="refreshing" @click="refreshAll">立即刷新</el-button>
       </div>

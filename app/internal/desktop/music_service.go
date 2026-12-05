@@ -41,6 +41,15 @@ type MusicStatus struct {
 	LXRuntimeError string `json:"lx_runtime_error,omitempty"`
 }
 
+type MusicViewSnapshot struct {
+	Queue music.QueueSnapshot `json:"queue"`
+	Status MusicStatus `json:"status"`
+	Playback music.PlaybackSnapshot `json:"playback"`
+	CanPrevious bool `json:"can_previous"`
+	PlaylistPlaybackMode string `json:"playlist_playback_mode"`
+	PlaylistPlaybackActive bool `json:"playlist_playback_active"`
+}
+
 type lyricsRequest struct { generation uint64; cancel context.CancelFunc }
 
 type MusicService struct {
@@ -105,6 +114,11 @@ type MusicService struct {
 	playbackRefreshResults map[string]music.PlaybackResource
 	fanMedalChecker interface { Check(context.Context, int, int) (bool, int, error) }
 	notices *RequestNoticeBroker
+	playbackSnapshotEmitter func(music.PlaybackSnapshot)
+	musicViewSnapshotEmitter func(MusicViewSnapshot)
+	musicViewUpdatesMu sync.Mutex
+	musicViewUpdateCancel context.CancelFunc
+	musicViewUpdateDone chan struct{}
 }
 
 func NewMusicService(manager *config.Manager, value config.MusicConfig, buffers ...*events.Buffer) *MusicService {
@@ -156,8 +170,167 @@ func (s *MusicService) setHTMLAudioEventEmitter(emit func(string, any)) {
 	if bridge, ok := engine.(*htmlAudioPlaybackEngine); ok { bridge.setEmitter(emit) }
 }
 
+// setPlaybackSnapshotEmitter sends current playback snapshots to a specific
+// auxiliary window without creating a Wails HTTP binding request.
+func (s *MusicService) setPlaybackSnapshotEmitter(emit func(music.PlaybackSnapshot)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.playbackSnapshotEmitter = emit
+	s.mu.Unlock()
+}
+
+func (s *MusicService) emitPlaybackSnapshot() {
+	if s == nil { return }
+	s.mu.RLock()
+	emit := s.playbackSnapshotEmitter
+	s.mu.RUnlock()
+	if emit == nil { return }
+	snapshot, err := s.GetPlaybackStatus()
+	if err == nil { emit(snapshot) }
+}
+
+// SetMusicViewSnapshotEmitter targets the main MusicView with native JSON
+// snapshots. The renderer no longer needs a recurring Wails binding chain.
+func AttachMusicViewSnapshotEmitter(s *MusicService, emit func(MusicViewSnapshot)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.musicViewSnapshotEmitter = emit
+	s.mu.Unlock()
+}
+
+func (s *MusicService) GetMusicViewSnapshot() (MusicViewSnapshot, error) {
+	if s == nil { return MusicViewSnapshot{}, errors.New("music service is unavailable") }
+	playback, err := s.GetCachedPlaybackStatus()
+	if err != nil { return MusicViewSnapshot{}, err }
+	return MusicViewSnapshot{
+		Queue: s.GetQueue(),
+		Status: s.GetStatus(),
+		Playback: playback,
+		CanPrevious: s.CanPrevious(),
+		PlaylistPlaybackMode: s.GetPlaylistPlaybackMode(),
+		PlaylistPlaybackActive: s.GetPlaylistPlaybackActive(),
+	}, nil
+}
+
+func (s *MusicService) StartMusicViewUpdates() (MusicViewSnapshot, error) {
+	snapshot, err := s.GetMusicViewSnapshot()
+	if err != nil { return MusicViewSnapshot{}, err }
+	s.musicViewUpdatesMu.Lock()
+	if s.musicViewUpdateCancel == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		s.musicViewUpdateCancel = cancel
+		s.musicViewUpdateDone = done
+		go s.runMusicViewUpdates(ctx, done)
+	}
+	s.musicViewUpdatesMu.Unlock()
+	return snapshot, nil
+}
+
+func (s *MusicService) StopMusicViewUpdates() {
+	if s == nil { return }
+	s.musicViewUpdatesMu.Lock()
+	cancel, done := s.musicViewUpdateCancel, s.musicViewUpdateDone
+	s.musicViewUpdateCancel, s.musicViewUpdateDone = nil, nil
+	s.musicViewUpdatesMu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+}
+
+func (s *MusicService) runMusicViewUpdates(ctx context.Context, done chan struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(1500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.pushMusicViewSnapshot()
+		}
+	}
+}
+
+func (s *MusicService) pushMusicViewSnapshot() {
+	if s == nil { return }
+	s.mu.RLock()
+	emit := s.musicViewSnapshotEmitter
+	s.mu.RUnlock()
+	if emit == nil { return }
+	snapshot, err := s.GetMusicViewSnapshot()
+	if err == nil { emit(snapshot) }
+}
+
 // ReportHTMLAudioEvent receives state from the one frontend Audio instance.
-func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, positionMS, durationMS int64, message string) error {
+type HTMLAudioMemoryDiagnosticSnapshot struct {
+	BindingEntered uint64 `json:"binding_entered"`
+	BindingReturned uint64 `json:"binding_returned"`
+	BindingErrors uint64 `json:"binding_errors"`
+	BindingInFlight int64 `json:"binding_in_flight"`
+	BindingPeak int64 `json:"binding_peak"`
+	TimeupdateBindingEntered uint64 `json:"timeupdate_binding_entered"`
+	TimeupdateBindingReturned uint64 `json:"timeupdate_binding_returned"`
+	TimeupdateEngineEntered uint64 `json:"timeupdate_engine_entered"`
+	TimeupdateEngineReturned uint64 `json:"timeupdate_engine_returned"`
+	NativeNoopMessages uint64 `json:"native_noop_messages"`
+	EngineEntered uint64 `json:"engine_entered"`
+	EngineReturned uint64 `json:"engine_returned"`
+	EngineErrors uint64 `json:"engine_errors"`
+	EngineInFlight int64 `json:"engine_in_flight"`
+	EnginePeak int64 `json:"engine_peak"`
+	HeapAlloc uint64 `json:"heap_alloc"`
+	HeapObjects uint64 `json:"heap_objects"`
+	HeapSys uint64 `json:"heap_sys"`
+	NumGC uint32 `json:"num_gc"`
+	NoopBindingEntered uint64 `json:"noop_binding_entered"`
+	NoopBindingReturned uint64 `json:"noop_binding_returned"`
+	BindingOnlyEntered uint64 `json:"binding_only_entered"`
+	BindingOnlyReturned uint64 `json:"binding_only_returned"`
+}
+
+func (s *MusicService) GetHTMLAudioMemoryDiagnosticSnapshot() HTMLAudioMemoryDiagnosticSnapshot {
+	return htmlAudioMemoryDiagnosticSnapshot()
+}
+
+// ReportHTMLAudioMemoryDiagnosticNoop traverses the generated Wails binding
+// and IPC path but deliberately does not touch the playback engine.
+func (s *MusicService) ReportHTMLAudioMemoryDiagnosticNoop() error {
+	htmlAudioDiagNoopBindingEnter()
+	defer htmlAudioDiagNoopBindingExit()
+	return nil
+}
+
+// ReportHTMLAudioEventDiagnosticBindingOnly accepts the exact production
+// argument shape and returns the same error result without entering the engine.
+// It is used only by the diagnostic Renderer build to isolate Wails argument/result
+// handling and service dispatch from htmlAudioPlaybackEngine.Report.
+func (s *MusicService) ReportHTMLAudioEventDiagnosticBindingOnly(sessionID uint64, event string, positionMS, durationMS int64, message string) (result error) {
+	htmlAudioDiagBindingOnlyEnter(event)
+	defer func() { htmlAudioDiagBindingOnlyExit(event, result) }()
+	if s == nil { return errors.New("music service is unavailable") }
+	s.mu.RLock()
+	engine := s.engine
+	s.mu.RUnlock()
+	if _, ok := engine.(*htmlAudioPlaybackEngine); !ok {
+		return errors.New("HTMLAudio playback is not active")
+	}
+	// Deliberately stop immediately before Report: service locking, engine
+	// lookup/type assertion, Wails arguments, and error result shape match
+	// production; only the engine method itself is omitted.
+	return nil
+}
+
+// StartHTMLAudioMemoryDiagnostic is inert in normal builds and is used only
+// by the dedicated Windows Wails Renderer memory test.
+func (s *MusicService) StartHTMLAudioMemoryDiagnostic(mediaURL string) error {
+	return startHTMLAudioMemoryDiagnostic(s, mediaURL)
+}
+
+func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, positionMS, durationMS int64, message string) (result error) {
+	htmlAudioDiagBindingEnter(event)
+	defer func() { htmlAudioDiagBindingExit(event, result) }()
 	if s == nil { return errors.New("music service is unavailable") }
 	s.mu.RLock()
 	engine := s.engine
@@ -165,6 +338,10 @@ func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, posi
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("HTMLAudio playback is not active") }
 	err := bridge.Report(sessionID, event, positionMS, durationMS, message)
+	if err == nil {
+		s.emitPlaybackSnapshot()
+		if event != "timeupdate" { s.pushMusicViewSnapshot() }
+	}
 	return err
 }
 
@@ -1422,7 +1599,7 @@ func (s *MusicService) GetCachedPlaybackStatus() (music.PlaybackSnapshot, error)
 }
 
 func (s *MusicService) attachCurrentQueueTrack(snapshot music.PlaybackSnapshot) music.PlaybackSnapshot {
-	current := s.queue.Snapshot().Current
+	current := s.queue.Current()
 	// During URL resolution the queue already points at the requested next
 	// track, but HTMLAudio may still be playing the previous track. Keep the
 	// engine snapshot's track metadata until the new resource is actually
@@ -1572,6 +1749,30 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if snapshot.State == music.PlaybackPlaying {
 				sawPlaying = true
 			}
+			// A provider can return a clipped preview (30 seconds or less)
+			// even when the matched track metadata describes a full-length song.
+			// Detect this only after playback has actually started, then reuse the
+			// same bounded cross-provider fallback used for asynchronous media errors.
+			if sawPlaying && snapshot.State == music.PlaybackPlaying {
+				currentItem := s.queue.Snapshot().Current
+				if currentItem != nil && shouldFallbackForShortPlayback(currentItem.Track.DurationMS, snapshot.DurationMS) {
+					s.mu.RLock()
+					generationCurrent := s.playGeneration == generation
+					s.mu.RUnlock()
+					if !generationCurrent || ctx.Err() != nil { return }
+					if attempted, fallbackErr := s.retryPlaybackWithFallback(ctx, generation, currentItem); attempted {
+						if fallbackErr == nil { return }
+						message := fmt.Errorf("检测到音源仅返回 %d 秒片段，自动换源失败：%w", snapshot.DurationMS/1000, fallbackErr)
+						s.setLastError(message)
+						s.pushHistory(*currentItem)
+						s.queue.FinishCurrent()
+						if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
+							s.setLastError(fmt.Errorf("短音频换源失败后推进下一首失败：%w", advanceErr))
+						}
+						return
+					}
+				}
+			}
 			if snapshot.State == music.PlaybackError {
 				s.mu.RLock()
 				generationCurrent := s.playGeneration == generation
@@ -1665,6 +1866,17 @@ func (s *MusicService) retryPlaybackWithFallback(ctx context.Context, generation
 }
 
 const musicPlaybackStartTimeout = 10 * time.Second
+
+const shortPlaybackDurationLimitMS int64 = 30_000
+
+// shouldFallbackForShortPlayback identifies a preview/truncated media URL:
+// the matched provider metadata says this is a full-length track, but the
+// actual media element reports a playable duration of 30 seconds or less.
+func shouldFallbackForShortPlayback(expectedDurationMS, actualDurationMS int64) bool {
+	return expectedDurationMS > shortPlaybackDurationLimitMS &&
+		actualDurationMS > 0 &&
+		actualDurationMS <= shortPlaybackDurationLimitMS
+}
 
 // playbackSnapshotEnded mirrors Bili_Live_Danmaku's wait_song_end:
 // after observing real playback, stopped or near-end progress means completion.

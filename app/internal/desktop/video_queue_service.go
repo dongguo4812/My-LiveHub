@@ -55,6 +55,7 @@ type VideoQueueService struct {
 	generation uint64
 	fanMedalChecker interface { Check(context.Context, int, int) (bool, int, error) }
 	notices *RequestNoticeBroker
+	snapshotEmitter func(VideoQueueSnapshot)
 }
 
 var videoRequestBVPattern = regexp.MustCompile(`(?i)BV[0-9A-Za-z]{10}`)
@@ -84,6 +85,7 @@ func (s *VideoQueueService) Start() error {
 	if s.unsubscribe == nil { s.unsubscribe = s.events.Subscribe(s.handleEvent) }
 	s.webview.setPlaybackStateHandler(s.handlePlaybackState)
 	s.active = true
+	go s.emitSnapshot()
 	return nil
 }
 
@@ -101,6 +103,7 @@ func (s *VideoQueueService) Stop() error {
 	// ordinary requests but can still report that the video module is disabled.
 	s.mu.Unlock()
 	s.webview.setPlaybackStateHandler(nil)
+	s.emitSnapshot()
 	if wasActive {
 		// Wait for an in-flight OpenVideo call so it cannot reopen the player
 		// after the module has been stopped.
@@ -148,6 +151,24 @@ func NewVideoQueueServiceWithFanMedalChecker(manager *config.Manager, settings c
 	if err != nil { return nil, err }
 	service.fanMedalChecker = checker
 	return service, nil
+}
+
+// AttachVideoQueueSnapshotEmitter connects queue changes to the native renderer
+// without exposing a callback parameter as a Wails service binding.
+func AttachVideoQueueSnapshotEmitter(s *VideoQueueService, emitter func(VideoQueueSnapshot)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.snapshotEmitter = emitter
+	s.mu.Unlock()
+	s.emitSnapshot()
+}
+
+func (s *VideoQueueService) emitSnapshot() {
+	if s == nil { return }
+	s.mu.Lock()
+	emitter := s.snapshotEmitter
+	s.mu.Unlock()
+	if emitter != nil { emitter(s.GetSnapshot()) }
 }
 
 func (s *VideoQueueService) GetSnapshot() VideoQueueSnapshot {
@@ -261,6 +282,7 @@ func (s *VideoQueueService) addVideoForGeneration(bvid, requester string, userID
 	start := s.current == nil
 	if start { s.startNextLocked() }
 	s.mu.Unlock()
+	s.emitSnapshot()
 	return nil
 }
 
@@ -291,6 +313,7 @@ func (s *VideoQueueService) startNextLocked() {
 			hasNext := s.active && len(s.queue) > 0
 			if hasNext { s.startNextLocked() }
 			s.mu.Unlock()
+			s.emitSnapshot()
 			if !hasNext { s.webview.CloseWindow() }
 		}
 	}()
@@ -307,6 +330,7 @@ func (s *VideoQueueService) handlePlaybackState(state BilibiliWebViewPlaybackSta
 			s.queue = s.queue[:0]
 		}
 		s.mu.Unlock()
+		s.emitSnapshot()
 		return
 	}
 	if !state.IsEnded { return }
@@ -316,9 +340,11 @@ func (s *VideoQueueService) handlePlaybackState(state BilibiliWebViewPlaybackSta
 	if len(s.queue) > 0 {
 		s.startNextLocked()
 		s.mu.Unlock()
+		s.emitSnapshot()
 		return
 	}
 	s.mu.Unlock()
+	s.emitSnapshot()
 	// Closing the WebView is the single point that restores music, and only
 	// happens after both current and waiting queue are empty.
 	s.closePlayerIfActive()
@@ -345,18 +371,22 @@ func (s *VideoQueueService) SkipCurrentWithResult() (finished bool, err error) {
 		s.queue = s.queue[1:]
 		s.current = cloneVideoQueueItem(&item)
 		s.mu.Unlock()
+		s.emitSnapshot()
 		if openErr := s.openVideoItem(item); openErr != nil {
 			s.mu.Lock()
 			if s.current != nil && s.current.ID == item.ID { s.current = nil }
 			hasNext := s.active && len(s.queue) > 0
 			if hasNext { s.startNextLocked() }
 			s.mu.Unlock()
+			s.emitSnapshot()
 			if !hasNext { s.webview.CloseWindow() }
 			return false, fmt.Errorf("启动下一条视频失败：%w", openErr)
 		}
+		s.emitSnapshot()
 		return false, nil
 	}
 	s.mu.Unlock()
+	s.emitSnapshot()
 
 	// No waiting item means the command ends the current playback. Close only
 	// if the player is still open; an absent player and empty queue is a failure.
@@ -375,14 +405,16 @@ func (s *VideoQueueService) SkipCurrentWithResult() (finished bool, err error) {
 func (s *VideoQueueService) RemoveQueued(id uint64) error {
 	if s == nil { return errors.New("视频点播队列不可用") }
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.active { return errors.New("视频点播模块已停止") }
+	if !s.active { s.mu.Unlock(); return errors.New("视频点播模块已停止") }
 	for i := range s.queue {
 		if s.queue[i].ID == id {
 			s.queue = append(s.queue[:i], s.queue[i+1:]...)
+			s.mu.Unlock()
+			s.emitSnapshot()
 			return nil
 		}
 	}
+	s.mu.Unlock()
 	return errors.New("待播视频不存在")
 }
 
@@ -391,6 +423,7 @@ func (s *VideoQueueService) ClearQueue() {
 	s.mu.Lock()
 	if s.active { s.queue = s.queue[:0] }
 	s.mu.Unlock()
+	s.emitSnapshot()
 }
 
 func (s *VideoQueueService) handleEvent(event eventstream.Event) {
