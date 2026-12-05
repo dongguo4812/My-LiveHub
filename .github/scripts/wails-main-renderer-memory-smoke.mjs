@@ -9,6 +9,10 @@ if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
 const fs = await import('node:fs/promises')
 const traceEvents = []
+const overlayNativeProfiles = []
+let overlayNativeSampling = { supported: false, error: 'lyrics target unavailable' }
+let overlayAllTimeProfile = null
+let traceCommand = null
 let traceCompleteResolve
 const traceComplete = new Promise(resolve => { traceCompleteResolve = resolve })
 
@@ -91,6 +95,22 @@ if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || pha
   const overlayPending = new Map()
   overlayWs.addEventListener('message', event => {
     const message = JSON.parse(event.data)
+    if (message.method === 'Tracing.dataCollected') {
+      for (const item of message.params?.value || []) {
+        const category = String(item.cat || '')
+        const name = String(item.name || '')
+        if (category.includes('memory-infra') || category === 'memory' || /memory|dump/i.test(name) ||
+            name === 'process_name' || name === 'thread_name' ||
+            JSON.stringify(item).includes('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER')) {
+          traceEvents.push(item)
+        }
+      }
+      return
+    }
+    if (message.method === 'Tracing.tracingComplete') {
+      traceCompleteResolve(message.params || {})
+      return
+    }
     if (!message.id || !overlayPending.has(message.id)) return
     const { resolve, reject } = overlayPending.get(message.id)
     overlayPending.delete(message.id)
@@ -104,6 +124,7 @@ if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || pha
       overlayWs.send(JSON.stringify({ id, method, params }))
     })
   }
+  traceCommand = overlayCdp
   evaluateOverlay = async function (expression) {
     const response = await overlayCdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.text || 'Overlay CDP evaluation failed')
@@ -232,7 +253,7 @@ try {
   let phaseIndex = 0
   let phaseStartedAt = startedAt
   async function cdpOptional(method, params = {}) {
-    try { return { supported: true, result: await cdp(method, params) } }
+    try { return { supported: true, result: await (traceCommand || cdp)(method, params) } }
     catch (error) {
       unsupported.push({ method, error: String(error.message || error) })
       return { supported: false, error: String(error.message || error) }
@@ -290,11 +311,22 @@ try {
     traceConfig: {
       recordMode: 'recordContinuously',
       excludedCategories: ['*'],
-      includedCategories: ['disabled-by-default-memory-infra'],
+      includedCategories: ['disabled-by-default-memory-infra', 'blink.user_timing'],
       memoryDumpConfig: { triggers: [] },
     },
   })
   traceStarted = traceStart.supported
+  if (overlayWs) {
+    try {
+      await overlayCdp('Memory.startSampling', { samplingInterval: 16384, suppressRandomness: true })
+      overlayNativeSampling = { supported: true, sampling_interval_bytes: 16384 }
+      await evaluateOverlay(`console.timeStamp('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER')`)
+      const initialProfile = await overlayCdp('Memory.getSamplingProfile')
+      overlayNativeProfiles.push({ label: 'start', timestamp: Date.now(), profile: initialProfile.profile ?? initialProfile })
+    } catch (error) {
+      overlayNativeSampling = { supported: false, error: String(error.message || error) }
+    }
+  }
   await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); d?.set_transport?.(${JSON.stringify(phaseMode === 'http-binding' ? 'http-binding' : 'native')}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
   if (phaseMode.startsWith('full-lyrics-overlay-')) {
     await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().start_polling?.()`)
@@ -328,6 +360,14 @@ try {
     }
     samples.push(sample)
     process.stdout.write(JSON.stringify(sample) + '\\n')
+    if (overlayNativeSampling.supported && samples.length % 6 === 0) {
+      try {
+        const profile = await overlayCdp('Memory.getSamplingProfile')
+        overlayNativeProfiles.push({ label: 'elapsed', elapsed_seconds: Math.round((Date.now() - startedAt) / 1000), timestamp: Date.now(), profile: profile.profile ?? profile })
+      } catch (error) {
+        overlayNativeProfiles.push({ label: 'error', timestamp: Date.now(), error: String(error.message || error) })
+      }
+    }
     await wait(Math.min(10000, Math.max(0, current.seconds * 1000 - (Date.now() - phaseStartedAt))))
   }
   const validSamples = samples.filter(sample => sample.diagnostics)
@@ -494,6 +534,19 @@ try {
     throw new Error(`Renderer and Go same-signature binding-only counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
   }
 
+  // Capture the lyrics Renderer native allocation profile while its real 100ms
+  // Wails binding polling is still active; this is profiling, not another poll A/B.
+  if (overlayNativeSampling.supported) {
+    try {
+      const finalProfile = await overlayCdp('Memory.getSamplingProfile')
+      overlayNativeProfiles.push({ label: 'end', timestamp: Date.now(), profile: finalProfile.profile ?? finalProfile })
+      const allTime = await overlayCdp('Memory.getAllTimeSamplingProfile')
+      overlayAllTimeProfile = allTime.profile ?? allTime
+    } catch (error) {
+      overlayNativeProfiles.push({ label: 'final-error', timestamp: Date.now(), error: String(error.message || error) })
+    }
+  }
+
   // Verify the production transport's native WebView2 message channel separately
   // from the HTTP-binding memory phases above.
   await evaluate(`window.__myLiveHubMusicMemoryDiagnostics?.().stop_polling?.()`)
@@ -533,7 +586,7 @@ try {
 
   let traceCompletion = null
   if (traceStarted) {
-    await cdp('Tracing.end')
+    await (traceCommand || cdp)('Tracing.end')
     traceCompletion = await Promise.race([traceComplete, wait(15000).then(() => null)])
     await fs.writeFile(outputPath + '.trace.json', JSON.stringify({
       started: true,
@@ -556,8 +609,18 @@ try {
       event_count: 0,
     }, null, 2))
   }
+  const lyricsPidMarkers = traceEvents.filter(item => JSON.stringify(item).includes('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER'))
+  const lyricsRendererPid = lyricsPidMarkers.map(item => Number(item.pid)).find(pid => Number.isInteger(pid) && pid > 0) ?? null
   const result = {
     target: { title: target.title, url: target.url, type: target.type },
+    lyrics_renderer_native_memory: {
+      target: overlayTarget ? { target_id: overlayTarget.id, title: overlayTarget.title, url: overlayTarget.url, type: overlayTarget.type } : null,
+      renderer_pid: lyricsRendererPid,
+      renderer_pid_confirmed: lyricsRendererPid !== null && rendererProcesses.some(item => item.id === lyricsRendererPid),
+      sampling: overlayNativeSampling,
+      sampled_profiles: overlayNativeProfiles,
+      all_time_profile: overlayAllTimeProfile,
+    },
     chromium_processes: chromiumProcesses,
     renderer_processes: rendererProcesses,
     native_trace: { started: traceStarted, completed: traceCompletion !== null, event_count: traceEvents.length },
