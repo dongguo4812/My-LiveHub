@@ -96,6 +96,9 @@ func (m *Manager) Register(adapter Adapter) error {
 			m.setStatus(entry, StatusFailed, fmt.Errorf("platform %q connection lost: %w", id, cause))
 		})
 	}
+	if reporter, ok := adapter.(LiveStatusChangeReporter); ok {
+		reporter.SetLiveStatusChangeHandler(func() { m.notifySnapshot() })
+	}
 	m.adapters = append(m.adapters, entry)
 	m.byID[id] = entry
 	return nil
