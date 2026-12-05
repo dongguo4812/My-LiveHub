@@ -96,29 +96,34 @@ async function refreshAll() {
   refreshing.value = false
 }
 onMounted(() => {
+  const onCoreStatus = (event: Event) => {
+    const value = (event as CustomEvent<{ status: CoreStatus; modules: ModuleStatus[] }>).detail
+    core.value = value.status
+    modules.value = value.modules
+  }
+  const onMusicSnapshot = (event: Event) => {
+    const value = (event as CustomEvent<{ queue: MusicQueue; playback: MusicPlayback }>).detail
+    musicQueue.value = value.queue
+    musicPlayback.value = value.playback
+  }
+  window.addEventListener('mylivehub:core-status', onCoreStatus)
+  window.addEventListener('mylivehub:music-view-snapshot', onMusicSnapshot)
   unsubscribers = [
-    Events.On('mylivehub:core-status', event => {
-      const value = event.data as { status: CoreStatus; modules: ModuleStatus[] }
-      core.value = value.status
-      modules.value = value.modules
-    }),
     Events.On('platform:status', event => { platforms.value = event.data as PlatformStatus[] }),
-    Events.On('platform:event', event => {
-      events.value = [...events.value, event.data as LiveEvent].slice(-200)
-    }),
-    Events.On('mylivehub:music-view-snapshot', event => {
-      const value = event.data as { queue: MusicQueue; playback: MusicPlayback }
-      musicQueue.value = value.queue
-      musicPlayback.value = value.playback
-    }),
+    Events.On('platform:event', event => { events.value = [...events.value, event.data as LiveEvent].slice(-200) }),
     Events.On('video:queue-snapshot', event => { video.value = event.data as VideoSnapshot }),
     Events.On('monitor:metrics', event => { metrics.value = event.data as Metrics; lastUpdated.value = new Date() }),
     Events.On('monitor:webview2', event => { webView2Instances.value = event.data as WebView2Instance[] }),
     Events.On('monitor:game-services', event => { gameServices.value = event.data as GameServicesSnapshot }),
   ]
   void refreshAll()
+  onUnmounted(() => {
+    window.removeEventListener('mylivehub:core-status', onCoreStatus)
+    window.removeEventListener('mylivehub:music-view-snapshot', onMusicSnapshot)
+    for (const unsubscribe of unsubscribers) unsubscribe()
+  })
 })
-onUnmounted(() => { for (const unsubscribe of unsubscribers) unsubscribe() })
+onUnmounted(() => {})
 </script>
 
 <template>
