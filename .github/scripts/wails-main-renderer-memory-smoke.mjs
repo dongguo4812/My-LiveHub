@@ -301,13 +301,21 @@ try {
         last.report_attempts !== firstDiagnostics.report_attempts) {
       throw new Error(`Local/stopped baseline counters changed unexpectedly: ${JSON.stringify({ first: firstDiagnostics, last })}`)
     }
-  } else if (last.native_messages_sent < 10 || last.native_messages_failed !== 0) {
+  } else if (phaseMode !== 'http-binding' && (last.native_messages_sent < 10 || last.native_messages_failed !== 0)) {
     throw new Error(`Native WebView2 timeupdate messages did not reconcile: ${JSON.stringify(last)}`)
   }
-  if (last.binding_calls_started !== 0 || last.binding_in_flight_current !== 0) {
+  if (phaseMode === 'http-binding') {
+    if (last.binding_calls_started < 1000 || last.binding_calls_rejected !== 0 ||
+        last.binding_in_flight_current !== 0 ||
+        last.native_messages_sent !== validSamples[0].diagnostics.native_messages_sent) {
+      throw new Error(`Original Wails HTTP binding path did not reconcile: ${JSON.stringify(last)}`)
+    }
+  } else if (last.binding_calls_started !== 0 || last.binding_in_flight_current !== 0) {
     throw new Error(`Diagnostic soak unexpectedly used Wails HTTP binding: ${JSON.stringify(last)}`)
   }
-  if (last.report_attempts !== last.native_messages_sent) throw new Error(`timeupdate report/native message mismatch: ${JSON.stringify(last)}`)
+  if (phaseMode !== 'http-binding' && last.report_attempts !== last.native_messages_sent) {
+    throw new Error(`timeupdate report/native message mismatch: ${JSON.stringify(last)}`)
+  }
   // Standard CI runs only the short A1 smoke phase. The four-phase
   // isolation assertions apply only when the memory-soak phases were enabled.
   for (const phaseName of phases.map(phase => phase.name)) {
