@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { Events } from '@wailsio/runtime'
 import { parseSyncedLyrics, type SyncedLyricLine } from '../utils/syncedLyrics'
 import { musicSourceName as sourceName } from '../utils/music'
 import { useRoute } from 'vue-router'
@@ -88,7 +89,6 @@ const saving = ref(false)
 const error = ref('')
 const success = ref('')
 
-let statusTimer: ReturnType<typeof setInterval> | undefined
 let playbackClockTimer: ReturnType<typeof setInterval> | undefined
 let playbackRefreshInFlight = false
 let musicViewUnmounted = false
@@ -274,31 +274,35 @@ watch(() => playback.value?.track ? playback.value.track.source_id + ':' + playb
   if (playback.value?.track) void loadPlaybackLyrics(playback.value.track, key)
   else lyricsStatus.value = 'idle'
 })
+function applyPlaybackSnapshot(next: PlaybackSnapshot) {
+  playback.value = next
+  playbackPositionAnchor = next.position_ms ?? 0
+  playbackPositionAnchorAt = Date.now()
+  updatePlaybackClock()
+}
+
 async function refreshPlayback() {
-  // The polling interval must never create overlapping bridge request chains.
+  // This is an explicit/initial refresh only. Live playback snapshots arrive
+  // through the native Wails event channel, not recurring HTTP bindings.
   if (playbackRefreshInFlight || musicViewUnmounted) return
   playbackRefreshInFlight = true
   try {
-    // Read the local HTMLAudio playback snapshot shared by the music service.
-    // The My-LiveHub queue is the sole source of track transitions.
     await Promise.all([refreshQueue(), refreshMusicStatus()])
     if (musicViewUnmounted) return
-    playback.value = await MusicService.GetCachedPlaybackStatus()
+    applyPlaybackSnapshot(await MusicService.GetCachedPlaybackStatus())
     if (musicViewUnmounted) return
     canPrevious.value = await MusicService.CanPrevious()
     if (musicViewUnmounted) return
     playlistPlaybackMode.value = await MusicService.GetPlaylistPlaybackMode()
     if (musicViewUnmounted) return
     playlistPlaybackActive.value = await MusicService.GetPlaylistPlaybackActive()
-    if (musicViewUnmounted) return
-    playbackPositionAnchor = playback.value.position_ms ?? 0
-    playbackPositionAnchorAt = Date.now()
-    updatePlaybackClock()
   } catch { /* Keep the last known playback snapshot if the cache is unavailable. */ }
-  finally {
-    playbackRefreshInFlight = false
-  }
+  finally { playbackRefreshInFlight = false }
 }
+
+const unsubscribePlaybackSnapshot = Events.On('music:playback:snapshot', event => {
+  if (!musicViewUnmounted) applyPlaybackSnapshot(event.data as PlaybackSnapshot)
+})
 async function saveConfig() {
   if (!config.value) return
   saving.value = true
@@ -499,13 +503,11 @@ onMounted(() => {
   lastAudibleVolume.value = getHTMLAudioLastAudibleVolume()
   void loadConfig()
   void refreshPlayback()
-  void refreshMusicStatus()
-  statusTimer = setInterval(() => void refreshPlayback(), 1500)
   playbackClockTimer = setInterval(updatePlaybackClock, 100)
 })
 onUnmounted(() => {
   musicViewUnmounted = true
-  if (statusTimer) clearInterval(statusTimer)
+  unsubscribePlaybackSnapshot()
   if (playbackClockTimer) clearInterval(playbackClockTimer)
   lyricsRequestID++
   if (activeLyricsRequestID) MusicService.CancelLyrics(activeLyricsRequestID)
