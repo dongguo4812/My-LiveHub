@@ -53,7 +53,7 @@ jobs:
             exit 0
           fi
           CHANGED="$(git diff --name-only "$BASE" "$HEAD")"
-          if printf '%s\n' "$CHANGED" | grep -Eq '^(app/internal/music/|app/internal/desktop/(lx|music|playback)|app/internal/config/music\.go$|app/frontend/src/(views/Music|components/Music|utils/music|stores/music|services/htmlAudio\.ts)|\.github/scripts/music-)'; then
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(app/internal/music/|app/internal/desktop/(lx|music|playback)|app/internal/config/music\.go$|app/frontend/src/(views/Music|components/Music|utils/music|stores/music|services/htmlAudio\.ts)|\.github/scripts/music-|\.github/scripts/wails-main-renderer-memory-smoke\.mjs)'; then
             echo "music=true" >> "$GITHUB_OUTPUT"
           else
             echo "music=false" >> "$GITHUB_OUTPUT"
