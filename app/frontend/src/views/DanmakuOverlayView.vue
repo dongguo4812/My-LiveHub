@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Window as WailsWindow } from '@wailsio/runtime'
+import { Events, Window as WailsWindow } from '@wailsio/runtime'
 import {
   danmakuDisplaySettings,
   danmakuWindowState,
@@ -13,7 +13,9 @@ import {
 const items = ref<DanmakuDisplayEvent[]>([])
 const failedImageURLs = ref(new Set<string>())
 const settings = computed(() => danmakuDisplaySettings.value)
-let refreshTimer: ReturnType<typeof setInterval> | undefined
+let unsubscribeEvents: (() => void) | undefined
+let unsubscribeSettings: (() => void) | undefined
+let unsubscribeWindowState: (() => void) | undefined
 let styleElement: HTMLStyleElement | undefined
 let refreshing = false
 
@@ -132,16 +134,16 @@ onMounted(async () => {
   styleElement = document.createElement('style')
   styleElement.dataset.role = 'danmaku-custom-style'
   document.head.appendChild(styleElement)
+  unsubscribeEvents = Events.On('danmaku:events', event => { items.value = event.data as DanmakuDisplayEvent[] })
+  unsubscribeSettings = Events.On('danmaku:settings', event => { danmakuDisplaySettings.value = event.data as typeof danmakuDisplaySettings.value })
+  unsubscribeWindowState = Events.On('danmaku:window-state', event => { danmakuWindowState.value = event.data as typeof danmakuWindowState.value })
   await Promise.all([loadDanmakuDisplaySettings(), loadDanmakuWindowState()])
   await refresh()
-  refreshTimer = setInterval(() => {
-    void refresh()
-    void loadDanmakuDisplaySettings()
-    void loadDanmakuWindowState()
-  }, 1000)
 })
 onUnmounted(() => {
-  if (refreshTimer) clearInterval(refreshTimer)
+  unsubscribeEvents?.()
+  unsubscribeSettings?.()
+  unsubscribeWindowState?.()
   styleElement?.remove()
 })
 </script>
