@@ -70,7 +70,8 @@ async function refresh() {
 function scheduleExpiry() {
   if (expiryTimer) clearTimeout(expiryTimer)
   expiryTimer = undefined
-  const durationMs = Math.max(0, Number(settings.value?.display_duration_seconds ?? 0)) * 1000
+  if (!settings.value) return
+  const durationMs = Math.max(0, Number(settings.value.display_duration_seconds)) * 1000
   const deadlines = items.value.flatMap(item => [
     item.event.timestamp + durationMs,
     item.highlight_until ?? Number.POSITIVE_INFINITY,
