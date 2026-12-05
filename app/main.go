@@ -379,6 +379,7 @@ func main() {
 			if originInfo != nil {
 				origin, topOrigin = originInfo.Origin, originInfo.TopOrigin
 			}
+			desktop.HandleHTMLAudioTimeupdateRawMessage(musicService, window.Name(), message, origin, topOrigin)
 			desktop.HandleBilibiliWebViewRawMessage(bilibiliWebViewService, window.Name(), message, origin, topOrigin)
 		},
 		Services: []application.Service{

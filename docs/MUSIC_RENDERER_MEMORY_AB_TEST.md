@@ -524,3 +524,39 @@ Additional time-series observations:
 ### 验证状态
 
 - 对应 CI run：`47467156766`（Desktop validation #5350）被随后提交的进度文档更新触发的 `concurrency.cancel-in-progress` 取消，不代表代码验证失败或通过。该代码提交需要由后续验证运行重新覆盖。
+
+
+## 2026-12-05：定位到 Chromium Network 域逐请求保留记录，并绕开高频 HTTP binding
+
+### 已定位的源码根因
+
+这次没有重跑 A/B。通过对照 Wails 3.1.0 与 Chromium Blink 源码，找到与 100ms 轮询增长形状直接对应的保留路径：
+
+1. Wails 3.1.0 的 `v3/pkg/application/request_cancellation_windows.go` 在主 WebView 初始化时执行 `Network.enable`，并长期订阅 `Network.requestWillBeSent`、`Network.loadingFinished`、`Network.loadingFailed`。正常请求完成后只清理 Wails 自己的 RequestTracker token；Network 域仍保持启用。
+2. Chromium Blink 的 `InspectorNetworkAgent::WillSendRequestInternal()` 对每个被 Network 域观察到的请求调用 `NetworkResourcesData::ResourceCreated()`，创建 `blink::NetworkResourcesData::ResourceData` 并放入 `request_id_to_resource_data_map_`。
+3. 请求结束的 `DidFinishLoading()` 会发出 `Network.loadingFinished`，但不会从这个 map 删除对应的 ResourceData。源码中清理整个记录集合的路径是 `InspectorNetworkAgent::disable()` 调用 `resources_data_->Clear()`，或主 frame 导航提交时的 `DidCommitLoad()` 调用 `Clear()`。Wails 的正常运行期没有主 frame 导航，也没有周期性关闭 Network 域。
+4. `NetworkResourcesData::EnsureFreeSpace()` 只淘汰响应体/POST 内容，不淘汰 map 中的 ResourceData 条目数量。因此设置 `maxTotalBufferSize` 或 `maxResourceBufferSize` 不能解决逐请求记录累积。
+5. Chromium 源码与公开复现记录相互印证：Chromium issue #44246 的原生 heap snapshot 发现持续增长对象就是 `blink::NetworkResourcesData::ResourceData`；直接 CDP 对照显示，开启 `Network.enable` 后记录随请求数增长，关闭后不再增长。报告约每个请求保留 4.7 KB，且 `Network.disable` 会清空记录。参见 https://github.com/microsoft/playwright/issues/44246。
+
+### 与 My-LiveHub 实测数据的对应
+
+- 真实 100ms 轮询约产生 600 次 HTTP Wails binding 请求/分钟。
+- 之前 30 分钟 A 阶段约 17,910 次 timeupdate 调用，Renderer Private Bytes 增长 60.56 MB；按请求数折算约 3.4 KB/请求。
+- Chromium 报告的约 4.7 KB/请求与 My-LiveHub 观察到的每请求增量处于同一量级。
+- JS heap、Go HeapAlloc、DOM 节点和 listener 数没有出现对应的持续累积；这与保留对象位于 Blink native inspector NetworkResourcesData 的证据吻合。
+- **根因定位：高频 timeupdate 通过 Wails HTTP binding 产生网络请求；Wails 为请求取消功能启用 Chromium Network 域，而 Blink 为每个请求保留 ResourceData，直到 Network.disable 或主 frame 导航。** 这不是 `htmlAudioPlaybackEngine.Report()` 的状态更新导致，也不是普通 Go/JS heap 对象未释放。
+
+### 本次实现修复
+
+- 生产 Windows WebView2 中，`htmlAudio.ts` 的 100ms timeupdate 改走 `window.chrome.webview.postMessage()` 原生 WebMessage 通道，不再为每个 tick 创建 Wails HTTP fetch 请求。
+- `app/main.go` 的既有 `RawMessageHandler` 增加 HTMLAudio timeupdate 消息分发；仅接受 `main-window`、本机 Wails/localhost 同源消息、固定消息类型、非零 session 和非负时间值，再调用原有 `MusicService.ReportHTMLAudioEvent()`。播放状态更新逻辑保持不变。
+- 其它低频媒体事件仍走原 Wails binding；非 WebView2 环境也自动回退到原 binding。
+- 专用 memory-diagnostics 构建仍保留原 HTTP binding 路径，以免改变既有诊断实验的调用计数和测试含义。
+- 新增 Go 单元测试覆盖原生消息字段校验、超长/非法消息拒绝及本机来源校验。
+- 之前已修复的冗余 Promise 链提交 `e742809a25976e3b6702fe8bd4218f99b9ed55e7` 仍保留；本次修复针对的是 Chromium NetworkResourcesData 的逐请求 native 记录累积。
+
+### 验证边界
+
+- 当前定位依据是 Wails 3.1.0 实际启用 Network 域的源码、Chromium Blink 的 ResourceData 创建/清理源码，以及 Chromium 公开原生 heap snapshot 复现；它解释了为什么轮询关闭后 Private Bytes 增长斜率显著下降，而 JS/Go heap 不同步增长。
+- 公开 Chromium 复现运行于 Chromium 159；My-LiveHub 的实际 WebView2 运行版本与其不完全相同。因此不能把公开报告的 4.7 KB 当作本项目精确常量，但 Blink 的逐请求记录创建和清理路径已在源码中确认。
+- 本次生产实现绕开该高频 HTTP 请求路径，不再依赖 Network 域清理行为。没有重复 A/B；本次 CI 将验证 Go 测试、前端构建和 Windows Wails 构建。真实运行后的 Private Bytes 是否停止主要增长，仍需由后续真实使用结果确认。

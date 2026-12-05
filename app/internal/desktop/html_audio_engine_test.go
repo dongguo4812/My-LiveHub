@@ -365,3 +365,54 @@ func BenchmarkHTMLAudioPlaybackEngineReportTimeupdate(b *testing.B) {
 		}
 	}
 }
+
+
+func TestParseHTMLAudioTimeupdateRawMessage(t *testing.T) {
+	valid := `{"type":"mylivehub:html-audio-timeupdate","session_id":7,"position_ms":1200,"duration_ms":9000}`
+	payload, ok := parseHTMLAudioTimeupdateRawMessage(valid)
+	if !ok {
+		t.Fatal("valid native timeupdate message was rejected")
+	}
+	if payload.SessionID != 7 || payload.PositionMS != 1200 || payload.DurationMS != 9000 {
+		t.Fatalf("unexpected parsed payload: %#v", payload)
+	}
+
+	invalid := []string{
+		"",
+		strings.Repeat("x", 513),
+		`{"type":"other","session_id":7,"position_ms":1,"duration_ms":2}`,
+		`{"type":"mylivehub:html-audio-timeupdate","session_id":0,"position_ms":1,"duration_ms":2}`,
+		`{"type":"mylivehub:html-audio-timeupdate","session_id":7,"position_ms":-1,"duration_ms":2}`,
+		`{"type":"mylivehub:html-audio-timeupdate","session_id":7,"position_ms":1,"duration_ms":-2}`,
+		`not-json`,
+	}
+	for _, message := range invalid {
+		if _, ok := parseHTMLAudioTimeupdateRawMessage(message); ok {
+			t.Errorf("invalid message was accepted: %q", message)
+		}
+	}
+}
+
+func TestIsTrustedHTMLAudioMainOrigin(t *testing.T) {
+	valid := [][2]string{
+		{"http://wails.localhost/#/", "http://wails.localhost/#/"},
+		{"http://localhost:8769/", "http://localhost:8769/"},
+		{"http://127.0.0.1:8769/", "http://127.0.0.1:8769/"},
+	}
+	for _, pair := range valid {
+		if !isTrustedHTMLAudioMainOrigin(pair[0], pair[1]) {
+			t.Errorf("trusted local origin was rejected: %q", pair[0])
+		}
+	}
+	invalid := [][2]string{
+		{"https://wails.localhost/", "https://wails.localhost/"},
+		{"http://wails.localhost/", "http://evil.example/"},
+		{"http://evil.example/", "http://evil.example/"},
+		{"", "http://wails.localhost/"},
+	}
+	for _, pair := range invalid {
+		if isTrustedHTMLAudioMainOrigin(pair[0], pair[1]) {
+			t.Errorf("untrusted origin was accepted: %q", pair[0])
+		}
+	}
+}

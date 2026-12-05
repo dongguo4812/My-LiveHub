@@ -105,6 +105,31 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     }
     const positionMS = Number.isFinite(source.currentTime) ? Math.round(source.currentTime * 1000) : 0
     const durationMS = Number.isFinite(source.duration) ? Math.round(source.duration * 1000) : 0
+
+    // In production WebView2, send the 100ms clock directly through its native
+    // WebMessage bridge. Wails' HTTP binding path enables Chromium's Network
+    // inspector, which retains a native ResourceData record for every request
+    // until Network.disable or a main-frame navigation. Diagnostic builds keep
+    // the original binding path so the existing IPC instrumentation stays valid.
+    const nativeWebView = (window as any).chrome?.webview
+    if (
+      event === 'timeupdate' &&
+      !htmlAudioMemoryDiagnosticsEnabled &&
+      typeof nativeWebView?.postMessage === 'function'
+    ) {
+      try {
+        nativeWebView.postMessage(JSON.stringify({
+          type: 'mylivehub:html-audio-timeupdate',
+          session_id: activeSession,
+          position_ms: positionMS,
+          duration_ms: durationMS,
+        }))
+        return null
+      } catch (error) {
+        console.error('HTMLAudio native timeupdate bridge failed; falling back to Wails binding', error)
+      }
+    }
+
     const bindingOnly = htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate' && htmlAudioDiagTimeupdateMode === 'binding-only'
     if (bindingOnly) htmlAudioDiagBindingOnlyCallsStarted++
     const request = bindingOnly
