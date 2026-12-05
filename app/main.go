@@ -416,6 +416,11 @@ func main() {
 	monitorService.AttachWebView2Monitoring(app)
 	desktop.AttachHTMLAudioPlayback(musicService, app)
 	platformService.SetApplication(app, appConfig.Appearance.Theme == "light")
+	platformManager.SetSnapshotHandler(func(snapshot []platform.ConnectionSnapshot) {
+		if mainWindow, ok := app.Window.GetByName("main-window"); ok {
+			mainWindow.EmitEvent("platform:status", snapshot)
+		}
+	})
 	desktop.AttachDanmakuDisplayApplication(danmakuDisplayService, app)
 	desktop.AttachMusicLyricsWindowApplication(musicLyricsWindowService, app)
 	desktop.AttachBilibiliWebViewApplication(bilibiliWebViewService, app)
