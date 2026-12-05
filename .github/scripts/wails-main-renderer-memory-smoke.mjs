@@ -87,7 +87,7 @@ try {
   const startedAt = Date.now()
   const phases = [
     { name: 'A1-full', seconds: phaseASeconds, mode: 'full', polling: true },
-    { name: 'B-ipc-noop', seconds: phaseBSeconds, mode: 'ipc-noop', polling: true },
+    { name: 'B-binding-only', seconds: phaseBSeconds, mode: 'binding-only', polling: true },
     { name: 'C-local', seconds: phaseBSeconds, mode: 'local', polling: true },
     { name: 'A2-full', seconds: phaseA2Seconds, mode: 'full', polling: true },
   ].filter(phase => phase.seconds > 0)
@@ -171,8 +171,8 @@ try {
     if (phaseSamples.some(sample => !sample.diagnostics)) throw new Error(`Missing Renderer diagnostics in ${phaseName}`)
     const first = phaseSamples[0].diagnostics
     const final = phaseSamples.at(-1).diagnostics
-    if (phaseName === 'B-ipc-noop' && final.noop_calls_started - first.noop_calls_started < phaseSamples.length * 5) {
-      throw new Error('Wails IPC no-op calls did not run at the expected cadence')
+    if (phaseName === 'B-binding-only' && final.binding_only_calls_started - first.binding_only_calls_started < phaseSamples.length * 5) {
+      throw new Error('Same-signature Wails binding-only calls did not run at the expected cadence')
     }
     if (phaseName === 'C-local' && final.local_ticks - first.local_ticks < phaseSamples.length * 5) {
       throw new Error('Renderer-local ticks did not run at the expected cadence')
@@ -185,18 +185,18 @@ try {
     }
   }
   const go = samples.at(-1)?.go
-  if (!go || go.timeupdate_binding_entered !== last.binding_calls_started ||
-      go.timeupdate_binding_returned !== last.binding_calls_resolved + last.binding_calls_rejected) {
-    throw new Error(`Renderer and Go timeupdate binding counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
+  if (!go || go.timeupdate_binding_entered + go.binding_only_entered !== last.binding_calls_started ||
+      go.timeupdate_binding_returned + go.binding_only_returned !== last.binding_calls_resolved + last.binding_calls_rejected) {
+    throw new Error(`Renderer and Go full/binding-only counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
   }
   if (go.timeupdate_engine_entered !== go.timeupdate_binding_entered ||
       go.timeupdate_engine_returned !== go.timeupdate_binding_returned ||
       go.engine_in_flight !== 0) {
     throw new Error(`Go timeupdate binding and engine counters do not reconcile: ${JSON.stringify(go)}`)
   }
-  if (go.noop_binding_entered !== last.noop_calls_started ||
-      go.noop_binding_returned !== last.noop_calls_resolved + last.noop_calls_rejected) {
-    throw new Error(`Renderer and Go no-op IPC counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
+  if (go.binding_only_entered !== last.binding_only_calls_started ||
+      go.binding_only_returned !== last.binding_only_calls_resolved + last.binding_only_calls_rejected) {
+    throw new Error(`Renderer and Go same-signature binding-only counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
   }
   const result = {
     target: { title: target.title, url: target.url, type: target.type },
@@ -214,7 +214,7 @@ try {
     samples,
   }
   await fs.writeFile(outputPath, JSON.stringify(result, null, 2))
-  process.stdout.write(`PASS: real Wails main Renderer; full=${phaseASeconds}s IPC-noop=${phaseBSeconds}s local=${phaseBSeconds}s full-repeat=${phaseA2Seconds}s; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
+  process.stdout.write(`PASS: real Wails main Renderer; full=${phaseASeconds}s binding-only=${phaseBSeconds}s local=${phaseBSeconds}s full-repeat=${phaseA2Seconds}s; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
 } finally {
   ws.close()
 }
