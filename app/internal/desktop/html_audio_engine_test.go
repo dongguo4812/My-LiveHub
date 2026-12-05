@@ -416,3 +416,30 @@ func TestIsTrustedHTMLAudioMainOrigin(t *testing.T) {
 		}
 	}
 }
+
+
+func TestHandleHTMLAudioTimeupdateRawMessageUpdatesPlaybackEngine(t *testing.T) {
+	engine := newHTMLAudioPlaybackEngine(nil)
+	engine.setEmitter(func(name string, payload any) {
+		if name != musicHTMLAudioCommandEvent {
+			t.Fatalf("unexpected event %q", name)
+		}
+	})
+	track := music.Track{ID: "raw-message-track", SourceID: "tx", DurationMS: 9000}
+	resource := music.PlaybackResource{URL: "https://media.example/raw-message.mp3", SourceID: "tx", TrackID: track.ID}
+	if err := engine.LoadResource(context.Background(), track, resource); err != nil {
+		t.Fatal(err)
+	}
+	service := &MusicService{engine: engine}
+	message := `{"type":"mylivehub:html-audio-timeupdate","session_id":1,"position_ms":2468,"duration_ms":9000}`
+	if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", message, "http://wails.localhost/", "http://wails.localhost/") {
+		t.Fatal("trusted native timeupdate message was not dispatched")
+	}
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.PositionMS != 2468 || snapshot.DurationMS != 9000 {
+		t.Fatalf("native timeupdate did not update playback snapshot: position=%d duration=%d", snapshot.PositionMS, snapshot.DurationMS)
+	}
+}

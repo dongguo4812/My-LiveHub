@@ -560,3 +560,22 @@ Additional time-series observations:
 - 当前定位依据是 Wails 3.1.0 实际启用 Network 域的源码、Chromium Blink 的 ResourceData 创建/清理源码，以及 Chromium 公开原生 heap snapshot 复现；它解释了为什么轮询关闭后 Private Bytes 增长斜率显著下降，而 JS/Go heap 不同步增长。
 - 公开 Chromium 复现运行于 Chromium 159；My-LiveHub 的实际 WebView2 运行版本与其不完全相同。因此不能把公开报告的 4.7 KB 当作本项目精确常量，但 Blink 的逐请求记录创建和清理路径已在源码中确认。
 - 本次生产实现绕开该高频 HTTP 请求路径，不再依赖 Network 域清理行为。没有重复 A/B；本次 CI 将验证 Go 测试、前端构建和 Windows Wails 构建。真实运行后的 Private Bytes 是否停止主要增长，仍需由后续真实使用结果确认。
+
+
+## 2026-12-05 补充：HTTP POST 内容也被 Network inspector 复制并随 ResourceData 保留
+
+继续核对 Chromium 的具体字段后，发现每个 timeupdate 请求不仅留下 ResourceData 元数据，还会留下请求体副本：
+
+- Wails 的 `enableSession()` 发送 `Network.enable` 时参数是空结构体 `struct{}{}`。
+- Chromium `InspectorNetworkAgent::enable()` 将未提供的 `maxPostDataSize` 默认设为 0。
+- Chromium `WillSendRequestInternal()` 对每个带 body 的请求执行 `request.HttpBody()->DeepCopy()`，并把副本传给 `NetworkResourcesData::ResourceCreated()`，与 ResourceData 一起保留。
+- `BuildObjectForResourceRequest()` 对 POST body 的序列化也使用这个默认值；`FormDataToString()` 只有在 max body size 非 0 且超限时才截断，所以默认 0 表示不限制 POST 数据长度。
+- `DidFinishLoading()` 只发送 `Network.loadingFinished`，没有删除对应 ResourceData；`InspectorNetworkAgent::disable()` 才调用 `resources_data_->Clear()`。
+- Wails 关闭请求取消功能时执行 `Fetch.disable`，没有执行 `Network.disable`。因此 100ms Wails binding 请求会持续积累 ResourceData 和 POST body 副本。
+
+## 2026-12-05：原生 WebMessage 通道专项验证
+
+- 首轮提交 `b0038db` 的 CI run `47469800017` 已全部成功：Formal client frontend and Go validation、Real provider and browser integration 均为 success。
+- 首轮 CI 的 Wails Renderer 任务使用 memory-diagnostics 构建，按设计仍走 HTTP binding；它没有验证生产版的原生 WebMessage 路径。
+- 本次增加两项针对性验证：Go 单测直接检查原生消息确实更新 HTMLAudio engine snapshot；Windows Wails 主 Renderer smoke 在结束 HTTP 诊断阶段后停止轮询，直接通过 `window.chrome.webview.postMessage` 发一条消息，并检查 Go engine 进入/返回计数恰好各增加一次。
+- 这是一项传输功能 smoke，不采集内存斜率，不重复 A/B。

@@ -232,6 +232,44 @@ try {
       go.binding_only_returned !== last.binding_only_calls_resolved + last.binding_only_calls_rejected) {
     throw new Error(`Renderer and Go same-signature binding-only counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
   }
+
+  // Verify the production transport's native WebView2 message channel separately
+  // from the HTTP-binding memory phases above.
+  await evaluate(`window.__myLiveHubMusicMemoryDiagnostics?.().stop_polling?.()`)
+  let rawMessageBefore = null
+  for (let attempt = 0; attempt < 10; attempt++) {
+    rawMessageBefore = await evaluate(`window.__myLiveHubMusicMemoryDiagnosticsGo?.()`)
+    if (rawMessageBefore && rawMessageBefore.binding_in_flight === 0 && rawMessageBefore.engine_in_flight === 0) break
+    await wait(100)
+  }
+  if (!rawMessageBefore || rawMessageBefore.binding_in_flight !== 0 || rawMessageBefore.engine_in_flight !== 0) {
+    throw new Error(`Could not drain pending HTMLAudio reports before native WebMessage smoke: ${JSON.stringify(rawMessageBefore)}`)
+  }
+  const nativeMessage = JSON.stringify({
+    type: 'mylivehub:html-audio-timeupdate',
+    session_id: 1,
+    position_ms: 2468,
+    duration_ms: 3600000,
+  })
+  await evaluate(`(() => {
+    const webview = window.chrome?.webview
+    if (!webview || typeof webview.postMessage !== 'function') throw new Error('WebView2 native postMessage API is unavailable')
+    webview.postMessage(${JSON.stringify(nativeMessage)})
+    return true
+  })()`)
+  let rawMessageAfter = null
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await wait(50)
+    rawMessageAfter = await evaluate(`window.__myLiveHubMusicMemoryDiagnosticsGo?.()`)
+    if (rawMessageAfter?.timeupdate_engine_entered > rawMessageBefore.timeupdate_engine_entered) break
+  }
+  if (!rawMessageAfter ||
+      rawMessageAfter.timeupdate_engine_entered !== rawMessageBefore.timeupdate_engine_entered + 1 ||
+      rawMessageAfter.timeupdate_engine_returned !== rawMessageBefore.timeupdate_engine_returned + 1 ||
+      rawMessageAfter.engine_in_flight !== 0) {
+    throw new Error(`Native WebMessage did not reach the HTMLAudio Go engine exactly once: before=${JSON.stringify(rawMessageBefore)} after=${JSON.stringify(rawMessageAfter)}`)
+  }
+
   let traceCompletion = null
   if (traceStarted) {
     await cdp('Tracing.end')
@@ -262,6 +300,11 @@ try {
     chromium_processes: chromiumProcesses,
     renderer_processes: rendererProcesses,
     native_trace: { started: traceStarted, completed: traceCompletion !== null, event_count: traceEvents.length },
+    native_web_message_smoke: {
+      message_type: 'mylivehub:html-audio-timeupdate',
+      before: rawMessageBefore,
+      after: rawMessageAfter,
+    },
     duration_seconds: durationSeconds,
     phase_a_seconds: phaseASeconds,
     phase_b_seconds: phaseBSeconds,
@@ -275,7 +318,7 @@ try {
     samples,
   }
   await fs.writeFile(outputPath, JSON.stringify(result, null, 2))
-  process.stdout.write(`PASS: real Wails main Renderer; full=${phaseASeconds}s binding-only=${phaseBSeconds}s local=${phaseBSeconds}s full-repeat=${phaseA2Seconds}s; ${last.binding_calls_started} real timeupdate binding calls; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
+  process.stdout.write(`PASS: real Wails main Renderer; full=${phaseASeconds}s binding-only=${phaseBSeconds}s local=${phaseBSeconds}s full-repeat=${phaseA2Seconds}s; ${last.binding_calls_started} real timeupdate binding calls; native WebMessage reached Go exactly once; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
 } finally {
   ws.close()
 }
