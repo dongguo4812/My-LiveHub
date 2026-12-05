@@ -366,10 +366,10 @@ try {
       throw new Error(`Native no-op messages and Go receive counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
     }
   } else if (phaseMode === 'http-binding') {
-    if (!go || go.timeupdate_binding_entered !== last.binding_calls_started ||
-        go.timeupdate_binding_returned !== last.binding_calls_resolved ||
-        go.timeupdate_engine_entered !== last.binding_calls_started ||
-        go.timeupdate_engine_returned !== last.binding_calls_resolved ||
+    if (!go || go.timeupdate_binding_entered !== last.binding_calls_started + last.native_messages_sent ||
+        go.timeupdate_binding_returned !== last.binding_calls_resolved + last.native_messages_sent ||
+        go.timeupdate_engine_entered !== last.binding_calls_started + last.native_messages_sent ||
+        go.timeupdate_engine_returned !== last.binding_calls_resolved + last.native_messages_sent ||
         go.engine_in_flight !== 0) {
       throw new Error(`HTTP binding calls and Go engine counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
     }
