@@ -76,6 +76,7 @@ if (phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-po
 let overlayTarget
 let overlayWs
 let evaluateOverlay = async () => null
+let overlayCdp = async () => { throw new Error('lyrics overlay CDP target unavailable') }
 let evaluateMainOpenLyrics = async () => false
 if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
   const overlayTargetDeadline = Date.now() + 60000
@@ -117,7 +118,7 @@ if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || pha
     if (message.error) reject(new Error(message.error.message))
     else resolve(message.result)
   })
-  function overlayCdp(method, params = {}) {
+  overlayCdp = function (method, params = {}) {
     const id = ++overlayNextId
     return new Promise((resolve, reject) => {
       overlayPending.set(id, { resolve, reject })
@@ -545,6 +546,13 @@ try {
     } catch (error) {
       overlayNativeProfiles.push({ label: 'final-error', timestamp: Date.now(), error: String(error.message || error) })
     }
+  }
+
+  if (!overlayNativeSampling.supported) {
+    throw new Error(`Lyrics Renderer native allocation sampling did not start: ${overlayNativeSampling.error || 'unknown error'}`)
+  }
+  if (!overlayAllTimeProfile || !Array.isArray(overlayAllTimeProfile.samples) || overlayAllTimeProfile.samples.length === 0) {
+    throw new Error('Lyrics Renderer native allocation profile returned no samples')
   }
 
   // Verify the production transport's native WebView2 message channel separately
