@@ -304,12 +304,12 @@ jobs:
             }
             if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
 
-            # Always run the four-phase short preflight first. Each phase is 30 seconds
-            # (120 seconds total); the 60-minute soak is intentionally manual and
-            # must not be triggered by commit messages or workflow_dispatch.
-            $phaseA = 30
-            $phaseB = 30
-            $phaseA2 = 30
+            # Four real Wails Renderer phases: A1-full, B-IPC-noop, C-local, A2-full.
+            # The smoke script uses phaseB for both B and C, so each phase runs 10 minutes.
+            # Total measured duration: 40 minutes, excluding startup and shutdown.
+            $phaseA = 600
+            $phaseB = 600
+            $phaseA2 = 600
             $outputPath = Join-Path $env:RUNNER_TEMP "my-livehub-wails-main-renderer-memory.json"
             $pidPath = "$outputPath.pids.json"
             $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
