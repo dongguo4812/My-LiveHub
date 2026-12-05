@@ -129,6 +129,7 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') {
       htmlAudioDiagReportReturnedNull++
       htmlAudioDiagBindingCallsRejected++
+      if (event === 'timeupdate' && htmlAudioDiagTimeupdateMode === 'binding-only') htmlAudioDiagBindingOnlyCallsRejected++
       htmlAudioDiagBindingInFlight--
     }
     console.error('HTMLAudio state bridge failed', error)
