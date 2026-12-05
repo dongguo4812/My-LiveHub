@@ -89,6 +89,7 @@ const error = ref('')
 const success = ref('')
 
 let statusTimer: ReturnType<typeof setInterval> | undefined
+let musicViewRefreshCalls = 0
 let playbackClockTimer: ReturnType<typeof setInterval> | undefined
 let playbackRefreshInFlight = false
 let musicViewUnmounted = false
@@ -275,6 +276,7 @@ watch(() => playback.value?.track ? playback.value.track.source_id + ':' + playb
   else lyricsStatus.value = 'idle'
 })
 async function refreshPlayback() {
+  musicViewRefreshCalls++
   // The polling interval must never create overlapping bridge request chains.
   if (playbackRefreshInFlight || musicViewUnmounted) return
   playbackRefreshInFlight = true
@@ -502,6 +504,22 @@ onMounted(() => {
   void refreshMusicStatus()
   statusTimer = setInterval(() => void refreshPlayback(), 1500)
   playbackClockTimer = setInterval(updatePlaybackClock, 100)
+  if (import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1') {
+    Object.defineProperty(window, '__myLiveHubMusicViewPollingDiagnostics', {
+      configurable: false,
+      value: () => ({
+        refresh_calls: musicViewRefreshCalls,
+        timer_active: statusTimer !== undefined,
+        stop_polling: () => {
+          if (statusTimer !== undefined) clearInterval(statusTimer)
+          statusTimer = undefined
+        },
+        start_polling: () => {
+          if (statusTimer === undefined) statusTimer = setInterval(() => void refreshPlayback(), 1500)
+        },
+      }),
+    })
+  }
 })
 onUnmounted(() => {
   musicViewUnmounted = true
