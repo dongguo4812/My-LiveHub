@@ -39,17 +39,18 @@ const groups = [
 
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 let frontendHeartbeatTimer: ReturnType<typeof setInterval> | undefined
+const appMemoryDiagnosticsEnabled = import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1'
 let coreStatusRefreshCalls = 0
 let frontendHeartbeatCalls = 0
 let voiceAudioInitialized = false
 let unsubscribeTrayUpdate: (() => void) | undefined
 function navigate(path: string) { router.push(path) }
 function refreshCoreStatusWithDiagnostics() {
-  coreStatusRefreshCalls++
+  if (appMemoryDiagnosticsEnabled) coreStatusRefreshCalls++
   return refreshCoreStatus()
 }
 function recordFrontendHeartbeatWithDiagnostics() {
-  frontendHeartbeatCalls++
+  if (appMemoryDiagnosticsEnabled) frontendHeartbeatCalls++
   return RecordFrontendHeartbeat()
 }
 
@@ -75,7 +76,7 @@ onMounted(async () => {
   void voiceAudio.restoreVoiceAudioPreference()
   void refreshCoreStatusWithDiagnostics()
   refreshTimer = setInterval(() => refreshCoreStatusWithDiagnostics(), 3000)
-  if (import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1') {
+  if (appMemoryDiagnosticsEnabled) {
     Object.defineProperty(window, '__myLiveHubAppPollingDiagnostics', {
       configurable: false,
       value: () => ({

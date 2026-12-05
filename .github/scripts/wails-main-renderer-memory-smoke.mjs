@@ -97,8 +97,7 @@ if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || pha
         const category = String(item.cat || '')
         const name = String(item.name || '')
         if (category.includes('memory-infra') || category === 'memory' || /memory|dump/i.test(name) ||
-            name === 'process_name' || name === 'thread_name' ||
-            JSON.stringify(item).includes('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER')) {
+            name === 'process_name' || name === 'thread_name') {
           traceEvents.push(item)
         }
       }
@@ -145,7 +144,7 @@ ws.addEventListener('message', event => {
     for (const item of message.params?.value || []) {
       const category = String(item.cat || '')
       const name = String(item.name || '')
-      if (category.includes('memory-infra') || category === 'memory' || /memory|dump/i.test(name) || name === 'process_name' || name === 'thread_name' || JSON.stringify(item).includes('MYLIVEHUB_MAIN_RENDERER_PID_MARKER') || JSON.stringify(item).includes('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER')) {
+      if (category.includes('memory-infra') || category === 'memory' || /memory|dump/i.test(name) || name === 'process_name' || name === 'thread_name') {
         traceEvents.push(item)
       }
     }
@@ -212,6 +211,7 @@ try {
   const phaseBoundaries = []
   const unsupported = []
   let traceStarted = false
+let appPollingAtStop = null
   const startedAt = Date.now()
   const phases = phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off'
     ? [{ name: phaseMode === 'full-lyrics-overlay-main-global-poll-off' ? 'A-main-global-polls-off' : 'A-main-binding-poll-off', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: true }]
@@ -312,10 +312,6 @@ try {
     },
   })
   traceStarted = traceStart.supported
-  if (traceStarted) {
-    await evaluate(`console.timeStamp('MYLIVEHUB_MAIN_RENDERER_PID_MARKER')`)
-    if (overlayWs) await evaluateOverlay(`console.timeStamp('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER')`)
-  }
   await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); d?.set_transport?.(${JSON.stringify(phaseMode === 'http-binding' ? 'http-binding' : 'native')}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
   if (phaseMode.startsWith('full-lyrics-overlay-')) {
     await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().start_polling?.()`)
@@ -326,9 +322,19 @@ try {
       await evaluate(`window.__myLiveHubMusicViewPollingDiagnostics().stop_polling()`)
     }
     if (phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
-      const ready = await evaluate(`Boolean(window.__myLiveHubAppPollingDiagnostics)`)
-      if (!ready) throw new Error('App global polling diagnostic hook is unavailable')
+      const appDiagnosticsDeadline = Date.now() + 30000
+      let appDiagnosticsReady = false
+      while (Date.now() < appDiagnosticsDeadline) {
+        appDiagnosticsReady = await evaluate(`Boolean(window.__myLiveHubAppPollingDiagnostics)`)
+        if (appDiagnosticsReady) break
+        await wait(250)
+      }
+      if (!appDiagnosticsReady) throw new Error('App global polling diagnostic hook is unavailable')
       await evaluate(`window.__myLiveHubAppPollingDiagnostics().stop_polling()`)
+      appPollingAtStop = JSON.parse(await evaluate(`JSON.stringify(window.__myLiveHubAppPollingDiagnostics())`))
+      if (appPollingAtStop.core_status_timer_active || appPollingAtStop.heartbeat_timer_active) {
+        throw new Error(`App global polling timers remained active after stop: ${JSON.stringify(appPollingAtStop)}`)
+      }
     }
   }
   await collectBoundary(phases[0].name, 'start')
@@ -458,7 +464,18 @@ try {
   }
   const firstSample = samples[0]
   const finalSample = samples.at(-1)
-  if (phaseMode === 'full-lyrics-overlay-main-poll-off') {
+  if (phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
+    const firstApp = firstSample?.app_polling
+    const finalApp = finalSample?.app_polling
+    if (!appPollingAtStop || !firstApp || !finalApp ||
+        firstApp.core_status_timer_active || firstApp.heartbeat_timer_active ||
+        finalApp.core_status_timer_active || finalApp.heartbeat_timer_active ||
+        firstApp.core_status_calls !== finalApp.core_status_calls ||
+        firstApp.heartbeat_calls !== finalApp.heartbeat_calls) {
+      throw new Error(`App global binding polling was not isolated off: stop=${JSON.stringify(appPollingAtStop)} first=${JSON.stringify(firstApp)} final=${JSON.stringify(finalApp)}`)
+    }
+  }
+  if (phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
     const firstPoll = firstSample?.music_view_poll
     const finalPoll = finalSample?.music_view_poll
     if (!firstPoll || !finalPoll || finalPoll.timer_active ||
@@ -593,22 +610,28 @@ try {
     const entry = Object.entries(allocators).find(([name]) => name.startsWith('blink_objects/blink_gc/main/blink::NetworkResourcesData::ResourceData'))
     if (!entry) return []
     const attrs = entry[1]?.attrs || {}
+    const ownerEntry = Object.entries(allocators).find(([name]) => name.startsWith('blink_objects/blink_gc/main/blink::NetworkResourcesData ('))
     const parseHex = value => Number.parseInt(String(value ?? '0'), 16) || 0
-    return [{ pid: Number(item.pid), timestamp: Number(item.ts) || 0, object_count: parseHex(attrs.object_count?.value), allocated_bytes: parseHex(attrs.allocated_objects_size?.value) }]
+    return [{ pid: Number(item.pid), timestamp: Number(item.ts) || 0, owner_object_count: parseHex(ownerEntry?.[1]?.attrs?.object_count?.value), object_count: parseHex(attrs.object_count?.value), allocated_bytes: parseHex(attrs.allocated_objects_size?.value) }]
   }).sort((a, b) => a.timestamp - b.timestamp)
   const resourceDataByPid = Object.fromEntries([...new Set(resourceDataSnapshots.map(item => item.pid))].map(pid => {
     const rows = resourceDataSnapshots.filter(item => item.pid === pid)
     const first = rows[0], last = rows.at(-1)
     return [String(pid), { first, last, delta_objects: last.object_count - first.object_count, delta_bytes: last.allocated_bytes - first.allocated_bytes }]
   }))
-  const resourceDataFor = pid => pid === null ? null : resourceDataByPid[String(pid)] ?? null
+  const expectedRendererPids = rendererProcesses.filter(item => item.type === 'renderer').map(item => item.id)
+  if (traceStarted) {
+    for (const pid of expectedRendererPids) {
+      const rows = resourceDataSnapshots.filter(item => item.pid === pid)
+      if (rows.length < 2) throw new Error(`Missing NetworkResourcesData::ResourceData trace snapshots for Renderer PID ${pid}: ${JSON.stringify(rows)}`)
+    }
+  }
   const result = {
     target: { title: target.title, url: target.url, type: target.type },
-    renderer_pid_mapping: {
-      main: { pid: mainRendererPid, confirmed: mainRendererPid !== null && rendererProcesses.some(item => item.id === mainRendererPid) },
-      lyrics: { target: overlayTarget ? { target_id: overlayTarget.id, title: overlayTarget.title, url: overlayTarget.url, type: overlayTarget.type } : null, pid: lyricsRendererPid, confirmed: lyricsRendererPid !== null && rendererProcesses.some(item => item.id === lyricsRendererPid) },
-    },
-    renderer_resource_data: { main: resourceDataFor(mainRendererPid), lyrics: resourceDataFor(lyricsRendererPid), by_pid: resourceDataByPid, snapshots: resourceDataSnapshots },
+    renderer_resource_data: { renderer_pids: expectedRendererPids, by_pid: resourceDataByPid, snapshots: resourceDataSnapshots },
+    app_polling_diagnostics: phaseMode === 'full-lyrics-overlay-main-global-poll-off'
+      ? { at_stop: appPollingAtStop, first: firstSample?.app_polling ?? null, last: finalSample?.app_polling ?? null }
+      : null,
     chromium_processes: chromiumProcesses,
     renderer_processes: rendererProcesses,
     native_trace: { started: traceStarted, completed: traceCompletion !== null, event_count: traceEvents.length },

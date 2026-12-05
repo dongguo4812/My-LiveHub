@@ -726,3 +726,49 @@ Wails Windows 请求取消会长期启用 Network.enable / Fetch.enable，请求
 - 这不是 JS Promise 没有 settle，也不是 Go request context 没有取消；两侧请求均正常完成。问题在 Chromium Network inspector 对请求元数据的保留生命周期与 Wails 长期启用 Network 域的组合。
 - 单纯调低 Network buffer size 不能解决对象数量问题：Chromium 的资源内容预算与 request_id_to_resource_data_map_ 的记录生命周期是两套机制。
 - **尚未修改生产代码。** 不能直接在有请求进行时随意 Network.disable，因为 Wails 依赖 Network.loadingFinished/Failed 事件完成 Go 请求取消；下一步先核对 Wails 的 requestId / in-flight 生命周期，设计在不丢失完成事件的前提下安全清空 Network 记录的最小改法，再做针对性验证。
+
+## 2026-12-05 补充：Edge 158 原生对象复核与 Wails 请求生命周期
+
+### CI #5417：ResourceData 计数复核
+
+- Run：[#5417](https://github.com/dongguo4812/My-LiveHub/actions/runs/47509123101)，结论 success。
+- Artifact：`15928575934`（`renderer-memory-run-5417.zip`）。
+- 仍是 A-only：MusicView 1.5 秒轮询关闭，歌词窗口 100ms binding 轮询开启；歌词轮询约 2,906 次，全部完成，in-flight 为 0；MusicView 的 refresh_calls 保持 1，timer 未运行。
+- Edge 158 memory-infra trace 中，按进程命令行的 `--renderer-client-id` 对照：
+  - 歌词 Renderer PID 5500（client-id 6）：`ResourceData` 25 → 3,025，增加 **3,000**；对象分配大小 7,400 → 895,400 bytes，增加 888,000 bytes。
+  - 主 Renderer PID 6452（client-id 5）：`ResourceData` 55 → 315，增加 **260**；对象分配大小 16,280 → 93,240 bytes，增加 76,960 bytes。
+  - 两个 Renderer 的 `NetworkResourcesData` owner 对象数都保持 4；增长的是其内部 `ResourceData` 记录，而不是 NetworkResourcesData owner 不断创建。
+- 这再次证明：主窗口关闭 MusicView 1.5 秒轮询后，仍有 +260 条记录；歌词窗口的 +3,000 条与 100ms binding 轮询对应。ResourceData 对象分配大小只是该对象类别的大小，不等于 Private Bytes 总增量。
+
+### Wails RequestTracker 与 Chromium ResourceData 是两套生命周期
+
+Wails v3.1.0 Windows 请求取消路径：
+
+1. `Fetch.requestPaused` 到达后，Wails 读取事件中的 `NetworkID`，调用 `RequestTracker.Start`，并把请求 token 写入请求头。
+2. `Network.loadingFinished` / `Network.loadingFailed` 到达后，Wails 按 Network ID 调用 `RequestTracker.Cancel`；请求 handler 的 `Request.Close`、keepalive 结束/失败以及 worker session detach 也有各自的清理路径。
+3. 这些操作清理的是 Go 请求 context / RequestTracker 项，不会删除 Blink `NetworkResourcesData` 中已经完成请求的 `ResourceData` 记录。
+
+Chromium 的 `NetworkResourcesData` 以 request ID 为键保存 `ResourceData`。记录包含 request/loader/frame ID、请求 URL、资源类型、状态码、MIME/编码等元数据。其 `EvictContent()` 只清理内容缓冲、post data 等负载，不删除 map 中的记录；`Clear()` 才会清空请求 ID 队列和记录 map。可对照：
+
+- [Chromium network_resources_data.h](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/inspector/network_resources_data.h)
+- [Chromium network_resources_data.cc](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/inspector/network_resources_data.cc)
+- [Wails v3.1.0 request_cancellation_windows.go](https://github.com/wailsapp/wails/blob/v3.1.0/v3/pkg/application/request_cancellation_windows.go)
+
+### 为什么不直接周期性 Network.disable / enable
+
+`Network.disable` 确实会清空 NetworkResourcesData，但 Wails 的 `Fetch.requestPaused.networkId` 是可选字段：只有对应的 `Network.requestWillBeSent` 已经发出时才有值。Network 域关闭期间到来的请求可能没有 Network ID，Wails 就无法按原路径建立 RequestTracker token；同时，禁用期间也可能错过 loadingFinished / loadingFailed 完成事件。
+
+因此，直接在运行中 disable/enable 不能保证请求取消链完整。要安全重置，必须在 Network 请求开始前暂停新 binding 请求、排队并恢复请求，同时覆盖 worker session；这不是一个安全的单行补丁。当前不改 Wails 请求取消机制，也不在运行中重置 Network 域。
+
+**最小安全修复方向：**停止高频 HTTP binding 轮询，改用定向 `WebviewWindow.ExecJS` 和现有 WebView2 原生 `postMessage` 通道推送状态。不要用广播式事件替代定向窗口更新。已经积累的记录随 Renderer/应用重建释放；修复后不再持续产生同类记录。
+
+### 主 Renderer 剩余 +260 条的待验证来源
+
+主窗口 1.5 秒 MusicView 轮询关闭后，`App.vue` 仍有两组全局 binding 定时器：
+
+- `refreshCoreStatus()` 每 3 秒执行一次，内部调用 `CoreService.GetStatus()` 与 `CoreService.GetModules()`，约 200 次 binding 请求 / 5 分钟。
+- `RecordFrontendHeartbeat()` 每 10 秒一次，约 30 次 / 5 分钟。
+
+合计约 230 次，数量级接近主 Renderer 剩余的 260 条 ResourceData，但目前仍是待验证来源，不能仅凭数量吻合定根因。下一轮 CI #5418 将在保持歌词 100ms 轮询开启的同时，关闭 MusicView 轮询和这两组 App 全局定时器，并检查主 Renderer 的 ResourceData 是否停止增长。
+
+本轮只增加诊断开关和测试隔离能力，没有改变生产轮询行为。
