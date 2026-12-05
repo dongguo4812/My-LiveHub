@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { Events } from '@wailsio/runtime'
 import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
 import * as PlatformService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/platformservice.js'
 import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
@@ -31,7 +32,7 @@ const gameServices = ref<GameServicesSnapshot | null>(null)
 const errors = ref<Record<string, string>>({})
 const refreshing = ref(false)
 const lastUpdated = ref<Date | null>(null)
-let timer: ReturnType<typeof setInterval> | undefined
+let unsubscribers: Array<() => void> = []
 
 const connectedPlatforms = computed(() => platforms.value.filter(item => item.status === 'connected').length)
 const runningModules = computed(() => modules.value.filter(item => item.status === 'running').length)
@@ -95,12 +96,29 @@ async function refreshAll() {
   refreshing.value = false
 }
 onMounted(() => {
+  unsubscribers = [
+    Events.On('mylivehub:core-status', event => {
+      const value = event.data as { status: CoreStatus; modules: ModuleStatus[] }
+      core.value = value.status
+      modules.value = value.modules
+    }),
+    Events.On('platform:status', event => { platforms.value = event.data as PlatformStatus[] }),
+    Events.On('platform:event', event => {
+      events.value = [...events.value, event.data as LiveEvent].slice(-200)
+    }),
+    Events.On('mylivehub:music-view-snapshot', event => {
+      const value = event.data as { queue: MusicQueue; playback: MusicPlayback }
+      musicQueue.value = value.queue
+      musicPlayback.value = value.playback
+    }),
+    Events.On('video:queue-snapshot', event => { video.value = event.data as VideoSnapshot }),
+    Events.On('monitor:metrics', event => { metrics.value = event.data as Metrics; lastUpdated.value = new Date() }),
+    Events.On('monitor:webview2', event => { webView2Instances.value = event.data as WebView2Instance[] }),
+    Events.On('monitor:game-services', event => { gameServices.value = event.data as GameServicesSnapshot }),
+  ]
   void refreshAll()
-  timer = setInterval(() => void refreshAll(), 2000)
 })
-onUnmounted(() => {
-  if (timer) clearInterval(timer)
-})
+onUnmounted(() => { for (const unsubscribe of unsubscribers) unsubscribe() })
 </script>
 
 <template>
