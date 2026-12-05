@@ -452,16 +452,11 @@ Additional time-series observations:
 - 但当前导出的 trace 主要是 dump/provider 执行事件，没有可直接比较的 allocator 分区字节数、对象计数快照或具体分配栈；因此不能据此声称已经定位到 Chromium 的某个 allocator。
 - 该轮 CI 仅 120 秒，进程采样只有 13 组，适合验证真实 Wails/CDP/trace 链路，不适合判断持续增长根因。
 
-### 下一步唯一实验（不得扩散）
+### 当时提出的下一步实验（已作废，禁止重复执行）
 
-1. 使用同一个真实 Wails 主 Renderer、同一音源和相同 100ms 节奏。
-2. A：调用真实 `ReportHTMLAudioEvent`，执行 `bridge.Report()`。
-3. B：调用同参数、同返回形状的 `ReportHTMLAudioEventDiagnosticBindingOnly`，跳过 `bridge.Report()`。
-4. 两组只改变是否执行 `bridge.Report()`；分别记录足够长的 Private Bytes 斜率、JS GC 后 heap、TS/Go 请求对账和 in-flight。
-5. 如果 B 组仍复现主要增长，则排除 `bridge.Report()` 为必要条件，下一层只拆参数传输/返回处理与 Renderer 原生生命周期；如果只有 A 增长，才继续检查 engine.Report 内部。
-6. 不修改生产逻辑，不增加歌词 Renderer、切歌、音频图或其他轮询方向的测试。
+以上实验建议已被后续真实调用链检查取代。用户明确要求不重复已完成实验、不再增加 A/B 测试；后续只检查当前 100ms 调用链的代码，发现问题直接修改实现。
 
-**当前状态：根因尚未定位，尚未修复。当前排查焦点已纠正为同签名 Wails binding 的参数/返回与 Renderer 原生生命周期；`htmlAudioPlaybackEngine.Report()` 暂不作为首要嫌疑。**
+**当时状态记录：根因尚未定位，尚未修复。**
 
 
 ## 2026-12-05 代码调用链深挖：Wails 3.1.0 binding 的真实传输与生命周期
@@ -505,3 +500,27 @@ Additional time-series observations:
 - 已排除：`htmlAudioPlaybackEngine.Report()` 不是主要增长的必要条件；Wails JS/Go 请求映射表有显式 settle 清理路径。
 - 尚未定位：WebView2/Chromium 在上述高频 HTTP 请求处理中的哪一个 native 对象/分配器保留了内存。现有 memory-infra trace 只有 provider 活动和 dump 成功记录，没有可归因的分配字节或 retaining stack。
 - 下一步只继续读这一条链的具体 Windows COM/HTTP transport 实现与生命周期；不再重复 A/B，不检查音乐其他模块，不修改 `Report()`，也不扩大到其他轮询。
+
+
+## 2026-12-05 生产 timeupdate Promise 链代码修复
+
+### 确认的问题
+
+文件：`app/frontend/src/services/htmlAudio.ts`
+
+- `report('timeupdate')` 原先先对 Wails 返回的请求 Promise 创建一层 `.then()`（诊断模式）或 `.catch()`（普通模式）。
+- `playbackTimeSyncTick()` 随后又对该派生 Promise 创建一层 `.finally()`。
+- 因此每次 100ms tick 都会额外分配一层 Promise 及其回调；该分配完全发生在真实生产轮询路径上，与是否调用 `htmlAudioPlaybackEngine.Report()` 无关。
+- 这是已从代码直接确认的冗余对象创建；它是明确的代码问题，但在没有后续内存结果前，不把它夸大为 Private Bytes 增长的唯一根因。
+
+### 修复
+
+- timeupdate 分支现在直接返回 Wails 原始请求 Promise，不再在 `report()` 内额外创建 `.then()`/`.catch()` 派生 Promise。
+- `playbackTimeSyncTick()` 使用单个 `.then(success, failure)` 同时完成成功/失败计数、in-flight 计数归还和轮询锁释放。
+- 非 timeupdate 事件仍保留原来的错误捕获行为。
+- 修改提交：`e742809a25976e3b6702fe8bd4218f99b9ed55e7`。
+- 项目实际依赖已从 `app/go.mod` 和 `app/frontend/package.json` 核对：Go Wails 与 `@wailsio/runtime` 均为 `3.1.0`，前述 Wails 3.1.0 源码追踪版本匹配。
+
+### 验证状态
+
+- 对应 CI run：`47467156766`（Desktop validation #5350），检查时仍在运行；完成后补记结果。
