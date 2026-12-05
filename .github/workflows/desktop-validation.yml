@@ -214,10 +214,7 @@ jobs:
       - name: Measure playback queue and HTMLAudio Report allocations
         shell: pwsh
         run: |
-          go test -run '^$' -bench '^BenchmarkGetCachedPlaybackStatusCurrentQueueItem$' -benchmem -count=1 ./internal/desktop
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -run '^$' -bench '^BenchmarkHTMLAudioPlaybackEngineReportTimeupdate$' -benchmem -count=1 ./internal/desktop
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -run '^
 
       - name: Test production LX runtime and capability import paths
         if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
@@ -612,7 +609,7 @@ jobs:
         run: |
           dotnet run --project .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj --configuration Release --no-build -- app/frontend/public/music-loudness-worklet.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
- -bench '^(BenchmarkGetCachedPlaybackStatusCurrentQueueItem|BenchmarkHTMLAudioPlaybackEngineReportTimeupdate)
+ -bench '^BenchmarkGetCachedPlaybackStatusCurrentQueueItem
 
       - name: Test production LX runtime and capability import paths
         if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
@@ -996,6 +993,775 @@ jobs:
           dotnet run --project .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj --configuration Release --no-build -- app/frontend/public/music-loudness-worklet.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
  -benchmem -count=1 ./internal/desktop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -run '^
+
+      - name: Test production LX runtime and capability import paths
+        if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
+        run: go test -v -timeout 10m -tags lxproduction ./internal/music/lxruntime ./internal/desktop -run '^TestProductionLX'
+
+      - name: Embed Windows application manifest and icon
+        shell: pwsh
+        run: |
+          wails3 generate syso -manifest build/windows/My-LiveHub.manifest -icon build/icon.ico -arch amd64 -out rsrc_windows_amd64.syso
+          if ($LASTEXITCODE -ne 0) { throw "Embedding Windows application manifest failed" }
+
+      - name: Build Windows executable with HTMLAudio memory diagnostics
+        shell: pwsh
+        run: |
+          go build -tags "lxproduction musicmemorydiag" -ldflags "-H=windowsgui" -o bin/My-LiveHub.exe .
+          if ($LASTEXITCODE -ne 0) { throw "Windows executable build failed" }
+          if (!(Test-Path "bin/My-LiveHub.exe")) { throw "Windows executable output is missing" }
+          if (!(Test-Path "bin/lxqjs.dll")) { throw "Production QuickJS runtime output is missing" }
+
+      - name: Run real HTMLAudio polling through the Wails main Renderer
+        shell: pwsh
+        run: |
+          $port = 9222
+          if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { throw "CDP port $port is already occupied" }
+          if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) { throw "Media fixture port 8765 is already occupied" }
+
+          # Produce a real, decodable 92-minute PCM WAV fixture for the full A/B/A soak.
+          $wavPath = Join-Path $env:RUNNER_TEMP "my-livehub-memory-diagnostic.wav"
+          $sampleRate = 8000
+          $durationSeconds = 3700
+          $dataLength = [int64]$sampleRate * 2 * $durationSeconds
+          $stream = [System.IO.File]::Open($wavPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write)
+          try {
+            $writer = [System.IO.BinaryWriter]::new($stream)
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("RIFF"))
+            $writer.Write([uint32](36 + $dataLength))
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("WAVE"))
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("fmt "))
+            $writer.Write([uint32]16)
+            $writer.Write([uint16]1)
+            $writer.Write([uint16]1)
+            $writer.Write([uint32]$sampleRate)
+            $writer.Write([uint32]($sampleRate * 2))
+            $writer.Write([uint16]2)
+            $writer.Write([uint16]16)
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("data"))
+            $writer.Write([uint32]$dataLength)
+            $buffer = [byte[]]::new(65536)
+            for ($i = 0; $i -lt $buffer.Length; $i += 2) {
+              $sample = [int16](1200 * [Math]::Sin(2 * [Math]::PI * 440 * ($i / 2) / $sampleRate))
+              $bytes = [BitConverter]::GetBytes($sample)
+              $buffer[$i] = $bytes[0]; $buffer[$i + 1] = $bytes[1]
+            }
+            $remaining = $dataLength
+            while ($remaining -gt 0) {
+              $count = [int][Math]::Min($buffer.Length, $remaining)
+              $stream.Write($buffer, 0, $count)
+              $remaining -= $count
+            }
+          } finally { $stream.Dispose() }
+
+          $serverScript = Join-Path $env:RUNNER_TEMP "my-livehub-memory-media-server.cjs"
+          @'
+          const http = require('node:http')
+          const fs = require('node:fs')
+          const file = process.argv[2]
+          http.createServer((req, res) => {
+            const size = fs.statSync(file).size
+            res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': size, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' })
+            fs.createReadStream(file).pipe(res)
+          }).listen(8765, '127.0.0.1')
+          '@ | Set-Content -Path $serverScript -Encoding utf8
+          $mediaServer = Start-Process -FilePath "node" -ArgumentList @($serverScript, $wavPath) -PassThru -WindowStyle Hidden
+          $process = $null
+          try {
+            $serverDeadline = (Get-Date).AddSeconds(20)
+            while ((Get-Date) -lt $serverDeadline -and !(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
+            if (!(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) { throw "Local diagnostic WAV server did not start" }
+
+            $env:MYLIVEHUB_MEMORY_DIAGNOSTICS = "1"
+            $env:MYLIVEHUB_MEMORY_DIAGNOSTICS_MEDIA_URL = "http://127.0.0.1:8765/diagnostic.wav"
+            $process = Start-Process -FilePath "bin/My-LiveHub.exe" -PassThru
+            $deadline = (Get-Date).AddSeconds(90)
+            $version = $null
+            while ((Get-Date) -lt $deadline) {
+              if ($process.HasExited) { throw "My-LiveHub exited before WebView2 CDP became ready (exit=$($process.ExitCode))" }
+              try { $version = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/version" -TimeoutSec 2; break }
+              catch { Start-Sleep -Seconds 2 }
+            }
+            if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
+
+            # Four real Wails Renderer phases: A1-full, B-binding-only, C-local, A2-full.
+            # The smoke script uses phaseB for both B and C; this validation run keeps each phase at 30 seconds. Longer memory runs require explicit approval.
+            # Total measured duration: 120 seconds, excluding startup and shutdown.
+            $phaseA = 30
+            $phaseB = 30
+            $phaseA2 = 30
+            $outputPath = Join-Path $env:RUNNER_TEMP "my-livehub-wails-main-renderer-memory.json"
+            $pidPath = "$outputPath.pids.json"
+            $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
+            $stdoutPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stdout.log"
+            $stderrPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stderr.log"
+            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath) -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+            $rendererMetrics = [System.Collections.Generic.List[object]]::new()
+            $deadline = (Get-Date).AddSeconds($phaseA + ($phaseB * 2) + $phaseA2 + 300)
+            while (!$nodeProcess.HasExited -and (Get-Date) -lt $deadline) {
+              if (Test-Path $pidPath) {
+                $rendererList = Get-Content $pidPath -Raw | ConvertFrom-Json
+                foreach ($renderer in $rendererList) {
+                  $proc = Get-Process -Id ([int]$renderer.id) -ErrorAction SilentlyContinue
+                  if ($proc) {
+                    $rendererMetrics.Add([ordered]@{
+                      sampled_at = (Get-Date).ToString("o")
+                      pid = $proc.Id
+                      process_type = $renderer.type
+                      private_bytes = $proc.PrivateMemorySize64
+                      working_set = $proc.WorkingSet64
+                    })
+                  }
+                }
+              }
+              Start-Sleep -Seconds 10
+              $nodeProcess.Refresh()
+            }
+            $nodeProcess.Refresh()
+            if (!$nodeProcess.HasExited) {
+              Stop-Process -Id $nodeProcess.Id -Force -ErrorAction SilentlyContinue
+              throw "Real Wails Renderer soak exceeded its $($phaseA + ($phaseB * 2) + $phaseA2)-second deadline"
+            }
+            if ($nodeProcess.ExitCode -ne 0) {
+              if (Test-Path $stdoutPath) { Get-Content $stdoutPath -Tail 30 | Write-Host }
+              if (Test-Path $stderrPath) { Get-Content $stderrPath -Tail 30 | Write-Host }
+              throw "Real Wails main Renderer HTMLAudio polling test failed (exit=$($nodeProcess.ExitCode))"
+            }
+            $result = Get-Content $outputPath -Raw | ConvertFrom-Json
+            if ($rendererMetrics.Count -lt 2) { throw "Could not collect repeated Windows memory samples for the CDP Renderer PID" }
+            [ordered]@{
+              app_pid = $process.Id
+              cdp_version = $version
+              renderer_memory_samples = @($rendererMetrics)
+              test_result = $result
+            } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
+            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. full=$phaseA seconds binding-only=$phaseB seconds local=$phaseB seconds full-repeat=$phaseA2 seconds"
+            Get-Content $stdoutPath -Tail 20 | Write-Host
+          } finally {
+            if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
+            if ($mediaServer -and !$mediaServer.HasExited) { Stop-Process -Id $mediaServer.Id -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Upload real Wails main Renderer memory evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-livehub-wails-main-renderer-memory
+          path: |
+            ${{ runner.temp }}/my-livehub-wails-main-renderer-memory*.json
+            ${{ runner.temp }}/my-livehub-renderer-smoke.*.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  real-provider-integration:
+    name: Real provider and browser integration
+    needs: detect-music-changes
+    if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.0'
+          cache: true
+          cache-dependency-path: app/go.sum
+
+      # Reuse the exact production QuickJS DLL built/cached by the formal job.
+      - name: Restore production QuickJS runtime cache
+        id: quickjs-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: app/bin/lxqjs.dll
+          key: quickjs-ng-v0.18.0-ucrt64-${{ runner.os }}-${{ hashFiles('app/internal/music/lxruntime/native/**') }}-v1
+
+      - name: Set up MSYS2 UCRT64 toolchain for production QuickJS
+        if: steps.quickjs-cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          path-type: inherit
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+
+      - name: Build pinned QuickJS-NG shared runtime for production tests
+        if: steps.quickjs-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          WORKSPACE="$(cygpath -u "$GITHUB_WORKSPACE")"
+          TEMP_DIR="$(cygpath -u "$RUNNER_TEMP")"
+          git clone --depth 1 --branch v0.18.0 https://github.com/quickjs-ng/quickjs.git "$TEMP_DIR/quickjs-ng"
+          cmake -S "$WORKSPACE/app/internal/music/lxruntime/native" -B "$TEMP_DIR/lx-quickjs-production-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$TEMP_DIR/quickjs-ng"
+          cmake --build "$TEMP_DIR/lx-quickjs-production-build" --config Release
+          DLL="$(find "$TEMP_DIR/lx-quickjs-production-build" -type f -iname 'lxqjs.dll' -print -quit)"
+          test -n "$DLL"
+          mkdir -p "$WORKSPACE/app/bin"
+          cp "$DLL" "$WORKSPACE/app/bin/lxqjs.dll"
+
+      - name: Save production QuickJS runtime cache
+        if: steps.quickjs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/bin/lxqjs.dll
+          key: quickjs-ng-v0.18.0-ucrt64-${{ runner.os }}-${{ hashFiles('app/internal/music/lxruntime/native/**') }}-v1
+
+      - name: Configure production QuickJS runtime
+        shell: pwsh
+        run: |
+          if (!(Test-Path "bin/lxqjs.dll")) { throw "Cached or built QuickJS runtime is missing: app/bin/lxqjs.dll" }
+          "CGO_ENABLED=0" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "MYLIVEHUB_QUICKJS_LIB=$env:GITHUB_WORKSPACE\\app\\bin\\lxqjs.dll" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+
+      - name: Restore frontend node_modules cache
+        id: frontend-deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: app/frontend/node_modules
+          key: frontend-node26-${{ runner.os }}-${{ hashFiles('app/frontend/package-lock.json') }}-v1
+
+      - name: Install frontend dependencies
+        if: steps.frontend-deps-cache.outputs.cache-hit != 'true'
+        working-directory: app/frontend
+        run: npm ci
+
+      - name: Save frontend node_modules cache
+        if: steps.frontend-deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/frontend/node_modules
+          key: frontend-node26-${{ runner.os }}-${{ hashFiles('app/frontend/package-lock.json') }}-v1
+
+      - name: Install Playwright for music lifecycle tests
+        shell: pwsh
+        working-directory: app/frontend
+        run: |
+          npm install --no-save --package-lock=false playwright
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: playwright-${{ runner.os }}-chromium-1255-v1
+
+      - name: Verify live QuickJS search across QQ, Kuwo, Kugou, Netease and Migu
+        shell: pwsh
+        env:
+          MYLIVEHUB_LX_BUILTIN_SEARCH_INTEGRATION: '1'
+          CGO_ENABLED: '0'
+          MYLIVEHUB_QUICKJS_LIB: ${{ github.workspace }}\app\bin\lxqjs.dll
+        run: go test -tags lxproduction -timeout 8m -count=1 -v -run 'TestProductionLXBuiltInSearchAllFiveProviders' ./internal/desktop
+
+      - name: Resolve real playback through selected Mo Lan aggregate source
+        shell: pwsh
+        env:
+          MYLIVEHUB_LX_UPLOADED_PLAYBACK_INTEGRATION: '1'
+          MYLIVEHUB_PLAYBACK_URL_FILE: ${{ runner.temp }}\my-livehub-playback-url.txt
+          MYLIVEHUB_PLAYBACK_PROVIDER: 'kg'
+          CGO_ENABLED: '0'
+          MYLIVEHUB_QUICKJS_LIB: ${{ github.workspace }}\app\bin\lxqjs.dll
+        run: go test -tags lxproduction -timeout 50m -count=1 -v -run '^TestProductionLXUploadedScriptsResolveRealPlaybackURL$' ./internal/desktop
+
+      - name: Verify synchronized lyrics parsing and active-line timing
+        shell: pwsh
+        working-directory: app/frontend
+        run: node --experimental-strip-types ../../.github/scripts/music-synced-lyrics-smoke.mjs
+      - name: Run real HTMLAudio playback and lyrics tests
+        shell: pwsh
+        working-directory: app/frontend
+        env:
+          MYLIVEHUB_PLAYBACK_URL_FILE: ${{ runner.temp }}\my-livehub-playback-url.txt
+        run: |
+          if (Test-Path $env:MYLIVEHUB_PLAYBACK_URL_FILE) {
+            node ../../.github/scripts/music-htmlaudio-browser-smoke.mjs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node ../../.github/scripts/music-playback-memory-soak.mjs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "SKIP real HTMLAudio playback: uploaded source media endpoint was unreachable; see the preceding QQ integration test for the explicit skip reason."
+          }
+          node ../../.github/scripts/music-loudness-worklet-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../../.github/scripts/music-lyrics-overlay-browser-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  webview2-149-native-media-diagnostics:
+    name: WebView2 149 native media and renderer mapping
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache fixed WebView2 149 runtime and SDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.cache/webview2-runtime-149
+          key: webview2-149-dotnet8-${{ runner.os }}-${{ hashFiles('.github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj') }}
+
+      - name: Restore WebView2 149 diagnostics harness
+        shell: pwsh
+        run: dotnet restore .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj
+
+      - name: Build WebView2 149 diagnostics harness
+        shell: pwsh
+        run: dotnet build .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj --configuration Release --no-restore
+
+      - name: Download, pin and verify fixed WebView2 Runtime 149 CAB
+        shell: pwsh
+        run: |
+          $downloadRoot = Join-Path $env:USERPROFILE '.cache\webview2-runtime-149'
+          New-Item -ItemType Directory -Force -Path $downloadRoot | Out-Null
+          $fixedRuntimeCab = Join-Path $downloadRoot 'Microsoft.WebView2.FixedVersionRuntime.149.0.4022.62.x64.cab'
+          if (!(Test-Path $fixedRuntimeCab)) {
+            Invoke-WebRequest -Uri 'https://github.com/libnyanpasu/webview2-runtime-archive/releases/download/149.0.4022.62/Microsoft.WebView2.FixedVersionRuntime.x64.cab' -OutFile $fixedRuntimeCab
+          }
+          $sha256 = (Get-FileHash $fixedRuntimeCab -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha256 -ne '0f0fb331fc0d67bfcadc42ab33a1656ed13be7fdfae973bd61a99538edcd6ec8') {
+            throw "Fixed WebView2 Runtime 149 CAB SHA-256 mismatch: $sha256"
+          }
+          $extractRoot = Join-Path $env:RUNNER_TEMP 'webview2-runtime-149-extracted'
+          New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
+          & expand.exe -F:* $fixedRuntimeCab $extractRoot
+          if ($LASTEXITCODE -ne 0) { throw "Failed to extract official WebView2 Runtime 149 archive" }
+          $runtimeExe = Get-ChildItem $extractRoot -Recurse -Filter 'msedgewebview2.exe' | Select-Object -First 1
+          if (!$runtimeExe) { throw "Extracted official WebView2 Runtime 149 did not contain msedgewebview2.exe" }
+          $runtimeSource = $runtimeExe.Directory.FullName
+          $output = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/webview2-149-diagnostics/bin/Release/net8.0-windows'
+          $runtimeTarget = Join-Path $output 'WebView2'
+          New-Item -ItemType Directory -Force -Path $runtimeTarget | Out-Null
+          Copy-Item (Join-Path $runtimeSource '*') $runtimeTarget -Recurse -Force
+          $targetExe = Join-Path $runtimeTarget 'msedgewebview2.exe'
+          $version = (Get-Item $targetExe).VersionInfo.FileVersion
+          $signature = Get-AuthenticodeSignature $targetExe
+          Write-Host "Fixed Runtime version: $version"
+          Write-Host "Signer: $($signature.SignerCertificate.Subject)"
+          if ($version -notlike '149.0.4022.62*') { throw "Expected Runtime 149.0.4022.62, found $version" }
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft') {
+            throw "Fixed WebView2 Runtime binary does not have a valid Microsoft Authenticode signature"
+          }
+          icacls $runtimeTarget /grant '*S-1-15-2-2:(OI)(CI)(RX)' /T /C
+          if ($LASTEXITCODE -ne 0) { throw "Failed to grant AppContainer read access to fixed WebView2 Runtime" }
+          icacls $runtimeTarget /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /C
+          if ($LASTEXITCODE -ne 0) { throw "Failed to grant restricted AppContainer read access to fixed WebView2 Runtime" }
+
+      - name: Run exact WebView2 149 media, lifecycle and frame-to-PID diagnostics
+        shell: pwsh
+        run: |
+          dotnet run --project .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj --configuration Release --no-build -- app/frontend/public/music-loudness-worklet.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+ -bench '^BenchmarkHTMLAudioPlaybackEngineReportTimeupdate
+
+      - name: Test production LX runtime and capability import paths
+        if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
+        run: go test -v -timeout 10m -tags lxproduction ./internal/music/lxruntime ./internal/desktop -run '^TestProductionLX'
+
+      - name: Embed Windows application manifest and icon
+        shell: pwsh
+        run: |
+          wails3 generate syso -manifest build/windows/My-LiveHub.manifest -icon build/icon.ico -arch amd64 -out rsrc_windows_amd64.syso
+          if ($LASTEXITCODE -ne 0) { throw "Embedding Windows application manifest failed" }
+
+      - name: Build Windows executable with HTMLAudio memory diagnostics
+        shell: pwsh
+        run: |
+          go build -tags "lxproduction musicmemorydiag" -ldflags "-H=windowsgui" -o bin/My-LiveHub.exe .
+          if ($LASTEXITCODE -ne 0) { throw "Windows executable build failed" }
+          if (!(Test-Path "bin/My-LiveHub.exe")) { throw "Windows executable output is missing" }
+          if (!(Test-Path "bin/lxqjs.dll")) { throw "Production QuickJS runtime output is missing" }
+
+      - name: Run real HTMLAudio polling through the Wails main Renderer
+        shell: pwsh
+        run: |
+          $port = 9222
+          if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { throw "CDP port $port is already occupied" }
+          if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) { throw "Media fixture port 8765 is already occupied" }
+
+          # Produce a real, decodable 92-minute PCM WAV fixture for the full A/B/A soak.
+          $wavPath = Join-Path $env:RUNNER_TEMP "my-livehub-memory-diagnostic.wav"
+          $sampleRate = 8000
+          $durationSeconds = 3700
+          $dataLength = [int64]$sampleRate * 2 * $durationSeconds
+          $stream = [System.IO.File]::Open($wavPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write)
+          try {
+            $writer = [System.IO.BinaryWriter]::new($stream)
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("RIFF"))
+            $writer.Write([uint32](36 + $dataLength))
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("WAVE"))
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("fmt "))
+            $writer.Write([uint32]16)
+            $writer.Write([uint16]1)
+            $writer.Write([uint16]1)
+            $writer.Write([uint32]$sampleRate)
+            $writer.Write([uint32]($sampleRate * 2))
+            $writer.Write([uint16]2)
+            $writer.Write([uint16]16)
+            $writer.Write([System.Text.Encoding]::ASCII.GetBytes("data"))
+            $writer.Write([uint32]$dataLength)
+            $buffer = [byte[]]::new(65536)
+            for ($i = 0; $i -lt $buffer.Length; $i += 2) {
+              $sample = [int16](1200 * [Math]::Sin(2 * [Math]::PI * 440 * ($i / 2) / $sampleRate))
+              $bytes = [BitConverter]::GetBytes($sample)
+              $buffer[$i] = $bytes[0]; $buffer[$i + 1] = $bytes[1]
+            }
+            $remaining = $dataLength
+            while ($remaining -gt 0) {
+              $count = [int][Math]::Min($buffer.Length, $remaining)
+              $stream.Write($buffer, 0, $count)
+              $remaining -= $count
+            }
+          } finally { $stream.Dispose() }
+
+          $serverScript = Join-Path $env:RUNNER_TEMP "my-livehub-memory-media-server.cjs"
+          @'
+          const http = require('node:http')
+          const fs = require('node:fs')
+          const file = process.argv[2]
+          http.createServer((req, res) => {
+            const size = fs.statSync(file).size
+            res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': size, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' })
+            fs.createReadStream(file).pipe(res)
+          }).listen(8765, '127.0.0.1')
+          '@ | Set-Content -Path $serverScript -Encoding utf8
+          $mediaServer = Start-Process -FilePath "node" -ArgumentList @($serverScript, $wavPath) -PassThru -WindowStyle Hidden
+          $process = $null
+          try {
+            $serverDeadline = (Get-Date).AddSeconds(20)
+            while ((Get-Date) -lt $serverDeadline -and !(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
+            if (!(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) { throw "Local diagnostic WAV server did not start" }
+
+            $env:MYLIVEHUB_MEMORY_DIAGNOSTICS = "1"
+            $env:MYLIVEHUB_MEMORY_DIAGNOSTICS_MEDIA_URL = "http://127.0.0.1:8765/diagnostic.wav"
+            $process = Start-Process -FilePath "bin/My-LiveHub.exe" -PassThru
+            $deadline = (Get-Date).AddSeconds(90)
+            $version = $null
+            while ((Get-Date) -lt $deadline) {
+              if ($process.HasExited) { throw "My-LiveHub exited before WebView2 CDP became ready (exit=$($process.ExitCode))" }
+              try { $version = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/version" -TimeoutSec 2; break }
+              catch { Start-Sleep -Seconds 2 }
+            }
+            if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
+
+            # Four real Wails Renderer phases: A1-full, B-binding-only, C-local, A2-full.
+            # The smoke script uses phaseB for both B and C; this validation run keeps each phase at 30 seconds. Longer memory runs require explicit approval.
+            # Total measured duration: 120 seconds, excluding startup and shutdown.
+            $phaseA = 30
+            $phaseB = 30
+            $phaseA2 = 30
+            $outputPath = Join-Path $env:RUNNER_TEMP "my-livehub-wails-main-renderer-memory.json"
+            $pidPath = "$outputPath.pids.json"
+            $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
+            $stdoutPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stdout.log"
+            $stderrPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stderr.log"
+            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath) -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+            $rendererMetrics = [System.Collections.Generic.List[object]]::new()
+            $deadline = (Get-Date).AddSeconds($phaseA + ($phaseB * 2) + $phaseA2 + 300)
+            while (!$nodeProcess.HasExited -and (Get-Date) -lt $deadline) {
+              if (Test-Path $pidPath) {
+                $rendererList = Get-Content $pidPath -Raw | ConvertFrom-Json
+                foreach ($renderer in $rendererList) {
+                  $proc = Get-Process -Id ([int]$renderer.id) -ErrorAction SilentlyContinue
+                  if ($proc) {
+                    $rendererMetrics.Add([ordered]@{
+                      sampled_at = (Get-Date).ToString("o")
+                      pid = $proc.Id
+                      process_type = $renderer.type
+                      private_bytes = $proc.PrivateMemorySize64
+                      working_set = $proc.WorkingSet64
+                    })
+                  }
+                }
+              }
+              Start-Sleep -Seconds 10
+              $nodeProcess.Refresh()
+            }
+            $nodeProcess.Refresh()
+            if (!$nodeProcess.HasExited) {
+              Stop-Process -Id $nodeProcess.Id -Force -ErrorAction SilentlyContinue
+              throw "Real Wails Renderer soak exceeded its $($phaseA + ($phaseB * 2) + $phaseA2)-second deadline"
+            }
+            if ($nodeProcess.ExitCode -ne 0) {
+              if (Test-Path $stdoutPath) { Get-Content $stdoutPath -Tail 30 | Write-Host }
+              if (Test-Path $stderrPath) { Get-Content $stderrPath -Tail 30 | Write-Host }
+              throw "Real Wails main Renderer HTMLAudio polling test failed (exit=$($nodeProcess.ExitCode))"
+            }
+            $result = Get-Content $outputPath -Raw | ConvertFrom-Json
+            if ($rendererMetrics.Count -lt 2) { throw "Could not collect repeated Windows memory samples for the CDP Renderer PID" }
+            [ordered]@{
+              app_pid = $process.Id
+              cdp_version = $version
+              renderer_memory_samples = @($rendererMetrics)
+              test_result = $result
+            } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
+            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. full=$phaseA seconds binding-only=$phaseB seconds local=$phaseB seconds full-repeat=$phaseA2 seconds"
+            Get-Content $stdoutPath -Tail 20 | Write-Host
+          } finally {
+            if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
+            if ($mediaServer -and !$mediaServer.HasExited) { Stop-Process -Id $mediaServer.Id -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Upload real Wails main Renderer memory evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-livehub-wails-main-renderer-memory
+          path: |
+            ${{ runner.temp }}/my-livehub-wails-main-renderer-memory*.json
+            ${{ runner.temp }}/my-livehub-renderer-smoke.*.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  real-provider-integration:
+    name: Real provider and browser integration
+    needs: detect-music-changes
+    if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.0'
+          cache: true
+          cache-dependency-path: app/go.sum
+
+      # Reuse the exact production QuickJS DLL built/cached by the formal job.
+      - name: Restore production QuickJS runtime cache
+        id: quickjs-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: app/bin/lxqjs.dll
+          key: quickjs-ng-v0.18.0-ucrt64-${{ runner.os }}-${{ hashFiles('app/internal/music/lxruntime/native/**') }}-v1
+
+      - name: Set up MSYS2 UCRT64 toolchain for production QuickJS
+        if: steps.quickjs-cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          path-type: inherit
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+
+      - name: Build pinned QuickJS-NG shared runtime for production tests
+        if: steps.quickjs-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          WORKSPACE="$(cygpath -u "$GITHUB_WORKSPACE")"
+          TEMP_DIR="$(cygpath -u "$RUNNER_TEMP")"
+          git clone --depth 1 --branch v0.18.0 https://github.com/quickjs-ng/quickjs.git "$TEMP_DIR/quickjs-ng"
+          cmake -S "$WORKSPACE/app/internal/music/lxruntime/native" -B "$TEMP_DIR/lx-quickjs-production-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$TEMP_DIR/quickjs-ng"
+          cmake --build "$TEMP_DIR/lx-quickjs-production-build" --config Release
+          DLL="$(find "$TEMP_DIR/lx-quickjs-production-build" -type f -iname 'lxqjs.dll' -print -quit)"
+          test -n "$DLL"
+          mkdir -p "$WORKSPACE/app/bin"
+          cp "$DLL" "$WORKSPACE/app/bin/lxqjs.dll"
+
+      - name: Save production QuickJS runtime cache
+        if: steps.quickjs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/bin/lxqjs.dll
+          key: quickjs-ng-v0.18.0-ucrt64-${{ runner.os }}-${{ hashFiles('app/internal/music/lxruntime/native/**') }}-v1
+
+      - name: Configure production QuickJS runtime
+        shell: pwsh
+        run: |
+          if (!(Test-Path "bin/lxqjs.dll")) { throw "Cached or built QuickJS runtime is missing: app/bin/lxqjs.dll" }
+          "CGO_ENABLED=0" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "MYLIVEHUB_QUICKJS_LIB=$env:GITHUB_WORKSPACE\\app\\bin\\lxqjs.dll" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+
+      - name: Restore frontend node_modules cache
+        id: frontend-deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: app/frontend/node_modules
+          key: frontend-node26-${{ runner.os }}-${{ hashFiles('app/frontend/package-lock.json') }}-v1
+
+      - name: Install frontend dependencies
+        if: steps.frontend-deps-cache.outputs.cache-hit != 'true'
+        working-directory: app/frontend
+        run: npm ci
+
+      - name: Save frontend node_modules cache
+        if: steps.frontend-deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/frontend/node_modules
+          key: frontend-node26-${{ runner.os }}-${{ hashFiles('app/frontend/package-lock.json') }}-v1
+
+      - name: Install Playwright for music lifecycle tests
+        shell: pwsh
+        working-directory: app/frontend
+        run: |
+          npm install --no-save --package-lock=false playwright
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: playwright-${{ runner.os }}-chromium-1255-v1
+
+      - name: Verify live QuickJS search across QQ, Kuwo, Kugou, Netease and Migu
+        shell: pwsh
+        env:
+          MYLIVEHUB_LX_BUILTIN_SEARCH_INTEGRATION: '1'
+          CGO_ENABLED: '0'
+          MYLIVEHUB_QUICKJS_LIB: ${{ github.workspace }}\app\bin\lxqjs.dll
+        run: go test -tags lxproduction -timeout 8m -count=1 -v -run 'TestProductionLXBuiltInSearchAllFiveProviders' ./internal/desktop
+
+      - name: Resolve real playback through selected Mo Lan aggregate source
+        shell: pwsh
+        env:
+          MYLIVEHUB_LX_UPLOADED_PLAYBACK_INTEGRATION: '1'
+          MYLIVEHUB_PLAYBACK_URL_FILE: ${{ runner.temp }}\my-livehub-playback-url.txt
+          MYLIVEHUB_PLAYBACK_PROVIDER: 'kg'
+          CGO_ENABLED: '0'
+          MYLIVEHUB_QUICKJS_LIB: ${{ github.workspace }}\app\bin\lxqjs.dll
+        run: go test -tags lxproduction -timeout 50m -count=1 -v -run '^TestProductionLXUploadedScriptsResolveRealPlaybackURL$' ./internal/desktop
+
+      - name: Verify synchronized lyrics parsing and active-line timing
+        shell: pwsh
+        working-directory: app/frontend
+        run: node --experimental-strip-types ../../.github/scripts/music-synced-lyrics-smoke.mjs
+      - name: Run real HTMLAudio playback and lyrics tests
+        shell: pwsh
+        working-directory: app/frontend
+        env:
+          MYLIVEHUB_PLAYBACK_URL_FILE: ${{ runner.temp }}\my-livehub-playback-url.txt
+        run: |
+          if (Test-Path $env:MYLIVEHUB_PLAYBACK_URL_FILE) {
+            node ../../.github/scripts/music-htmlaudio-browser-smoke.mjs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node ../../.github/scripts/music-playback-memory-soak.mjs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "SKIP real HTMLAudio playback: uploaded source media endpoint was unreachable; see the preceding QQ integration test for the explicit skip reason."
+          }
+          node ../../.github/scripts/music-loudness-worklet-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../../.github/scripts/music-lyrics-overlay-browser-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  webview2-149-native-media-diagnostics:
+    name: WebView2 149 native media and renderer mapping
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache fixed WebView2 149 runtime and SDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.cache/webview2-runtime-149
+          key: webview2-149-dotnet8-${{ runner.os }}-${{ hashFiles('.github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj') }}
+
+      - name: Restore WebView2 149 diagnostics harness
+        shell: pwsh
+        run: dotnet restore .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj
+
+      - name: Build WebView2 149 diagnostics harness
+        shell: pwsh
+        run: dotnet build .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj --configuration Release --no-restore
+
+      - name: Download, pin and verify fixed WebView2 Runtime 149 CAB
+        shell: pwsh
+        run: |
+          $downloadRoot = Join-Path $env:USERPROFILE '.cache\webview2-runtime-149'
+          New-Item -ItemType Directory -Force -Path $downloadRoot | Out-Null
+          $fixedRuntimeCab = Join-Path $downloadRoot 'Microsoft.WebView2.FixedVersionRuntime.149.0.4022.62.x64.cab'
+          if (!(Test-Path $fixedRuntimeCab)) {
+            Invoke-WebRequest -Uri 'https://github.com/libnyanpasu/webview2-runtime-archive/releases/download/149.0.4022.62/Microsoft.WebView2.FixedVersionRuntime.x64.cab' -OutFile $fixedRuntimeCab
+          }
+          $sha256 = (Get-FileHash $fixedRuntimeCab -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha256 -ne '0f0fb331fc0d67bfcadc42ab33a1656ed13be7fdfae973bd61a99538edcd6ec8') {
+            throw "Fixed WebView2 Runtime 149 CAB SHA-256 mismatch: $sha256"
+          }
+          $extractRoot = Join-Path $env:RUNNER_TEMP 'webview2-runtime-149-extracted'
+          New-Item -ItemType Directory -Force -Path $extractRoot | Out-Null
+          & expand.exe -F:* $fixedRuntimeCab $extractRoot
+          if ($LASTEXITCODE -ne 0) { throw "Failed to extract official WebView2 Runtime 149 archive" }
+          $runtimeExe = Get-ChildItem $extractRoot -Recurse -Filter 'msedgewebview2.exe' | Select-Object -First 1
+          if (!$runtimeExe) { throw "Extracted official WebView2 Runtime 149 did not contain msedgewebview2.exe" }
+          $runtimeSource = $runtimeExe.Directory.FullName
+          $output = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/webview2-149-diagnostics/bin/Release/net8.0-windows'
+          $runtimeTarget = Join-Path $output 'WebView2'
+          New-Item -ItemType Directory -Force -Path $runtimeTarget | Out-Null
+          Copy-Item (Join-Path $runtimeSource '*') $runtimeTarget -Recurse -Force
+          $targetExe = Join-Path $runtimeTarget 'msedgewebview2.exe'
+          $version = (Get-Item $targetExe).VersionInfo.FileVersion
+          $signature = Get-AuthenticodeSignature $targetExe
+          Write-Host "Fixed Runtime version: $version"
+          Write-Host "Signer: $($signature.SignerCertificate.Subject)"
+          if ($version -notlike '149.0.4022.62*') { throw "Expected Runtime 149.0.4022.62, found $version" }
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft') {
+            throw "Fixed WebView2 Runtime binary does not have a valid Microsoft Authenticode signature"
+          }
+          icacls $runtimeTarget /grant '*S-1-15-2-2:(OI)(CI)(RX)' /T /C
+          if ($LASTEXITCODE -ne 0) { throw "Failed to grant AppContainer read access to fixed WebView2 Runtime" }
+          icacls $runtimeTarget /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /C
+          if ($LASTEXITCODE -ne 0) { throw "Failed to grant restricted AppContainer read access to fixed WebView2 Runtime" }
+
+      - name: Run exact WebView2 149 media, lifecycle and frame-to-PID diagnostics
+        shell: pwsh
+        run: |
+          dotnet run --project .github/scripts/webview2-149-diagnostics/WebView2Diagnostics.csproj --configuration Release --no-build -- app/frontend/public/music-loudness-worklet.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+ -benchmem -count=1 ./internal/desktop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Test production LX runtime and capability import paths
         if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
