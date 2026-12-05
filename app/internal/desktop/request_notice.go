@@ -37,7 +37,7 @@ func (b *RequestNoticeBroker) Publish(notice RequestNotice) {
 	b.mu.Unlock()
 }
 
-func (b *RequestNoticeBroker) Subscribe() (<-chan RequestNotice, func()) {
+func (b *RequestNoticeBroker) subscribe() (<-chan RequestNotice, func()) {
 	ch := make(chan RequestNotice, 32)
 	if b == nil { close(ch); return ch, func(){} }
 	b.mu.Lock()
