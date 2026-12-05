@@ -462,3 +462,46 @@ Additional time-series observations:
 6. 不修改生产逻辑，不增加歌词 Renderer、切歌、音频图或其他轮询方向的测试。
 
 **当前状态：根因尚未定位，尚未修复。当前排查焦点已纠正为同签名 Wails binding 的参数/返回与 Renderer 原生生命周期；`htmlAudioPlaybackEngine.Report()` 暂不作为首要嫌疑。**
+
+
+## 2026-12-05 代码调用链深挖：Wails 3.1.0 binding 的真实传输与生命周期
+
+本节只追踪 100ms timeupdate 所经过的生产 Wails binding 路径；没有新增实验，没有修改生产代码。
+
+### 已从源码确认的真实调用链
+
+1. `app/frontend/src/services/htmlAudio.ts` 的 `playbackTimeSyncTick()` 每次调用 `report('timeupdate')`。
+2. `report()` 调用生成绑定 `MusicService.ReportHTMLAudioEvent(...)`，参数为 `activeSession, event, positionMS, durationMS, message`。
+3. 仓库锁定 `@wailsio/runtime = 3.1.0`，Go 依赖 `github.com/wailsapp/wails/v3 v3.1.0`。Wails 3.1.0 的 `calls.ts` 中 `ByID()` → `Call()`：
+   - 为每次调用生成 nanoid call-id；
+   - 将 resolve/reject 放入 `callResponses`；
+   - 通过 `newRuntimeCaller(objectNames.Call)` 发送；
+   - request settle 后删除 `callResponses` 对应项并 resolve/reject 返回的 CancellablePromise。
+4. Wails 3.1.0 的 `runtime.ts` 中 `runtimeCallWithID()` 默认不是直接 postMessage：它把请求 JSON.stringify 后，通过 `fetch(runtimeURL(), {method:'POST', ...})` 发到 Wails runtime HTTP endpoint；成功响应再走 `response.json()` 或 `response.text()`。
+5. Go 端 `messageprocessor_call.go`：
+   - 注册 `runningCalls[call-id]`；
+   - defer 删除 `runningCalls` 和对应 `windowCalls`；
+   - defer cancel 请求 context；
+   - 调用绑定方法并将结果返回。
+6. Windows 生产 WebView2 路径（Wails v3.1.0）还会经过 `request_cancellation_windows.go`：
+   - 对 `wails.localhost` 启用 CDP `Fetch.enable` 和 `Network.enable`；
+   - 每个被拦截请求建立 RequestTracker token，再通过 `Fetch.continueRequest` 添加请求标识头；
+   - `webview_window_windows.go` 的 `processRequest()` 创建 WebView2 Request/Response/Deferral COM 对象并调用 `tracker.Wrap()`；
+   - AssetServer 完成请求后调用 `Request.Close()`；
+   - `request_windows.go` 释放 body IStream、response COM 对象并 Complete/Release deferral；
+   - `Network.loadingFinished/Failed` 也会通过 `tracker.Cancel()` 清理请求 token。
+7. Windows 响应体由 `responsewriter_windows.go` 缓冲后调用 `PutByteContent()`；`ICoreWebView2WebResourceResponse.PutByteContent()` 用 `SHCreateMemStream` 创建 IStream，并在 PutContent 后释放本地引用。
+
+### 当前代码审查发现
+
+- 生产每次 100ms tick 都会创建一次 Wails HTTP binding 请求，而不是只在 JS 内部更新一个变量。该请求会穿过 Chromium fetch、WebView2 Fetch/Network interception、COM WebResourceRequested/Response/Deferral 生命周期。这是当前增长不依赖 `htmlAudioPlaybackEngine.Report()` 的最直接公共路径。
+- Wails JS `callResponses`、Go `runningCalls/windowCalls`、RequestTracker 和 WebView2 Request/Response/Deferral 在源码中均存在明确的完成清理路径；目前没有源码证据证明这些 map/COM 引用遗漏释放。不能把它们直接定为泄漏点。
+- `htmlAudio.ts` 仍存在每次 timeupdate 多层 Promise 链：Wails 返回 CancellablePromise；`report()` 对其调用 `.catch()`（诊断模式调用 `.then()`）；`playbackTimeSyncTick()` 再调用 `.finally()`。这是可确认的额外 Promise/回调分配，但现有资料尚不能证明它是持续 Private Bytes 增长的根因。
+- Wails Go `processCallMethod()` 还会对每次绑定调用执行 `json.Marshal(options.Args)`，并在 defer 中执行 `json.Marshal(result)` 以准备 Debug 日志参数；即使生产 logger 写入 discard，这两次 Marshal 仍在调用路径中发生。它发生在 Go 宿主进程，不是 Renderer Private Bytes 的直接解释，因此当前不把它当作 Renderer 增长根因。
+
+### 当前精确定位状态
+
+- 已定位到的必要公共路径：**每 100ms 一次 Wails HTTP binding 请求 + Windows WebView2 Fetch/Network 拦截 + WebResourceRequested COM 请求/响应处理 + Promise 完成链**。
+- 已排除：`htmlAudioPlaybackEngine.Report()` 不是主要增长的必要条件；Wails JS/Go 请求映射表有显式 settle 清理路径。
+- 尚未定位：WebView2/Chromium 在上述高频 HTTP 请求处理中的哪一个 native 对象/分配器保留了内存。现有 memory-infra trace 只有 provider 活动和 dump 成功记录，没有可归因的分配字节或 retaining stack。
+- 下一步只继续读这一条链的具体 Windows COM/HTTP transport 实现与生命周期；不再重复 A/B，不检查音乐其他模块，不修改 `Report()`，也不扩大到其他轮询。
