@@ -192,6 +192,16 @@ func (s *MusicService) ReportHTMLAudioMemoryDiagnosticNoop() error {
 	return nil
 }
 
+// ReportHTMLAudioEventDiagnosticBindingOnly accepts the exact production
+// argument shape and returns the same error result without entering the engine.
+// It exists only in musicmemorydiag builds to isolate Wails argument/result
+// handling from htmlAudioPlaybackEngine.Report.
+func (s *MusicService) ReportHTMLAudioEventDiagnosticBindingOnly(sessionID uint64, event string, positionMS, durationMS int64, message string) (result error) {
+	htmlAudioDiagBindingOnlyEnter(event)
+	defer func() { htmlAudioDiagBindingOnlyExit(event, result) }()
+	return nil
+}
+
 // StartHTMLAudioMemoryDiagnostic is inert in normal builds and is used only
 // by the dedicated Windows Wails Renderer memory test.
 func (s *MusicService) StartHTMLAudioMemoryDiagnostic(mediaURL string) error {
