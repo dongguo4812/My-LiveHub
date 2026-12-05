@@ -35,10 +35,6 @@ let overlayTarget
 let overlayWs
 let evaluateOverlay = async () => null
 let evaluateMainOpenLyrics = async () => false
-if (phaseMode === 'full-lyrics-overlay') {
-  const opened = await evaluateMainOpenLyrics();
-  if (!opened) throw new Error('Could not open desktop lyrics window through Wails binding');
-}
 if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay') {
   const overlayTargetDeadline = Date.now() + 60000
   while (Date.now() < overlayTargetDeadline) {
@@ -126,6 +122,10 @@ async function evaluate(expression) {
 try {
   await cdp('Runtime.enable')
   evaluateMainOpenLyrics = async () => await evaluate(`Promise.resolve(window.go?.app?.internal?.desktop?.MusicLyricsWindowService?.OpenWindow?.()).then(() => true).catch(() => false)`)
+  if (phaseMode === 'full-lyrics-overlay') {
+    const opened = await evaluateMainOpenLyrics();
+    if (!opened) throw new Error('Could not open desktop lyrics window through Wails binding');
+  }
   const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()
   const browserWs = new WebSocket(version.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => {
