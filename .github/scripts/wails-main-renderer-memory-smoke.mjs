@@ -418,7 +418,7 @@ try {
     }
   }
   const overlayLast = samples.at(-1)?.overlay ?? null
-  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab') && (!overlayLast || overlayLast.poll_in_flight !== 0 || (phaseMode !== 'full-lyrics-overlay-poll-ab' && overlayLast.poll_calls_started < 10))) {
+  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on') && (!overlayLast || overlayLast.poll_in_flight !== 0 || (phaseMode !== 'full-lyrics-overlay-poll-ab' && overlayLast.poll_calls_started < 10))) {
     throw new Error(`Desktop lyrics overlay binding polling did not run cleanly: ${JSON.stringify(overlayLast)}`)
   }
   const go = samples.at(-1)?.go
