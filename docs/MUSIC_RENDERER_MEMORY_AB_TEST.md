@@ -523,4 +523,4 @@ Additional time-series observations:
 
 ### 验证状态
 
-- 对应 CI run：`47467156766`（Desktop validation #5350），检查时仍在运行；完成后补记结果。
+- 对应 CI run：`47467156766`（Desktop validation #5350）被随后提交的进度文档更新触发的 `concurrency.cancel-in-progress` 取消，不代表代码验证失败或通过。该代码提交需要由后续验证运行重新覆盖。
