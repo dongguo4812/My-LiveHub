@@ -31,6 +31,7 @@ await new Promise((resolve, reject) => {
   ws.addEventListener('open', resolve, { once: true })
   ws.addEventListener('error', reject, { once: true })
 })
+let overlayTarget
 let overlayWs
 let evaluateOverlay = async () => null
 if (phaseMode === 'lyrics-overlay') {
@@ -42,7 +43,7 @@ if (phaseMode === 'lyrics-overlay') {
     await wait(500)
   }
   if (!overlayTarget?.webSocketDebuggerUrl) throw new Error(`Diagnostic desktop lyrics overlay target not found: ${JSON.stringify(overlayTarget)}`)
-  const overlayWs = new WebSocket(overlayTarget.webSocketDebuggerUrl)
+  overlayWs = new WebSocket(overlayTarget.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => {
     overlayWs.addEventListener('open', resolve, { once: true })
     overlayWs.addEventListener('error', reject, { once: true })
@@ -79,7 +80,6 @@ if (phaseMode === 'lyrics-overlay') {
   if (!(await evaluateOverlay(`Boolean(window.__myLiveHubLyricsMemoryDiagnostics)`))) {
     throw new Error('Desktop lyrics overlay memory diagnostic hook did not become ready')
   }
-  evaluateOverlay = evaluateOverlay
 }
 let nextId = 0
 const pending = new Map()
