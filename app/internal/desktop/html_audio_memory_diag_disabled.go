@@ -4,6 +4,8 @@ package desktop
 
 func htmlAudioDiagNoopBindingEnter() {}
 func htmlAudioDiagNoopBindingExit() {}
+func htmlAudioDiagBindingOnlyEnter(string) {}
+func htmlAudioDiagBindingOnlyExit(string, error) {}
 func htmlAudioDiagBindingEnter(string) {}
 func htmlAudioDiagBindingExit(string, error) {}
 func htmlAudioDiagEngineEnter(string) {}
