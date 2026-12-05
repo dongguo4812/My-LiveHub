@@ -450,10 +450,10 @@ func main() {
 		Name: "main-window", Title: "My-LiveHub", Width: 1440, Height: 900,
 		MinWidth: 1100, MinHeight: 680, BackgroundColour: background, URL: "/",
 	})
-	coreService.SetSnapshotEmitter(func(snapshot desktop.CoreStatusSnapshot) {
+	desktop.AttachCoreStatusSnapshotEmitter(coreService, func(snapshot desktop.CoreStatusSnapshot) {
 		if mainWindow.IsVisible() { desktop.ExecWindowJSON(mainWindow, "mylivehub:core-status", snapshot) }
 	})
-	musicService.SetMusicViewSnapshotEmitter(func(snapshot desktop.MusicViewSnapshot) {
+	desktop.AttachMusicViewSnapshotEmitter(musicService, func(snapshot desktop.MusicViewSnapshot) {
 		if mainWindow.IsVisible() { desktop.ExecWindowJSON(mainWindow, "mylivehub:music-view-snapshot", snapshot) }
 	})
 	desktop.AttachSystemMetricsEmitter(monitorService, func(snapshot desktop.SystemMetricsSnapshot) {
