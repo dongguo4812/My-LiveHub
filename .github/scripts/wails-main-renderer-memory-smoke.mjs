@@ -3,7 +3,7 @@ const phaseASeconds = Number(process.argv[3] || 120)
 const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
 const phaseMode = process.argv[7] || 'full'
-if (!['full', 'local', 'stopped', 'paused'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
+if (!['full', 'local', 'stopped', 'paused', 'warmup-native'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
@@ -113,6 +113,11 @@ try {
       ? [{ name: 'D-stopped', seconds: phaseASeconds, mode: 'local', polling: false }]
       : phaseMode === 'paused'
         ? [{ name: 'E-paused', seconds: phaseASeconds, mode: 'local', polling: false }]
+        : phaseMode === 'warmup-native'
+          ? [
+              { name: 'D-stopped-warmup', seconds: phaseASeconds, mode: 'local', polling: false },
+              { name: 'A1-full', seconds: phaseA2Seconds, mode: 'full', polling: true },
+            ]
     : [
         { name: 'A1-full', seconds: phaseASeconds, mode: 'full', polling: true },
         { name: 'B-binding-only', seconds: phaseBSeconds, mode: 'binding-only', polling: true },
@@ -170,7 +175,7 @@ try {
     },
   })
   traceStarted = traceStart.supported
-  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); ${phaseMode === 'stopped' || phaseMode === 'paused' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
+  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
   await collectBoundary(phases[0].name, 'start')
   while (Date.now() <= endAt) {
     const current = phases[phaseIndex]
