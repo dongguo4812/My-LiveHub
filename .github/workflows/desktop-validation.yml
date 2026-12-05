@@ -202,6 +202,7 @@ jobs:
         working-directory: app/frontend
         env:
           VITE_MUSIC_MEMORY_DIAGNOSTICS: '1'
+          VITE_MUSIC_MEMORY_DIAGNOSTICS_NATIVE_NOOP: '1'
           VITE_MUSIC_MEMORY_DIAGNOSTICS_MEDIA_URL: 'http://127.0.0.1:8765/diagnostic.wav'
         run: npm run build
 

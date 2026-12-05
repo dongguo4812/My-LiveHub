@@ -167,6 +167,7 @@ type HTMLAudioMemoryDiagnosticSnapshot struct {
 	TimeupdateBindingReturned uint64 `json:"timeupdate_binding_returned"`
 	TimeupdateEngineEntered uint64 `json:"timeupdate_engine_entered"`
 	TimeupdateEngineReturned uint64 `json:"timeupdate_engine_returned"`
+	NativeNoopMessages uint64 `json:"native_noop_messages"`
 	EngineEntered uint64 `json:"engine_entered"`
 	EngineReturned uint64 `json:"engine_returned"`
 	EngineErrors uint64 `json:"engine_errors"`

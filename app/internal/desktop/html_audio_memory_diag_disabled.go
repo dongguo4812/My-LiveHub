@@ -2,6 +2,7 @@
 
 package desktop
 
+func htmlAudioDiagNativeNoopMessage() {}
 func htmlAudioDiagNoopBindingEnter() {}
 func htmlAudioDiagNoopBindingExit() {}
 func htmlAudioDiagBindingOnlyEnter(string) {}

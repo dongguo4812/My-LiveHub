@@ -70,6 +70,7 @@ function rememberAudibleVolume(volume: number) {
 }
 
 const htmlAudioMemoryDiagnosticsEnabled = import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1'
+const htmlAudioMemoryDiagnosticsNativeNoop = import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS_NATIVE_NOOP === '1'
 let htmlAudioDiagTimerTicks = 0
 let htmlAudioDiagTicksSkippedInFlight = 0
 let htmlAudioDiagReportAttempts = 0
@@ -115,7 +116,7 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     ) {
       try {
         nativeWebView.postMessage(JSON.stringify({
-          type: 'mylivehub:html-audio-timeupdate',
+          type: htmlAudioMemoryDiagnosticsNativeNoop ? 'mylivehub:html-audio-timeupdate-noop' : 'mylivehub:html-audio-timeupdate',
           session_id: activeSession,
           position_ms: positionMS,
           duration_ms: durationMS,

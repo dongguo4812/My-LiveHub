@@ -221,11 +221,13 @@ try {
     }
   }
   const go = samples.at(-1)?.go
-  // The Go counters are named "timeupdate_binding" for historical reasons:
-  // both the legacy binding handler and the native WebMessage handler enter
-  // the same ReportHTMLAudioEvent engine. In native mode these must match the
-  // sent message count, while the Renderer-side Wails binding count stays zero.
-  if (!go || go.timeupdate_binding_entered !== last.native_messages_sent ||
+  const nativeNoopMode = (go?.native_noop_messages ?? 0) > 0
+  if (nativeNoopMode) {
+    if (go.native_noop_messages !== last.native_messages_sent ||
+        go.timeupdate_engine_entered !== 0 || go.timeupdate_engine_returned !== 0 || go.engine_in_flight !== 0) {
+      throw new Error(`Native no-op messages and Go receive counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
+    }
+  } else if (!go || go.timeupdate_binding_entered !== last.native_messages_sent ||
       go.timeupdate_binding_returned !== last.native_messages_sent ||
       go.timeupdate_engine_entered !== last.native_messages_sent ||
       go.timeupdate_engine_returned !== last.native_messages_sent || go.engine_in_flight !== 0) {
