@@ -643,3 +643,36 @@ Additional time-series observations:
 - Chromium memory-infra trace completed with 279 events and no data loss. The trace contained detailed renderer dump events for PID 3932; PID 6488 is represented by process Private Bytes samples but was not included in the detailed memory dump.
 - Conclusion: the A-stage Private Bytes increase is reproducible in both renderers while JS retained-heap growth in the main Renderer remains small. Polling requests are draining and do not overlap. This run does **not** prove that the underlying native allocations are a leak or identify their allocating subsystem; the next investigation must inspect the detailed PID 3932 memory dump and add equivalent target-scoped memory-infra capture for the lyrics overlay Renderer PID 6488. Do not mark the memory-growth issue as fixed.
 - The previous CI failure was a test-harness omission: A-only mode did not attach overlay diagnostics to each sample. The sampling condition was fixed in this commit, and the complete workflow passed.
+
+
+## 2026-12-05 A-only：分别隔离两个页面的 Wails binding 轮询
+
+### 测试目的与控制变量
+
+此前 A-only 运行已确认两条 Renderer 同时增长，但无法区分页面轮询是否各自导致增长。本轮不修改生产轮询行为，只增加诊断开关，分别在独立 Windows CI 进程中关闭一条轮询，另一条保持开启。两轮均持续 300 秒、正式 JSON WebView2 `postMessage` 播放、无 B 阶段。
+
+### 仅关闭歌词窗口 100ms binding 轮询
+
+- Workflow run：[#5407](https://github.com/dongguo4812/My-LiveHub/actions/runs/47504226464)；commit：`e9200648019d3c38e4dd1da07292fd1e0136351a`；artifact：`15926600333`。
+- 歌词窗口轮询关闭并保持关闭：`poll_calls_started=5`（仅初始化请求），`timer_active=false`，`poll_in_flight=0)。
+- 主窗口 1.5 秒音乐页刷新保持开启：`refresh_calls=1 → 195)，`timer_active=true)。
+- 主 Renderer PID 5416：`59.70 → 64.58 MiB`，净增 `+4.88 MiB`。
+- 歌词 Renderer PID 6484：`38.88 → 33.21 MiB`，净变化 `-5.66 MiB`。
+- 300 秒、30 个诊断样本；正式播放与主窗口轮询继续运行。
+
+### 仅关闭主窗口音乐页 1.5 秒 binding 轮询
+
+- Workflow run：[#5409](https://github.com/dongguo4812/My-LiveHub/actions/runs/47505065820)；commit：`fd69cf74c642819379df5b92f983187f3bea49da`；artifact：`15927070651`。
+- 主窗口音乐页轮询关闭并保持关闭：`refresh_calls=1 → 1)，`timer_active=false)。
+- 歌词窗口 100ms 轮询保持开启：`2,908 → 2,908` 次请求均成功，0 rejected，in-flight 0，peak 1，`timer_active=true)。
+- 主 Renderer PID 7528：`59.11 → 60.81 MiB`，净增 `+1.70 MiB`。
+- 歌词 Renderer PID 7740：`41.88 → 58.16 MiB`，净增 `+16.28 MiB`。
+- 主 Renderer 强制 GC 后 JS heap：`4.635 → 4.717 MiB`（约 +0.082 MiB）；DOM nodes 始终 545，listeners 始终 154。
+
+### 当前因果判断
+
+- **歌词窗口 100ms 的 `GetCachedPlaybackStatus()` Wails binding 轮询会导致明显的 Renderer 原生内存增长。** 保持它开启时歌词 Renderer 增长 +16.28 MiB；关闭它时，在主窗口轮询仍开启的情况下，歌词 Renderer 反而下降 5.66 MiB。
+- **主窗口音乐页 1.5 秒刷新链中的 Wails binding 轮询也会导致主 Renderer 增长。** 原始两条轮询均开启时主 Renderer 增长 +13.39 MiB；关闭主窗口轮询、保持歌词轮询开启时，主 Renderer 仅增长 +1.70 MiB。另一次主窗口轮询开启、歌词轮询关闭时主 Renderer 增长 +4.88 MiB。
+- 两条请求都正常 settle、无并发堆积；主 Renderer 强制 GC 后 JS heap 仅增加约 0.08 MiB，DOM 计数不变。因此当前证据指向 binding 请求处理链产生/保留的原生资源，而不是未释放的 JS 对象或 DOM 节点。
+- **结论：两条 binding 轮询都与各自 Renderer 的 Private Bytes 增长存在明确关联；100ms 歌词轮询的影响尤其明显。** 这是对“是否由这些 binding 轮询推动增长”的隔离验证，不等于已经定位到 Wails/Chromium 内部具体哪一种 native allocation，也不等于修复完成。
+- 下一步只追踪 binding 请求从前端调用、Wails runtime、WebView2 Network/Fetch 到响应释放的资源生命周期；先定位具体保留对象/分配类别，再修改实现。不要重复 A-on/A-off 内存验证，除非针对根因修复需要回归。
