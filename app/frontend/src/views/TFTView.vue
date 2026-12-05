@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Events } from '@wailsio/runtime'
 import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
 import * as TFTService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/tft/tftservice.js'
 import * as SceneService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/sceneservice.js'
@@ -331,17 +332,41 @@ async function startNewBatch() {
   }
 }
 
-let timer: ReturnType<typeof setInterval> | undefined
+let unsubscribeCore: (() => void) | undefined
+let unsubscribeHealth: (() => void) | undefined
+let unsubscribeHistory: (() => void) | undefined
+let unsubscribeRecognitionAdded: (() => void) | undefined
+let unsubscribeRecognitionCleared: (() => void) | undefined
 onMounted(async () => {
+  unsubscribeCore = Events.On('mylivehub:core-status', event => {
+    const payload = event.data as { modules?: Array<{ name: string; status: string }> }
+    moduleStatus.value = payload.modules?.find(item => item.name === 'tft')?.status ?? moduleStatus.value
+  })
+  unsubscribeHealth = Events.On('tft:health', event => { health.value = event.data as TFTHealth })
+  unsubscribeHistory = Events.On('tft:history', event => {
+    const snapshots = event.data as TFTHistory[]
+    const updated = snapshots.find(item => item.mode === settings.value.ranked_mode)
+    if (updated) { history.value = updated; rankImageFailed.value = false }
+  })
+  unsubscribeRecognitionAdded = Events.On('tft:recognition-added', event => {
+    const record = event.data as TFTRecognition
+    recognitionHistory.value = [record, ...recognitionHistory.value.filter(item => item.recognized_at !== record.recognized_at)].slice(0, 50)
+  })
+  unsubscribeRecognitionCleared = Events.On('tft:recognition-cleared', () => { recognitionHistory.value = [] })
   await refreshHealth()
   await loadRankIcons()
   await refreshOverlayURL()
   await refreshAugmentOverlayURL()
   await loadAugmentIndex()
   await loadCaptureSettings()
-  timer = setInterval(() => { void refreshHealth(); void refreshRecognitionHistory(); void pollHistorySnapshot() }, 3000)
 })
-onUnmounted(() => { if (timer) clearInterval(timer) })
+onUnmounted(() => {
+  unsubscribeCore?.()
+  unsubscribeHealth?.()
+  unsubscribeHistory?.()
+  unsubscribeRecognitionAdded?.()
+  unsubscribeRecognitionCleared?.()
+})
 </script>
 
 <template>
