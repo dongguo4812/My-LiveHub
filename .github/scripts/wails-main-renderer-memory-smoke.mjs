@@ -3,16 +3,12 @@ const phaseASeconds = Number(process.argv[3] || 120)
 const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
 const phaseMode = process.argv[7] || 'full'
-if (!['full', 'local', 'stopped', 'paused', 'warmup-native', 'lyrics-overlay', 'full-lyrics-overlay', 'full-lyrics-overlay-poll-ab', 'full-lyrics-overlay-poll-on', 'full-lyrics-overlay-main-poll-off', 'full-lyrics-overlay-overlay-poll-off', 'http-binding'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
+if (!['full', 'local', 'stopped', 'paused', 'warmup-native', 'lyrics-overlay', 'full-lyrics-overlay', 'full-lyrics-overlay-poll-ab', 'full-lyrics-overlay-poll-on', 'full-lyrics-overlay-main-poll-off', 'full-lyrics-overlay-main-global-poll-off', 'full-lyrics-overlay-overlay-poll-off', 'http-binding'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
 const fs = await import('node:fs/promises')
 const traceEvents = []
-const overlayNativeProfiles = []
-let overlayNativeSampling = { supported: false, error: 'lyrics target unavailable' }
-let overlayAllTimeProfile = null
-let traceCommand = null
 let traceCompleteResolve
 const traceComplete = new Promise(resolve => { traceCompleteResolve = resolve })
 
@@ -35,7 +31,7 @@ await new Promise((resolve, reject) => {
   ws.addEventListener('open', resolve, { once: true })
   ws.addEventListener('error', reject, { once: true })
 })
-if (phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
+if (phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
   const request = async (id, method, params = {}) => {
     const response = new Promise((resolve, reject) => {
       const listener = event => {
@@ -78,7 +74,7 @@ let overlayWs
 let evaluateOverlay = async () => null
 let overlayCdp = async () => { throw new Error('lyrics overlay CDP target unavailable') }
 let evaluateMainOpenLyrics = async () => false
-if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
+if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
   const overlayTargetDeadline = Date.now() + 60000
   while (Date.now() < overlayTargetDeadline) {
     const overlayTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
@@ -125,7 +121,6 @@ if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || pha
       overlayWs.send(JSON.stringify({ id, method, params }))
     })
   }
-  traceCommand = overlayCdp
   evaluateOverlay = async function (expression) {
     const response = await overlayCdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.text || 'Overlay CDP evaluation failed')
@@ -150,7 +145,7 @@ ws.addEventListener('message', event => {
     for (const item of message.params?.value || []) {
       const category = String(item.cat || '')
       const name = String(item.name || '')
-      if (category.includes('memory-infra') || category === 'memory' || /memory|dump/i.test(name) || name === 'process_name' || name === 'thread_name') {
+      if (category.includes('memory-infra') || category === 'memory' || /memory|dump/i.test(name) || name === 'process_name' || name === 'thread_name' || JSON.stringify(item).includes('MYLIVEHUB_MAIN_RENDERER_PID_MARKER') || JSON.stringify(item).includes('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER')) {
         traceEvents.push(item)
       }
     }
@@ -218,8 +213,8 @@ try {
   const unsupported = []
   let traceStarted = false
   const startedAt = Date.now()
-  const phases = phaseMode === 'full-lyrics-overlay-main-poll-off'
-    ? [{ name: 'A-main-binding-poll-off', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: true }]
+  const phases = phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off'
+    ? [{ name: phaseMode === 'full-lyrics-overlay-main-global-poll-off' ? 'A-main-global-polls-off' : 'A-main-binding-poll-off', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: true }]
     : phaseMode === 'full-lyrics-overlay-overlay-poll-off'
       ? [{ name: 'A-lyrics-binding-poll-off', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: false }]
     : phaseMode === 'full-lyrics-overlay-poll-on'
@@ -254,7 +249,7 @@ try {
   let phaseIndex = 0
   let phaseStartedAt = startedAt
   async function cdpOptional(method, params = {}) {
-    try { return { supported: true, result: await (traceCommand || cdp)(method, params) } }
+    try { return { supported: true, result: await cdp(method, params) } }
     catch (error) {
       unsupported.push({ method, error: String(error.message || error) })
       return { supported: false, error: String(error.message || error) }
@@ -317,25 +312,23 @@ try {
     },
   })
   traceStarted = traceStart.supported
-  if (overlayWs) {
-    try {
-      await overlayCdp('Memory.startSampling', { samplingInterval: 16384, suppressRandomness: true })
-      overlayNativeSampling = { supported: true, sampling_interval_bytes: 16384 }
-      await evaluateOverlay(`console.timeStamp('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER')`)
-      const initialProfile = await overlayCdp('Memory.getSamplingProfile')
-      overlayNativeProfiles.push({ label: 'start', timestamp: Date.now(), profile: initialProfile.profile ?? initialProfile })
-    } catch (error) {
-      overlayNativeSampling = { supported: false, error: String(error.message || error) }
-    }
+  if (traceStarted) {
+    await evaluate(`console.timeStamp('MYLIVEHUB_MAIN_RENDERER_PID_MARKER')`)
+    if (overlayWs) await evaluateOverlay(`console.timeStamp('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER')`)
   }
   await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); d?.set_transport?.(${JSON.stringify(phaseMode === 'http-binding' ? 'http-binding' : 'native')}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
   if (phaseMode.startsWith('full-lyrics-overlay-')) {
     await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().start_polling?.()`)
     if (phaseMode === 'full-lyrics-overlay-overlay-poll-off') await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().stop_polling?.()`)
-    if (phaseMode === 'full-lyrics-overlay-main-poll-off') {
+    if (phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
       const ready = await evaluate(`Boolean(window.__myLiveHubMusicViewPollingDiagnostics)`)
       if (!ready) throw new Error('MusicView binding polling diagnostic hook is unavailable')
       await evaluate(`window.__myLiveHubMusicViewPollingDiagnostics().stop_polling()`)
+    }
+    if (phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
+      const ready = await evaluate(`Boolean(window.__myLiveHubAppPollingDiagnostics)`)
+      if (!ready) throw new Error('App global polling diagnostic hook is unavailable')
+      await evaluate(`window.__myLiveHubAppPollingDiagnostics().stop_polling()`)
     }
   }
   await collectBoundary(phases[0].name, 'start')
@@ -356,19 +349,12 @@ try {
     }
     const raw = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({ phase: ${JSON.stringify(current.name)}, diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, music_view_poll: window.__myLiveHubMusicViewPollingDiagnostics?.() ?? null, go, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() }))`)
     const sample = JSON.parse(raw)
-    if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
+    if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
       sample.overlay = JSON.parse(await evaluateOverlay(`JSON.stringify(window.__myLiveHubLyricsMemoryDiagnostics?.() ?? null)`))
+      if (phaseMode === 'full-lyrics-overlay-main-global-poll-off') sample.app_polling = JSON.parse(await evaluate(`JSON.stringify(window.__myLiveHubAppPollingDiagnostics?.() ?? null)`))
     }
     samples.push(sample)
     process.stdout.write(JSON.stringify(sample) + '\\n')
-    if (overlayNativeSampling.supported && samples.length % 6 === 0) {
-      try {
-        const profile = await overlayCdp('Memory.getSamplingProfile')
-        overlayNativeProfiles.push({ label: 'elapsed', elapsed_seconds: Math.round((Date.now() - startedAt) / 1000), timestamp: Date.now(), profile: profile.profile ?? profile })
-      } catch (error) {
-        overlayNativeProfiles.push({ label: 'error', timestamp: Date.now(), error: String(error.message || error) })
-      }
-    }
     await wait(Math.min(10000, Math.max(0, current.seconds * 1000 - (Date.now() - phaseStartedAt))))
   }
   const validSamples = samples.filter(sample => sample.diagnostics)
@@ -487,7 +473,7 @@ try {
       throw new Error(`MusicView 1.5s binding polling did not remain active: first=${JSON.stringify(firstPoll)} final=${JSON.stringify(finalPoll)}`)
     }
   }
-  if (phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off') {
+  if (phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off') {
     const firstOverlay = firstSample?.overlay
     const finalOverlay = finalSample?.overlay
     if (!firstOverlay || !finalOverlay || !finalOverlay.timer_active ||
@@ -506,7 +492,7 @@ try {
     }
   }
   const overlayLast = samples.at(-1)?.overlay ?? null
-  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') && (!overlayLast || overlayLast.poll_in_flight !== 0 || (phaseMode !== 'full-lyrics-overlay-poll-ab' && phaseMode !== 'full-lyrics-overlay-overlay-poll-off' && overlayLast.poll_calls_started < 10))) {
+  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-main-global-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') && (!overlayLast || overlayLast.poll_in_flight !== 0 || (phaseMode !== 'full-lyrics-overlay-poll-ab' && phaseMode !== 'full-lyrics-overlay-overlay-poll-off' && overlayLast.poll_calls_started < 10))) {
     throw new Error(`Desktop lyrics overlay binding polling did not run cleanly: ${JSON.stringify(overlayLast)}`)
   }
   const go = samples.at(-1)?.go
@@ -533,26 +519,6 @@ try {
   if (go.binding_only_entered !== last.binding_only_calls_started ||
       go.binding_only_returned !== last.binding_only_calls_resolved + last.binding_only_calls_rejected) {
     throw new Error(`Renderer and Go same-signature binding-only counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
-  }
-
-  // Capture the lyrics Renderer native allocation profile while its real 100ms
-  // Wails binding polling is still active; this is profiling, not another poll A/B.
-  if (overlayNativeSampling.supported) {
-    try {
-      const finalProfile = await overlayCdp('Memory.getSamplingProfile')
-      overlayNativeProfiles.push({ label: 'end', timestamp: Date.now(), profile: finalProfile.profile ?? finalProfile })
-      const allTime = await overlayCdp('Memory.getAllTimeSamplingProfile')
-      overlayAllTimeProfile = allTime.profile ?? allTime
-    } catch (error) {
-      overlayNativeProfiles.push({ label: 'final-error', timestamp: Date.now(), error: String(error.message || error) })
-    }
-  }
-
-  if (!overlayNativeSampling.supported) {
-    throw new Error(`Lyrics Renderer native allocation sampling did not start: ${overlayNativeSampling.error || 'unknown error'}`)
-  }
-  if (!overlayAllTimeProfile || !Array.isArray(overlayAllTimeProfile.samples) || overlayAllTimeProfile.samples.length === 0) {
-    throw new Error('Lyrics Renderer native allocation profile returned no samples')
   }
 
   // Verify the production transport's native WebView2 message channel separately
@@ -594,7 +560,7 @@ try {
 
   let traceCompletion = null
   if (traceStarted) {
-    await (traceCommand || cdp)('Tracing.end')
+    await cdp('Tracing.end')
     traceCompletion = await Promise.race([traceComplete, wait(15000).then(() => null)])
     await fs.writeFile(outputPath + '.trace.json', JSON.stringify({
       started: true,
@@ -617,18 +583,32 @@ try {
       event_count: 0,
     }, null, 2))
   }
+  const mainPidMarkers = traceEvents.filter(item => JSON.stringify(item).includes('MYLIVEHUB_MAIN_RENDERER_PID_MARKER'))
   const lyricsPidMarkers = traceEvents.filter(item => JSON.stringify(item).includes('MYLIVEHUB_LYRICS_RENDERER_PID_MARKER'))
+  const mainRendererPid = mainPidMarkers.map(item => Number(item.pid)).find(pid => Number.isInteger(pid) && pid > 0) ?? null
   const lyricsRendererPid = lyricsPidMarkers.map(item => Number(item.pid)).find(pid => Number.isInteger(pid) && pid > 0) ?? null
+  const resourceDataSnapshots = traceEvents.flatMap(item => {
+    if (item.name !== 'periodic_interval' || !String(item.cat || '').includes('memory-infra') || !Number.isInteger(Number(item.pid))) return []
+    const allocators = item.args?.dumps?.allocators || {}
+    const entry = Object.entries(allocators).find(([name]) => name.startsWith('blink_objects/blink_gc/main/blink::NetworkResourcesData::ResourceData'))
+    if (!entry) return []
+    const attrs = entry[1]?.attrs || {}
+    const parseHex = value => Number.parseInt(String(value ?? '0'), 16) || 0
+    return [{ pid: Number(item.pid), timestamp: Number(item.ts) || 0, object_count: parseHex(attrs.object_count?.value), allocated_bytes: parseHex(attrs.allocated_objects_size?.value) }]
+  }).sort((a, b) => a.timestamp - b.timestamp)
+  const resourceDataByPid = Object.fromEntries([...new Set(resourceDataSnapshots.map(item => item.pid))].map(pid => {
+    const rows = resourceDataSnapshots.filter(item => item.pid === pid)
+    const first = rows[0], last = rows.at(-1)
+    return [String(pid), { first, last, delta_objects: last.object_count - first.object_count, delta_bytes: last.allocated_bytes - first.allocated_bytes }]
+  }))
+  const resourceDataFor = pid => pid === null ? null : resourceDataByPid[String(pid)] ?? null
   const result = {
     target: { title: target.title, url: target.url, type: target.type },
-    lyrics_renderer_native_memory: {
-      target: overlayTarget ? { target_id: overlayTarget.id, title: overlayTarget.title, url: overlayTarget.url, type: overlayTarget.type } : null,
-      renderer_pid: lyricsRendererPid,
-      renderer_pid_confirmed: lyricsRendererPid !== null && rendererProcesses.some(item => item.id === lyricsRendererPid),
-      sampling: overlayNativeSampling,
-      sampled_profiles: overlayNativeProfiles,
-      all_time_profile: overlayAllTimeProfile,
+    renderer_pid_mapping: {
+      main: { pid: mainRendererPid, confirmed: mainRendererPid !== null && rendererProcesses.some(item => item.id === mainRendererPid) },
+      lyrics: { target: overlayTarget ? { target_id: overlayTarget.id, title: overlayTarget.title, url: overlayTarget.url, type: overlayTarget.type } : null, pid: lyricsRendererPid, confirmed: lyricsRendererPid !== null && rendererProcesses.some(item => item.id === lyricsRendererPid) },
     },
+    renderer_resource_data: { main: resourceDataFor(mainRendererPid), lyrics: resourceDataFor(lyricsRendererPid), by_pid: resourceDataByPid, snapshots: resourceDataSnapshots },
     chromium_processes: chromiumProcesses,
     renderer_processes: rendererProcesses,
     native_trace: { started: traceStarted, completed: traceCompletion !== null, event_count: traceEvents.length },
