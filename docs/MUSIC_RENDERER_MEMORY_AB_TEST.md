@@ -662,7 +662,7 @@ Additional time-series observations:
 
 ### 仅关闭主窗口音乐页 1.5 秒 binding 轮询
 
-- Workflow run：[#5409](https://github.com/dongguo4812/My-LiveHub/actions/runs/47505065820)；commit：`fd69cf74c642819379df5b92f983187f3bea49da`；artifact：`15927070651`。
+- Workflow run：[#5408](https://github.com/dongguo4812/My-LiveHub/actions/runs/47505065820)；commit：`fd69cf74c642819379df5b92f983187f3bea49da`；artifact：`15927070651`。
 - 主窗口音乐页轮询关闭并保持关闭：`refresh_calls=1 → 1)，`timer_active=false)。
 - 歌词窗口 100ms 轮询保持开启：`2,908 → 2,908` 次请求均成功，0 rejected，in-flight 0，peak 1，`timer_active=true)。
 - 主 Renderer PID 7528：`59.11 → 60.81 MiB`，净增 `+1.70 MiB`。
