@@ -307,12 +307,11 @@ jobs:
             }
             if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
 
-            # Four real Wails Renderer phases: A1-full, B-binding-only, C-local, A2-full.
-            # The smoke script uses phaseB for both B and C; this validation run keeps each phase at 30 seconds. Longer memory runs require explicit approval.
-            # Total measured duration: 120 seconds, excluding startup and shutdown.
-            $phaseA = 30
-            $phaseB = 30
-            $phaseA2 = 30
+            # Five-minute continuous soak of the fixed native WebView2 postMessage path.
+            # No binding-only/local phases: the question is whether the repaired production path still grows.
+            $phaseA = 300
+            $phaseB = 0
+            $phaseA2 = 0
             $outputPath = Join-Path $env:RUNNER_TEMP "my-livehub-wails-main-renderer-memory.json"
             $pidPath = "$outputPath.pids.json"
             $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
@@ -407,7 +406,7 @@ jobs:
               renderer_memory_samples = @($rendererMetrics)
               test_result = $result
             } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
-            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. full=$phaseA seconds binding-only=$phaseB seconds local=$phaseB seconds full-repeat=$phaseA2 seconds"
+            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. native WebMessage soak=$phaseA seconds"
             Get-Content $stdoutPath -Tail 20 | Write-Host
           } finally {
             if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
