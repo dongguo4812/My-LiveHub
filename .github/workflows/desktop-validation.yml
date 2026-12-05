@@ -316,7 +316,7 @@ jobs:
             $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
             $stdoutPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stdout.log"
             $stderrPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stderr.log"
-            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath, "full") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath, "full-lyrics-overlay") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
             $rendererMetrics = [System.Collections.Generic.List[object]]::new()
             $deadline = (Get-Date).AddSeconds($phaseA + ($phaseB * 2) + $phaseA2 + 300)
             while (!$nodeProcess.HasExited -and (Get-Date) -lt $deadline) {
@@ -405,7 +405,7 @@ jobs:
               renderer_memory_samples = @($rendererMetrics)
               test_result = $result
             } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
-            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. 5-minute desktop-lyrics 100ms Wails binding soak"
+            Write-Host "Verified simultaneous real Wails main Renderer playback and desktop lyrics overlay 100ms Wails binding polling for five minutes."
             Get-Content $stdoutPath -Tail 20 | Write-Host
           } finally {
             if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
