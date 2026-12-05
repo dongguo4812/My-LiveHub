@@ -6,6 +6,9 @@ const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
 const fs = await import('node:fs/promises')
+const traceEvents = []
+let traceCompleteResolve
+const traceComplete = new Promise(resolve => { traceCompleteResolve = resolve })
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 let targets = []
@@ -94,10 +97,7 @@ try {
   const samples = []
   const phaseBoundaries = []
   const unsupported = []
-  const traceEvents = []
   let traceStarted = false
-  let traceCompleteResolve
-  const traceComplete = new Promise(resolve => { traceCompleteResolve = resolve })
   const startedAt = Date.now()
   const phases = [
     { name: 'A1-full', seconds: phaseASeconds, mode: 'full', polling: true },
@@ -105,7 +105,7 @@ try {
     { name: 'C-local', seconds: phaseBSeconds, mode: 'local', polling: true },
     { name: 'A2-full', seconds: phaseA2Seconds, mode: 'full', polling: true },
   ].filter(phase => phase.seconds > 0)
-  const endAt = startedAt + durationSeconds * 1000
+  const endAt = startedAt + durationSeconds * 1000 + 60000
   let phaseIndex = 0
   let phaseStartedAt = startedAt
   async function cdpOptional(method, params = {}) {
@@ -232,6 +232,13 @@ try {
       event_count: traceEvents.length,
       events: traceEvents,
     }, null, 2))
+    if (!traceCompletion || traceEvents.length === 0) {
+      throw new Error(`Chromium tracing did not deliver a complete event stream: completed=${traceCompletion !== null} events=${traceEvents.length}`)
+    }
+    const successfulMemoryDumps = phaseBoundaries.filter(boundary => boundary.native_memory_dump?.success === true).length
+    if (successfulMemoryDumps === 0) {
+      throw new Error('Chromium tracing completed but no Tracing.requestMemoryDump call succeeded')
+    }
   } else {
     await fs.writeFile(outputPath + '.trace.json', JSON.stringify({
       started: false,
