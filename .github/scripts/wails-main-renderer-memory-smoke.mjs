@@ -198,8 +198,11 @@ try {
     throw new Error(`Production HTMLAudio is not audibly progressing: ${JSON.stringify(last)}`)
   }
   if (phaseMode === 'local') {
-    if (last.local_ticks < 10 || last.native_messages_sent !== 0 || last.report_attempts !== 0) {
-      throw new Error(`Local-only baseline unexpectedly sent WebMessages or failed to tick: ${JSON.stringify(last)}`)
+    const firstDiagnostics = validSamples[0].diagnostics
+    if (last.local_ticks - firstDiagnostics.local_ticks < 10 ||
+        last.native_messages_sent !== firstDiagnostics.native_messages_sent ||
+        last.report_attempts !== firstDiagnostics.report_attempts) {
+      throw new Error(`Local-only baseline sent additional WebMessages or failed to tick: ${JSON.stringify({ first: firstDiagnostics, last })}`)
     }
   } else if (last.native_messages_sent < 10 || last.native_messages_failed !== 0) {
     throw new Error(`Native WebView2 timeupdate messages did not reconcile: ${JSON.stringify(last)}`)
@@ -218,9 +221,6 @@ try {
     const final = phaseSamples.at(-1).diagnostics
     if (phaseName === 'B-binding-only' && final.binding_only_calls_started - first.binding_only_calls_started < phaseSamples.length * 5) {
       throw new Error('Same-signature Wails binding-only calls did not run at the expected cadence')
-    }
-    if (phaseName === 'C-local' && final.local_ticks - first.local_ticks < phaseSamples.length * 5) {
-      throw new Error('Renderer-local ticks did not run at the expected cadence')
     }
     if (phaseName === 'C-local' && final.local_ticks - first.local_ticks < phaseSamples.length * 5) {
       throw new Error('Renderer-local ticks did not run at the expected cadence')
