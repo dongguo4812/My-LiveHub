@@ -627,3 +627,19 @@ Additional time-series observations:
 ## 2026-12-05 执行调整：只运行 A 阶段
 
 用户明确要求停止追踪 B 阶段，只分析歌词轮询开启的 A 阶段。Windows Wails 真实 Renderer 内存测试已调整为 A-only：新增 `full-lyrics-overlay-poll-on` 模式，连续运行 300 秒；`phaseB=0`、`phaseA2=0`，不关闭歌词轮询、不运行 B 阶段。主窗口保持正式 HTMLAudio JSON `postMessage` 播放链路，歌词窗口保持真实 100ms `GetCachedPlaybackStatus()` Wails binding 轮询。继续采集 Renderer PID 清单、Windows Private Bytes / Working Set、主窗口与歌词窗口诊断计数、JS heap 与 Chromium memory-infra trace。验收要求轮询计数持续增长、请求全部 settle、in-flight 归零且音频持续播放。本次仅调整诊断流程，不修改生产轮询实现；先取得 A 阶段分层证据，再按证据修复。
+
+## 2026-12-05 A-only 5-minute run: passed
+
+- Workflow: [#5393](https://github.com/dongguo4812/My-LiveHub/actions/runs/47501149951)
+- Commit: `716673c2a3b1776700ef1cd32aac80b2fdb80b22`
+- Artifact: `my-livehub-wails-main-renderer-memory` (artifact ID `15924758549`)
+- A phase ran for 300 seconds; 30 diagnostic samples and 31 process-memory samples per tracked process. No B phase was run.
+- Both real renderer processes showed Private Bytes growth during A:
+  - Main Renderer PID 3932: 50.93 MiB → 64.32 MiB (+13.39 MiB).
+  - Lyrics overlay Renderer PID 6488: 39.36 MiB → 55.20 MiB (+15.84 MiB).
+- Lyrics overlay polling was active for the whole phase: 2,907 calls started, 2,907 resolved, 0 rejected, peak in-flight 1, final in-flight 0.
+- Main HTMLAudio native JSON `postMessage`: 2,922 reports/messages, 0 message failures. Go diagnostic counters reconciled 2,922 entered/returned, 0 errors, 0 in-flight, peak 1.
+- Main Renderer forced-GC JS heap: 4.86 MB → 5.06 MB (+0.20 MB). DOM nodes stayed at 545 and JS event listeners at 154.
+- Chromium memory-infra trace completed with 279 events and no data loss. The trace contained detailed renderer dump events for PID 3932; PID 6488 is represented by process Private Bytes samples but was not included in the detailed memory dump.
+- Conclusion: the A-stage Private Bytes increase is reproducible in both renderers while JS retained-heap growth in the main Renderer remains small. Polling requests are draining and do not overlap. This run does **not** prove that the underlying native allocations are a leak or identify their allocating subsystem; the next investigation must inspect the detailed PID 3932 memory dump and add equivalent target-scoped memory-infra capture for the lyrics overlay Renderer PID 6488. Do not mark the memory-growth issue as fixed.
+- The previous CI failure was a test-harness omission: A-only mode did not attach overlay diagnostics to each sample. The sampling condition was fixed in this commit, and the complete workflow passed.
