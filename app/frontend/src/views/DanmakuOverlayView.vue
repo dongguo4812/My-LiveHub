@@ -18,6 +18,7 @@ let unsubscribeSettings: (() => void) | undefined
 let unsubscribeWindowState: (() => void) | undefined
 let styleElement: HTMLStyleElement | undefined
 let refreshing = false
+let expiryTimer: ReturnType<typeof setTimeout> | undefined
 
 const platformNames: Record<string, string> = { bilibili: 'B站', douyin: '抖音' }
 const eventNames: Record<string, string> = {
@@ -62,6 +63,27 @@ async function refresh() {
   } finally {
     refreshing = false
   }
+}
+
+// Schedule only the next visible-event/highlight expiry; this is a one-shot UI
+// timer, not a backend poll or a repeated Binding request.
+function scheduleExpiry() {
+  if (expiryTimer) clearTimeout(expiryTimer)
+  expiryTimer = undefined
+  const durationMs = Math.max(0, Number(settings.value?.display_duration_seconds ?? 0)) * 1000
+  const deadlines = items.value.flatMap(item => [
+    item.event.timestamp + durationMs,
+    item.highlight_until ?? Number.POSITIVE_INFINITY,
+  ])
+  const nextDeadline = Math.min(...deadlines)
+  if (!Number.isFinite(nextDeadline)) return
+  expiryTimer = setTimeout(() => {
+    const keepAfter = Date.now() - durationMs
+    items.value = items.value
+      .filter(item => item.event.timestamp >= keepAfter)
+      .map(item => ({ ...item }))
+    scheduleExpiry()
+  }, Math.max(0, nextDeadline - Date.now()))
 }
 
 watch(danmakuDisplaySettings, value => {
@@ -134,16 +156,18 @@ onMounted(async () => {
   styleElement = document.createElement('style')
   styleElement.dataset.role = 'danmaku-custom-style'
   document.head.appendChild(styleElement)
-  unsubscribeEvents = Events.On('danmaku:events', event => { items.value = event.data as DanmakuDisplayEvent[] })
-  unsubscribeSettings = Events.On('danmaku:settings', event => { danmakuDisplaySettings.value = event.data as typeof danmakuDisplaySettings.value })
+  unsubscribeEvents = Events.On('danmaku:events', event => { items.value = event.data as DanmakuDisplayEvent[]; scheduleExpiry() })
+  unsubscribeSettings = Events.On('danmaku:settings', event => { danmakuDisplaySettings.value = event.data as typeof danmakuDisplaySettings.value; scheduleExpiry() })
   unsubscribeWindowState = Events.On('danmaku:window-state', event => { danmakuWindowState.value = event.data as typeof danmakuWindowState.value })
   await Promise.all([loadDanmakuDisplaySettings(), loadDanmakuWindowState()])
   await refresh()
+  scheduleExpiry()
 })
 onUnmounted(() => {
   unsubscribeEvents?.()
   unsubscribeSettings?.()
   unsubscribeWindowState?.()
+  if (expiryTimer) clearTimeout(expiryTimer)
   styleElement?.remove()
 })
 </script>
