@@ -82,7 +82,6 @@ type MusicService struct {
 	watchCancel context.CancelFunc
 	playbackSnapshot music.PlaybackSnapshot
 	playbackSnapshotValid bool
-	playbackSnapshotEmitter func(music.PlaybackSnapshot)
 	playGeneration uint64
 	playbackFallbackItemID string
 	playResolveGeneration uint64
@@ -231,11 +230,8 @@ func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, posi
 	s.mu.RUnlock()
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("HTMLAudio playback is not active") }
-	if err := bridge.Report(sessionID, event, positionMS, durationMS, message); err != nil { return err }
-	snapshot, err := bridge.Snapshot(context.Background())
-	if err != nil { return err }
-	s.setPlaybackSnapshot(snapshot)
-	return nil
+	err := bridge.Report(sessionID, event, positionMS, durationMS, message)
+	return err
 }
 
 func (s *MusicService) Seek(positionMS int64) error {
@@ -1586,23 +1582,12 @@ func (s *MusicService) cancelPlaybackWatcher() {
 	s.mu.Unlock()
 }
 
-func (s *MusicService) setPlaybackSnapshotEmitter(emit func(music.PlaybackSnapshot)) {
-	if s == nil { return }
-	s.mu.Lock()
-	s.playbackSnapshotEmitter = emit
-	snapshot, valid := s.playbackSnapshot, s.playbackSnapshotValid
-	s.mu.Unlock()
-	if emit != nil && valid { emit(s.attachCurrentQueueTrack(snapshot)) }
-}
-
 func (s *MusicService) setPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
 	if s == nil { return }
 	s.mu.Lock()
 	s.playbackSnapshot = snapshot
 	s.playbackSnapshotValid = true
-	emit := s.playbackSnapshotEmitter
 	s.mu.Unlock()
-	if emit != nil { emit(s.attachCurrentQueueTrack(snapshot)) }
 }
 
 func (s *MusicService) startPlaybackWatcherForItem(itemID string) {
