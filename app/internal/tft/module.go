@@ -55,9 +55,27 @@ type TFTService struct {
 	matchEnded bool // guarded by mu; blocks queued screenshots after a confirmed game end
 	logger *log.Logger
 	screenshotSelector *shared.ScreenshotSelectorService
+	eventEmitter func(string, any)
 	screenshotDone chan struct{}
 	augmentVersionDone chan struct{}
 	captureResults chan tftCaptureResult
+}
+
+// AttachEventEmitter connects TFT state changes to the native renderer without exposing a callback as a Wails binding.
+func AttachEventEmitter(service *TFTService, emitter func(string, any)) {
+	if service == nil { return }
+	service.mu.Lock()
+	service.eventEmitter = emitter
+	service.mu.Unlock()
+	service.emitEvent("tft:health", service.GetHealth())
+}
+
+func (s *TFTService) emitEvent(name string, data any) {
+	if s == nil { return }
+	s.mu.RLock()
+	emitter := s.eventEmitter
+	s.mu.RUnlock()
+	if emitter != nil { emitter(name, data) }
 }
 
 func NewTFTService(cfg config.TFTConfig, cacheDir string) *TFTService {
@@ -261,6 +279,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.health = TFTHealthSnapshot{Status: "starting", RankedMode: s.config.RankedMode, LogDirectoryReady: true}
 	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 
 	if err := os.MkdirAll(s.cacheDir, 0o700); err != nil {
 		wrapped := fmt.Errorf("初始化 TFT 专属缓存目录 %q: %w", s.cacheDir, err)
@@ -286,6 +305,7 @@ func (s *TFTService) Start(ctx context.Context) error {
 	s.health.Status = "ready"
 	s.health.Error = ""
 	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 	go func() {
 		defer close(monitorDone)
 		s.watchTFTStats(runtimeCtx)
@@ -313,11 +333,12 @@ func (s *TFTService) Start(ctx context.Context) error {
 
 func (s *TFTService) setStartFailure(err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.runtimeCtx = nil
 	s.cancel = nil
 	s.health.Status = "failed"
 	s.health.Error = err.Error()
+	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 }
 
 func (s *TFTService) Stop(context.Context) error {
@@ -334,6 +355,7 @@ func (s *TFTService) Stop(context.Context) error {
 	augmentVersionDone := s.augmentVersionDone
 	s.health.Status = "stopping"
 	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 	if cancel != nil {
 		cancel()
 	}
@@ -352,6 +374,7 @@ func (s *TFTService) Stop(context.Context) error {
 	s.health.Error = ""
 	s.logf("[TFT] 模块已停止")
 	s.mu.Unlock()
+	s.emitEvent("tft:health", s.GetHealth())
 	return nil
 }
 
