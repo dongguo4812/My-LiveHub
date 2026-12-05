@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Events } from '@wailsio/runtime'
 import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
 import * as MusicLyricsWindowService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musiclyricswindowservice.js'
 import { getActiveSyncedLyric, parseSyncedLyrics, type SyncedLyricLine } from '../utils/syncedLyrics'
@@ -51,8 +50,14 @@ const lyricsError = ref('')
 let lyricsTrackKey = ''
 let lyricsRequestID = 0
 let activeLyricsRequestID = ''
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+let refreshing = false
 const lyricsMemoryDiagnosticsEnabled = import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1'
-let lyricsDiagSnapshotEventsReceived = 0
+let lyricsDiagPollCallsStarted = 0
+let lyricsDiagPollCallsResolved = 0
+let lyricsDiagPollCallsRejected = 0
+let lyricsDiagPollInFlight = 0
+let lyricsDiagPollPeak = 0
 
 const activeLyric = computed(() => {
   if (!playback.value?.track) return { text: '等待播放歌曲', translation: '' }
@@ -99,31 +104,45 @@ function retryTrackLyrics() {
   if (track) void loadTrackLyrics(track, lyricsTrackKey)
 }
 
-function applyPlaybackSnapshot(next: PlaybackSnapshot) {
-  playback.value = next
-  const duration = next.duration_ms ?? 0
-  const position = Math.max(0, next.position_ms ?? 0)
-  lyricPosition.value = duration > 0 ? Math.min(duration, position) : position
-  const track = next.track
-  const key = track ? `${track.source_id}:${track.id}` : ''
-  if (key !== lyricsTrackKey) {
-    if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
-    lyricsTrackKey = key
-    syncedLyrics.value = []
-    if (track) void loadTrackLyrics(track, key)
-    else {
-      lyricsRequestID++
-      lyricsStatus.value = 'idle'
-    }
-  }
-}
-
 async function refreshPlayback() {
-  // One initial snapshot fetch only. Continuous updates arrive over native
-  // Wails events and do not create an HTTP binding request every 100ms.
+  if (refreshing) return
+  refreshing = true
+  let diagnosticRequestPending = false
   try {
-    applyPlaybackSnapshot(await MusicService.GetCachedPlaybackStatus())
+    if (lyricsMemoryDiagnosticsEnabled) {
+      lyricsDiagPollCallsStarted++
+      lyricsDiagPollInFlight++
+      lyricsDiagPollPeak = Math.max(lyricsDiagPollPeak, lyricsDiagPollInFlight)
+      diagnosticRequestPending = true
+    }
+    const next = await MusicService.GetCachedPlaybackStatus()
+    if (diagnosticRequestPending) {
+      lyricsDiagPollCallsResolved++
+      lyricsDiagPollInFlight--
+      diagnosticRequestPending = false
+    }
+    playback.value = next
+    const duration = next.duration_ms ?? 0
+    const position = Math.max(0, next.position_ms ?? 0)
+    lyricPosition.value = duration > 0 ? Math.min(duration, position) : position
+    const track = next.track
+    const key = track ? `${track.source_id}:${track.id}` : ''
+    if (key !== lyricsTrackKey) {
+      if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
+      lyricsTrackKey = key
+      syncedLyrics.value = []
+      if (track) void loadTrackLyrics(track, key)
+      else {
+        lyricsRequestID++
+        lyricsStatus.value = 'idle'
+      }
+    }
   } catch {
+    if (diagnosticRequestPending) {
+      lyricsDiagPollCallsRejected++
+      lyricsDiagPollInFlight--
+      diagnosticRequestPending = false
+    }
     playback.value = null
     if (lyricsTrackKey) {
       lyricsTrackKey = ''
@@ -132,13 +151,10 @@ async function refreshPlayback() {
       syncedLyrics.value = []
       lyricsStatus.value = 'idle'
     }
+  } finally {
+    refreshing = false
   }
 }
-
-const unsubscribePlaybackSnapshot = Events.On('music:playback:snapshot', event => {
-  if (lyricsMemoryDiagnosticsEnabled) lyricsDiagSnapshotEventsReceived++
-  applyPlaybackSnapshot(event.data as PlaybackSnapshot)
-})
 
 async function closeWindow() {
   try { await MusicLyricsWindowService.CloseWindow() } catch { /* The native window may already be closing. */ }
@@ -149,26 +165,32 @@ onMounted(() => {
     Object.defineProperty(window, '__myLiveHubLyricsMemoryDiagnostics', {
       configurable: false,
       value: () => ({
-        poll_calls_started: 0,
-        poll_calls_resolved: 0,
-        poll_calls_rejected: 0,
-        poll_in_flight: 0,
-        poll_peak: 0,
-        snapshot_events_received: lyricsDiagSnapshotEventsReceived,
-        timer_active: false,
+        poll_calls_started: lyricsDiagPollCallsStarted,
+        poll_calls_resolved: lyricsDiagPollCallsResolved,
+        poll_calls_rejected: lyricsDiagPollCallsRejected,
+        poll_in_flight: lyricsDiagPollInFlight,
+        poll_peak: lyricsDiagPollPeak,
+        timer_active: refreshTimer !== undefined,
         playback_state: playback.value?.state ?? 'unknown',
         lyric_position_ms: lyricPosition.value,
         heap_used: (performance as any).memory?.usedJSHeapSize ?? null,
-        stop_polling: () => {},
-        start_polling: () => {},
+        stop_polling: () => {
+          if (refreshTimer !== undefined) clearInterval(refreshTimer)
+          refreshTimer = undefined
+        },
+        start_polling: () => {
+          if (refreshTimer === undefined) refreshTimer = setInterval(() => void refreshPlayback(), 100)
+        },
       }),
     })
   }
   loadLyricsStyle()
   void refreshPlayback()
+  refreshTimer = setInterval(() => void refreshPlayback(), 100)
 })
 onUnmounted(() => {
-  unsubscribePlaybackSnapshot()
+  if (refreshTimer !== undefined) clearInterval(refreshTimer)
+  refreshTimer = undefined
   lyricsRequestID++
   if (activeLyricsRequestID) { MusicService.CancelLyrics(activeLyricsRequestID); activeLyricsRequestID = '' }
 })
