@@ -551,7 +551,7 @@ Additional time-series observations:
 - 生产 Windows WebView2 中，`htmlAudio.ts` 的 100ms timeupdate 改走 `window.chrome.webview.postMessage()` 原生 WebMessage 通道，不再为每个 tick 创建 Wails HTTP fetch 请求。
 - `app/main.go` 的既有 `RawMessageHandler` 增加 HTMLAudio timeupdate 消息分发；仅接受 `main-window`、本机 Wails/localhost 同源消息、固定消息类型、非零 session 和非负时间值，再调用原有 `MusicService.ReportHTMLAudioEvent()`。播放状态更新逻辑保持不变。
 - 其它低频媒体事件仍走原 Wails binding；非 WebView2 环境也自动回退到原 binding。
-- 专用 memory-diagnostics 构建仍保留原 HTTP binding 路径，以免改变既有诊断实验的调用计数和测试含义。
+- memory-diagnostics 构建默认走生产原生 WebMessage 路径；测试脚本可显式切换 `http-binding`，用于与原 HTTP binding 做同 Renderer 对照。
 - 新增 Go 单元测试覆盖原生消息字段校验、超长/非法消息拒绝及本机来源校验。
 - 之前已修复的冗余 Promise 链提交 `e742809a25976e3b6702fe8bd4218f99b9ed55e7` 仍保留；本次修复针对的是 Chromium NetworkResourcesData 的逐请求 native 记录累积。
 
@@ -589,3 +589,36 @@ Additional time-series observations:
 - Go service binding wrapper 的 entered/returned 计数也从 606/606 增至 607/607，证明 RawMessageHandler 确实调用了原有 `MusicService.ReportHTMLAudioEvent()`，并且调用正常返回。
 - 该验证确认：WebView2 原生消息 → Wails RawMessageHandler → MusicService → htmlAudioPlaybackEngine.Report 的链路真实可用；消息没有经过每 100ms 的 HTTP binding。
 - 本次不是内存 A/B，不据此宣称 Private Bytes 已经下降；它验证的是修复后的生产传输链路可以正确更新 Go 播放状态。
+
+## 2026-12-05：正式 JSON WebMessage 与旧 HTTP binding 五分钟同环境对照
+
+### 测试条件
+
+- 两次均在 Windows CI 启动真正的 My-LiveHub Wails 主窗口，只采集主音乐 Renderer，不启动独立歌词 Renderer。
+- WebView2：Edge 158.0.4370.45；同一 3700 秒 PCM WAV fixture；100ms 轮询；每轮 300 秒，约 30 组进程采样。
+- 两轮均使用正式 `htmlAudio.ts` 的 `report('timeupdate')` 和真实 `MusicService.ReportHTMLAudioEvent` → `htmlAudioPlaybackEngine.Report` 业务更新。区别仅为传输方式：原生 JSON WebMessage，或旧 Wails HTTP binding。
+- 两轮均无请求错误，最终 in-flight 为 0；JS 强制 GC 后 heap 与 DOM 计数用于排除明显的 JS retained-object 增长。
+
+### 原生 JSON WebMessage
+
+- Workflow run：`47485943931`；commit：`d47a2c7e8b1898c5f1ac59a7ad4bcce9aa4cf1f6`；artifact：`15918672800`。
+- 主 Renderer PID：`1720`；Private Bytes：`55.664 → 56.355 MB`，五分钟净增 `0.691 MB`，约 `0.138 MB/min`。
+- 正式 JSON 消息发送约 `2,910` 次，Go 端全部接收并处理；发送失败、Go 错误均为 0，最终 in-flight 为 0。
+- 强制 GC 后 JS heap：`4.237 → 4.806 MB`，增加约 `0.569 MB`；DOM nodes 始终为 591，listeners 为 178。
+
+### 旧 Wails HTTP binding
+
+- Workflow run：`47488905549`；commit：`bfc313b641d139abbbadee55d50e34552ae69edd`；artifact：`15920435127`。
+- 主 Renderer PID：`3280`；Private Bytes：`55.262 → 68.262 MB`，五分钟净增 `13.000 MB`，约 `2.600 MB/min`。
+- 真实 HTTP binding 调用 `2,903` 次，全部成功；另外有 2 条启动阶段原生消息。Go 端 timeupdate 计数与两种传输总数对账，错误为 0，最终 in-flight 为 0。
+- 强制 GC 后 JS heap：`4.230 → 4.791 MB`，增加约 `0.561 MB`；DOM nodes 始终为 591，listeners 从 180 回到 178。
+
+### 对照结论
+
+- 旧 HTTP binding 的 Renderer Private Bytes 增量约为原生 JSON WebMessage 的 **18.8 倍**（13.000 / 0.691）。
+- 两组 GC 后 JS heap 增量几乎相同（约 0.56 MB），DOM 节点没有累积；因此 13 MB 的额外增量不符合 JS 对象/DOM 持续保留的表现。
+- **当前已通过真实同类业务路径的五分钟对照确认：主要增长由高频 Wails HTTP binding / Chromium Network 观察链路引入；切换到原生 JSON WebMessage 后，主要增长消失，仅观察到约 0.69 MB/5min 的小幅波动。**
+- 该结果与 Wails v3.1.0 Windows 的源码行为一致：请求取消实现启用 `Network.enable` 和 `Fetch.enable`；Chromium Network inspector 为观察到的请求建立 `NetworkResourcesData::ResourceData` 记录，记录在 Network 域关闭或主 frame 导航时整体清理，而不是每个请求完成时立即从 map 移除。Wails 上游 Issue #6550 还记录了 `Network.requestWillBeSent` / `Fetch.requestPaused` 会把 POST body 重复带入 CDP 事件，增加额外复制开销。
+- **修复方式已在 dev 生效：** 保留正式 JSON payload 和原有 Go 播放状态更新逻辑，只把 100ms timeupdate 从 Wails HTTP binding 改为 WebView2 原生 `postMessage`。其它低频事件不变。
+- 边界：这两轮是分别启动的 CI 进程，不是同一个 PID 内的 A/B/A；五分钟数据足以显示差异，但不能把原生通道的 0.69 MB 解释为严格零增长。后续正常 CI 应继续验证生产原生路径，而不是把旧 HTTP binding 当作默认路径运行。
+
