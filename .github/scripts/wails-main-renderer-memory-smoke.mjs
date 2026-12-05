@@ -47,12 +47,27 @@ if (phaseMode === 'full-lyrics-overlay') {
     return response
   }
   await request(9001, 'Runtime.enable')
-  const opened = await request(9002, 'Runtime.evaluate', {
-    expression: 'Promise.resolve(window.go?.app?.internal?.desktop?.MusicLyricsWindowService?.OpenWindow?.()).then(() => true)',
-    returnByValue: true,
-    awaitPromise: true,
-  })
-  if (opened?.result?.value !== true) throw new Error('Could not open desktop lyrics window through Wails binding')
+  await request(9002, 'Page.enable')
+  await request(9003, 'Page.navigate', { url: 'http://wails.localhost/#/music' })
+  const hookDeadline = Date.now() + 30000
+  let opened = false
+  while (Date.now() < hookDeadline) {
+    const result = await request(9004, 'Runtime.evaluate', {
+      expression: 'Boolean(window.__myLiveHubOpenLyricsWindowForMemoryTest)',
+      returnByValue: true,
+    })
+    if (result?.result?.value) {
+      const call = await request(9005, 'Runtime.evaluate', {
+        expression: 'Promise.resolve(window.__myLiveHubOpenLyricsWindowForMemoryTest()).then(() => true)',
+        returnByValue: true,
+        awaitPromise: true,
+      })
+      opened = call?.result?.value === true
+      break
+    }
+    await wait(250)
+  }
+  if (!opened) throw new Error('Could not open desktop lyrics window from the MusicView diagnostic hook')
 }
 let overlayTarget
 let overlayWs
