@@ -359,7 +359,8 @@ func main() {
 	if environment == config.EnvironmentDevelopment {
 		wailsLogLevel = slog.LevelDebug
 	}
-	wailsLogger := slog.New(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel})).With("module", "主程序")
+	wailsHandler := applogging.NewRateLimitedHandler(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel, AddSource: true}))
+	wailsLogger := slog.New(wailsHandler).With("module", "主程序")
 	updateTempRoot := paths.TempDir
 	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
 	windowsOptions := application.WindowsOptions{}
