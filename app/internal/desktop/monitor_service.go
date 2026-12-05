@@ -103,6 +103,7 @@ type MonitorService struct {
 	memorySampleCount uint64
 	lastMemorySampleAt time.Time
 	memorySamplerStarted bool
+	systemMetricsEmitter func(SystemMetricsSnapshot)
 }
 
 func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorService {
@@ -272,6 +273,22 @@ func (s *MonitorService) WriteFrontendLog(level, message string) {
 	log.Printf("frontend [%s] %s", level, message)
 }
 
+// SetSystemMetricsEmitter publishes the existing background sampler's completed samples.
+func (s *MonitorService) SetSystemMetricsEmitter(emit func(SystemMetricsSnapshot)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.systemMetricsEmitter = emit
+	s.mu.Unlock()
+	if emit != nil { emit(s.GetSystemMetrics()) }
+}
+
+func (s *MonitorService) publishSystemMetrics(snapshot SystemMetricsSnapshot) {
+	s.mu.Lock()
+	emit := s.systemMetricsEmitter
+	s.mu.Unlock()
+	if emit != nil { emit(snapshot) }
+}
+
 // StartSystemMetricsSampler keeps process-memory baselines and deltas current
 // even when the real-time monitoring page is not open. The monitor service has
 // the same lifetime as the desktop application.
@@ -291,11 +308,11 @@ func (s *MonitorService) StartSystemMetricsSampler(interval time.Duration) {
 	s.mu.Unlock()
 
 	go func() {
-		_ = s.GetSystemMetrics()
+		s.publishSystemMetrics(s.GetSystemMetrics())
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for range ticker.C {
-			_ = s.GetSystemMetrics()
+			s.publishSystemMetrics(s.GetSystemMetrics())
 		}
 	}()
 }
