@@ -369,3 +369,13 @@ Additional time-series observations:
 - 音源为 3700 秒，覆盖完整 3600 秒测试窗口。
 - 修正阶段总时长计算：B-ipc-noop 与 C-local 都使用 phaseBSeconds，故总时长必须为 `phaseA + 2*phaseB + phaseA2`；已在 smoke 脚本中修正。
 - 本次提交使用 `[memory-soak]` 标记触发完整 Windows Wails 主 Renderer 分层长测。
+
+
+## 2026-12-05：改为短测预检，正式长测需用户确认
+
+- Windows 真实 Wails 主 Renderer 分层测试固定为四阶段短测：A1-full 30 秒、B-ipc-noop 30 秒、C-local 30 秒、A2-full 30 秒，总计 120 秒。
+- 删除通过提交信息 `[memory-soak]` 或 `workflow_dispatch` 自动切换到 60 分钟长测的逻辑。任何 push、提交信息或手动触发工作流都只执行短测。
+- 短测必须完成真实主窗口启动、同一 Renderer/音源持续播放、四阶段模式切换、各阶段有效采样、Renderer/Go full 与 no-op 计数器对账、in-flight 清零、GC/DOM/Performance 能力采样及 Artifact 上传。
+- 短测 CI 通过后暂停；不自动启动正式 60 分钟测试。只有用户明确确认后，才单独将四阶段改为 15 分钟并触发正式长测。
+- 短测失败时先分析日志与 Artifact、修复后重跑短测；不得让用户承担未经短测验证的 60 分钟失败成本。
+- 短测只验证实验链路和数据完整性，不用于判断内存增长根因，也不代替正式长测。
