@@ -29,6 +29,8 @@ var htmlAudioMemoryDiag struct {
 	timeupdateEngineReturned atomic.Uint64
 	noopBindingEntered atomic.Uint64
 	noopBindingReturned atomic.Uint64
+	bindingOnlyEntered atomic.Uint64
+	bindingOnlyReturned atomic.Uint64
 	lastHeapSample atomic.Int64
 }
 
@@ -40,6 +42,12 @@ func updateHTMLAudioDiagPeak(target *atomic.Int64, value int64) {
 
 func htmlAudioDiagNoopBindingEnter() { htmlAudioMemoryDiag.noopBindingEntered.Add(1) }
 func htmlAudioDiagNoopBindingExit() { htmlAudioMemoryDiag.noopBindingReturned.Add(1) }
+func htmlAudioDiagBindingOnlyEnter(event string) {
+	if event == "timeupdate" { htmlAudioMemoryDiag.bindingOnlyEntered.Add(1) }
+}
+func htmlAudioDiagBindingOnlyExit(event string, _ error) {
+	if event == "timeupdate" { htmlAudioMemoryDiag.bindingOnlyReturned.Add(1) }
+}
 
 func htmlAudioDiagBindingEnter(event string) {
 	htmlAudioMemoryDiag.bindingEntered.Add(1)
@@ -129,5 +137,7 @@ func htmlAudioMemoryDiagnosticSnapshot() HTMLAudioMemoryDiagnosticSnapshot {
 		NumGC: mem.NumGC,
 		NoopBindingEntered: htmlAudioMemoryDiag.noopBindingEntered.Load(),
 		NoopBindingReturned: htmlAudioMemoryDiag.noopBindingReturned.Load(),
+		BindingOnlyEntered: htmlAudioMemoryDiag.bindingOnlyEntered.Load(),
+		BindingOnlyReturned: htmlAudioMemoryDiag.bindingOnlyReturned.Load(),
 	}
 }
