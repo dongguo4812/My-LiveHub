@@ -622,3 +622,8 @@ Additional time-series observations:
 - **修复方式已在 dev 生效：** 保留正式 JSON payload 和原有 Go 播放状态更新逻辑，只把 100ms timeupdate 从 Wails HTTP binding 改为 WebView2 原生 `postMessage`。其它低频事件不变。
 - 边界：这两轮是分别启动的 CI 进程，不是同一个 PID 内的 A/B/A；五分钟数据足以显示差异，但不能把原生通道的 0.69 MB 解释为严格零增长。后续正常 CI 应继续验证生产原生路径，而不是把旧 HTTP binding 当作默认路径运行。
 
+
+
+## 2026-12-05 执行调整：只运行 A 阶段
+
+用户明确要求停止追踪 B 阶段，只分析歌词轮询开启的 A 阶段。Windows Wails 真实 Renderer 内存测试已调整为 A-only：新增 `full-lyrics-overlay-poll-on` 模式，连续运行 300 秒；`phaseB=0`、`phaseA2=0`，不关闭歌词轮询、不运行 B 阶段。主窗口保持正式 HTMLAudio JSON `postMessage` 播放链路，歌词窗口保持真实 100ms `GetCachedPlaybackStatus()` Wails binding 轮询。继续采集 Renderer PID 清单、Windows Private Bytes / Working Set、主窗口与歌词窗口诊断计数、JS heap 与 Chromium memory-infra trace。验收要求轮询计数持续增长、请求全部 settle、in-flight 归零且音频持续播放。本次仅调整诊断流程，不修改生产轮询实现；先取得 A 阶段分层证据，再按证据修复。
