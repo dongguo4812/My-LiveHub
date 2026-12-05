@@ -332,16 +332,19 @@ async function startNewBatch() {
   }
 }
 
-let unsubscribeCore: (() => void) | undefined
+let onCoreStatus: ((event: Event) => void) | undefined
+let unsubscribeGameServices: (() => void) | undefined
 let unsubscribeHealth: (() => void) | undefined
 let unsubscribeHistory: (() => void) | undefined
 let unsubscribeRecognitionAdded: (() => void) | undefined
 let unsubscribeRecognitionCleared: (() => void) | undefined
 onMounted(async () => {
-  unsubscribeCore = Events.On('mylivehub:core-status', event => {
-    const payload = event.data as { modules?: Array<{ name: string; status: string }> }
+  onCoreStatus = event => {
+    const payload = (event as CustomEvent<{ modules?: Array<{ name: string; status: string }> }>).detail
     moduleStatus.value = payload.modules?.find(item => item.name === 'tft')?.status ?? moduleStatus.value
-  })
+  }
+  window.addEventListener('mylivehub:core-status', onCoreStatus)
+  unsubscribeGameServices = Events.On('monitor:game-services', event => { gameServices.value = event.data as GameServicesSnapshot })
   unsubscribeHealth = Events.On('tft:health', event => { health.value = event.data as TFTHealth })
   unsubscribeHistory = Events.On('tft:history', event => {
     const snapshots = event.data as TFTHistory[]
@@ -361,7 +364,8 @@ onMounted(async () => {
   await loadCaptureSettings()
 })
 onUnmounted(() => {
-  unsubscribeCore?.()
+  if (onCoreStatus) window.removeEventListener('mylivehub:core-status', onCoreStatus)
+  unsubscribeGameServices?.()
   unsubscribeHealth?.()
   unsubscribeHistory?.()
   unsubscribeRecognitionAdded?.()
