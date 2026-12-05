@@ -2,6 +2,8 @@ const port = Number(process.argv[2] || 9222)
 const phaseASeconds = Number(process.argv[3] || 120)
 const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
+const phaseMode = process.argv[7] || 'full'
+if (!['full', 'local'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
@@ -105,12 +107,14 @@ try {
   const unsupported = []
   let traceStarted = false
   const startedAt = Date.now()
-  const phases = [
-    { name: 'A1-full', seconds: phaseASeconds, mode: 'full', polling: true },
-    { name: 'B-binding-only', seconds: phaseBSeconds, mode: 'binding-only', polling: true },
-    { name: 'C-local', seconds: phaseBSeconds, mode: 'local', polling: true },
-    { name: 'A2-full', seconds: phaseA2Seconds, mode: 'full', polling: true },
-  ].filter(phase => phase.seconds > 0)
+  const phases = phaseMode === 'local'
+    ? [{ name: 'C-local', seconds: phaseASeconds, mode: 'local', polling: true }]
+    : [
+        { name: 'A1-full', seconds: phaseASeconds, mode: 'full', polling: true },
+        { name: 'B-binding-only', seconds: phaseBSeconds, mode: 'binding-only', polling: true },
+        { name: 'C-local', seconds: phaseBSeconds, mode: 'local', polling: true },
+        { name: 'A2-full', seconds: phaseA2Seconds, mode: 'full', polling: true },
+      ].filter(phase => phase.seconds > 0)
   const endAt = startedAt + durationSeconds * 1000 + 60000
   let phaseIndex = 0
   let phaseStartedAt = startedAt
@@ -162,6 +166,7 @@ try {
     },
   })
   traceStarted = traceStart.supported
+  await evaluate(`window.__myLiveHubMusicMemoryDiagnostics?.().set_mode?.(${JSON.stringify(phases[0].mode)})`)
   await collectBoundary(phases[0].name, 'start')
   while (Date.now() <= endAt) {
     const current = phases[phaseIndex]
@@ -192,7 +197,11 @@ try {
   if (last.audio_paused || last.audio_current_time < 5 || last.audio_ready_state < 2) {
     throw new Error(`Production HTMLAudio is not audibly progressing: ${JSON.stringify(last)}`)
   }
-  if (last.native_messages_sent < 10 || last.native_messages_failed !== 0) {
+  if (phaseMode === 'local') {
+    if (last.local_ticks < 10 || last.native_messages_sent !== 0 || last.report_attempts !== 0) {
+      throw new Error(`Local-only baseline unexpectedly sent WebMessages or failed to tick: ${JSON.stringify(last)}`)
+    }
+  } else if (last.native_messages_sent < 10 || last.native_messages_failed !== 0) {
     throw new Error(`Native WebView2 timeupdate messages did not reconcile: ${JSON.stringify(last)}`)
   }
   if (last.binding_calls_started !== 0 || last.binding_in_flight_current !== 0) {
@@ -209,6 +218,9 @@ try {
     const final = phaseSamples.at(-1).diagnostics
     if (phaseName === 'B-binding-only' && final.binding_only_calls_started - first.binding_only_calls_started < phaseSamples.length * 5) {
       throw new Error('Same-signature Wails binding-only calls did not run at the expected cadence')
+    }
+    if (phaseName === 'C-local' && final.local_ticks - first.local_ticks < phaseSamples.length * 5) {
+      throw new Error('Renderer-local ticks did not run at the expected cadence')
     }
     if (phaseName === 'C-local' && final.local_ticks - first.local_ticks < phaseSamples.length * 5) {
       throw new Error('Renderer-local ticks did not run at the expected cadence')
@@ -323,7 +335,7 @@ try {
     samples,
   }
   await fs.writeFile(outputPath, JSON.stringify(result, null, 2))
-  process.stdout.write(`PASS: real Wails main Renderer; native WebMessage soak=${phaseASeconds}s; ${last.native_messages_sent} native timeupdate messages; no timeupdate HTTP bindings; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
+  process.stdout.write(`PASS: real Wails main Renderer; mode=${phaseMode}; duration=${phaseASeconds}s; local_ticks=${last.local_ticks}; native_messages=${last.native_messages_sent}; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
 } finally {
   ws.close()
 }
