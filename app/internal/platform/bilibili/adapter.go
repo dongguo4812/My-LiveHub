@@ -201,6 +201,7 @@ type Adapter struct {
 	client streamClient
 	cancel context.CancelFunc
 	connectionFailureHandler func(error)
+	liveStatusChangeHandler func()
 }
 
 func NewAdapter(auth *AuthManager, roomID int, events *eventstream.Buffer) (*Adapter, error) {
@@ -520,6 +521,15 @@ func (a *Adapter) setLiveStatus(status string) {
 	a.mu.Lock()
 	a.liveStatus = status
 	a.liveStatusRevision++
+	handler := a.liveStatusChangeHandler
+	a.mu.Unlock()
+	if handler != nil { handler() }
+}
+
+func (a *Adapter) SetLiveStatusChangeHandler(handler func()) {
+	if a == nil { return }
+	a.mu.Lock()
+	a.liveStatusChangeHandler = handler
 	a.mu.Unlock()
 }
 
@@ -579,11 +589,14 @@ func (a *Adapter) refreshInitialLiveStatus(ctx context.Context, roomID int, expe
 	status, err := fetchRoomLiveStatus(ctx, nil, "https://api.live.bilibili.com/room/v1/Room/room_init", roomID)
 	if err != nil { return }
 	a.mu.Lock()
-	if a.liveStatusRevision == expectedRevision {
+	changed := a.liveStatusRevision == expectedRevision
+	if changed {
 		a.liveStatus = status
 		a.liveStatusRevision++
 	}
+	handler := a.liveStatusChangeHandler
 	a.mu.Unlock()
+	if changed && handler != nil { handler() }
 }
 
 // SetConnectionFailureHandler registers the manager callback for an unexpected
