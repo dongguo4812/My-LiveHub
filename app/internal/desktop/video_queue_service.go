@@ -332,7 +332,7 @@ func (s *VideoQueueService) handlePlaybackState(state BilibiliWebViewPlaybackSta
 		s.emitSnapshot()
 		return
 	}
-	if !state.IsEnded { s.emitSnapshot(); return }
+	if !state.IsEnded { return }
 	s.mu.Lock()
 	if !s.active || s.current == nil || (state.BVID != "" && state.BVID != s.current.BVID) { s.mu.Unlock(); return }
 	s.current = nil
