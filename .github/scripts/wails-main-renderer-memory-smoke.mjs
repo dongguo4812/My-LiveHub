@@ -30,6 +30,14 @@ let nextId = 0
 const pending = new Map()
 ws.addEventListener('message', event => {
   const message = JSON.parse(event.data)
+  if (message.method === 'Tracing.dataCollected') {
+    traceEvents.push(...(message.params?.value || []))
+    return
+  }
+  if (message.method === 'Tracing.tracingComplete') {
+    traceCompleteResolve(message.params || {})
+    return
+  }
   if (!message.id || !pending.has(message.id)) return
   const { resolve, reject } = pending.get(message.id)
   pending.delete(message.id)
@@ -75,15 +83,21 @@ try {
     })
   }
   let rendererProcesses
+  let chromiumProcesses
   try {
     const processInfo = await browserCdp('SystemInfo.getProcessInfo')
-    rendererProcesses = (processInfo.processInfo || []).filter(item => item.type === 'renderer')
+    chromiumProcesses = processInfo.processInfo || []
+    rendererProcesses = chromiumProcesses.filter(item => item.type === 'renderer')
   } finally { browserWs.close() }
   if (rendererProcesses.length === 0) throw new Error('CDP browser endpoint did not report a Chromium Renderer PID')
-  await fs.writeFile(outputPath + '.pids.json', JSON.stringify(rendererProcesses, null, 2))
+  await fs.writeFile(outputPath + '.pids.json', JSON.stringify(chromiumProcesses, null, 2))
   const samples = []
   const phaseBoundaries = []
   const unsupported = []
+  const traceEvents = []
+  let traceStarted = false
+  let traceCompleteResolve
+  const traceComplete = new Promise(resolve => { traceCompleteResolve = resolve })
   const startedAt = Date.now()
   const phases = [
     { name: 'A1-full', seconds: phaseASeconds, mode: 'full', polling: true },
@@ -102,6 +116,9 @@ try {
     }
   }
   async function collectBoundary(phase, point) {
+    const nativeDump = traceStarted
+      ? await cdpOptional('Tracing.requestMemoryDump', { levelOfDetail: 'detailed' })
+      : { supported: false, error: 'Tracing.start is unavailable' }
     const before = await cdpOptional('Runtime.getHeapUsage')
     const gc = await cdpOptional('HeapProfiler.collectGarbage')
     const after = await cdpOptional('Runtime.getHeapUsage')
@@ -110,6 +127,7 @@ try {
     const metrics = performance.result?.metrics
     phaseBoundaries.push({
       phase, point, timestamp: Date.now(),
+      native_memory_dump: nativeDump.result ?? null,
       heap_before_gc: before.result ?? null,
       forced_gc: gc.supported,
       heap_after_gc: after.result ?? null,
@@ -128,6 +146,11 @@ try {
   await cdpOptional('Performance.enable')
   await cdpOptional('HeapProfiler.enable')
   await cdpOptional('Memory.getDOMCounters')
+  const traceStart = await cdpOptional('Tracing.start', {
+    transferMode: 'ReportEvents',
+    categories: 'disabled-by-default-memory-infra,disabled-by-default-memory-infra.light,disabled-by-default-memory-infra.partition_alloc,disabled-by-default-memory-infra.malloc',
+  })
+  traceStarted = traceStart.supported
   await collectBoundary(phases[0].name, 'start')
   while (Date.now() <= endAt) {
     const current = phases[phaseIndex]
@@ -198,9 +221,29 @@ try {
       go.binding_only_returned !== last.binding_only_calls_resolved + last.binding_only_calls_rejected) {
     throw new Error(`Renderer and Go same-signature binding-only counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
   }
+  let traceCompletion = null
+  if (traceStarted) {
+    await cdp('Tracing.end')
+    traceCompletion = await Promise.race([traceComplete, wait(15000).then(() => null)])
+    await fs.writeFile(outputPath + '.trace.json', JSON.stringify({
+      started: true,
+      completed: traceCompletion !== null,
+      completion: traceCompletion,
+      event_count: traceEvents.length,
+      events: traceEvents,
+    }, null, 2))
+  } else {
+    await fs.writeFile(outputPath + '.trace.json', JSON.stringify({
+      started: false,
+      start_error: traceStart.error || 'Tracing.start unsupported',
+      event_count: 0,
+    }, null, 2))
+  }
   const result = {
     target: { title: target.title, url: target.url, type: target.type },
+    chromium_processes: chromiumProcesses,
     renderer_processes: rendererProcesses,
+    native_trace: { started: traceStarted, completed: traceCompletion !== null, event_count: traceEvents.length },
     duration_seconds: durationSeconds,
     phase_a_seconds: phaseASeconds,
     phase_b_seconds: phaseBSeconds,
