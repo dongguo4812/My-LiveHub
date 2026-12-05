@@ -39,9 +39,19 @@ const groups = [
 
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 let frontendHeartbeatTimer: ReturnType<typeof setInterval> | undefined
+let coreStatusRefreshCalls = 0
+let frontendHeartbeatCalls = 0
 let voiceAudioInitialized = false
 let unsubscribeTrayUpdate: (() => void) | undefined
 function navigate(path: string) { router.push(path) }
+function refreshCoreStatusWithDiagnostics() {
+  coreStatusRefreshCalls++
+  return refreshCoreStatus()
+}
+function recordFrontendHeartbeatWithDiagnostics() {
+  frontendHeartbeatCalls++
+  return RecordFrontendHeartbeat()
+}
 
 onMounted(async () => {
   await router.isReady()
@@ -55,16 +65,39 @@ onMounted(async () => {
   // Standalone windows must not initialize main-window audio listeners or services.
   if (route.meta.standalone || route.path.startsWith('/scene/')) return
   console.info('main frontend mounted; heartbeat monitoring enabled')
-  void RecordFrontendHeartbeat().catch(error => console.warn('initial frontend heartbeat failed:', error))
-  frontendHeartbeatTimer = setInterval(() => RecordFrontendHeartbeat().catch(error => console.warn('frontend heartbeat failed:', error)), 10_000)
+  void recordFrontendHeartbeatWithDiagnostics().catch(error => console.warn('initial frontend heartbeat failed:', error))
+  frontendHeartbeatTimer = setInterval(() => recordFrontendHeartbeatWithDiagnostics().catch(error => console.warn('frontend heartbeat failed:', error)), 10_000)
   const voiceAudio = await import('./services/voiceAudio')
   voiceAudio.initializeVoiceAudio()
   voiceAudioInitialized = true
   // Restore only when the user previously enabled audio output. The browser
   // may reject this without a fresh gesture; the UI reflects the real state.
   void voiceAudio.restoreVoiceAudioPreference()
-  void refreshCoreStatus()
-  refreshTimer = setInterval(() => refreshCoreStatus(), 3000)
+  void refreshCoreStatusWithDiagnostics()
+  refreshTimer = setInterval(() => refreshCoreStatusWithDiagnostics(), 3000)
+  if (import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1') {
+    Object.defineProperty(window, '__myLiveHubAppPollingDiagnostics', {
+      configurable: false,
+      value: () => ({
+        core_status_calls: coreStatusRefreshCalls,
+        heartbeat_calls: frontendHeartbeatCalls,
+        core_status_timer_active: refreshTimer !== undefined,
+        heartbeat_timer_active: frontendHeartbeatTimer !== undefined,
+        stop_polling: () => {
+          if (refreshTimer !== undefined) clearInterval(refreshTimer)
+          if (frontendHeartbeatTimer !== undefined) clearInterval(frontendHeartbeatTimer)
+          refreshTimer = undefined
+          frontendHeartbeatTimer = undefined
+        },
+        start_polling: () => {
+          if (refreshTimer === undefined) refreshTimer = setInterval(() => refreshCoreStatusWithDiagnostics(), 3000)
+          if (frontendHeartbeatTimer === undefined) {
+            frontendHeartbeatTimer = setInterval(() => recordFrontendHeartbeatWithDiagnostics().catch(error => console.warn('frontend heartbeat failed:', error)), 10_000)
+          }
+        },
+      }),
+    })
+  }
 })
 onUnmounted(() => {
   unsubscribeTrayUpdate?.()
