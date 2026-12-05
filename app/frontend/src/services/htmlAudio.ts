@@ -74,6 +74,8 @@ let htmlAudioDiagTimerTicks = 0
 let htmlAudioDiagTicksSkippedInFlight = 0
 let htmlAudioDiagReportAttempts = 0
 let htmlAudioDiagReportReturnedNull = 0
+let htmlAudioDiagNativeMessagesSent = 0
+let htmlAudioDiagNativeMessagesFailed = 0
 let htmlAudioDiagBindingCallsStarted = 0
 let htmlAudioDiagBindingCallsResolved = 0
 let htmlAudioDiagBindingCallsRejected = 0
@@ -97,12 +99,7 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     return null
   }
   try {
-    if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') {
-      htmlAudioDiagReportAttempts++
-      htmlAudioDiagBindingCallsStarted++
-      htmlAudioDiagBindingInFlight++
-      htmlAudioDiagBindingInFlightPeak = Math.max(htmlAudioDiagBindingInFlightPeak, htmlAudioDiagBindingInFlight)
-    }
+    if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') htmlAudioDiagReportAttempts++
     const positionMS = Number.isFinite(source.currentTime) ? Math.round(source.currentTime * 1000) : 0
     const durationMS = Number.isFinite(source.duration) ? Math.round(source.duration * 1000) : 0
 
@@ -114,7 +111,6 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     const nativeWebView = (window as any).chrome?.webview
     if (
       event === 'timeupdate' &&
-      !htmlAudioMemoryDiagnosticsEnabled &&
       typeof nativeWebView?.postMessage === 'function'
     ) {
       try {
@@ -124,12 +120,19 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
           position_ms: positionMS,
           duration_ms: durationMS,
         }))
+        if (htmlAudioMemoryDiagnosticsEnabled) htmlAudioDiagNativeMessagesSent++
         return null
       } catch (error) {
+        if (htmlAudioMemoryDiagnosticsEnabled) htmlAudioDiagNativeMessagesFailed++
         console.error('HTMLAudio native timeupdate bridge failed; falling back to Wails binding', error)
       }
     }
 
+    if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') {
+      htmlAudioDiagBindingCallsStarted++
+      htmlAudioDiagBindingInFlight++
+      htmlAudioDiagBindingInFlightPeak = Math.max(htmlAudioDiagBindingInFlightPeak, htmlAudioDiagBindingInFlight)
+    }
     const bindingOnly = htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate' && htmlAudioDiagTimeupdateMode === 'binding-only'
     if (bindingOnly) htmlAudioDiagBindingOnlyCallsStarted++
     const request = bindingOnly
@@ -261,6 +264,8 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
       timer_ticks: htmlAudioDiagTimerTicks,
       ticks_skipped_in_flight: htmlAudioDiagTicksSkippedInFlight,
       report_attempts: htmlAudioDiagReportAttempts,
+      native_messages_sent: htmlAudioDiagNativeMessagesSent,
+      native_messages_failed: htmlAudioDiagNativeMessagesFailed,
       report_returned_null: htmlAudioDiagReportReturnedNull,
       binding_calls_started: htmlAudioDiagBindingCallsStarted,
       binding_calls_resolved: htmlAudioDiagBindingCallsResolved,
