@@ -379,3 +379,52 @@ Additional time-series observations:
 - 短测 CI 通过后暂停；不自动启动正式 60 分钟测试。只有用户明确确认后，才单独将四阶段改为 15 分钟并触发正式长测。
 - 短测失败时先分析日志与 Artifact、修复后重跑短测；不得让用户承担未经短测验证的 60 分钟失败成本。
 - 短测只验证实验链路和数据完整性，不用于判断内存增长根因，也不代替正式长测。
+
+
+## 2026-12-05：四阶段各 10 分钟真实 Wails Renderer 分层测试结果
+
+### 运行有效性
+
+- Workflow：Desktop validation #5327，Run `47454943375`；commit：`f43e0b775a94ba41b0628b020c992a1abf79ca2c`；Formal client frontend and Go validation、真实 Wails 主 Renderer 测试及 Artifact 上传均成功。
+- Artifact：`15905703825`（`my-livehub-wails-main-renderer-memory`），包含 240 组 10 秒样本、Renderer 进程样本及 stdout/stderr；stderr 为空。
+- 真实 Wails target：`http://wails.localhost/#/`；app PID `7512`；全程同一主 Renderer PID `7532`。
+- 四阶段实际采样总时长 2400 秒：A1-full 600 秒、B-ipc-noop 600 秒、C-local 600 秒、A2-full 600 秒。真实 3700 秒 PCM 音源持续播放，时钟从约 0.1 秒推进至约 2390.0 秒，没有暂停或自然结束。
+- CDP `HeapProfiler.collectGarbage`、`Memory.getDOMCounters`、`Performance.getMetrics` 均可用；`unsupported_cdp_methods=[]`。
+- 注意：Artifact 的 `phase_boundaries` 只有 7 条，缺少 A2-full 结束时的 GC/DOM/Performance 边界记录。A2 仍有完整 600 秒的 10 秒进程与诊断样本，因此 Private Bytes 阶段斜率可计算；但不能报告 A2 结束时的强制 GC 后 heap 数值。
+
+### Private Bytes / Working Set
+
+以下是同一个 Renderer PID 的进程采样，斜率为阶段内对 10 秒样本做线性回归：
+
+| 阶段 | Private Bytes 首 → 末 | 净变化 | 线性斜率 | Working Set 首 → 末 |
+|---|---:|---:|---:|---:|
+| A1-full | 55.46 → 94.23 MB | +38.78 MB | **+3.75 MB/min** | 144.01 → 85.39 MB |
+| B-ipc-noop | 95.32 → 97.43 MB | +2.11 MB | -0.07 MB/min | 86.78 → 96.65 MB |
+| C-local | 99.59 → 101.28 MB | +1.69 MB | +0.67 MB/min | 98.68 → 49.99 MB |
+| A2-full | 102.83 → 126.22 MB | +23.39 MB | **+2.35 MB/min** | 51.25 → 120.39 MB |
+
+### 调用计数与对账
+
+- A1-full 与 A2-full 均持续执行真实生产 100ms tick → `MusicService.ReportHTMLAudioEvent` → `htmlAudioPlaybackEngine.Report`；两轮都各产生约 5900 次 timeupdate 调用。TS binding started/resolved、Go binding entered/returned、Go engine entered/returned 均对账。
+- B-ipc-noop 阶段执行约 6000 次诊断专用 Wails no-op binding，Go 侧 `noop_binding_entered/returned` 均为 6000；没有新增 timeupdate engine 调用。
+- C-local 阶段本地 timer 计数约 6000 次，不新增 Wails binding 或 Go 调用。
+- 全程 rejected/errors 为 0；binding 与 Go engine in-flight 最终均为 0，峰值为 1。真实音频播放时钟连续推进。
+- Go HeapAlloc 在各阶段均波动并经 GC 回落：A1 约 1.41→1.77 MB；B 约 2.88→2.32 MB；C 约 3.26→2.06 MB；A2 约 2.66→1.32 MB。Go GC 次数从 5 增至 301，没有观察到 Go HeapAlloc 随调用量持续累积。
+
+### CDP GC / DOM 观测
+
+- A1 强制 GC 后 JS heap used：阶段开始 4.245 MB，阶段结束 4.885 MB（+0.640 MB）。
+- B-ipc-noop：4.871→4.981 MB（+0.110 MB）。
+- C-local：4.940→5.305 MB（+0.365 MB）。
+- 上述为 CDP 强制 GC 后的 heap used 对照，不是 HeapSnapshot，也没有 retaining path；不能单独据此判定对象泄漏。
+- Documents 始终为 1，JS event listeners 始终为 178；DOM nodes 在 591–592 间变化，没有持续增长迹象。
+- A2 结束边界未记录，因此没有 A2 结束 GC 后 heap 值，不能补算或推测。
+
+### 当前根因判断
+
+- **已将主要增长范围从“Wails IPC 通用调用成本”进一步缩小到完整生产 timeupdate 调用路径。** A1 与 A2 两轮真实完整路径都出现明显 Private Bytes 增长（+3.75、+2.35 MB/min）；只经过 Wails IPC 的 no-op 阶段没有持续正斜率（-0.07 MB/min）；本地 timer 阶段只有较低残余增长（+0.67 MB/min）。
+- 因此，单纯每 100ms 触发 Wails binding/IPC 并不足以复现主要增长。重点应转向 `ReportHTMLAudioEvent` 的真实参数/返回处理，或 Go engine 的 `Report` 路径及其触发的 WebView2/Chromium embedder/native 生命周期；不能再把“Wails IPC 本身”当成已证实根因。
+- Go HeapAlloc、请求 in-flight 和 DOM/listener 数量没有显示随调用次数持续累积；这降低了 Go 堆对象滞留、请求积压和 DOM/listener 泄漏作为主要原因的可能性，但不等于绝对排除。
+- **结论：已经定位到“完整生产 ReportHTMLAudioEvent 路径相关”，尚未定位到具体分配对象/函数，也尚未修复。** 当前证据还不能区分 Go engine 调用自身、真实参数/结果序列化差异、WebView2 embedder 或 Chromium native 分配。
+- 下一步应在不改变真实调用语义的前提下，进一步对照真实 Report binding 的参数/返回与 engine.Report 入口/出口；同时补齐 A2 结束 GC 边界，并取得可归因的 Chromium native allocator / memory-infra 分区或对象保留证据。只有找到具体分配栈/对象后才能做最小修复。
+
