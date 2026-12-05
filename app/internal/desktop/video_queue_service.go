@@ -153,8 +153,9 @@ func NewVideoQueueServiceWithFanMedalChecker(manager *config.Manager, settings c
 	return service, nil
 }
 
-// SetSnapshotEmitter attaches the native main-renderer event publisher.
-func (s *VideoQueueService) SetSnapshotEmitter(emitter func(VideoQueueSnapshot)) {
+// AttachVideoQueueSnapshotEmitter connects queue changes to the native renderer
+// without exposing a callback parameter as a Wails service binding.
+func AttachVideoQueueSnapshotEmitter(s *VideoQueueService, emitter func(VideoQueueSnapshot)) {
 	if s == nil { return }
 	s.mu.Lock()
 	s.snapshotEmitter = emitter
