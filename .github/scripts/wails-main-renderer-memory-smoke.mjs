@@ -3,7 +3,7 @@ const phaseASeconds = Number(process.argv[3] || 120)
 const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
 const phaseMode = process.argv[7] || 'full'
-if (!['full', 'local', 'stopped', 'paused', 'warmup-native'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
+if (!['full', 'local', 'stopped', 'paused', 'warmup-native', 'lyrics-overlay'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
@@ -31,6 +31,52 @@ await new Promise((resolve, reject) => {
   ws.addEventListener('open', resolve, { once: true })
   ws.addEventListener('error', reject, { once: true })
 })
+let overlayTarget
+const overlayTargetDeadline = Date.now() + 60000
+while (Date.now() < overlayTargetDeadline) {
+  const overlayTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+  overlayTarget = overlayTargets.find(item => item.type === 'page' && item.url?.includes('/music/lyrics-overlay'))
+  if (overlayTarget?.webSocketDebuggerUrl) break
+  await wait(500)
+}
+if (!overlayTarget?.webSocketDebuggerUrl) throw new Error(`Diagnostic desktop lyrics overlay target not found: ${JSON.stringify(overlayTarget)}`)
+const overlayWs = new WebSocket(overlayTarget.webSocketDebuggerUrl)
+await new Promise((resolve, reject) => {
+  overlayWs.addEventListener('open', resolve, { once: true })
+  overlayWs.addEventListener('error', reject, { once: true })
+})
+let overlayNextId = 0
+const overlayPending = new Map()
+overlayWs.addEventListener('message', event => {
+  const message = JSON.parse(event.data)
+  if (!message.id || !overlayPending.has(message.id)) return
+  const { resolve, reject } = overlayPending.get(message.id)
+  overlayPending.delete(message.id)
+  if (message.error) reject(new Error(message.error.message))
+  else resolve(message.result)
+})
+function overlayCdp(method, params = {}) {
+  const id = ++overlayNextId
+  return new Promise((resolve, reject) => {
+    overlayPending.set(id, { resolve, reject })
+    overlayWs.send(JSON.stringify({ id, method, params }))
+  })
+}
+async function evaluateOverlay(expression) {
+  const response = await overlayCdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+  if (response.exceptionDetails) throw new Error(response.exceptionDetails.text || 'Overlay CDP evaluation failed')
+  return response.result?.value
+}
+await overlayCdp('Runtime.enable')
+const overlayHookDeadline = Date.now() + 60000
+while (Date.now() < overlayHookDeadline) {
+  const ready = await evaluateOverlay(`Boolean(window.__myLiveHubLyricsMemoryDiagnostics)`)
+  if (ready) break
+  await wait(500)
+}
+if (!(await evaluateOverlay(`Boolean(window.__myLiveHubLyricsMemoryDiagnostics)`))) {
+  throw new Error('Desktop lyrics overlay memory diagnostic hook did not become ready')
+}
 let nextId = 0
 const pending = new Map()
 ws.addEventListener('message', event => {
@@ -113,7 +159,9 @@ try {
       ? [{ name: 'D-stopped', seconds: phaseASeconds, mode: 'local', polling: false }]
       : phaseMode === 'paused'
         ? [{ name: 'E-paused', seconds: phaseASeconds, mode: 'local', polling: false }]
-        : phaseMode === 'warmup-native'
+        : phaseMode === 'lyrics-overlay'
+          ? [{ name: 'lyrics-overlay-binding', seconds: phaseASeconds, mode: 'local', polling: false }]
+          : phaseMode === 'warmup-native'
           ? [
               { name: 'D-stopped-warmup', seconds: phaseASeconds, mode: 'local', polling: false },
               { name: 'A1-full', seconds: phaseA2Seconds, mode: 'full', polling: true },
@@ -175,7 +223,7 @@ try {
     },
   })
   traceStarted = traceStart.supported
-  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
+  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
   await collectBoundary(phases[0].name, 'start')
   while (Date.now() <= endAt) {
     const current = phases[phaseIndex]
@@ -193,6 +241,9 @@ try {
     }
     const raw = await evaluate(`Promise.resolve(window.__myLiveHubMusicMemoryDiagnosticsGo?.()).then(go => JSON.stringify({ phase: ${JSON.stringify(current.name)}, diagnostics: window.__myLiveHubMusicMemoryDiagnostics?.() ?? null, go, heap_used: performance.memory?.usedJSHeapSize ?? null, heap_total: performance.memory?.totalJSHeapSize ?? null, timestamp: Date.now() }))`)
     const sample = JSON.parse(raw)
+    if (phaseMode === 'lyrics-overlay') {
+      sample.overlay = JSON.parse(await evaluateOverlay(`JSON.stringify(window.__myLiveHubLyricsMemoryDiagnostics?.() ?? null)`))
+    }
     samples.push(sample)
     process.stdout.write(JSON.stringify(sample) + '\\n')
     await wait(Math.min(10000, Math.max(0, current.seconds * 1000 - (Date.now() - phaseStartedAt))))
@@ -208,7 +259,7 @@ try {
   } else if (last.audio_paused || last.audio_current_time < 5 || last.audio_ready_state < 2) {
     throw new Error(`Production HTMLAudio is not audibly progressing: ${JSON.stringify(last)}`)
   }
-  if (phaseMode === 'local' || phaseMode === 'stopped' || phaseMode === 'paused') {
+  if (phaseMode === 'local' || phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'lyrics-overlay') {
     const firstDiagnostics = validSamples[0].diagnostics
     const timerAdvanced = last.timer_ticks !== firstDiagnostics.timer_ticks
     const localTicksAdvanced = last.local_ticks !== firstDiagnostics.local_ticks
@@ -239,11 +290,21 @@ try {
     if (phaseName === 'C-local' && final.local_ticks - first.local_ticks < phaseSamples.length * 5) {
       throw new Error('Renderer-local ticks did not run at the expected cadence')
     }
-    if (phaseName === 'D-stopped' && (final.timer_ticks !== first.timer_ticks || final.local_ticks !== first.local_ticks)) {
+    if ((phaseName === 'D-stopped' || phaseName === 'D-stopped-warmup' || phaseName === 'lyrics-overlay-binding') && (final.timer_ticks !== first.timer_ticks || final.local_ticks !== first.local_ticks)) {
       throw new Error('Renderer polling timer continued after stop_polling')
     }
     if ((phaseName === 'A1-full' || phaseName === 'A2-full') && final.report_attempts - first.report_attempts < phaseSamples.length * 5) {
       throw new Error(`Real production timeupdate polling did not run during ${phaseName}`)
+    }
+    if (phaseName === 'lyrics-overlay-binding') {
+      const firstOverlay = phaseSamples[0].overlay
+      const finalOverlay = phaseSamples.at(-1).overlay
+      if (!firstOverlay || !finalOverlay ||
+          finalOverlay.poll_calls_started - firstOverlay.poll_calls_started < phaseSamples.length * 5 ||
+          finalOverlay.poll_calls_resolved + finalOverlay.poll_calls_rejected !== finalOverlay.poll_calls_started ||
+          finalOverlay.poll_in_flight !== 0 || !finalOverlay.timer_active) {
+        throw new Error(`Desktop lyrics 100ms binding polling did not reconcile: first=${JSON.stringify(firstOverlay)} final=${JSON.stringify(finalOverlay)}`)
+      }
     }
     if (phaseName === 'E-paused') {
       if (!final.audio_paused || Math.abs(final.audio_current_time - first.audio_current_time) > 0.1) {
@@ -252,6 +313,10 @@ try {
     } else if (phaseSamples.at(-1).diagnostics.audio_current_time - phaseSamples[0].diagnostics.audio_current_time < phaseSamples.length * 5) {
       throw new Error(`Audio playback did not continue during ${phaseName}`)
     }
+  }
+  const overlayLast = samples.at(-1)?.overlay ?? null
+  if (phaseMode === 'lyrics-overlay' && (!overlayLast || overlayLast.poll_calls_started < 10 || overlayLast.poll_in_flight !== 0)) {
+    throw new Error(`Desktop lyrics overlay binding polling did not run cleanly: ${JSON.stringify(overlayLast)}`)
   }
   const go = samples.at(-1)?.go
   const nativeNoopMode = (go?.native_noop_messages ?? 0) > 0
@@ -359,4 +424,5 @@ try {
   process.stdout.write(`PASS: real Wails main Renderer; mode=${phaseMode}; duration=${phaseASeconds}s; local_ticks=${last.local_ticks}; native_messages=${last.native_messages_sent}; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
 } finally {
   ws.close()
+  overlayWs.close()
 }

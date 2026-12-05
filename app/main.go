@@ -475,6 +475,11 @@ func main() {
 	// WebView before the native event loop and break transparent composition.
 	mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
 		logMainWindowState("runtime_ready")
+		if os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS_LYRICS_OVERLAY") == "1" {
+			if err := musicLyricsWindowService.OpenWindow(); err != nil {
+				log.Printf("open diagnostic desktop lyrics overlay: %v", err)
+			}
+		}
 		if danmakuWindowConfig.OpenOnStartup {
 			if err := danmakuDisplayService.OpenWindow(); err != nil {
 				log.Printf("restore danmaku overlay window: %v", err)

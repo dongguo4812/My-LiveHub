@@ -296,6 +296,7 @@ jobs:
             if (!(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) { throw "Local diagnostic WAV server did not start" }
 
             $env:MYLIVEHUB_MEMORY_DIAGNOSTICS = "1"
+            $env:MYLIVEHUB_MEMORY_DIAGNOSTICS_LYRICS_OVERLAY = "1"
             $env:MYLIVEHUB_MEMORY_DIAGNOSTICS_MEDIA_URL = "http://127.0.0.1:8765/diagnostic.wav"
             $process = Start-Process -FilePath "bin/My-LiveHub.exe" -PassThru
             $deadline = (Get-Date).AddSeconds(90)
@@ -307,17 +308,16 @@ jobs:
             }
             if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
 
-            # Five-minute continuous soak of the fixed native WebView2 postMessage path.
-            # No binding-only/local phases: the question is whether the repaired production path still grows.
+            # Five-minute soak of the separate desktop-lyrics Renderer and its production 100ms Wails binding poll.
             $phaseA = 300
             $phaseB = 0
-            $phaseA2 = 300
+            $phaseA2 = 0
             $outputPath = Join-Path $env:RUNNER_TEMP "my-livehub-wails-main-renderer-memory.json"
             $pidPath = "$outputPath.pids.json"
             $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
             $stdoutPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stdout.log"
             $stderrPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stderr.log"
-            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath, "warmup-native") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath, "lyrics-overlay") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
             $rendererMetrics = [System.Collections.Generic.List[object]]::new()
             $deadline = (Get-Date).AddSeconds($phaseA + ($phaseB * 2) + $phaseA2 + 300)
             while (!$nodeProcess.HasExited -and (Get-Date) -lt $deadline) {
@@ -406,7 +406,7 @@ jobs:
               renderer_memory_samples = @($rendererMetrics)
               test_result = $result
             } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
-            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. 5-minute stopped-polling warmup + 5-minute native timeupdate measurement"
+            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. 5-minute desktop-lyrics 100ms Wails binding soak"
             Get-Content $stdoutPath -Tail 20 | Write-Host
           } finally {
             if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }

@@ -52,6 +52,12 @@ let lyricsRequestID = 0
 let activeLyricsRequestID = ''
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 let refreshing = false
+const lyricsMemoryDiagnosticsEnabled = import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1'
+let lyricsDiagPollCallsStarted = 0
+let lyricsDiagPollCallsResolved = 0
+let lyricsDiagPollCallsRejected = 0
+let lyricsDiagPollInFlight = 0
+let lyricsDiagPollPeak = 0
 
 const activeLyric = computed(() => {
   if (!playback.value?.track) return { text: '等待播放歌曲', translation: '' }
@@ -101,8 +107,20 @@ function retryTrackLyrics() {
 async function refreshPlayback() {
   if (refreshing) return
   refreshing = true
+  let diagnosticRequestPending = false
   try {
+    if (lyricsMemoryDiagnosticsEnabled) {
+      lyricsDiagPollCallsStarted++
+      lyricsDiagPollInFlight++
+      lyricsDiagPollPeak = Math.max(lyricsDiagPollPeak, lyricsDiagPollInFlight)
+      diagnosticRequestPending = true
+    }
     const next = await MusicService.GetCachedPlaybackStatus()
+    if (diagnosticRequestPending) {
+      lyricsDiagPollCallsResolved++
+      lyricsDiagPollInFlight--
+      diagnosticRequestPending = false
+    }
     playback.value = next
     const duration = next.duration_ms ?? 0
     const position = Math.max(0, next.position_ms ?? 0)
@@ -120,6 +138,11 @@ async function refreshPlayback() {
       }
     }
   } catch {
+    if (diagnosticRequestPending) {
+      lyricsDiagPollCallsRejected++
+      lyricsDiagPollInFlight--
+      diagnosticRequestPending = false
+    }
     playback.value = null
     if (lyricsTrackKey) {
       lyricsTrackKey = ''
@@ -138,6 +161,22 @@ async function closeWindow() {
 }
 
 onMounted(() => {
+  if (lyricsMemoryDiagnosticsEnabled) {
+    Object.defineProperty(window, '__myLiveHubLyricsMemoryDiagnostics', {
+      configurable: false,
+      value: () => ({
+        poll_calls_started: lyricsDiagPollCallsStarted,
+        poll_calls_resolved: lyricsDiagPollCallsResolved,
+        poll_calls_rejected: lyricsDiagPollCallsRejected,
+        poll_in_flight: lyricsDiagPollInFlight,
+        poll_peak: lyricsDiagPollPeak,
+        timer_active: refreshTimer !== undefined,
+        playback_state: playback.value?.state ?? 'unknown',
+        lyric_position_ms: lyricPosition.value,
+        heap_used: performance.memory?.usedJSHeapSize ?? null,
+      }),
+    })
+  }
   loadLyricsStyle()
   void refreshPlayback()
   refreshTimer = setInterval(() => void refreshPlayback(), 100)
