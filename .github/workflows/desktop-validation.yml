@@ -214,6 +214,9 @@ jobs:
       - name: Measure cached playback status queue allocation
         run: go test -run '^$' -bench '^BenchmarkGetCachedPlaybackStatusCurrentQueueItem$' -benchmem -count=1 ./internal/desktop
 
+      - name: Measure HTMLAudio Report timeupdate allocations
+        run: go test -run '^$' -bench '^BenchmarkHTMLAudioPlaybackEngineReportTimeupdate$' -benchmem -count=1 ./internal/desktop
+
       - name: Test production LX runtime and capability import paths
         if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
         run: go test -v -timeout 10m -tags lxproduction ./internal/music/lxruntime ./internal/desktop -run '^TestProductionLX'
@@ -321,15 +324,64 @@ jobs:
             while (!$nodeProcess.HasExited -and (Get-Date) -lt $deadline) {
               if (Test-Path $pidPath) {
                 $rendererList = Get-Content $pidPath -Raw | ConvertFrom-Json
+                $allProcesses = @(Get-CimInstance Win32_Process)
                 foreach ($renderer in $rendererList) {
                   $proc = Get-Process -Id ([int]$renderer.id) -ErrorAction SilentlyContinue
+                  $osEntry = $allProcesses | Where-Object { [int]$_.ProcessId -eq [int]$renderer.id } | Select-Object -First 1
                   if ($proc) {
                     $rendererMetrics.Add([ordered]@{
                       sampled_at = (Get-Date).ToString("o")
                       pid = $proc.Id
                       process_type = $renderer.type
+                      image_name = $osEntry.Name
+                      parent_pid = $osEntry.ParentProcessId
+                      command_line = $osEntry.CommandLine
                       private_bytes = $proc.PrivateMemorySize64
                       working_set = $proc.WorkingSet64
+                    })
+                  }
+                }
+                $relatedIds = [System.Collections.Generic.HashSet[int]]::new()
+                [void]$relatedIds.Add([int]$process.Id)
+                $changed = $true
+                while ($changed) {
+                  $changed = $false
+                  foreach ($candidate in $allProcesses) {
+                    $candidatePid = [int]$candidate.ProcessId
+                    if ($relatedIds.Contains([int]$candidate.ParentProcessId) -and !$relatedIds.Contains($candidatePid)) {
+                      [void]$relatedIds.Add($candidatePid)
+                      $changed = $true
+                    }
+                  }
+                }
+                foreach ($child in $allProcesses) {
+                  $childPid = [int]$child.ProcessId
+                  if ($child.Name -ieq "msedgewebview2.exe" -and $relatedIds.Contains($childPid) -and $rendererList.id -notcontains $childPid) {
+                    $proc = Get-Process -Id $childPid -ErrorAction SilentlyContinue
+                    if ($proc) {
+                      $rendererMetrics.Add([ordered]@{
+                        sampled_at = (Get-Date).ToString("o")
+                        pid = $proc.Id
+                        process_type = "webview2-child"
+                        image_name = $child.Name
+                        parent_pid = $child.ParentProcessId
+                        command_line = $child.CommandLine
+                        private_bytes = $proc.PrivateMemorySize64
+                        working_set = $proc.WorkingSet64
+                      })
+                    }
+                  }
+                }
+                if ($rendererList.id -notcontains $process.Id) {
+                  $hostProcess = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+                  if ($hostProcess) {
+                    $rendererMetrics.Add([ordered]@{
+                      sampled_at = (Get-Date).ToString("o")
+                      pid = $hostProcess.Id
+                      process_type = "wails-embedder"
+                      image_name = "My-LiveHub.exe"
+                      private_bytes = $hostProcess.PrivateMemorySize64
+                      working_set = $hostProcess.WorkingSet64
                     })
                   }
                 }
