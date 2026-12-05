@@ -334,8 +334,9 @@ let appPollingAtStop = null
       if (!appDiagnosticsReady) throw new Error('App global polling diagnostic hook is unavailable')
       await evaluate(`window.__myLiveHubAppPollingDiagnostics().stop_polling()`)
       appPollingAtStop = JSON.parse(await evaluate(`JSON.stringify(window.__myLiveHubAppPollingDiagnostics())`))
-      if (appPollingAtStop.core_status_timer_active || appPollingAtStop.heartbeat_timer_active) {
-        throw new Error(`App global polling timers remained active after stop: ${JSON.stringify(appPollingAtStop)}`)
+      if (appPollingAtStop.core_status_timer_active || !appPollingAtStop.heartbeat_timer_active ||
+          appPollingAtStop.heartbeat_native_messages_sent < 1) {
+        throw new Error(`Core status polling should be event-driven while the frontend heartbeat timer should send native JSON messages: ${JSON.stringify(appPollingAtStop)}`)
       }
     }
   }
