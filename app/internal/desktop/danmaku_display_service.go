@@ -20,6 +20,7 @@ type DanmakuDisplayService struct {
 	processor *danmaku.Processor
 	imageCache *imagecache.Manager
 	mu        sync.RWMutex
+	displayMu sync.Mutex
 	current   config.DanmakuDisplayConfig
 	windowCfg config.DanmakuWindowConfig
 	app       *application.App
@@ -54,6 +55,10 @@ func (s *DanmakuDisplayService) UpdateSettings(next config.DanmakuDisplayConfig)
 // GetDisplayEvents returns a processed snapshot. Cache downloads are scheduled without blocking this call.
 func (s *DanmakuDisplayService) GetDisplayEvents() []danmaku.DisplayEvent {
 	if s == nil || s.events == nil || s.processor == nil { return []danmaku.DisplayEvent{} }
+	// The event bus can deliver concurrently from multiple platform goroutines.
+	// Serialize the stateful processor and cache enrichment for one stable snapshot.
+	s.displayMu.Lock()
+	defer s.displayMu.Unlock()
 	s.mu.RLock(); settings := s.current; s.mu.RUnlock()
 	result := s.processor.Process(s.events.Snapshot(), settings, time.Now())
 	if s.imageCache == nil { return result }
