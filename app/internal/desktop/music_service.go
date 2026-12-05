@@ -178,6 +178,8 @@ type HTMLAudioMemoryDiagnosticSnapshot struct {
 	NumGC uint32 `json:"num_gc"`
 	NoopBindingEntered uint64 `json:"noop_binding_entered"`
 	NoopBindingReturned uint64 `json:"noop_binding_returned"`
+	BindingOnlyEntered uint64 `json:"binding_only_entered"`
+	BindingOnlyReturned uint64 `json:"binding_only_returned"`
 }
 
 func (s *MusicService) GetHTMLAudioMemoryDiagnosticSnapshot() HTMLAudioMemoryDiagnosticSnapshot {
