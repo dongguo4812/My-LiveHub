@@ -115,12 +115,14 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
       typeof nativeWebView?.postMessage === 'function'
     ) {
       try {
-        nativeWebView.postMessage(JSON.stringify({
-          type: htmlAudioMemoryDiagnosticsNativeNoop ? 'mylivehub:html-audio-timeupdate-noop' : 'mylivehub:html-audio-timeupdate',
-          session_id: activeSession,
-          position_ms: positionMS,
-          duration_ms: durationMS,
-        }))
+        nativeWebView.postMessage(htmlAudioMemoryDiagnosticsNativeNoop
+          ? 'mylivehub:html-audio-timeupdate-probe'
+          : JSON.stringify({
+              type: 'mylivehub:html-audio-timeupdate',
+              session_id: activeSession,
+              position_ms: positionMS,
+              duration_ms: durationMS,
+            }))
         if (htmlAudioMemoryDiagnosticsEnabled) htmlAudioDiagNativeMessagesSent++
         return null
       } catch (error) {

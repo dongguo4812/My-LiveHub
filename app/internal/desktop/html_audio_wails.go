@@ -10,6 +10,7 @@ import (
 
 const htmlAudioTimeupdateRawMessageType = "mylivehub:html-audio-timeupdate"
 const htmlAudioTimeupdateRawMessageNoopType = "mylivehub:html-audio-timeupdate-noop"
+const htmlAudioTimeupdateRawMessageProbe = "mylivehub:html-audio-timeupdate-probe"
 
 // AttachHTMLAudioPlayback connects the MusicService command port to the main
 // WebView. Kept as a package helper (not a bound service method) so the Wails
@@ -59,6 +60,10 @@ func parseHTMLAudioTimeupdateRawMessage(message string) (htmlAudioTimeupdateRawM
 func HandleHTMLAudioTimeupdateRawMessage(service *MusicService, windowName, message, origin, topOrigin string) bool {
 	if service == nil || windowName != "main-window" || !isTrustedHTMLAudioMainOrigin(origin, topOrigin) {
 		return false
+	}
+	if message == htmlAudioTimeupdateRawMessageProbe {
+		htmlAudioDiagNativeNoopMessage()
+		return true
 	}
 	payload, ok := parseHTMLAudioTimeupdateRawMessage(message)
 	if !ok {
