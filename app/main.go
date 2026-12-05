@@ -411,7 +411,7 @@ func main() {
 	tft.AttachEventEmitter(tftService, func(name string, data any) {
 		if mainWindow, ok := app.Window.GetByName("main-window"); ok { mainWindow.EmitEvent(name, data) }
 	})
-	videoQueueService.SetSnapshotEmitter(func(snapshot desktop.VideoQueueSnapshot) {
+	desktop.AttachVideoQueueSnapshotEmitter(videoQueueService, func(snapshot desktop.VideoQueueSnapshot) {
 		if mainWindow, ok := app.Window.GetByName("main-window"); ok {
 			mainWindow.EmitEvent("video:queue-snapshot", snapshot)
 		}
@@ -456,7 +456,7 @@ func main() {
 	musicService.SetMusicViewSnapshotEmitter(func(snapshot desktop.MusicViewSnapshot) {
 		if mainWindow.IsVisible() { desktop.ExecWindowJSON(mainWindow, "mylivehub:music-view-snapshot", snapshot) }
 	})
-	monitorService.SetSystemMetricsEmitter(func(snapshot desktop.SystemMetricsSnapshot) {
+	desktop.AttachSystemMetricsEmitter(monitorService, func(snapshot desktop.SystemMetricsSnapshot) {
 		if !mainWindow.IsVisible() { return }
 		mainWindow.EmitEvent("monitor:metrics", snapshot)
 		mainWindow.EmitEvent("monitor:webview2", monitorService.GetWebView2Instances())
