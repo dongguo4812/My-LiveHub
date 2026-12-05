@@ -114,6 +114,9 @@ onMounted(() => {
     Events.On('platform:status', event => { platforms.value = event.data as PlatformStatus[] }),
     Events.On('platform:event', event => { events.value = [...events.value, event.data as LiveEvent].slice(-200) }),
     Events.On('video:queue-snapshot', event => { video.value = event.data as VideoSnapshot }),
+    Events.On('bilibili-player-state', event => {
+      if (video.value) video.value = { ...video.value, playback: event.data as VideoSnapshot['playback'] }
+    }),
     Events.On('monitor:metrics', event => { metrics.value = event.data as Metrics; lastUpdated.value = new Date() }),
     Events.On('monitor:webview2', event => { webView2Instances.value = event.data as WebView2Instance[] }),
     Events.On('monitor:game-services', event => { gameServices.value = event.data as GameServicesSnapshot }),
