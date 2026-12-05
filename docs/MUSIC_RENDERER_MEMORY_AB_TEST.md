@@ -676,3 +676,13 @@ Additional time-series observations:
 - 两条请求都正常 settle、无并发堆积；主 Renderer 强制 GC 后 JS heap 仅增加约 0.08 MiB，DOM 计数不变。因此当前证据指向 binding 请求处理链产生/保留的原生资源，而不是未释放的 JS 对象或 DOM 节点。
 - **结论：歌词窗口 100ms binding 轮询与歌词 Renderer 的持续 Private Bytes 增长存在明确关联；主窗口 1.5 秒 binding 刷新链尚未证明是主 Renderer 增长的根因。** 主 Renderer 在该轮询关闭后仍有明显的中段 Private Bytes 上升，必须继续查找主窗口的其它原生分配来源。该隔离结果尚未定位到具体 native allocation，也不等于修复完成。
 - 下一步只追踪 binding 请求从前端调用、Wails runtime、WebView2 Network/Fetch 到响应释放的资源生命周期；先定位具体保留对象/分配类别，再修改实现。不要重复 A-on/A-off 内存验证，除非针对根因修复需要回归。
+
+
+### Wails / Chromium 请求记录生命周期的源码线索（待同版本原生堆证据确认）
+
+- 项目使用 Wails `v3.1.0`。上游 Windows `windowsRequestCancellation.enableSession()` 在每个 WebView 会话启用 `Network.enable` 和 `Fetch.enable`，并订阅 `Network.requestWillBeSent`、`Network.loadingFinished`、`Network.loadingFailed`、`Fetch.requestPaused`。
+- `Network.loadingFinished/Failed` 到达时，Wails 调用 `RequestTracker.Cancel()`，释放 Go 请求 context；这并不等于删除 Chromium Network 域内部的请求记录。
+- 上游 `windowsRequestCancellation.close()` 调用 `Fetch.disable`，但没有调用 `Network.disable`。因此长生命周期 WebView 会一直保持 Network 域启用。
+- Chromium 上游问题 [#44246](https://github.com/microsoft/playwright/issues/44246) 的原生堆快照报告：Network 域开启时，完成请求的 `blink::NetworkResourcesData::ResourceData` 记录可在主 frame 不导航的情况下持续累积；关闭 Network 后，同一负载不再保留这些记录。该报告验证的 Chromium 是 159，而本项目 CI 的 Edge WebView2 是 158.0.4370.45，所以这目前是高度吻合的上游机制线索，不把它冒充为本项目同版本的直接堆证据。
+- Wails 上游 [#6550](https://github.com/wailsapp/wails/issues/6550) 还记录 Windows 请求取消机制中 `Fetch.requestPaused` 与 `Network.requestWillBeSent` 事件会携带 POST body，可能在 CDP 事件传递和 JSON 解析时产生重复复制。当前轮询 payload 较小，优先怀疑的是请求记录长期保留，而不是单次 body 复制。
+- 下一步需针对 Edge 158 的 Renderer 原生分配记录做验证，确认 `ResourceData` / Network inspector 记录是否就是本项目中增长的对象；在确认前不直接改 Wails 内部生命周期，也不把主窗口 1.5 秒轮询判定为根因。
