@@ -192,11 +192,13 @@ try {
   if (last.audio_paused || last.audio_current_time < 5 || last.audio_ready_state < 2) {
     throw new Error(`Production HTMLAudio is not audibly progressing: ${JSON.stringify(last)}`)
   }
-  if (last.binding_calls_started < 10 || last.binding_calls_resolved + last.binding_calls_rejected !== last.binding_calls_started) {
-    throw new Error(`Wails binding calls do not reconcile: ${JSON.stringify(last)}`)
+  if (last.native_messages_sent < 10 || last.native_messages_failed !== 0) {
+    throw new Error(`Native WebView2 timeupdate messages did not reconcile: ${JSON.stringify(last)}`)
   }
-  if (last.binding_in_flight_current !== 0) throw new Error(`Wails binding request remains in flight at test end: ${JSON.stringify(last)}`)
-  if (last.report_attempts !== last.binding_calls_started) throw new Error(`timeupdate report/binding start mismatch: ${JSON.stringify(last)}`)
+  if (last.binding_calls_started !== 0 || last.binding_in_flight_current !== 0) {
+    throw new Error(`Diagnostic soak unexpectedly used Wails HTTP binding: ${JSON.stringify(last)}`)
+  }
+  if (last.report_attempts !== last.native_messages_sent) throw new Error(`timeupdate report/native message mismatch: ${JSON.stringify(last)}`)
   // Standard CI runs only the short A1 smoke phase. The four-phase
   // isolation assertions apply only when the memory-soak phases were enabled.
   for (const phaseName of phases.map(phase => phase.name)) {
@@ -219,14 +221,10 @@ try {
     }
   }
   const go = samples.at(-1)?.go
-  if (!go || go.timeupdate_binding_entered + go.binding_only_entered !== last.binding_calls_started ||
-      go.timeupdate_binding_returned + go.binding_only_returned !== last.binding_calls_resolved + last.binding_calls_rejected) {
-    throw new Error(`Renderer and Go full/binding-only counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
-  }
-  if (go.timeupdate_engine_entered !== go.timeupdate_binding_entered ||
-      go.timeupdate_engine_returned !== go.timeupdate_binding_returned ||
-      go.engine_in_flight !== 0) {
-    throw new Error(`Go timeupdate binding and engine counters do not reconcile: ${JSON.stringify(go)}`)
+  if (!go || go.timeupdate_binding_entered !== 0 || go.timeupdate_binding_returned !== 0 ||
+      go.timeupdate_engine_entered !== last.native_messages_sent ||
+      go.timeupdate_engine_returned !== last.native_messages_sent || go.engine_in_flight !== 0) {
+    throw new Error(`Native Renderer messages and Go engine counters do not reconcile: renderer=${JSON.stringify(last)} go=${JSON.stringify(go)}`)
   }
   if (go.binding_only_entered !== last.binding_only_calls_started ||
       go.binding_only_returned !== last.binding_only_calls_resolved + last.binding_only_calls_rejected) {
@@ -318,7 +316,7 @@ try {
     samples,
   }
   await fs.writeFile(outputPath, JSON.stringify(result, null, 2))
-  process.stdout.write(`PASS: real Wails main Renderer; full=${phaseASeconds}s binding-only=${phaseBSeconds}s local=${phaseBSeconds}s full-repeat=${phaseA2Seconds}s; ${last.binding_calls_started} real timeupdate binding calls; native WebMessage reached Go exactly once; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
+  process.stdout.write(`PASS: real Wails main Renderer; native WebMessage soak=${phaseASeconds}s; ${last.native_messages_sent} native timeupdate messages; no timeupdate HTTP bindings; media clock ${last.audio_current_time.toFixed(1)}s\\n`)
 } finally {
   ws.close()
 }
