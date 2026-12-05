@@ -408,6 +408,11 @@ func main() {
 	})
 
 	wailsApp = app
+	videoQueueService.SetSnapshotEmitter(func(snapshot desktop.VideoQueueSnapshot) {
+		if mainWindow, ok := app.Window.GetByName("main-window"); ok {
+			mainWindow.EmitEvent("video:queue-snapshot", snapshot)
+		}
+	})
 	monitorService.AttachWebView2Monitoring(app)
 	desktop.AttachHTMLAudioPlayback(musicService, app)
 	platformService.SetApplication(app, appConfig.Appearance.Theme == "light")
