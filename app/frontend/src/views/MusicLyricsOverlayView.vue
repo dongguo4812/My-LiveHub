@@ -173,7 +173,7 @@ onMounted(() => {
         timer_active: refreshTimer !== undefined,
         playback_state: playback.value?.state ?? 'unknown',
         lyric_position_ms: lyricPosition.value,
-        heap_used: performance.memory?.usedJSHeapSize ?? null,
+        heap_used: (performance as any).memory?.usedJSHeapSize ?? null,
       }),
     })
   }
