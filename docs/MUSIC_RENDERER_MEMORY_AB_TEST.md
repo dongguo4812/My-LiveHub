@@ -579,3 +579,13 @@ Additional time-series observations:
 - 首轮 CI 的 Wails Renderer 任务使用 memory-diagnostics 构建，按设计仍走 HTTP binding；它没有验证生产版的原生 WebMessage 路径。
 - 本次增加两项针对性验证：Go 单测直接检查原生消息确实更新 HTMLAudio engine snapshot；Windows Wails 主 Renderer smoke 在结束 HTTP 诊断阶段后停止轮询，直接通过 `window.chrome.webview.postMessage` 发一条消息，并检查 Go engine 进入/返回计数恰好各增加一次。
 - 这是一项传输功能 smoke，不采集内存斜率，不重复 A/B。
+
+
+### 原生 WebMessage 专项验证结果
+
+- CI run：`47470615790`，commit `5d65e134af2026d716c529eefcaf297781f3d916`，Desktop validation 全部成功。
+- 实际 Wails 主 Renderer smoke 的原生消息前：`timeupdate_engine_entered=602`、`timeupdate_engine_returned=602`、`engine_in_flight=0`。
+- 通过 `window.chrome.webview.postMessage()` 发出一条 `mylivehub:html-audio-timeupdate` 后：entered 从 602 增至 603，returned 从 602 增至 603，`engine_in_flight=0`，`engine_errors=0`。
+- Go service binding wrapper 的 entered/returned 计数也从 606/606 增至 607/607，证明 RawMessageHandler 确实调用了原有 `MusicService.ReportHTMLAudioEvent()`，并且调用正常返回。
+- 该验证确认：WebView2 原生消息 → Wails RawMessageHandler → MusicService → htmlAudioPlaybackEngine.Report 的链路真实可用；消息没有经过每 100ms 的 HTTP binding。
+- 本次不是内存 A/B，不据此宣称 Private Bytes 已经下降；它验证的是修复后的生产传输链路可以正确更新 Go 播放状态。
