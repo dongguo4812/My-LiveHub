@@ -327,6 +327,7 @@ jobs:
                     $rendererMetrics.Add([ordered]@{
                       sampled_at = (Get-Date).ToString("o")
                       pid = $proc.Id
+                      process_type = $renderer.type
                       private_bytes = $proc.PrivateMemorySize64
                       working_set = $proc.WorkingSet64
                     })
@@ -354,7 +355,7 @@ jobs:
               renderer_memory_samples = @($rendererMetrics)
               test_result = $result
             } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
-            Write-Host "Verified real Wails main-window playback and Renderer memory sampling. full=$phaseA seconds IPC-noop=$phaseB seconds local=$phaseB seconds full-repeat=$phaseA2 seconds"
+            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. full=$phaseA seconds binding-only=$phaseB seconds local=$phaseB seconds full-repeat=$phaseA2 seconds"
             Get-Content $stdoutPath -Tail 20 | Write-Host
           } finally {
             if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
