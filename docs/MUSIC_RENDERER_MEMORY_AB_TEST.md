@@ -672,7 +672,7 @@ Additional time-series observations:
 ### 当前因果判断
 
 - **歌词窗口 100ms 的 `GetCachedPlaybackStatus()` Wails binding 轮询会导致明显的 Renderer 原生内存增长。** 保持它开启时歌词 Renderer 增长 +16.28 MiB；关闭它时，在主窗口轮询仍开启的情况下，歌词 Renderer 反而下降 5.66 MiB。
-- **主窗口音乐页 1.5 秒刷新链中的 Wails binding 轮询也会导致主 Renderer 增长。** 原始两条轮询均开启时主 Renderer 增长 +13.39 MiB；关闭主窗口轮询、保持歌词轮询开启时，主 Renderer 仅增长 +1.70 MiB。另一次主窗口轮询开启、歌词轮询关闭时主 Renderer 增长 +4.88 MiB。
+- **主窗口音乐页 1.5 秒刷新链的因果关系尚未单独确认。** 关闭它后端点 Private Bytes 净增 +1.70 MiB，但 10 秒进程采样中主 Renderer 仍从中段约 50.4 MiB 上升到约 66.5 MiB，最后一个样本回落到 60.81 MiB；因此不能只看首尾差就判定它解释了原先 +13.39 MiB 的增长。保持它开启、关闭歌词轮询时主 Renderer 首尾净增 +4.88 MiB。当前只能说它可能增加请求开销，尚不能认定它是主 Renderer 持续增长的主因。
 - 两条请求都正常 settle、无并发堆积；主 Renderer 强制 GC 后 JS heap 仅增加约 0.08 MiB，DOM 计数不变。因此当前证据指向 binding 请求处理链产生/保留的原生资源，而不是未释放的 JS 对象或 DOM 节点。
-- **结论：两条 binding 轮询都与各自 Renderer 的 Private Bytes 增长存在明确关联；100ms 歌词轮询的影响尤其明显。** 这是对“是否由这些 binding 轮询推动增长”的隔离验证，不等于已经定位到 Wails/Chromium 内部具体哪一种 native allocation，也不等于修复完成。
+- **结论：歌词窗口 100ms binding 轮询与歌词 Renderer 的持续 Private Bytes 增长存在明确关联；主窗口 1.5 秒 binding 刷新链尚未证明是主 Renderer 增长的根因。** 主 Renderer 在该轮询关闭后仍有明显的中段 Private Bytes 上升，必须继续查找主窗口的其它原生分配来源。该隔离结果尚未定位到具体 native allocation，也不等于修复完成。
 - 下一步只追踪 binding 请求从前端调用、Wails runtime、WebView2 Network/Fetch 到响应释放的资源生命周期；先定位具体保留对象/分配类别，再修改实现。不要重复 A-on/A-off 内存验证，除非针对根因修复需要回归。
