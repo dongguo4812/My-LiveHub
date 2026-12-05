@@ -408,6 +408,9 @@ func main() {
 	})
 
 	wailsApp = app
+	tft.AttachEventEmitter(tftService, func(name string, data any) {
+		if mainWindow, ok := app.Window.GetByName("main-window"); ok { mainWindow.EmitEvent(name, data) }
+	})
 	videoQueueService.SetSnapshotEmitter(func(snapshot desktop.VideoQueueSnapshot) {
 		if mainWindow, ok := app.Window.GetByName("main-window"); ok {
 			mainWindow.EmitEvent("video:queue-snapshot", snapshot)
