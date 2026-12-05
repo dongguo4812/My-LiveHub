@@ -429,8 +429,43 @@ try {
       throw new Error(`Audio playback did not continue during ${phaseName}`)
     }
   }
+  const firstSample = samples[0]
+  const finalSample = samples.at(-1)
+  if (phaseMode === 'full-lyrics-overlay-main-poll-off') {
+    const firstPoll = firstSample?.music_view_poll
+    const finalPoll = finalSample?.music_view_poll
+    if (!firstPoll || !finalPoll || finalPoll.timer_active ||
+        finalPoll.refresh_calls !== firstPoll.refresh_calls) {
+      throw new Error(`MusicView 1.5s binding polling was not isolated off: first=${JSON.stringify(firstPoll)} final=${JSON.stringify(finalPoll)}`)
+    }
+  } else if (phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
+    const firstPoll = firstSample?.music_view_poll
+    const finalPoll = finalSample?.music_view_poll
+    if (!firstPoll || !finalPoll || !finalPoll.timer_active ||
+        finalPoll.refresh_calls - firstPoll.refresh_calls < samples.length * 3) {
+      throw new Error(`MusicView 1.5s binding polling did not remain active: first=${JSON.stringify(firstPoll)} final=${JSON.stringify(finalPoll)}`)
+    }
+  }
+  if (phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off') {
+    const firstOverlay = firstSample?.overlay
+    const finalOverlay = finalSample?.overlay
+    if (!firstOverlay || !finalOverlay || !finalOverlay.timer_active ||
+        finalOverlay.poll_calls_started - firstOverlay.poll_calls_started < samples.length * 4 ||
+        finalOverlay.poll_calls_resolved + finalOverlay.poll_calls_rejected !== finalOverlay.poll_calls_started ||
+        finalOverlay.poll_in_flight !== 0) {
+      throw new Error(`Lyrics 100ms binding polling did not remain active: first=${JSON.stringify(firstOverlay)} final=${JSON.stringify(finalOverlay)}`)
+    }
+  } else if (phaseMode === 'full-lyrics-overlay-overlay-poll-off') {
+    const firstOverlay = firstSample?.overlay
+    const finalOverlay = finalSample?.overlay
+    if (!firstOverlay || !finalOverlay || finalOverlay.timer_active ||
+        finalOverlay.poll_calls_started !== firstOverlay.poll_calls_started ||
+        finalOverlay.poll_in_flight !== 0) {
+      throw new Error(`Lyrics 100ms binding polling was not isolated off: first=${JSON.stringify(firstOverlay)} final=${JSON.stringify(finalOverlay)}`)
+    }
+  }
   const overlayLast = samples.at(-1)?.overlay ?? null
-  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on') && (!overlayLast || overlayLast.poll_in_flight !== 0 || (phaseMode !== 'full-lyrics-overlay-poll-ab' && overlayLast.poll_calls_started < 10))) {
+  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab' || phaseMode === 'full-lyrics-overlay-poll-on' || phaseMode === 'full-lyrics-overlay-main-poll-off' || phaseMode === 'full-lyrics-overlay-overlay-poll-off') && (!overlayLast || overlayLast.poll_in_flight !== 0 || (phaseMode !== 'full-lyrics-overlay-poll-ab' && phaseMode !== 'full-lyrics-overlay-overlay-poll-off' && overlayLast.poll_calls_started < 10))) {
     throw new Error(`Desktop lyrics overlay binding polling did not run cleanly: ${JSON.stringify(overlayLast)}`)
   }
   const go = samples.at(-1)?.go
