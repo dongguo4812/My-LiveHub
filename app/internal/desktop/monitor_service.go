@@ -14,9 +14,9 @@ import (
 
 	"regexp"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
-	applogging "github.com/dongguo4812/My-LiveHub/app/internal/logging"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type ProcessMemorySnapshot struct {
