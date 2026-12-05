@@ -31,6 +31,29 @@ await new Promise((resolve, reject) => {
   ws.addEventListener('open', resolve, { once: true })
   ws.addEventListener('error', reject, { once: true })
 })
+if (phaseMode === 'full-lyrics-overlay') {
+  const request = async (id, method, params = {}) => {
+    const response = new Promise((resolve, reject) => {
+      const listener = event => {
+        const message = JSON.parse(event.data)
+        if (message.id !== id) return
+        ws.removeEventListener('message', listener)
+        if (message.error) reject(new Error(message.error.message))
+        else resolve(message.result)
+      }
+      ws.addEventListener('message', listener)
+    })
+    ws.send(JSON.stringify({ id, method, params }))
+    return response
+  }
+  await request(9001, 'Runtime.enable')
+  const opened = await request(9002, 'Runtime.evaluate', {
+    expression: 'Promise.resolve(window.go?.app?.internal?.desktop?.MusicLyricsWindowService?.OpenWindow?.()).then(() => true)',
+    returnByValue: true,
+    awaitPromise: true,
+  })
+  if (opened?.result?.value !== true) throw new Error('Could not open desktop lyrics window through Wails binding')
+}
 let overlayTarget
 let overlayWs
 let evaluateOverlay = async () => null
@@ -121,11 +144,6 @@ async function evaluate(expression) {
 
 try {
   await cdp('Runtime.enable')
-  evaluateMainOpenLyrics = async () => await evaluate(`Promise.resolve(window.go?.app?.internal?.desktop?.MusicLyricsWindowService?.OpenWindow?.()).then(() => true).catch(() => false)`)
-  if (phaseMode === 'full-lyrics-overlay') {
-    const opened = await evaluateMainOpenLyrics();
-    if (!opened) throw new Error('Could not open desktop lyrics window through Wails binding');
-  }
   const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()
   const browserWs = new WebSocket(version.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => {
