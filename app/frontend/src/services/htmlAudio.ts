@@ -93,6 +93,7 @@ let htmlAudioDiagNoopCallsStarted = 0
 let htmlAudioDiagNoopCallsResolved = 0
 let htmlAudioDiagNoopCallsRejected = 0
 let htmlAudioDiagLocalTicks = 0
+let htmlAudioDiagForceHTTPBinding = false
 
 function report(event: string, message = '', source: HTMLAudioElement = audio): Promise<void> | null {
   if (source !== audio || !activeSession) {
@@ -112,6 +113,7 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     const nativeWebView = (window as any).chrome?.webview
     if (
       event === 'timeupdate' &&
+      !htmlAudioDiagForceHTTPBinding &&
       typeof nativeWebView?.postMessage === 'function'
     ) {
       try {
@@ -287,6 +289,7 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
       },
       start_polling: () => startPlaybackTimeSyncPolling(),
       set_mode: (mode: 'full' | 'binding-only' | 'local') => { htmlAudioDiagTimeupdateMode = mode },
+      set_transport: (transport: 'native' | 'http-binding') => { htmlAudioDiagForceHTTPBinding = transport === 'http-binding' },
       timeupdate_mode: htmlAudioDiagTimeupdateMode,
       noop_calls_started: htmlAudioDiagNoopCallsStarted,
       noop_calls_resolved: htmlAudioDiagNoopCallsResolved,

@@ -3,7 +3,7 @@ const phaseASeconds = Number(process.argv[3] || 120)
 const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
 const phaseMode = process.argv[7] || 'full'
-if (!['full', 'local', 'stopped', 'paused', 'warmup-native', 'lyrics-overlay'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
+if (!['full', 'local', 'stopped', 'paused', 'warmup-native', 'lyrics-overlay', 'http-binding'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
@@ -157,7 +157,9 @@ try {
   const unsupported = []
   let traceStarted = false
   const startedAt = Date.now()
-  const phases = phaseMode === 'local'
+  const phases = phaseMode === 'http-binding'
+    ? [{ name: 'A1-http-binding', seconds: phaseASeconds, mode: 'full', polling: true }]
+    : phaseMode === 'local'
     ? [{ name: 'C-local', seconds: phaseASeconds, mode: 'local', polling: true }]
     : phaseMode === 'stopped'
       ? [{ name: 'D-stopped', seconds: phaseASeconds, mode: 'local', polling: false }]
@@ -243,7 +245,7 @@ try {
     },
   })
   traceStarted = traceStart.supported
-  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
+  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); d?.set_transport?.(${JSON.stringify(phaseMode === 'http-binding' ? 'http-binding' : 'native')}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
   await collectBoundary(phases[0].name, 'start')
   while (Date.now() <= endAt) {
     const current = phases[phaseIndex]
@@ -273,6 +275,16 @@ try {
   const last = validSamples.at(-1).diagnostics
   if (!last.start_requested || !last.start_completed || last.start_error) {
     throw new Error(`Production Renderer did not complete the Go diagnostic playback command: ${JSON.stringify(last)}`)
+  }
+  if (phaseMode === 'http-binding') {
+    const first = samples[0]?.diagnostics
+    const last = samples.at(-1)?.diagnostics
+    if (!first || !last || last.binding_calls_started - first.binding_calls_started < 1000 ||
+        last.native_messages_sent !== first.native_messages_sent ||
+        last.binding_calls_rejected !== first.binding_calls_rejected ||
+        last.binding_in_flight_current !== 0) {
+      throw new Error(`HTTP binding transport did not run cleanly: ${JSON.stringify({ first, last })}`)
+    }
   }
   if (phaseMode === 'paused') {
     if (!last.audio_paused || last.audio_ready_state < 2) throw new Error(`HTMLAudio did not remain paused: ${JSON.stringify(last)}`)
