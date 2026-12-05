@@ -134,9 +134,13 @@ async function closePlayer() {
   catch (reason) { error.value = reason instanceof Error ? reason.message : String(reason) }
 }
 onMounted(() => {
-  unsubscribe = Events.On('video:queue-snapshot', event => {
+  const unsubscribeQueue = Events.On('video:queue-snapshot', event => {
     snapshot.value = event.data as QueueSnapshot
   })
+  const unsubscribePlayback = Events.On('bilibili-player-state', event => {
+    snapshot.value = { ...snapshot.value, playback: event.data as PlaybackState }
+  })
+  unsubscribe = () => { unsubscribeQueue(); unsubscribePlayback() }
   void refresh(); void loadSettings()
 })
 onUnmounted(() => { unsubscribe?.() })
