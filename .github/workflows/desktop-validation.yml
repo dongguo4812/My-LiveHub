@@ -307,9 +307,8 @@ jobs:
             }
             if (!$version) { throw "Real Wails main window did not expose WebView2 CDP within 90 seconds" }
 
-            # Five-minute soak of the main music Renderer using the production JSON WebView2 postMessage payload.
-            # A-only: keep the desktop lyrics 100ms Wails binding poll enabled for the full five minutes.
-            # Do not run a B phase or a second A phase; this investigation is scoped to the observed A-stage growth.
+            # Five-minute A-only isolation: keep main MusicView 1.5s binding polling enabled, disable only the lyrics overlay 100ms binding poll.
+            # Production JSON WebView2 postMessage playback remains active. Do not run a B phase.
             $phaseA = 300
             $phaseB = 0
             $phaseA2 = 0
@@ -318,7 +317,7 @@ jobs:
             $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
             $stdoutPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stdout.log"
             $stderrPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stderr.log"
-            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath, "full-lyrics-overlay-poll-on") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath, "full-lyrics-overlay-overlay-poll-off") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
             $rendererMetrics = [System.Collections.Generic.List[object]]::new()
             $deadline = (Get-Date).AddSeconds($phaseA + ($phaseB * 2) + $phaseA2 + 300)
             while (!$nodeProcess.HasExited -and (Get-Date) -lt $deadline) {
@@ -407,7 +406,7 @@ jobs:
               renderer_memory_samples = @($rendererMetrics)
               test_result = $result
             } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
-            Write-Host "Verified five-minute A-only: main Renderer native JSON and desktop lyrics 100ms Wails binding polling remained active for 300s."
+            Write-Host "Verified five-minute A-only isolation: main MusicView binding polling remained active and lyrics overlay binding polling remained off for 300s."
             Get-Content $stdoutPath -Tail 20 | Write-Host
           } finally {
             if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
