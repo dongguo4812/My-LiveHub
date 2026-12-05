@@ -273,8 +273,9 @@ func (s *MonitorService) WriteFrontendLog(level, message string) {
 	log.Printf("frontend [%s] %s", level, message)
 }
 
-// SetSystemMetricsEmitter publishes the existing background sampler's completed samples.
-func (s *MonitorService) SetSystemMetricsEmitter(emit func(SystemMetricsSnapshot)) {
+// AttachSystemMetricsEmitter connects the background sampler to the native renderer
+// without adding a callback parameter to the Wails service binding surface.
+func AttachSystemMetricsEmitter(s *MonitorService, emit func(SystemMetricsSnapshot)) {
 	if s == nil { return }
 	s.mu.Lock()
 	s.systemMetricsEmitter = emit
