@@ -686,3 +686,43 @@ Additional time-series observations:
 - Chromium 上游问题 [#44246](https://github.com/microsoft/playwright/issues/44246) 的原生堆快照报告：Network 域开启时，完成请求的 `blink::NetworkResourcesData::ResourceData` 记录可在主 frame 不导航的情况下持续累积；关闭 Network 后，同一负载不再保留这些记录。该报告验证的 Chromium 是 159，而本项目 CI 的 Edge WebView2 是 158.0.4370.45，所以这目前是高度吻合的上游机制线索，不把它冒充为本项目同版本的直接堆证据。
 - Wails 上游 [#6550](https://github.com/wailsapp/wails/issues/6550) 还记录 Windows 请求取消机制中 `Fetch.requestPaused` 与 `Network.requestWillBeSent` 事件会携带 POST body，可能在 CDP 事件传递和 JSON 解析时产生重复复制。当前轮询 payload 较小，优先怀疑的是请求记录长期保留，而不是单次 body 复制。
 - 下一步需针对 Edge 158 的 Renderer 原生分配记录做验证，确认 `ResourceData` / Network inspector 记录是否就是本项目中增长的对象；在确认前不直接改 Wails 内部生命周期，也不把主窗口 1.5 秒轮询判定为根因。
+
+
+## 2026-12-05：Edge 158 原生堆直接确认 NetworkResourcesData 记录累积
+
+### 原始 trace 对照
+
+从 #5407 / #5408 两个已完成的 300 秒 A-only artifact 中重新解析了 Chromium memory-infra periodic_interval 事件。两份 trace 都包含两个 Renderer 的详细 allocator dump；WebView2 版本均为 Edge 158.0.4370.45。按 Windows 进程命令行的 --renderer-client-id 对照页面目标，client 7 为歌词 Renderer，client 5 为主 Renderer。
+
+| 页面 / 变量 | 300 秒轮询调用 | blink::NetworkResourcesData::ResourceData 数量 | 结果 |
+|---|---:|---:|---|
+| 歌词 Renderer，#5407（歌词轮询关闭） | 仅 5 次初始化调用，timer 关闭 | 27 → 27 | 不增长 |
+| 歌词 Renderer，#5408（歌词轮询开启） | 2,908 次全部 resolved，0 rejected，in-flight 0 | 26 → 3,026（+3,000） | 每次请求约对应一个新记录 |
+| 主 Renderer，#5407（1.5 秒刷新开启） | refresh_calls 1 → 195 | 57 → 1,517（+1,460） | 明显增长 |
+| 主 Renderer，#5408（1.5 秒刷新关闭） | refresh_calls 1 → 1 | 57 → 317（+260） | 仍有其它请求来源 |
+
+附加字节统计：歌词 Renderer 在 #5408 的 ResourceData 对象分配大小从 7,696 bytes 增至 895,696 bytes（+888,000 bytes）；#5407 则保持 7,992 bytes。主 Renderer 在 #5407 增加 432,160 bytes，在 #5408 增加 76,960 bytes。主窗口两次测试的 ResourceData 增量相差 1,200 个，接近 195 次 MusicView 刷新所触发的多条 binding 调用总量；这说明 1.5 秒刷新链也会贡献 Network 记录，但不能解释主 Renderer 剩余的 260 个记录或全部 Private Bytes 波动。
+
+### 记录为什么在请求完成后仍然存在
+
+Chromium Blink NetworkResourcesData 源码给出了对象保留路径：
+
+1. ResourceCreated() 为每个请求 MakeGarbageCollected<ResourceData>()，并将对象放入 request_id_to_resource_data_map_。
+2. NetworkResourcesData::Trace() 会 trace 整个 map，因此其中的 ResourceData 是被 NetworkResourcesData 强引用的 Oilpan 对象，不会因为请求 Promise 已完成或普通 JS GC 而释放。
+3. InspectorNetworkAgent::DidFinishLoading() 会读取记录、处理响应内容并发送 loadingFinished，但不会从 map 删除该请求记录。
+4. 该 map 在 InspectorNetworkAgent::disable() 中通过 resources_data_->Clear() 清空；顶层 frame 导航时也会调用 Clear(preserved_loader_id)。
+
+源码：
+- [network_resources_data.cc：ResourceCreated / Trace / Clear](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/third_party/blink/renderer/core/inspector/network_resources_data.cc)
+- [inspector_network_agent.cc：DidFinishLoading / Network.disable / DidCommitLoad](https://chromium.googlesource.com/chromium/src/+/a1e88003b410ca2c3927e17be60a97ed8fedefab/third_party/blink/renderer/core/inspector/inspector_network_agent.cc)
+- [Wails v3.1.0 request_cancellation_windows.go](https://github.com/wailsapp/wails/blob/v3.1.0/v3/pkg/application/request_cancellation_windows.go)
+
+Wails Windows 请求取消会长期启用 Network.enable / Fetch.enable，请求完成时收到 Network.loadingFinished/Failed 后只取消 Go request context；关闭 session 时只调用 Fetch.disable，没有调用 Network.disable。因此 Chromium Network agent 的请求记录 map 没有随单次请求完成而清空，也没有在窗口生命周期内被整体清理。
+
+### 已确认的结论与边界
+
+- **歌词 Renderer 的根因路径已由 Edge 158 原生堆证实：** 高频 Wails HTTP binding 请求使 Blink NetworkResourcesData::ResourceData 记录持续增加；请求已全部完成、in-flight 为 0，记录仍留在 Network agent 的 map 中。
+- **主 Renderer 的 1.5 秒 MusicView binding 刷新也会产生同类记录。** 两组隔离结果显示开启时比关闭时多约 1,200 个 ResourceData；但关闭刷新后仍增加 260 个，主 Renderer 其它请求来源和 Private Bytes 中段波动仍需单独定位。
+- 这不是 JS Promise 没有 settle，也不是 Go request context 没有取消；两侧请求均正常完成。问题在 Chromium Network inspector 对请求元数据的保留生命周期与 Wails 长期启用 Network 域的组合。
+- 单纯调低 Network buffer size 不能解决对象数量问题：Chromium 的资源内容预算与 request_id_to_resource_data_map_ 的记录生命周期是两套机制。
+- **尚未修改生产代码。** 不能直接在有请求进行时随意 Network.disable，因为 Wails 依赖 Network.loadingFinished/Failed 事件完成 Go 请求取消；下一步先核对 Wails 的 requestId / in-flight 生命周期，设计在不丢失完成事件的前提下安全清空 Network 记录的最小改法，再做针对性验证。
