@@ -3,7 +3,7 @@ const phaseASeconds = Number(process.argv[3] || 120)
 const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
 const phaseMode = process.argv[7] || 'full'
-if (!['full', 'local', 'stopped', 'paused', 'warmup-native', 'lyrics-overlay', 'full-lyrics-overlay', 'http-binding'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
+if (!['full', 'local', 'stopped', 'paused', 'warmup-native', 'lyrics-overlay', 'full-lyrics-overlay', 'full-lyrics-overlay-poll-ab', 'http-binding'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
@@ -31,7 +31,7 @@ await new Promise((resolve, reject) => {
   ws.addEventListener('open', resolve, { once: true })
   ws.addEventListener('error', reject, { once: true })
 })
-if (phaseMode === 'full-lyrics-overlay') {
+if (phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab') {
   const request = async (id, method, params = {}) => {
     const response = new Promise((resolve, reject) => {
       const listener = event => {
@@ -73,7 +73,7 @@ let overlayTarget
 let overlayWs
 let evaluateOverlay = async () => null
 let evaluateMainOpenLyrics = async () => false
-if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay') {
+if (phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab') {
   const overlayTargetDeadline = Date.now() + 60000
   while (Date.now() < overlayTargetDeadline) {
     const overlayTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
@@ -196,7 +196,12 @@ try {
   const unsupported = []
   let traceStarted = false
   const startedAt = Date.now()
-  const phases = phaseMode === 'http-binding'
+  const phases = phaseMode === 'full-lyrics-overlay-poll-ab'
+    ? [
+        { name: 'A-lyrics-poll-on', seconds: phaseASeconds, mode: 'full', polling: true, lyricsPolling: true },
+        { name: 'B-lyrics-poll-off', seconds: phaseA2Seconds, mode: 'full', polling: true, lyricsPolling: false },
+      ].filter(phase => phase.seconds > 0)
+    : phaseMode === 'http-binding'
     ? [{ name: 'A1-http-binding', seconds: phaseASeconds, mode: 'full', polling: true }]
     : phaseMode === 'local'
     ? [{ name: 'C-local', seconds: phaseASeconds, mode: 'local', polling: true }]
@@ -285,6 +290,7 @@ try {
   })
   traceStarted = traceStart.supported
   await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); d?.set_transport?.(${JSON.stringify(phaseMode === 'http-binding' ? 'http-binding' : 'native')}); ${phaseMode === 'stopped' || phaseMode === 'paused' || phaseMode === 'warmup-native' || phaseMode === 'lyrics-overlay' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
+  if (phaseMode === 'full-lyrics-overlay-poll-ab') await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().start_polling?.()`)
   await collectBoundary(phases[0].name, 'start')
   while (Date.now() <= endAt) {
     const current = phases[phaseIndex]
@@ -296,6 +302,7 @@ try {
       if (phaseIndex >= phases.length) break
       const next = phases[phaseIndex]
       await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(next.mode)}); if (${next.polling}) d?.start_polling?.(); else d?.stop_polling?.(); return true })()`)
+      if (phaseMode === 'full-lyrics-overlay-poll-ab') await evaluateOverlay(`window.__myLiveHubLyricsMemoryDiagnostics?.().${next.lyricsPolling ? 'start_polling' : 'stop_polling'}?.()`)
       phaseStartedAt = Date.now()
       await collectBoundary(next.name, 'start')
       continue
@@ -375,6 +382,21 @@ try {
     if ((phaseName === 'A1-full' || phaseName === 'A2-full') && final.report_attempts - first.report_attempts < phaseSamples.length * 5) {
       throw new Error(`Real production timeupdate polling did not run during ${phaseName}`)
     }
+    if (phaseName === 'A-lyrics-poll-on' || phaseName === 'B-lyrics-poll-off') {
+      const firstOverlay = phaseSamples[0].overlay
+      const finalOverlay = phaseSamples.at(-1).overlay
+      if (!firstOverlay || !finalOverlay || finalOverlay.poll_in_flight !== 0) {
+        throw new Error(`Lyrics overlay poll A/B phase did not drain: ${phaseName}; first=${JSON.stringify(firstOverlay)} final=${JSON.stringify(finalOverlay)}`)
+      }
+      if (phaseName === 'A-lyrics-poll-on' &&
+          (finalOverlay.poll_calls_started - firstOverlay.poll_calls_started < phaseSamples.length * 4 || !finalOverlay.timer_active)) {
+        throw new Error(`Lyrics overlay polling failed to run in A phase: first=${JSON.stringify(firstOverlay)} final=${JSON.stringify(finalOverlay)}`)
+      }
+      if (phaseName === 'B-lyrics-poll-off' &&
+          (finalOverlay.poll_calls_started !== firstOverlay.poll_calls_started || finalOverlay.timer_active)) {
+        throw new Error(`Lyrics overlay polling continued after stop in B phase: first=${JSON.stringify(firstOverlay)} final=${JSON.stringify(finalOverlay)}`)
+      }
+    }
     if (phaseName === 'lyrics-overlay-binding') {
       const firstOverlay = phaseSamples[0].overlay
       const finalOverlay = phaseSamples.at(-1).overlay
@@ -394,7 +416,7 @@ try {
     }
   }
   const overlayLast = samples.at(-1)?.overlay ?? null
-  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay') && (!overlayLast || overlayLast.poll_calls_started < 10 || overlayLast.poll_in_flight !== 0)) {
+  if ((phaseMode === 'lyrics-overlay' || phaseMode === 'full-lyrics-overlay' || phaseMode === 'full-lyrics-overlay-poll-ab') && (!overlayLast || overlayLast.poll_in_flight !== 0 || (phaseMode !== 'full-lyrics-overlay-poll-ab' && overlayLast.poll_calls_started < 10))) {
     throw new Error(`Desktop lyrics overlay binding polling did not run cleanly: ${JSON.stringify(overlayLast)}`)
   }
   const go = samples.at(-1)?.go
