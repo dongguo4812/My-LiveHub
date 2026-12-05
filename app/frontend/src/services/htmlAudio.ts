@@ -278,6 +278,7 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
       start_requested: htmlAudioDiagStartRequested,
       start_completed: htmlAudioDiagStartCompleted,
       start_error: htmlAudioDiagStartError,
+      pause_audio: () => audio.pause(),
       stop_polling: () => {
         if (playbackTimeSyncTimer !== null) {
           window.clearInterval(playbackTimeSyncTimer)

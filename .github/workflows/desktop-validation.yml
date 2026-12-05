@@ -317,7 +317,7 @@ jobs:
             $smokeScript = (Resolve-Path "../.github/scripts/wails-main-renderer-memory-smoke.mjs").Path
             $stdoutPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stdout.log"
             $stderrPath = Join-Path $env:RUNNER_TEMP "my-livehub-renderer-smoke.stderr.log"
-            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath, "stopped") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+            $nodeProcess = Start-Process -FilePath "node" -ArgumentList @($smokeScript, "$port", "$phaseA", "$phaseB", "$phaseA2", $outputPath, "paused") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
             $rendererMetrics = [System.Collections.Generic.List[object]]::new()
             $deadline = (Get-Date).AddSeconds($phaseA + ($phaseB * 2) + $phaseA2 + 300)
             while (!$nodeProcess.HasExited -and (Get-Date) -lt $deadline) {
@@ -406,7 +406,7 @@ jobs:
               renderer_memory_samples = @($rendererMetrics)
               test_result = $result
             } | ConvertTo-Json -Depth 24 | Set-Content "$env:RUNNER_TEMP\my-livehub-wails-main-renderer-memory-with-process.json"
-            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. polling stopped baseline=$phaseA seconds"
+            Write-Host "Verified real Wails main-window playback, Chromium process sampling, and native memory-infra tracing. audio paused baseline=$phaseA seconds"
             Get-Content $stdoutPath -Tail 20 | Write-Host
           } finally {
             if ($process -and !$process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }

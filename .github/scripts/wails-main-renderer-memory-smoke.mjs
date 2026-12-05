@@ -3,7 +3,7 @@ const phaseASeconds = Number(process.argv[3] || 120)
 const phaseBSeconds = Number(process.argv[4] || 0)
 const phaseA2Seconds = Number(process.argv[5] || 0)
 const phaseMode = process.argv[7] || 'full'
-if (!['full', 'local', 'stopped'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
+if (!['full', 'local', 'stopped', 'paused'].includes(phaseMode)) throw new Error(`unsupported phase mode: ${phaseMode}`)
 const outputPath = process.argv[6]
 if (!outputPath) throw new Error('output path is required')
 const durationSeconds = phaseASeconds + (phaseBSeconds * 2) + phaseA2Seconds
@@ -111,6 +111,8 @@ try {
     ? [{ name: 'C-local', seconds: phaseASeconds, mode: 'local', polling: true }]
     : phaseMode === 'stopped'
       ? [{ name: 'D-stopped', seconds: phaseASeconds, mode: 'local', polling: false }]
+      : phaseMode === 'paused'
+        ? [{ name: 'E-paused', seconds: phaseASeconds, mode: 'local', polling: false }]
     : [
         { name: 'A1-full', seconds: phaseASeconds, mode: 'full', polling: true },
         { name: 'B-binding-only', seconds: phaseBSeconds, mode: 'binding-only', polling: true },
@@ -168,7 +170,7 @@ try {
     },
   })
   traceStarted = traceStart.supported
-  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); ${phaseMode === 'stopped' ? 'd?.stop_polling?.();' : ''} return true })()`)
+  await evaluate(`(() => { const d = window.__myLiveHubMusicMemoryDiagnostics?.(); d?.set_mode?.(${JSON.stringify(phases[0].mode)}); ${phaseMode === 'stopped' || phaseMode === 'paused' ? 'd?.stop_polling?.();' : ''} ${phaseMode === 'paused' ? 'd?.pause_audio?.();' : ''} return true })()`)
   await collectBoundary(phases[0].name, 'start')
   while (Date.now() <= endAt) {
     const current = phases[phaseIndex]
@@ -196,15 +198,17 @@ try {
   if (!last.start_requested || !last.start_completed || last.start_error) {
     throw new Error(`Production Renderer did not complete the Go diagnostic playback command: ${JSON.stringify(last)}`)
   }
-  if (last.audio_paused || last.audio_current_time < 5 || last.audio_ready_state < 2) {
+  if (phaseMode === 'paused') {
+    if (!last.audio_paused || last.audio_ready_state < 2) throw new Error(`HTMLAudio did not remain paused: ${JSON.stringify(last)}`)
+  } else if (last.audio_paused || last.audio_current_time < 5 || last.audio_ready_state < 2) {
     throw new Error(`Production HTMLAudio is not audibly progressing: ${JSON.stringify(last)}`)
   }
-  if (phaseMode === 'local' || phaseMode === 'stopped') {
+  if (phaseMode === 'local' || phaseMode === 'stopped' || phaseMode === 'paused') {
     const firstDiagnostics = validSamples[0].diagnostics
     const timerAdvanced = last.timer_ticks !== firstDiagnostics.timer_ticks
     const localTicksAdvanced = last.local_ticks !== firstDiagnostics.local_ticks
     if ((phaseMode === 'local' && !localTicksAdvanced) ||
-        (phaseMode === 'stopped' && (timerAdvanced || localTicksAdvanced)) ||
+        (phaseMode !== 'local' && (timerAdvanced || localTicksAdvanced)) ||
         last.native_messages_sent !== firstDiagnostics.native_messages_sent ||
         last.report_attempts !== firstDiagnostics.report_attempts) {
       throw new Error(`Local/stopped baseline counters changed unexpectedly: ${JSON.stringify({ first: firstDiagnostics, last })}`)
@@ -236,7 +240,11 @@ try {
     if ((phaseName === 'A1-full' || phaseName === 'A2-full') && final.report_attempts - first.report_attempts < phaseSamples.length * 5) {
       throw new Error(`Real production timeupdate polling did not run during ${phaseName}`)
     }
-    if (phaseSamples.at(-1).diagnostics.audio_current_time - phaseSamples[0].diagnostics.audio_current_time < phaseSamples.length * 5) {
+    if (phaseName === 'E-paused') {
+      if (!final.audio_paused || Math.abs(final.audio_current_time - first.audio_current_time) > 0.1) {
+        throw new Error('Audio playback advanced during the paused baseline')
+      }
+    } else if (phaseSamples.at(-1).diagnostics.audio_current_time - phaseSamples[0].diagnostics.audio_current_time < phaseSamples.length * 5) {
       throw new Error(`Audio playback did not continue during ${phaseName}`)
     }
   }
