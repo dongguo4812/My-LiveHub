@@ -33,6 +33,8 @@ const errors = ref<Record<string, string>>({})
 const refreshing = ref(false)
 const lastUpdated = ref<Date | null>(null)
 let unsubscribers: Array<() => void> = []
+let onCoreStatus: ((event: Event) => void) | undefined
+let onMusicSnapshot: ((event: Event) => void) | undefined
 
 const connectedPlatforms = computed(() => platforms.value.filter(item => item.status === 'connected').length)
 const runningModules = computed(() => modules.value.filter(item => item.status === 'running').length)
@@ -96,12 +98,12 @@ async function refreshAll() {
   refreshing.value = false
 }
 onMounted(() => {
-  const onCoreStatus = (event: Event) => {
+  onCoreStatus = (event: Event) => {
     const value = (event as CustomEvent<{ status: CoreStatus; modules: ModuleStatus[] }>).detail
     core.value = value.status
     modules.value = value.modules
   }
-  const onMusicSnapshot = (event: Event) => {
+  onMusicSnapshot = (event: Event) => {
     const value = (event as CustomEvent<{ queue: MusicQueue; playback: MusicPlayback }>).detail
     musicQueue.value = value.queue
     musicPlayback.value = value.playback
@@ -117,13 +119,12 @@ onMounted(() => {
     Events.On('monitor:game-services', event => { gameServices.value = event.data as GameServicesSnapshot }),
   ]
   void refreshAll()
-  onUnmounted(() => {
-    window.removeEventListener('mylivehub:core-status', onCoreStatus)
-    window.removeEventListener('mylivehub:music-view-snapshot', onMusicSnapshot)
-    for (const unsubscribe of unsubscribers) unsubscribe()
-  })
 })
-onUnmounted(() => {})
+onUnmounted(() => {
+  if (onCoreStatus) window.removeEventListener('mylivehub:core-status', onCoreStatus)
+  if (onMusicSnapshot) window.removeEventListener('mylivehub:music-view-snapshot', onMusicSnapshot)
+  for (const unsubscribe of unsubscribers) unsubscribe()
+})
 </script>
 
 <template>
