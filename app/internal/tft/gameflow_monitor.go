@@ -202,7 +202,7 @@ func (s *TFTService) watchTFTLog(ctx context.Context, events chan<- tftLogEvent)
 		case <-ctx.Done(): return
 		case <-ticker.C:
 			newEvents,err:=monitor.readEvents()
-			if err!=nil { if !errors.Is(err,os.ErrNotExist) { s.logf("[TFT] 读取 TFT.log 增量失败：%v",err) }; continue }
+			if err!=nil { if !errors.Is(err,os.ErrNotExist) { s.pollingLogf("[TFT] 读取 TFT.log 增量失败：%v",err) }; continue }
 			for _,event:=range newEvents { select { case events<-event: case <-ctx.Done(): return } }
 		}
 	}
