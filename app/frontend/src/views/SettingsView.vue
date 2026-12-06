@@ -3,7 +3,7 @@ import {onMounted,onUnmounted,ref,watch} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import * as UpdateService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/updateservice.js'
 type UpdateInfo = Awaited<ReturnType<typeof UpdateService.CheckForUpdates>>
-import {appearance,appearanceBusy,appearanceError,loadAppearance,saveAppearance,logRetentionDays,logRetentionBusy,logRetentionError,saveLogRetentionDays,windowCloseBehavior,windowCloseBehaviorError,saveWindowCloseBehavior} from '../services/appearance'
+import {appearance,appearanceBusy,appearanceError,loadAppearance,saveAppearance,logRetentionDays,logRetentionBusy,logRetentionError,saveLogRetentionDays,debugLoggingEnabled,debugLoggingBusy,debugLoggingError,saveDebugLoggingEnabled,windowCloseBehavior,windowCloseBehaviorError,saveWindowCloseBehavior} from '../services/appearance'
 const route=useRoute(),router=useRouter()
 const theme=ref('dark'),accentColor=ref('indigo')
 const updateInfo=ref<UpdateInfo|null>(null),updateBusy=ref(false),installBusy=ref(false),updateError=ref('')
@@ -46,6 +46,7 @@ watch(()=>route.query.checkUpdate, value=>{
 },{immediate:true})
 async function apply(){await saveAppearance(theme.value,accentColor.value)}
 async function saveRetention(){await saveLogRetentionDays(logRetentionDays.value)}
+async function saveDebugLogging(value:boolean){await saveDebugLoggingEnabled(value)}
 async function saveCloseBehavior(){await saveWindowCloseBehavior(windowCloseBehavior.value)}
 </script>
 <template><section class="settings-page"><div><p class="eyebrow">PERSONALIZE YOUR WORKSPACE</p><h2>系统设置</h2><p class="description">调整客户端外观和运行日志。设置保存在本地配置中，重启后继续生效。</p></div>
@@ -65,7 +66,7 @@ async function saveCloseBehavior(){await saveWindowCloseBehavior(windowCloseBeha
 
 <el-card shadow="never"><template #header><strong>运行日志</strong></template>
 <div class="setting-row"><div><strong>日志保留天数</strong><p>按日期分别保存日志，超过保留期限的日志会在启动时和修改设置后自动清理。</p></div><div class="retention-control"><el-input-number v-model="logRetentionDays" :min="1" :max="365" :step="1" controls-position="right"/><span>天</span><el-button type="primary" :loading="logRetentionBusy" @click="saveRetention">保存</el-button></div></div>
-<el-alert v-if="logRetentionError" :title="logRetentionError" type="error" :closable="false" show-icon/><p class="hint">默认保留 14 天，可设置 1～365 天。当天日志文件会持续追加记录。</p></el-card>
+<el-alert v-if="logRetentionError" :title="logRetentionError" type="error" :closable="false" show-icon/><el-divider/><div class="setting-row"><div><strong>显示 DEBUG 日志</strong><p>默认关闭。开启后，运行日志会额外记录调试级别信息，便于排查系统问题；关闭后仅记录 INFO、WARN 和 ERROR。</p></div><el-switch v-model="debugLoggingEnabled" :loading="debugLoggingBusy" active-text="开启" inactive-text="关闭" @change="saveDebugLogging"/></div><el-alert v-if="debugLoggingError" :title="debugLoggingError" type="error" :closable="false" show-icon/><p class="hint">设置立即生效并保存到本地配置，无需重启程序。</p><p class="hint">默认保留 14 天，可设置 1～365 天。当天日志文件会持续追加记录。</p></el-card>
 
 <el-card shadow="never"><template #header><strong>窗口与系统托盘</strong></template>
 <div class="setting-row"><div><strong>关闭主窗口时</strong><p>选择点击窗口关闭按钮后的行为。最小化到托盘后，后台直播连接和播放服务会继续运行。</p></div><div class="retention-control"><el-radio-group v-model="windowCloseBehavior" @change="saveCloseBehavior"><el-radio-button value="minimize_to_tray">最小化到系统托盘</el-radio-button><el-radio-button value="exit">退出程序</el-radio-button></el-radio-group></div></div>
