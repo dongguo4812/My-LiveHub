@@ -287,7 +287,7 @@ func (s *ScreenshotSelectorService) watchEvents(ctx context.Context) {
 				// Keep the event file for the next poll. Deleting it here loses a
 				// capture whenever the bounded channel is temporarily full.
 				if s.logger != nil {
-					s.logger.Printf("[shared screenshot] event queue full; retaining %s", capturePath)
+					s.logger.Polling().Printf("[shared screenshot] event queue full; retaining %s", capturePath)
 				}
 			}
 		}
