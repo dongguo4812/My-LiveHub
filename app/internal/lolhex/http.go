@@ -32,10 +32,43 @@ func (r *HexRuntime) routes() http.Handler {
 	mux.HandleFunc("/api/bar-config",r.apiBarConfig)
 	mux.HandleFunc("/api/bar-action",r.apiBarAction)
 	mux.HandleFunc("/api/lobby-events",r.apiLobbyEvents)
+	mux.HandleFunc("/api/log", r.apiLog)
 	mux.HandleFunc("/asset/hex/",r.assetHex)
 	mux.HandleFunc("/asset/screenshot/",r.assetScreenshot)
 	mux.HandleFunc("/asset/champion/",r.assetChampion)
 	return mux
+}
+
+
+type frontendLogPayload struct {
+	Level string `json:"level"`
+	Message string `json:"message"`
+	Polling bool `json:"polling"`
+}
+
+func (r *HexRuntime) apiLog(w http.ResponseWriter, req *http.Request) {
+	if req.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload frontendLogPayload
+	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4096)).Decode(&payload); err != nil {
+		http.Error(w, "invalid log payload", http.StatusBadRequest)
+		return
+	}
+	message := strings.TrimSpace(payload.Message)
+	if message == "" { w.WriteHeader(http.StatusNoContent); return }
+	if len(message) > 2048 { message = message[:2048] + "…[truncated]" }
+	logger := r.logger
+	if logger == nil { return }
+	if payload.Polling { logger = logger.Polling() }
+	switch strings.ToUpper(strings.TrimSpace(payload.Level)) {
+	case "DEBUG": logger.Debug(message, "source", "lolhex-bar")
+	case "WARN", "WARNING": logger.Warn(message, "source", "lolhex-bar")
+	case "ERROR": logger.Error(message, "source", "lolhex-bar")
+	default: logger.Info(message, "source", "lolhex-bar")
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (r *HexRuntime) managerPage(w http.ResponseWriter,req *http.Request) {
