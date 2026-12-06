@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"log"
 	"context"
 	"encoding/json"
 	"errors"
@@ -223,6 +224,7 @@ func (s *SceneService) GetScenes() ([]LayoutScene, error) {
 }
 
 func (s *SceneService) SaveScene(scene LayoutScene) (LayoutScene, error) {
+	log.Printf("[场景编辑] 用户操作：保存场景 id=%s name=%q layers=%d", scene.ID, scene.Name, len(scene.Layers))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value, err := s.load()
@@ -250,6 +252,7 @@ func (s *SceneService) SaveScene(scene LayoutScene) (LayoutScene, error) {
 }
 
 func (s *SceneService) DeleteScene(id string) error {
+	log.Printf("[场景编辑] 用户操作：删除场景 id=%s", id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value, err := s.load()
