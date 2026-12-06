@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const updateRepository = "dongguo4812/My-LiveHub"
@@ -64,6 +66,7 @@ type UpdateService struct {
 		BrowserDownloadURL string `json:"browser_download_url"`
 	}
 	quit func()
+	logger logging.Logger
 	progressDownloaded atomic.Int64
 	progressTotal      atomic.Int64
 	progressStage      atomic.Value
@@ -92,6 +95,16 @@ func NewUpdateServiceWithTempRoot(version, executablePath, tempRoot string, quit
 }
 
 // GetUpdateProgress returns the current download/verification progress for the UI.
+func (s *UpdateService) SetLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "updater")
+}
+
+func (s *UpdateService) log() logging.Logger {
+	if s == nil { return nil }
+	return s.logger
+}
+
 func (s *UpdateService) GetUpdateProgress() UpdateProgress {
 	if s == nil {
 		return UpdateProgress{Stage: "idle"}
@@ -135,6 +148,7 @@ func detectUpdatePackageType(root string) string {
 }
 
 func (s *UpdateService) CheckForUpdates() (UpdateInfo, error) {
+	if logger := s.log(); logger != nil { logger.Info("update check started", "current_version", s.currentVersion) }
 	if s == nil || runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
 		return UpdateInfo{}, errors.New("当前更新器仅支持 Windows x64")
 	}
@@ -178,6 +192,7 @@ func (s *UpdateService) CheckForUpdates() (UpdateInfo, error) {
 	s.asset = selected
 	latestVersion := strings.TrimPrefix(release.TagName, "v")
 	available := compareVersions(latestVersion, s.currentVersion) > 0
+	if logger := s.log(); logger != nil { logger.Info("update check completed", "latest_version", latestVersion, "available", available, "package_type", s.packageType) }
 	return UpdateInfo{
 		CurrentVersion: s.currentVersion,
 		LatestVersion:  latestVersion,
@@ -226,6 +241,7 @@ func createUpdateWorkspace(applicationDir string) (string, error) {
 }
 
 func (s *UpdateService) InstallUpdate() error {
+	if logger := s.log(); logger != nil { logger.Info("update installation requested") }
 	if s == nil || s.latest == nil || s.asset == nil {
 		return errors.New("请先检查更新")
 	}
@@ -279,6 +295,7 @@ func (s *UpdateService) InstallUpdate() error {
 		return fmt.Errorf("启动独立 Go 更新进程失败：%w", err)
 	}
 	s.progressStage.Store("launching")
+	if logger := s.log(); logger != nil { logger.Info("verified update package launched", "target_version", strings.TrimPrefix(s.latest.TagName, "v"), "package_type", s.packageType) }
 	if s.quit != nil {
 		// The helper independently waits for this process to exit before replacing the executable.
 		go s.quit()
