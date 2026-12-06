@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"log"
 	"errors"
 	"sync"
 
@@ -48,6 +49,7 @@ func AttachMusicLyricsWindowApplication(s *MusicLyricsWindowService, app *applic
 }
 
 func (s *MusicLyricsWindowService) OpenWindow() error {
+	log.Printf("[桌面歌词] 用户操作：OpenWindow")
 	if s == nil { return errors.New("桌面歌词窗口服务不可用") }
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -84,6 +86,7 @@ func (s *MusicLyricsWindowService) OpenWindow() error {
 }
 
 func (s *MusicLyricsWindowService) CloseWindow() {
+	log.Printf("[桌面歌词] 用户操作：CloseWindow")
 	if s == nil { return }
 	s.mu.Lock()
 	window := s.window
