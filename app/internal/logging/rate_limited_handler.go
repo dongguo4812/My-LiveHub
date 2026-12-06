@@ -48,7 +48,9 @@ func (h *RateLimitedHandler) Handle(ctx context.Context, record slog.Record) err
 		}
 		return true
 	})
-	if polling {
+	// Warnings and errors describe actionable failures or recovery states.
+	// Never suppress them, even when a caller mistakenly marks them polling.
+	if polling && record.Level < slog.LevelWarn {
 		key := strconv.Itoa(int(record.Level)) + "\x00" +
 			strconv.FormatUint(uint64(record.PC), 10) + "\x00" + module + "\x00" + record.Message
 		if !h.limiter.Allow(key, time.Minute) {
