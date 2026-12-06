@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bufio"
+	"encoding/json"
 	"log"
 	"os"
 	"path/filepath"
@@ -81,6 +82,7 @@ type FrontendHeartbeatSnapshot struct {
 type MonitorService struct {
 	startedAt time.Time
 	frontendLogLimiter *logging.RateLimiter
+	logger logging.Logger
 	logDir string
 	mu sync.Mutex
 	webViewApp *application.App
@@ -113,7 +115,15 @@ func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorServi
 }
 
 func NewMonitorServiceWithPlatformManager(logDir string, manager *platform.Manager, _ ...string) *MonitorService {
-	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager}
+	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager, logger: logging.NewModuleLogger(nil, "monitor")}
+}
+
+// SetLogger installs the shared structured logging backend for monitor events.
+func (s *MonitorService) SetLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.mu.Lock()
+	s.logger = logging.WithModule(logger, "monitor")
+	s.mu.Unlock()
 }
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
@@ -264,18 +274,36 @@ func (s *MonitorService) WriteFrontendLog(level, message string) {
 		level = "INFO"
 	}
 	message = strings.TrimSpace(message)
-	if message == "" {
-		return
+	if message == "" { return }
+
+	// The frontend sends a JSON envelope so module and polling context survive
+	// the WebView bridge without inventing a second log format.
+	var entry struct {
+		Module string `json:"module"`
+		Message string `json:"message"`
+		Polling bool `json:"polling"`
+	}
+	if strings.HasPrefix(message, "{") && json.Unmarshal([]byte(message), &entry) == nil && strings.TrimSpace(entry.Message) != "" {
+		message = entry.Message
+	} else {
+		entry.Module = "frontend"
 	}
 	message = strings.ReplaceAll(message, "\r", "")
 	message = strings.ReplaceAll(message, "\n", "\\n")
-	if len(message) > 32768 {
-		message = message[:32768] + "…[truncated]"
+	if len(message) > 32768 { message = message[:32768] + "…[truncated]" }
+	s.mu.Lock()
+	logger := s.logger
+	s.mu.Unlock()
+	if logger == nil { logger = logging.NewModuleLogger(nil, "frontend") }
+	if entry.Module == "" { entry.Module = "frontend" }
+	logger = logging.WithModule(logger, entry.Module)
+	if entry.Polling { logger = logger.Polling() }
+	switch level {
+	case "DEBUG": logger.Debug(message, "source", "webview")
+	case "WARN": logger.Warn(message, "source", "webview")
+	case "ERROR": logger.Error(message, "source", "webview")
+	default: logger.Info(message, "source", "webview")
 	}
-	// Frontend output is an operation/diagnostic record, not a polling stream.
-	// Preserve every entry; polling producers must opt into the shared
-	// slog handler's explicit polling=true marker instead.
-	log.Printf("[前端] [%s] %s", level, message)
 }
 
 // AttachSystemMetricsEmitter connects the background sampler to the native renderer
