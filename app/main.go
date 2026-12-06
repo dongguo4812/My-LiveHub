@@ -319,7 +319,7 @@ func main() {
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	} else {
-		lolHexService.SetLogger(log.New(applogging.NewWriter(applicationLogHandler, "lolhex", slog.LevelInfo), "", 0))
+		lolHexService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "lolhex"))
 	}
 	// TFT source code stays under app/internal/tft. Its writable
 	// runtime data uses the centralized module storage paths in every environment.
