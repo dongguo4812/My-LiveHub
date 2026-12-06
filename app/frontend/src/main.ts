@@ -21,7 +21,7 @@ function formatLogValue(value: unknown): string {
 }
 
 function moduleForCurrentWindow(): string {
-  const path = window.location.pathname.toLowerCase()
+  const path = (window.location.pathname + window.location.hash).toLowerCase()
   if (path.includes('tft')) return 'tft'
   if (path.includes('hex')) return 'lolhex'
   if (path.includes('music') || path.includes('lyrics')) return 'music'
