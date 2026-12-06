@@ -124,7 +124,7 @@ func AttachDanmakuDisplayApplication(s *DanmakuDisplayService, app *application.
 }
 
 func (s *DanmakuDisplayService) OpenWindow() error {
-	log.Printf("[弹幕展示] 用户操作：OpenWindow")
+	s.logf("[弹幕展示] 用户操作：OpenWindow")
 	if s == nil { return errors.New("弹幕展示窗口服务不可用") }
 	s.mu.Lock(); defer s.mu.Unlock()
 	if s.app == nil { return errors.New("桌面窗口服务尚未初始化") }
@@ -185,7 +185,7 @@ func (s *DanmakuDisplayService) persistWindowGeometryAndOpenState(window *applic
 	s.mu.Lock(); s.windowCfg = next; s.mu.Unlock()
 }
 func (s *DanmakuDisplayService) CloseWindow() {
-	log.Printf("[弹幕展示] 用户操作：CloseWindow")
+	s.logf("[弹幕展示] 用户操作：CloseWindow")
 	s.closeWindow(false)
 }
 func (s *DanmakuDisplayService) CloseWindowForShutdown() { s.closeWindow(true) }
@@ -211,7 +211,7 @@ func (s *DanmakuDisplayService) persistWindowGeometryForClose(window *applicatio
 	if err := config.SaveTyped(s.manager, "danmaku_window.json", next, func(value config.DanmakuWindowConfig) error { return value.Validate() }); err == nil { s.mu.Lock(); s.windowCfg = next; s.mu.Unlock() }
 }
 func (s *DanmakuDisplayService) SetWindowPinned(pinned bool) error {
-	log.Printf("[弹幕展示] 用户操作：SetWindowPinned")
+	s.logf("[弹幕展示] 用户操作：SetWindowPinned")
 	if s == nil { return errors.New("弹幕展示窗口服务不可用") }
 	s.mu.Lock(); defer s.mu.Unlock()
 	if s.window == nil { return errors.New("请先打开弹幕展示窗口") }
