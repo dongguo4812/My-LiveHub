@@ -990,6 +990,7 @@ func (s *MusicService) GetConfig() config.MusicConfig {
 }
 
 func (s *MusicService) SaveConfig(value config.MusicConfig) error {
+	s.logOperation("用户操作：保存音乐配置")
 	if s == nil || s.manager == nil { return errors.New("music configuration service is unavailable") }
 	if err := value.Validate(); err != nil { return err }
 	oldCapacity := s.queue.Snapshot().Capacity
@@ -1052,14 +1053,17 @@ func (s *MusicService) GetSources() []music.SourceSnapshot {
 }
 
 func (s *MusicService) Search(keyword string) (MusicSearchResponse, error) {
+	s.logOperation("用户操作：搜索歌曲 keyword=%q", keyword)
 	return s.SearchPage(keyword, 1)
 }
 
 func (s *MusicService) SearchPage(keyword string, page int) (MusicSearchResponse, error) {
+	s.logOperation("用户操作：搜索歌曲 keyword=%q page=%d", keyword, page)
 	return s.searchPage(context.Background(), keyword, page)
 }
 
 func (s *MusicService) SearchSourcePage(keyword, source string, page int) (MusicSearchResponse, error) {
+	s.logOperation("用户操作：指定音源搜索 source=%s keyword=%q page=%d", source, keyword, page)
 	if s == nil {
 		return MusicSearchResponse{}, errors.New("洛雪搜索 SDK 未初始化")
 	}
@@ -1145,6 +1149,7 @@ func (s *MusicService) searchPage(parent context.Context, keyword string, page i
 
 
 func (s *MusicService) Enqueue(track music.Track, requestedBy string) (music.QueueItem, error) {
+	s.logOperation("用户操作：歌曲加入队列 title=%q artist=%q requester=%q", track.Title, track.Artist, requestedBy)
 	if s == nil || s.queue == nil { return music.QueueItem{}, errors.New("music queue is unavailable") }
 	s.mu.RLock(); enabled := s.value.Enabled; s.mu.RUnlock()
 	if !enabled { return music.QueueItem{}, errors.New("music module is disabled") }
@@ -1234,6 +1239,7 @@ func (s *MusicService) GetQueue() music.QueueSnapshot {
 
 // RemoveQueueItem removes one pending audience request. It never interrupts current playback.
 func (s *MusicService) RemoveQueueItem(id string) error {
+	s.logOperation("用户操作：移除队列项目 id=%s", id)
 	if s == nil || s.queue == nil { return errors.New("music queue is unavailable") }
 	if !s.queue.Remove(id) { return fmt.Errorf("待播歌曲不存在或已被播放：%s", id) }
 	return nil
@@ -1241,12 +1247,14 @@ func (s *MusicService) RemoveQueueItem(id string) error {
 
 // ClearQueue removes all pending audience requests and preserves the current track.
 func (s *MusicService) ClearQueue() {
+	s.logOperation("用户操作：清空音乐队列")
 	if s == nil || s.queue == nil { return }
 	s.queue.Clear()
 }
 
 // MoveQueueItem moves a pending audience request to a zero-based position.
 func (s *MusicService) MoveQueueItem(id string, targetIndex int) error {
+	s.logOperation("用户操作：调整队列顺序 id=%s target_index=%d", id, targetIndex)
 	if s == nil || s.queue == nil { return errors.New("music queue is unavailable") }
 	return s.queue.Move(id, targetIndex)
 }
@@ -1387,6 +1395,7 @@ func (s *MusicService) CanPrevious() bool {
 }
 
 func (s *MusicService) Previous() error {
+	s.logOperation("用户操作：播放上一首")
 	if s == nil || s.engine == nil || s.queue == nil { return errors.New("music playback service is unavailable") }
 	s.playbackNavigationMu.Lock()
 	defer s.playbackNavigationMu.Unlock()
@@ -1436,6 +1445,7 @@ func (s *MusicService) pushHistory(item music.QueueItem) {
 	s.history = append(s.history, item)
 }
 func (s *MusicService) Stop() error {
+	s.logOperation("用户操作：停止当前播放")
 	if s == nil || s.engine == nil || s.queue == nil { return nil }
 	s.mu.Lock()
 	s.playbackStopGeneration++
