@@ -45,6 +45,17 @@ func currentDefaultHandler() slog.Handler {
 // SlogLogger is the shared structured logger implementation.
 type SlogLogger struct {
 	logger *slog.Logger
+	handler slog.Handler
+	module string
+	attrs []any
+	polling bool
+}
+
+func (l *SlogLogger) rebuild() {
+	if l == nil { return }
+	l.logger = slog.New(l.handler).With("module", l.module)
+	if l.polling { l.logger = l.logger.With("polling", true) }
+	if len(l.attrs) > 0 { l.logger = l.logger.With(l.attrs...) }
 }
 
 // NewModuleLogger creates a module-scoped logger that shares the supplied
@@ -56,7 +67,9 @@ func NewModuleLogger(handler slog.Handler, module string) Logger {
 	if strings.TrimSpace(module) == "" {
 		module = "unknown"
 	}
-	return &SlogLogger{logger: slog.New(handler).With("module", module)}
+	logger := &SlogLogger{handler: handler, module: module}
+	logger.rebuild()
+	return logger
 }
 
 // NewHandler creates the one shared JSON log handler used by the application.
@@ -88,7 +101,18 @@ func (l *SlogLogger) Error(message string, args ...any) {
 
 func (l *SlogLogger) With(args ...any) Logger {
 	if l == nil || l.logger == nil { return l }
-	return &SlogLogger{logger: l.logger.With(args...)}
+	next := &SlogLogger{handler: l.handler, module: l.module, polling: l.polling, attrs: append([]any(nil), l.attrs...)}
+	for index := 0; index+1 < len(args); index += 2 {
+		key, ok := args[index].(string)
+		if !ok { continue }
+		switch key {
+		case "module": if value, ok := args[index+1].(string); ok { next.module = value }
+		case "polling": if value, ok := args[index+1].(bool); ok { next.polling = value }
+		default: next.attrs = append(next.attrs, args[index], args[index+1])
+		}
+	}
+	next.rebuild()
+	return next
 }
 
 // Polling returns a derived logger whose records alone are eligible for
@@ -136,6 +160,11 @@ func (w *Writer) Write(data []byte) (int, error) {
 // WithModule is a convenience alias for call sites that prefer explicit naming.
 func WithModule(logger Logger, module string) Logger {
 	if logger == nil { return NewModuleLogger(nil, module) }
+	if current, ok := logger.(*SlogLogger); ok {
+		next := &SlogLogger{handler: current.handler, module: module, polling: current.polling, attrs: append([]any(nil), current.attrs...)}
+		next.rebuild()
+		return next
+	}
 	return logger.With("module", module)
 }
 
