@@ -88,9 +88,20 @@ func htmlAudioDiagMaybeLog() {
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	htmlAudioDiagLogger.Info("HTMLAudio memory diagnostics",
-		htmlAudioMemoryDiag.bindingEntered.Load(), htmlAudioMemoryDiag.bindingReturned.Load(), htmlAudioMemoryDiag.bindingErrors.Load(), htmlAudioMemoryDiag.bindingInFlight.Load(), htmlAudioMemoryDiag.bindingPeak.Load(),
-		htmlAudioMemoryDiag.engineEntered.Load(), htmlAudioMemoryDiag.engineReturned.Load(), htmlAudioMemoryDiag.engineErrors.Load(), htmlAudioMemoryDiag.engineInFlight.Load(), htmlAudioMemoryDiag.enginePeak.Load(),
-		mem.HeapAlloc, mem.HeapObjects, mem.HeapSys, mem.NumGC)
+		"binding_entered", htmlAudioMemoryDiag.bindingEntered.Load(),
+		"binding_returned", htmlAudioMemoryDiag.bindingReturned.Load(),
+		"binding_errors", htmlAudioMemoryDiag.bindingErrors.Load(),
+		"binding_inflight", htmlAudioMemoryDiag.bindingInFlight.Load(),
+		"binding_peak", htmlAudioMemoryDiag.bindingPeak.Load(),
+		"engine_entered", htmlAudioMemoryDiag.engineEntered.Load(),
+		"engine_returned", htmlAudioMemoryDiag.engineReturned.Load(),
+		"engine_errors", htmlAudioMemoryDiag.engineErrors.Load(),
+		"engine_inflight", htmlAudioMemoryDiag.engineInFlight.Load(),
+		"engine_peak", htmlAudioMemoryDiag.enginePeak.Load(),
+		"heap_alloc", mem.HeapAlloc,
+		"heap_objects", mem.HeapObjects,
+		"heap_sys", mem.HeapSys,
+		"num_gc", mem.NumGC)
 }
 
 func startHTMLAudioMemoryDiagnostic(s *MusicService, mediaURL string) error {
