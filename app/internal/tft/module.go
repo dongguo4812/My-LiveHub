@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared"
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/ocr"
@@ -53,7 +53,7 @@ type TFTService struct {
 	captureMu sync.Mutex
 	captureGeneration uint64 // guarded by captureMu; invalidates OCR work across cleanup
 	matchEnded bool // guarded by mu; blocks queued screenshots after a confirmed game end
-	logger *log.Logger
+	logger logging.Logger
 	screenshotSelector *shared.ScreenshotSelectorService
 	eventEmitter func(string, any)
 	screenshotDone chan struct{}
@@ -105,7 +105,7 @@ func (s *TFTService) SetScreenshotSelector(selector *shared.ScreenshotSelectorSe
 	s.mu.Unlock()
 }
 
-func (s *TFTService) SetLogger(logger *log.Logger) {
+func (s *TFTService) SetLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.logger = logger
 }
@@ -113,8 +113,15 @@ func (s *TFTService) SetLogger(logger *log.Logger) {
 func (s *TFTService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
-	if logger == nil { logger = log.Default() }
+	if logger == nil { logger = logging.NewModuleLogger(nil, "tft") }
 	logger.Printf(format, args...)
+}
+
+func (s *TFTService) pollingLogf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "tft") }
+	logger.Polling().Printf(format, args...)
 }
 
 func (s *TFTService) requestLCU(ctx context.Context, path string) (lcu.HTTPResult, error) {
