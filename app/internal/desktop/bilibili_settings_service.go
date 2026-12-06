@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"log"
 	"errors"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
@@ -31,6 +32,7 @@ func (s *BilibiliSettingsService) GetSettings() config.BilibiliConfig {
 }
 
 func (s *BilibiliSettingsService) UpdateRoomID(roomID int) (config.BilibiliConfig, error) {
+	log.Printf("[Bilibili设置] 用户操作：修改直播间 room_id=%d", roomID)
 	if s == nil || s.manager == nil || s.adapter == nil { return config.BilibiliConfig{}, errors.New("Bilibili settings service is unavailable") }
 	latest, err := config.LoadTyped[config.BilibiliConfig](s.manager, "bilibili.json", func(value config.BilibiliConfig) error { return value.Validate() })
 	if err != nil { return config.BilibiliConfig{}, err }
