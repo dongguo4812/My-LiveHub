@@ -124,11 +124,15 @@ type MusicService struct {
 }
 
 // SetLogger routes music operations to the shared application log with a stable module tag.
-func (s *MusicService) SetLogger(logger logging.Logger) {
+func (s *MusicService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.mu.Lock()
 	s.logger = logger
 	s.mu.Unlock()
+}
+
+func ConfigureMusicServiceLogger(s *MusicService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *MusicService) logOperation(format string, args ...any) {
