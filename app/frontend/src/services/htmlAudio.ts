@@ -1,10 +1,10 @@
 import { Events } from '@wailsio/runtime'
+import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
 
 function logPollingError(...values: unknown[]) {
   if (window.myLiveHubLog) window.myLiveHubLog.polling('music', 'ERROR', ...values)
   else console.error(...values)
 }
-import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
 
 type Resource = {
   url: string
