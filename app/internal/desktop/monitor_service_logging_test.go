@@ -13,7 +13,7 @@ func TestWriteFrontendLogPreservesEveryFrontendRecord(t *testing.T) {
 	var output bytes.Buffer
 
 	service := NewMonitorServiceWithPlatformManager(t.TempDir(), nil)
-	service.SetLogger(logging.NewModuleLogger(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}), "frontend"))
+	ConfigureMonitorServiceLogger(service, logging.NewModuleLogger(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}), "frontend"))
 	service.WriteFrontendLog("INFO", "same normal message")
 	service.WriteFrontendLog("INFO", "same normal message")
 	service.WriteFrontendLog("DEBUG", "same debug message")
