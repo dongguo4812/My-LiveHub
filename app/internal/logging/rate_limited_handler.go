@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// RateLimitedHandler suppresses repeated DEBUG and INFO records from the same
-// call site. WARN and ERROR records are always forwarded.
+// RateLimitedHandler suppresses only records explicitly marked polling=true.
+// User actions and ordinary module operations are always forwarded.
 type RateLimitedHandler struct {
 	next    slog.Handler
 	limiter *RateLimiter
@@ -22,10 +22,30 @@ func (h *RateLimitedHandler) Enabled(ctx context.Context, level slog.Level) bool
 	return h.next.Enabled(ctx, level)
 }
 
+func isPollingRecord(record slog.Record) bool {
+	polling := false
+	record.Attrs(func(attr slog.Attr) bool {
+		if attr.Key == "polling" && attr.Value.Kind() == slog.KindBool {
+			polling = attr.Value.Bool()
+			return false
+		}
+		return true
+	})
+	return polling
+}
+
 func (h *RateLimitedHandler) Handle(ctx context.Context, record slog.Record) error {
-	if record.Level < slog.LevelWarn {
+	if isPollingRecord(record) {
+		module := ""
+		record.Attrs(func(attr slog.Attr) bool {
+			if attr.Key == "module" {
+				module = attr.Value.String()
+				return false
+			}
+			return true
+		})
 		key := strconv.Itoa(int(record.Level)) + "\x00" +
-			strconv.FormatUint(uint64(record.PC), 10) + "\x00" + record.Message
+			strconv.FormatUint(uint64(record.PC), 10) + "\x00" + module + "\x00" + record.Message
 		if !h.limiter.Allow(key, time.Minute) {
 			return nil
 		}
