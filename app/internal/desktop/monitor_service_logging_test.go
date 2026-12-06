@@ -2,26 +2,18 @@ package desktop
 
 import (
 	"bytes"
-	"log"
+	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 func TestWriteFrontendLogPreservesEveryFrontendRecord(t *testing.T) {
 	var output bytes.Buffer
-	oldWriter := log.Writer()
-	oldFlags := log.Flags()
-	oldPrefix := log.Prefix()
-	log.SetOutput(&output)
-	log.SetFlags(0)
-	log.SetPrefix("")
-	t.Cleanup(func() {
-		log.SetOutput(oldWriter)
-		log.SetFlags(oldFlags)
-		log.SetPrefix(oldPrefix)
-	})
 
 	service := NewMonitorServiceWithPlatformManager(t.TempDir(), nil)
+	service.SetLogger(logging.NewModuleLogger(slog.NewTextHandler(&output, nil), "frontend"))
 	service.WriteFrontendLog("INFO", "same normal message")
 	service.WriteFrontendLog("INFO", "same normal message")
 	service.WriteFrontendLog("DEBUG", "same debug message")
