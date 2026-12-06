@@ -184,6 +184,7 @@ func (s *TFTService) decorateHistorySnapshot(puuid string, snapshot TFTHistorySn
 }
 
 func (s *TFTService) StartNewBatch(mode string) (int64, error) {
+	s.logf("[TFT] 用户操作：开始新对局批次，mode=%s", mode)
 	if s == nil || s.historyService == nil || s.lcuService == nil { return 0, errors.New("TFT 批次服务不可用") }
 	if _, running := s.runtimeContext(); !running { return 0, errors.New("请先启动 TFT 模块") }
 	puuid, err := s.currentPUUID()
@@ -192,6 +193,7 @@ func (s *TFTService) StartNewBatch(mode string) (int64, error) {
 }
 
 func (s *TFTService) UpdateSettings(mode string, maxGames, batchGapMin int) (config.TFTConfig, error) {
+	s.logf("[TFT] 用户操作：更新设置，mode=%s max_games=%d batch_gap_min=%d", mode, maxGames, batchGapMin)
 	if s == nil { return config.TFTConfig{}, errors.New("TFT 服务不可用") }
 	s.mu.RLock()
 	next := s.config
@@ -211,6 +213,7 @@ func (s *TFTService) UpdateSettings(mode string, maxGames, batchGapMin int) (con
 }
 
 func (s *TFTService) RefreshHistory(mode string) (TFTHistorySnapshot, error) {
+	s.logf("[TFT] 用户操作：刷新战绩，mode=%s", mode)
 	if s == nil || s.historyService == nil || s.lcuService == nil { return TFTHistorySnapshot{}, errors.New("TFT 历史服务不可用") }
 	if !s.lcuService.Snapshot().Available { return TFTHistorySnapshot{Mode:mode,RankStatus:TFTRankStatusClientUnavailable,Matches:[]TFTMatchRecord{},Warning:"尚未连接游戏客户端"}, nil }
 	ctx, running := s.runtimeContext()
