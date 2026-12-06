@@ -183,11 +183,14 @@ func main() {
 	musicService := desktop.NewMusicServiceWithFanMedalChecker(configManager, musicConfig, fanMedalChecker, bilibiliEvents)
 	musicService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "music"))
 	musicLyricsWindowService := desktop.NewMusicLyricsWindowService(musicService)
+	musicLyricsWindowService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "music"))
 	bilibiliVideoResolver, err := bilibili.NewVideoResolver(bilibiliAuth, nil)
 	if err != nil { log.Fatalf("initialize Bilibili video resolver: %v", err) }
 	bilibiliWebViewService := desktop.NewBilibiliWebViewService(musicService, configManager)
+	bilibiliWebViewService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	videoQueueService, err := desktop.NewVideoQueueServiceWithFanMedalChecker(configManager, bilibiliConfig, bilibiliVideoResolver, bilibiliWebViewService, bilibiliEvents, fanMedalChecker)
 	if err != nil { log.Fatalf("initialize Bilibili video queue service: %v", err) }
+	videoQueueService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "video"))
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
 	videoQueueService.SetRequestNoticeBroker(requestNoticeBroker)
 	cacheDir := paths.CacheDir
@@ -345,6 +348,7 @@ func main() {
 	if cacheErr != nil { log.Printf("initialize local media image cache: %v", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
 	assetHandler = desktop.WrapLive2DAssetHandler(live2dService, assetHandler)
 	danmakuDisplayService := desktop.NewDanmakuDisplayService(configManager, danmakuDisplayConfig, danmakuWindowConfig, bilibiliEvents, imageCache)
+	danmakuDisplayService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "danmaku"))
 	sceneAssets := assetHandler
 	if environment == config.EnvironmentDevelopment {
 		vitePort := os.Getenv("WAILS_VITE_PORT")
