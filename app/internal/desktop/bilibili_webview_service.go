@@ -206,7 +206,7 @@ func (s *BilibiliWebViewService) setPlaybackStateHandler(handler func(BilibiliWe
 }
 
 func (s *BilibiliWebViewService) EnterWebFullscreen() error {
-	log.Printf("[Bilibili网页播放器] 用户操作：EnterWebFullscreen")
+	s.logf("[Bilibili网页播放器] 用户操作：EnterWebFullscreen")
 	window := s.currentWindow()
 	if window == nil {
 		return errors.New("请先打开 B 站网页播放器")
@@ -216,7 +216,7 @@ func (s *BilibiliWebViewService) EnterWebFullscreen() error {
 }
 
 func (s *BilibiliWebViewService) ReplayFromStart() error {
-	log.Printf("[Bilibili网页播放器] 用户操作：ReplayFromStart")
+	s.logf("[Bilibili网页播放器] 用户操作：ReplayFromStart")
 	window := s.currentWindow()
 	if window == nil {
 		return errors.New("请先打开 B 站网页播放器")
@@ -255,7 +255,7 @@ func (s *BilibiliWebViewService) GetPlaybackState() BilibiliWebViewPlaybackState
 }
 
 func (s *BilibiliWebViewService) CloseWindow() {
-	log.Printf("[Bilibili网页播放器] 用户操作：CloseWindow")
+	s.logf("[Bilibili网页播放器] 用户操作：CloseWindow")
 	if s == nil {
 		return
 	}
@@ -355,7 +355,7 @@ func (s *BilibiliWebViewService) persistWindowBounds(window *application.Webview
 		return
 	}
 	if err := s.saveWindowBounds(x, y, width, height); err != nil {
-		log.Printf("保存 B 站播放器窗口位置和尺寸失败：%v", err)
+		s.logf("保存 B 站播放器窗口位置和尺寸失败：%v", err)
 	}
 }
 
