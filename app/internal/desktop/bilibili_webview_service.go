@@ -74,6 +74,7 @@ func AttachBilibiliWebViewApplication(s *BilibiliWebViewService, app *applicatio
 }
 
 func (s *BilibiliWebViewService) OpenVideo(bvid string) error {
+	log.Printf("[Bilibili网页播放器] 用户操作：OpenVideo")
 	if s == nil {
 		return errors.New("B 站网页播放器服务不可用")
 	}
@@ -192,6 +193,7 @@ func (s *BilibiliWebViewService) setPlaybackStateHandler(handler func(BilibiliWe
 }
 
 func (s *BilibiliWebViewService) EnterWebFullscreen() error {
+	log.Printf("[Bilibili网页播放器] 用户操作：EnterWebFullscreen")
 	window := s.currentWindow()
 	if window == nil {
 		return errors.New("请先打开 B 站网页播放器")
@@ -201,6 +203,7 @@ func (s *BilibiliWebViewService) EnterWebFullscreen() error {
 }
 
 func (s *BilibiliWebViewService) ReplayFromStart() error {
+	log.Printf("[Bilibili网页播放器] 用户操作：ReplayFromStart")
 	window := s.currentWindow()
 	if window == nil {
 		return errors.New("请先打开 B 站网页播放器")
@@ -239,6 +242,7 @@ func (s *BilibiliWebViewService) GetPlaybackState() BilibiliWebViewPlaybackState
 }
 
 func (s *BilibiliWebViewService) CloseWindow() {
+	log.Printf("[Bilibili网页播放器] 用户操作：CloseWindow")
 	if s == nil {
 		return
 	}
