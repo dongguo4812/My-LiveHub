@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestWriteFrontendLogRateLimitsOnlyNormalRepeatedMessages(t *testing.T) {
+func TestWriteFrontendLogPreservesEveryFrontendRecord(t *testing.T) {
 	var output bytes.Buffer
 	oldWriter := log.Writer()
 	oldFlags := log.Flags()
@@ -32,14 +32,14 @@ func TestWriteFrontendLogRateLimitsOnlyNormalRepeatedMessages(t *testing.T) {
 	service.WriteFrontendLog("ERROR", "same error")
 
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
-	if len(lines) != 6 {
-		t.Fatalf("expected 6 lines (one INFO, one DEBUG, two WARN, two ERROR), got %d: %q", len(lines), lines)
+	if len(lines) != 8 {
+		t.Fatalf("expected all 8 frontend records to be preserved, got %d: %q", len(lines), lines)
 	}
-	if strings.Count(output.String(), "same normal message") != 1 {
-		t.Fatalf("duplicate INFO message was not suppressed: %q", output.String())
+	if strings.Count(output.String(), "same normal message") != 2 {
+		t.Fatalf("INFO operation records were dropped: %q", output.String())
 	}
-	if strings.Count(output.String(), "same debug message") != 1 {
-		t.Fatalf("duplicate DEBUG message was not suppressed: %q", output.String())
+	if strings.Count(output.String(), "same debug message") != 2 {
+		t.Fatalf("DEBUG operation records were dropped: %q", output.String())
 	}
 	if strings.Count(output.String(), "same warning") != 2 {
 		t.Fatalf("WARN messages must never be suppressed: %q", output.String())
