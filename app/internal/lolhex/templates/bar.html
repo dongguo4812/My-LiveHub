@@ -425,8 +425,12 @@ async function loadBar() {
         previousConfig = { ...config };
 
     } catch (error) {
-        // 请求失败时保留现有显示，下次轮询继续尝试。
-        console.warn('[LOL 战绩条] 读取失败', error);
+        // 轮询失败进入应用统一日志；WARN/ERROR 记录不会被限频丢弃。
+        void fetch('/api/log', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ level: 'WARN', message: '[LOL Hex 战绩条] 读取快照失败：' + String(error), polling: true })
+        }).catch(() => {});
     }
 }
 
