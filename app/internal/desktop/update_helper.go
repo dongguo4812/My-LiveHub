@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 type updateTask struct {
@@ -36,8 +39,16 @@ func RunUpdateHelper(taskPath string) error {
 	task.TempDir, err = filepath.Abs(task.TempDir); if err != nil { return err }
 	if task.PID <= 0 || task.PackageType != "portable" && task.PackageType != "installer" || task.TargetVersion == "" { return errors.New("更新任务参数无效") }
 	if !pathWithin(task.Root, task.Exe) || !pathWithin(task.TempDir, task.Package) { return errors.New("更新任务路径越界") }
-	logPath := filepath.Join(task.TempDir, "update-helper.log")
-	logf := func(format string, args ...any) { f, e := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); if e == nil { _, _ = fmt.Fprintf(f, "[%s] %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format,args...)); _ = f.Close() } }
+	fileLogger, logErr := logging.New(filepath.Join(task.Root, "logs"))
+	var logger logging.Logger
+	if logErr == nil {
+		logger = logging.NewModuleLogger(logging.NewHandler(fileLogger.Output(), slog.LevelDebug), "updater")
+		defer fileLogger.Close()
+	} else {
+		logger = logging.NewModuleLogger(nil, "updater")
+		logger.Error("无法打开统一日志文件，更新辅助进程将使用备用日志输出", "error", logErr)
+	}
+	logf := func(format string, args ...any) { logger.Printf(format, args...) }
 	logf("Updater started: version=%s type=%s", task.TargetVersion, task.PackageType)
 	if err := waitForUpdateProcess(task.PID, 180*time.Second); err != nil { return updateFailure(task, logf, fmt.Errorf("等待主程序退出失败: %w",err)) }
 	logf("Application exited; applying update")
