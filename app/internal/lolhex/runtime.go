@@ -370,7 +370,7 @@ func (r *HexRuntime) gameflowWorker(ctx context.Context) {
 		}
 		if _, err := r.pipeline.Clear(); err != nil {
 			tracker.RetryCleanup()
-			r.logger.Printf("[LOL Hex] 对局阶段清理卡片失败，将继续重试：%v", err)
+			r.logger.Polling().Printf("[LOL Hex] 对局阶段清理卡片失败，将继续重试：%v", err)
 			return
 		}
 		r.logger.Printf("[LOL Hex] 进入对局准备阶段，已清理上一局海克斯卡片与截图")
