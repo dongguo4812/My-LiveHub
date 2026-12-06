@@ -14,7 +14,7 @@ const defaultRetentionDays = 14
 
 var datedLogName = regexp.MustCompile(`^my-livehub-(\d{4}-\d{2}-\d{2})\.log(?:\.\d+)?$`)
 
-// Logger writes each calendar day's entries to its own file and prunes old files.
+// FileLogger writes each calendar day's entries to its own file and prunes old files.
 type FileLogger struct {
 	file *dailyWriter
 }
@@ -41,21 +41,21 @@ func (l *FileLogger) Output() io.Writer {
 	return l.file
 }
 
-func (l *Logger) Path() string {
+func (l *FileLogger) Path() string {
 	if l == nil || l.file == nil {
 		return ""
 	}
 	return l.file.Path()
 }
 
-func (l *Logger) SetRetentionDays(days int) error {
+func (l *FileLogger) SetRetentionDays(days int) error {
 	if l == nil || l.file == nil {
 		return fmt.Errorf("logger is unavailable")
 	}
 	return l.file.SetRetentionDays(days)
 }
 
-func (l *Logger) Close() error {
+func (l *FileLogger) Close() error {
 	if l == nil || l.file == nil {
 		return nil
 	}
