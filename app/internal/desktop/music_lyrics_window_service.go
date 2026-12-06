@@ -22,11 +22,6 @@ type MusicLyricsWindowService struct {
 	logger logging.Logger
 }
 
-func (s *MusicLyricsWindowService) SetLogger(logger logging.Logger) {
-	if s == nil || logger == nil { return }
-	s.logger = logging.WithModule(logger, "music")
-}
-
 func (s *MusicLyricsWindowService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
