@@ -178,14 +178,14 @@ func (s *TFTService) watchTFTStats(ctx context.Context) {
 			s.refreshClientStates(ctx)
 			if !syncPending && !clearPending { continue }
 			if clearPending {
-				if err:=s.ClearRecognitionHistoryAndScreenshots(); err!=nil { s.logf("[TFT] 自动清空 TFT 海克斯截图重试失败：%v",err) } else { clearPending=false; s.logf("[TFT] TFT 海克斯截图及识别记录已清空") }
+				if err:=s.ClearRecognitionHistoryAndScreenshots(); err!=nil { s.pollingLogf("[TFT] 自动清空 TFT 海克斯截图重试失败：%v",err) } else { clearPending=false; s.logf("[TFT] TFT 海克斯截图及识别记录已清空") }
 			}
 			if !syncPending || s.lcuService==nil || !s.lcuService.Snapshot().Available { continue }
 			refreshCtx,cancel:=context.WithTimeout(ctx,5*time.Minute)
 			_,err:=s.refreshAllHistory(refreshCtx); cancel()
 			if err!=nil {
 				s.mu.Lock(); if s.runtimeCtx==ctx { s.health.Error="自动更新 TFT 战绩失败，10 秒后重试："+err.Error() }; s.mu.Unlock()
-				s.logf("[TFT] 自动更新三个模式战绩失败，将重试：%v",err); continue
+				s.pollingLogf("[TFT] 自动更新三个模式战绩失败，将重试：%v",err); continue
 			}
 			syncPending=false
 			s.mu.Lock(); if s.runtimeCtx==ctx { s.health.Error="" }; s.mu.Unlock()
