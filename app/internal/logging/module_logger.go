@@ -74,8 +74,17 @@ func NewModuleLogger(handler slog.Handler, module string) Logger {
 
 // NewHandler creates the one shared JSON log handler used by the application.
 func NewHandler(output io.Writer, level slog.Level) slog.Handler {
+	return NewHandlerWithLeveler(output, level)
+}
+
+// NewHandlerWithLeveler allows the application to change the minimum log level
+// at runtime without rebuilding module loggers or losing their shared limiter.
+func NewHandlerWithLeveler(output io.Writer, level slog.Leveler) slog.Handler {
 	if output == nil {
 		output = io.Discard
+	}
+	if level == nil {
+		level = slog.LevelInfo
 	}
 	return NewRateLimitedHandler(slog.NewJSONHandler(output, &slog.HandlerOptions{
 		Level: level,
