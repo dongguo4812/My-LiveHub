@@ -368,6 +368,7 @@ func main() {
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
 	desktop.AttachTFTDisplayProvider(sceneService, tftService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
+	appearanceService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "appearance"))
 	// Keep DEBUG available in both development and production. Only records
 	// explicitly marked polling=true are rate-limited by the shared handler.
 	wailsLogLevel := slog.LevelDebug
