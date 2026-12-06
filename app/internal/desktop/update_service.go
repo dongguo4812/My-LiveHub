@@ -95,9 +95,13 @@ func NewUpdateServiceWithTempRoot(version, executablePath, tempRoot string, quit
 }
 
 // GetUpdateProgress returns the current download/verification progress for the UI.
-func (s *UpdateService) SetLogger(logger logging.Logger) {
+func (s *UpdateService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.logger = logging.WithModule(logger, "updater")
+}
+
+func ConfigureUpdateServiceLogger(s *UpdateService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *UpdateService) log() logging.Logger {
