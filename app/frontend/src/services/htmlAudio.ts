@@ -1,5 +1,8 @@
 import { Events } from '@wailsio/runtime'
-import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
+\nfunction logPollingError(...values: unknown[]) {
+  if (window.myLiveHubLog) window.myLiveHubLog.polling('music', 'ERROR', ...values)
+  else console.error(...values)
+}\nimport * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
 
 type Resource = {
   url: string
@@ -137,7 +140,8 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
         return null
       } catch (error) {
         if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') htmlAudioDiagNativeMessagesFailed++
-        console.error('HTMLAudio native WebMessage bridge failed; falling back to Wails binding', error)
+        if (event === 'timeupdate') logPollingError('HTMLAudio native WebMessage bridge failed; falling back to Wails binding', error)
+        else console.error('HTMLAudio native WebMessage bridge failed; falling back to Wails binding', error)
       }
     }
 
@@ -252,7 +256,7 @@ function playbackTimeSyncTick() {
         if (htmlAudioDiagTimeupdateMode === 'binding-only') htmlAudioDiagBindingOnlyCallsRejected++
         htmlAudioDiagBindingInFlight--
       }
-      console.error('HTMLAudio state bridge failed', error)
+      logPollingError('HTMLAudio state bridge failed', error)
       playbackTimeSyncInFlight = false
     },
   )
