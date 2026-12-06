@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"log"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/voice"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const interactionRulesConfig = "interaction_rules.json"
@@ -54,6 +54,23 @@ type InteractionRuleService struct {
 	lastRun map[string]time.Time
 	status InteractionRuleStatus
 	unsubscribe func()
+	logger logging.Logger
+}
+
+func (s *InteractionRuleService) setLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "interaction")
+}
+
+func ConfigureInteractionRuleServiceLogger(s *InteractionRuleService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
+}
+
+func (s *InteractionRuleService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "interaction") }
+	logger.Printf(format, args...)
 }
 
 func NewInteractionRuleService(manager *config.Manager, buffer *eventstream.Buffer, voiceService *voice.VoiceService) (*InteractionRuleService, error) {
@@ -80,7 +97,7 @@ func (s *InteractionRuleService) GetRules() []InteractionRule {
 }
 
 func (s *InteractionRuleService) SaveRules(rules []InteractionRule) error {
-	log.Printf("[互动规则] 用户操作：保存规则 count=%d", len(rules))
+	s.logf("[互动规则] 用户操作：保存规则 count=%d", len(rules))
 	if s == nil { return errors.New("互动规则服务不可用") }
 	if err := validateInteractionRules(rules); err != nil { return err }
 	data, err := json.Marshal(rules); if err != nil { return err }
