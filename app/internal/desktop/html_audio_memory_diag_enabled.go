@@ -12,8 +12,6 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
-var htmlAudioDiagLogger = logging.NewModuleLogger(nil, "music").Polling()
-
 var htmlAudioMemoryDiag struct {
 	bindingEntered atomic.Uint64
 	bindingReturned atomic.Uint64
@@ -87,7 +85,7 @@ func htmlAudioDiagMaybeLog() {
 	if now-last < 60 || !htmlAudioMemoryDiag.lastHeapSample.CompareAndSwap(last, now) { return }
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
-	htmlAudioDiagLogger.Info("HTMLAudio memory diagnostics",
+	logging.NewModuleLogger(nil, "music").Polling().Info("HTMLAudio memory diagnostics",
 		"binding_entered", htmlAudioMemoryDiag.bindingEntered.Load(),
 		"binding_returned", htmlAudioMemoryDiag.bindingReturned.Load(),
 		"binding_errors", htmlAudioMemoryDiag.bindingErrors.Load(),
