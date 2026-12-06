@@ -172,7 +172,9 @@ func (s *DanmakuDisplayService) persistWindowGeometryAndOpenState(window *applic
 	s.mu.Lock(); s.windowCfg = next; s.mu.Unlock()
 }
 func (s *DanmakuDisplayService) CloseWindow() {
-	log.Printf("[弹幕展示] 用户操作：CloseWindow") s.closeWindow(false) }
+	log.Printf("[弹幕展示] 用户操作：CloseWindow")
+	s.closeWindow(false)
+}
 func (s *DanmakuDisplayService) CloseWindowForShutdown() { s.closeWindow(true) }
 func (s *DanmakuDisplayService) closeWindow(preserveOpenPreference bool) {
 	if s == nil { return }
