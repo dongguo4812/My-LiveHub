@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"log"
 	"errors"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
@@ -29,6 +30,7 @@ func (s *AppearanceService) GetAppearance() config.AppearanceConfig {
 }
 
 func (s *AppearanceService) UpdateAppearance(theme, accentColor string) (config.AppearanceConfig, error) {
+	log.Printf("[外观设置] 用户操作：更新外观 theme=%s accent=%s", theme, accentColor)
 	if s == nil || s.manager == nil {
 		return config.AppearanceConfig{}, errors.New("appearance configuration service is unavailable")
 	}
@@ -53,6 +55,7 @@ func (s *AppearanceService) GetLogRetentionDays() int {
 }
 
 func (s *AppearanceService) UpdateLogRetentionDays(days int) (int, error) {
+	log.Printf("[日志设置] 用户操作：修改日志保留天数 days=%d", days)
 	if s == nil || s.manager == nil {
 		return 0, errors.New("logging configuration service is unavailable")
 	}
@@ -85,6 +88,7 @@ func (s *AppearanceService) GetWindowCloseBehavior() string {
 }
 
 func (s *AppearanceService) UpdateWindowCloseBehavior(behavior string) (string, error) {
+	log.Printf("[窗口设置] 用户操作：修改关闭行为 behavior=%s", behavior)
 	if s == nil || s.manager == nil {
 		return "", errors.New("window configuration service is unavailable")
 	}
