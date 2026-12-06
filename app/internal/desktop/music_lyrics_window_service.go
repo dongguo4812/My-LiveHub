@@ -1,11 +1,11 @@
 package desktop
 
 import (
-	"log"
 	"errors"
 	"sync"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -19,6 +19,19 @@ type MusicLyricsWindowService struct {
 	mu     sync.RWMutex
 	app    *application.App
 	window *application.WebviewWindow
+	logger logging.Logger
+}
+
+func (s *MusicLyricsWindowService) SetLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "music")
+}
+
+func (s *MusicLyricsWindowService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "music") }
+	logger.Printf(format, args...)
 }
 
 func NewMusicLyricsWindowService(musicService *MusicService) *MusicLyricsWindowService {
@@ -49,7 +62,7 @@ func AttachMusicLyricsWindowApplication(s *MusicLyricsWindowService, app *applic
 }
 
 func (s *MusicLyricsWindowService) OpenWindow() error {
-	log.Printf("[桌面歌词] 用户操作：OpenWindow")
+	s.logf("[桌面歌词] 用户操作：OpenWindow")
 	if s == nil { return errors.New("桌面歌词窗口服务不可用") }
 	s.mu.Lock()
 	defer s.mu.Unlock()
