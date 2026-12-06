@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
@@ -57,4 +58,30 @@ func TestParseMonitorLogLineKeepsLegacyTextCompatibility(t *testing.T) {
 	if !ok || entry.Level != "ERROR" {
 		t.Fatalf("legacy text log was not parsed: %#v, ok=%t", entry, ok)
 	}
+}
+
+func TestUnifiedLogFileRoundTripsModuleLevelAndPollingMetadata(t *testing.T) {
+	dir := t.TempDir()
+	fileLogger, err := logging.New(dir)
+	if err != nil { t.Fatal(err) }
+	handler := logging.NewHandler(fileLogger.Output(), slog.LevelDebug)
+	logger := logging.NewModuleLogger(handler, "tft")
+	logger.Polling().Info("history retry")
+	logger.Warn("manual refresh failed")
+	if err := fileLogger.Close(); err != nil { t.Fatal(err) }
+
+	service := NewMonitorService(dir)
+	entries := service.GetLogsByDate(time.Now().Format("2006-01-02"))
+	if len(entries) != 2 { t.Fatalf("expected two entries from the real JSON log file, got %#v", entries) }
+	var sawPolling, sawWarning bool
+	for _, entry := range entries {
+		switch entry.Message {
+		case "history retry":
+			sawPolling = entry.Module == "tft" && entry.Level == "INFO" && entry.Polling
+		case "manual refresh failed":
+			sawWarning = entry.Module == "tft" && entry.Level == "WARN" && !entry.Polling
+		}
+	}
+	if !sawPolling { t.Fatalf("polling record lost module/level/polling metadata: %#v", entries) }
+	if !sawWarning { t.Fatalf("normal warning record was misclassified: %#v", entries) }
 }
