@@ -144,7 +144,7 @@ func main() {
 		log.Fatalf("initialize core application: %v", err)
 	}
 	coreService := desktop.NewCoreService(coreApp)
-	coreService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "core"))
+	desktop.ConfigureCoreServiceLogger(coreService, applogging.NewModuleLogger(applicationLogHandler, "core"))
 
 	credentialStore, err := bilibili.NewDPAPICredentialStoreAt(paths.SecureDir)
 	if err != nil {
@@ -181,15 +181,15 @@ func main() {
 	bilibiliEvents := eventstream.NewBuffer(eventBus)
 	requestNoticeBroker := desktop.NewRequestNoticeBroker()
 	musicService := desktop.NewMusicServiceWithFanMedalChecker(configManager, musicConfig, fanMedalChecker, bilibiliEvents)
-	musicService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "music"))
+	desktop.ConfigureMusicServiceLogger(musicService, applogging.NewModuleLogger(applicationLogHandler, "music"))
 	musicLyricsWindowService := desktop.NewMusicLyricsWindowService(musicService, applogging.NewModuleLogger(applicationLogHandler, "music"))
 	bilibiliVideoResolver, err := bilibili.NewVideoResolver(bilibiliAuth, nil)
 	if err != nil { log.Fatalf("initialize Bilibili video resolver: %v", err) }
 	bilibiliWebViewService := desktop.NewBilibiliWebViewService(musicService, configManager)
-	bilibiliWebViewService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
+	desktop.ConfigureBilibiliWebViewServiceLogger(bilibiliWebViewService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	videoQueueService, err := desktop.NewVideoQueueServiceWithFanMedalChecker(configManager, bilibiliConfig, bilibiliVideoResolver, bilibiliWebViewService, bilibiliEvents, fanMedalChecker)
 	if err != nil { log.Fatalf("initialize Bilibili video queue service: %v", err) }
-	videoQueueService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "video"))
+	desktop.ConfigureVideoQueueServiceLogger(videoQueueService, applogging.NewModuleLogger(applicationLogHandler, "video"))
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
 	videoQueueService.SetRequestNoticeBroker(requestNoticeBroker)
 	cacheDir := paths.CacheDir
@@ -283,7 +283,7 @@ func main() {
 	// Its writable state, cache, logs, and screenshots use centralized paths.
 	lolHexLogDir := hexPaths.LogsDir
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
-	monitorService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "monitor"))
+	desktop.ConfigureMonitorServiceLogger(monitorService, applogging.NewModuleLogger(applicationLogHandler, "monitor"))
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
 	// LCU and OCR are application-scoped shared services. Exactly one game module
@@ -323,7 +323,7 @@ func main() {
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	} else {
-		lolHexService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "lolhex"))
+		lolhex.ConfigureLogger(lolHexService, applogging.NewModuleLogger(applicationLogHandler, "lolhex"))
 	}
 	// TFT source code stays under app/internal/tft. Its writable
 	// runtime data uses the centralized module storage paths in every environment.
@@ -331,7 +331,7 @@ func main() {
 	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
 	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftPaths.CacheDir, lcuService, ocrService, configManager)
 	tftService.SetScreenshotSelector(screenshotSelectorService)
-	tftService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "tft"))
+	tft.ConfigureLogger(tftService, applogging.NewModuleLogger(applicationLogHandler, "tft"))
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
 		log.Fatalf("register TFT module: %v", err)
 	}
@@ -348,7 +348,7 @@ func main() {
 	if cacheErr != nil { log.Printf("initialize local media image cache: %v", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
 	assetHandler = desktop.WrapLive2DAssetHandler(live2dService, assetHandler)
 	danmakuDisplayService := desktop.NewDanmakuDisplayService(configManager, danmakuDisplayConfig, danmakuWindowConfig, bilibiliEvents, imageCache)
-	danmakuDisplayService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "danmaku"))
+	desktop.ConfigureDanmakuDisplayServiceLogger(danmakuDisplayService, applogging.NewModuleLogger(applicationLogHandler, "danmaku"))
 	sceneAssets := assetHandler
 	if environment == config.EnvironmentDevelopment {
 		vitePort := os.Getenv("WAILS_VITE_PORT")
@@ -367,14 +367,14 @@ func main() {
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
 	desktop.AttachTFTDisplayProvider(sceneService, tftService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
-	appearanceService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "appearance"))
+	desktop.ConfigureAppearanceServiceLogger(appearanceService, applogging.NewModuleLogger(applicationLogHandler, "appearance"))
 	// Keep DEBUG available in both development and production. Only records
 	// explicitly marked polling=true are rate-limited by the shared handler.
 	wailsLogLevel := slog.LevelDebug
 	wailsLogger := slog.New(applicationLogHandler).With("module", "core")
 	updateTempRoot := paths.TempDir
 	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
-	updateService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "updater"))
+	desktop.ConfigureUpdateServiceLogger(updateService, applogging.NewModuleLogger(applicationLogHandler, "updater"))
 	windowsOptions := application.WindowsOptions{}
 	if os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS") == "1" {
 		// Enable CDP only for the dedicated memory-diagnostics run. Normal launches
