@@ -4,13 +4,15 @@ package desktop
 
 import (
 	"context"
-	"log"
 	"runtime"
 	"sync/atomic"
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
+
+var htmlAudioDiagLogger = logging.NewModuleLogger(nil, "music").Polling()
 
 var htmlAudioMemoryDiag struct {
 	bindingEntered atomic.Uint64
@@ -85,7 +87,7 @@ func htmlAudioDiagMaybeLog() {
 	if now-last < 60 || !htmlAudioMemoryDiag.lastHeapSample.CompareAndSwap(last, now) { return }
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
-	log.Printf("HTMLAudio memory diagnostics: binding entered=%d returned=%d errors=%d inflight=%d peak=%d; engine entered=%d returned=%d errors=%d inflight=%d peak=%d; Go heap_alloc=%d heap_objects=%d heap_sys=%d num_gc=%d",
+	htmlAudioDiagLogger.Info("HTMLAudio memory diagnostics",
 		htmlAudioMemoryDiag.bindingEntered.Load(), htmlAudioMemoryDiag.bindingReturned.Load(), htmlAudioMemoryDiag.bindingErrors.Load(), htmlAudioMemoryDiag.bindingInFlight.Load(), htmlAudioMemoryDiag.bindingPeak.Load(),
 		htmlAudioMemoryDiag.engineEntered.Load(), htmlAudioMemoryDiag.engineReturned.Load(), htmlAudioMemoryDiag.engineErrors.Load(), htmlAudioMemoryDiag.engineInFlight.Load(), htmlAudioMemoryDiag.enginePeak.Load(),
 		mem.HeapAlloc, mem.HeapObjects, mem.HeapSys, mem.NumGC)
