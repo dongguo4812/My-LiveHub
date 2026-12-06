@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"regexp"
 	"strings"
 	"sync"
@@ -56,6 +55,19 @@ type VideoQueueService struct {
 	fanMedalChecker interface { Check(context.Context, int, int) (bool, int, error) }
 	notices *RequestNoticeBroker
 	snapshotEmitter func(VideoQueueSnapshot)
+	logger logging.Logger
+}
+
+func (s *VideoQueueService) SetLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "video")
+}
+
+func (s *VideoQueueService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "video") }
+	logger.Printf(format, args...)
 }
 
 var videoRequestBVPattern = regexp.MustCompile(`(?i)BV[0-9A-Za-z]{10}`)
@@ -77,7 +89,7 @@ func NewVideoQueueService(manager *config.Manager, settings config.BilibiliConfi
 
 // Start enables event handling and playback telemetry. It is safe to call again after Stop.
 func (s *VideoQueueService) Start() error {
-	log.Printf("[视频点播] 模块启动请求")
+	s.logf("[视频点播] 模块启动请求")
 	if s == nil { return errors.New("视频点播队列服务不可用") }
 	s.mu.Lock()
 	defer s.mu.Unlock()
