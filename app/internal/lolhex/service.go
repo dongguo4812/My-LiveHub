@@ -54,11 +54,15 @@ func NewLOLHexService(cacheDir, configPath string, client MatchHistoryLCU, recog
 	}, nil
 }
 
-func (s *LOLHexService) SetLogger(logger logging.Logger) {
+func (s *LOLHexService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.mu.Lock()
 	s.logger = logger
 	s.mu.Unlock()
+}
+
+func ConfigureLogger(s *LOLHexService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *LOLHexService) baseURL() string {
