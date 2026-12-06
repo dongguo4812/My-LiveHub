@@ -114,6 +114,7 @@ func (s *MusicService) GetPlaylist(id string) (MusicPlaylist, error) {
 }
 
 func (s *MusicService) CreatePlaylist(name string) (MusicPlaylist, error) {
+	s.logOperation("创建歌单请求：name=%q", name)
 	if s == nil { return MusicPlaylist{}, errors.New("music service is unavailable") }
 	name = strings.TrimSpace(name)
 	if name == "" { return MusicPlaylist{}, errors.New("歌单名称不能为空") }
@@ -133,6 +134,7 @@ func (s *MusicService) CreatePlaylist(name string) (MusicPlaylist, error) {
 }
 
 func (s *MusicService) RenamePlaylist(id, name string) error {
+	s.logOperation("重命名歌单请求：playlist_id=%s name=%q", id, name)
 	name = strings.TrimSpace(name)
 	if name == "" { return errors.New("歌单名称不能为空") }
 	if len([]rune(name)) > 80 { return errors.New("歌单名称不能超过 80 个字符") }
@@ -140,6 +142,7 @@ func (s *MusicService) RenamePlaylist(id, name string) error {
 }
 
 func (s *MusicService) DeletePlaylist(id string) error {
+	s.logOperation("删除歌单请求：playlist_id=%s", id)
 	if s == nil { return errors.New("music service is unavailable") }
 	s.playlistMu.Lock()
 	defer s.playlistMu.Unlock()
@@ -169,6 +172,7 @@ func (s *MusicService) updatePlaylist(id string, update func(*MusicPlaylist) err
 }
 
 func (s *MusicService) AddPlaylistTrack(playlistID string, track music.Track) error {
+	s.logOperation("添加歌单歌曲请求：playlist_id=%s title=%q artist=%q", playlistID, track.Title, track.Artist)
 	if err := validatePlaylistTrack(track); err != nil { return err }
 	return s.updatePlaylist(playlistID, func(playlist *MusicPlaylist) error {
 		if len(playlist.Tracks) >= musicPlaylistTrackLimit { return fmt.Errorf("歌单最多保存 %d 首歌曲", musicPlaylistTrackLimit) }
@@ -181,6 +185,7 @@ func (s *MusicService) AddPlaylistTrack(playlistID string, track music.Track) er
 }
 
 func (s *MusicService) RemovePlaylistTrack(playlistID, trackID string) error {
+	s.logOperation("移除歌单歌曲请求：playlist_id=%s track_id=%s", playlistID, trackID)
 	return s.updatePlaylist(playlistID, func(playlist *MusicPlaylist) error {
 		for i := range playlist.Tracks {
 			if playlist.Tracks[i].ID == trackID {
@@ -193,6 +198,7 @@ func (s *MusicService) RemovePlaylistTrack(playlistID, trackID string) error {
 }
 
 func (s *MusicService) MovePlaylistTrack(playlistID, trackID string, targetIndex int) error {
+	s.logOperation("调整歌单歌曲顺序：playlist_id=%s track_id=%s target_index=%d", playlistID, trackID, targetIndex)
 	return s.updatePlaylist(playlistID, func(playlist *MusicPlaylist) error {
 		if targetIndex < 0 || targetIndex >= len(playlist.Tracks) { return fmt.Errorf("目标位置 %d 超出歌单范围", targetIndex) }
 		from := -1
@@ -206,6 +212,7 @@ func (s *MusicService) MovePlaylistTrack(playlistID, trackID string, targetIndex
 }
 
 func (s *MusicService) ReplacePlaylistTrack(playlistID, oldTrackID string, replacement music.Track) error {
+	s.logOperation("替换歌单歌曲请求：playlist_id=%s old_track_id=%s replacement=%q", playlistID, oldTrackID, replacement.Title)
 	if err := validatePlaylistTrack(replacement); err != nil { return err }
 	return s.updatePlaylist(playlistID, func(playlist *MusicPlaylist) error {
 		for i := range playlist.Tracks {
@@ -223,6 +230,7 @@ func (s *MusicService) ReplacePlaylistTrack(playlistID, oldTrackID string, repla
 // PlayPlaylist starts a playlist from the selected track. Pending audience requests
 // always take precedence; playlist mode only advances this playlist's own tracks.
 func (s *MusicService) PlayPlaylist(playlistID, startTrackID string) error {
+	s.logOperation("播放歌单请求：playlist_id=%s start_track_id=%s", playlistID, startTrackID)
 	playlist, err := s.GetPlaylist(playlistID)
 	if err != nil { return err }
 	if len(playlist.Tracks) == 0 { return errors.New("歌单为空，无法播放") }
