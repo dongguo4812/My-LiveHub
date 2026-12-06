@@ -85,6 +85,7 @@ func main() {
 	// Every Go, Wails, and legacy log.Logger producer shares this handler.
 	// JSON records carry a stable module field and explicit polling metadata.
 	applicationLogHandler := applogging.NewHandler(applicationLogger.Output(), slog.LevelDebug)
+	applogging.SetDefaultHandler(applicationLogHandler)
 	log.SetOutput(applogging.NewWriter(applicationLogHandler, "core", slog.LevelInfo))
 	log.SetPrefix("")
 	log.SetFlags(0)
