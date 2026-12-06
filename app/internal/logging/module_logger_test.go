@@ -46,3 +46,26 @@ func TestLegacyWriterUsesSameStructuredHandler(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil { t.Fatalf("invalid JSON record: %v", err) }
 	if record["module"] != "updater" || record["msg"] != "download started" { t.Fatalf("unexpected structured record: %#v", record) }
 }
+
+func TestHandlerLevelVarChangesDebugVisibilityAtRuntime(t *testing.T) {
+	var output bytes.Buffer
+	level := &slog.LevelVar{}
+	level.Set(slog.LevelInfo)
+	logger := NewModuleLogger(NewHandlerWithLeveler(&output, level), "core")
+
+	logger.Debug("hidden by default")
+	if strings.Contains(output.String(), "hidden by default") {
+		t.Fatal("DEBUG record should be hidden while the default level is INFO")
+	}
+	logger.Info("visible info")
+	level.Set(slog.LevelDebug)
+	logger.Debug("visible after enabling")
+	if !strings.Contains(output.String(), "visible info") || !strings.Contains(output.String(), "visible after enabling") {
+		t.Fatalf("runtime level change did not take effect: %s", output.String())
+	}
+	level.Set(slog.LevelInfo)
+	logger.Debug("hidden after disabling")
+	if strings.Contains(output.String(), "hidden after disabling") {
+		t.Fatalf("DEBUG record remained visible after disabling: %s", output.String())
+	}
+}
