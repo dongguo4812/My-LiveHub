@@ -299,6 +299,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize shared OCR service: %v", err)
 	}
+	ocrService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "ocr"))
 	sharedScreenshotRuntimeRoot := filepath.Join(sharedRuntimeRoot, "screenshot_selector")
 	screenshotTempRoot := paths.TempDir
 	screenshotRelativeDir := "screenshots/inbox"
