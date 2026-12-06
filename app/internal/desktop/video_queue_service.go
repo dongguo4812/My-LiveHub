@@ -59,9 +59,13 @@ type VideoQueueService struct {
 	logger logging.Logger
 }
 
-func (s *VideoQueueService) SetLogger(logger logging.Logger) {
+func (s *VideoQueueService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.logger = logging.WithModule(logger, "video")
+}
+
+func ConfigureVideoQueueServiceLogger(s *VideoQueueService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *VideoQueueService) logf(format string, args ...any) {
