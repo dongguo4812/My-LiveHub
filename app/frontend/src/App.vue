@@ -65,7 +65,7 @@ function recordFrontendHeartbeatWithDiagnostics() {
       if (appMemoryDiagnosticsEnabled) frontendHeartbeatNativeMessagesSent++
       return Promise.resolve()
     } catch (error) {
-      console.warn('native frontend heartbeat failed; falling back to Wails binding:', error)
+      window.myLiveHubLog?.polling('frontend', 'WARN', 'native frontend heartbeat failed; falling back to Wails binding:', error) ?? console.warn('native frontend heartbeat failed; falling back to Wails binding:', error)
     }
   }
   return RecordFrontendHeartbeat()
@@ -85,7 +85,7 @@ onMounted(async () => {
   window.addEventListener('mylivehub:core-status', handleCoreStatusPush)
   console.info('main frontend mounted; heartbeat monitoring enabled')
   void recordFrontendHeartbeatWithDiagnostics().catch(error => console.warn('initial frontend heartbeat failed:', error))
-  frontendHeartbeatTimer = setInterval(() => recordFrontendHeartbeatWithDiagnostics().catch(error => console.warn('frontend heartbeat failed:', error)), 10_000)
+  frontendHeartbeatTimer = setInterval(() => recordFrontendHeartbeatWithDiagnostics().catch(error => window.myLiveHubLog?.polling('frontend', 'WARN', 'frontend heartbeat failed:', error) ?? console.warn('frontend heartbeat failed:', error)), 10_000)
   const voiceAudio = await import('./services/voiceAudio')
   voiceAudio.initializeVoiceAudio()
   voiceAudioInitialized = true
