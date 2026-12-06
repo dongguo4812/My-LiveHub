@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"log"
 	"fmt"
 	"math"
 	"sort"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/events"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 )
 
@@ -54,7 +54,7 @@ type MusicViewSnapshot struct {
 type lyricsRequest struct { generation uint64; cancel context.CancelFunc }
 
 type MusicService struct {
-	logger *log.Logger
+	logger logging.Logger
 	manager *config.Manager
 	buffer *events.Buffer
 	mu sync.RWMutex
@@ -124,7 +124,7 @@ type MusicService struct {
 }
 
 // SetLogger routes music operations to the shared application log with a stable module tag.
-func (s *MusicService) SetLogger(logger *log.Logger) {
+func (s *MusicService) SetLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.mu.Lock()
 	s.logger = logger
