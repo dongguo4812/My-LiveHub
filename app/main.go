@@ -143,6 +143,7 @@ func main() {
 		log.Fatalf("initialize core application: %v", err)
 	}
 	coreService := desktop.NewCoreService(coreApp)
+	coreService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "core"))
 
 	credentialStore, err := bilibili.NewDPAPICredentialStoreAt(paths.SecureDir)
 	if err != nil {
@@ -278,6 +279,7 @@ func main() {
 	// Its writable state, cache, logs, and screenshots use centralized paths.
 	lolHexLogDir := hexPaths.LogsDir
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
+	monitorService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "monitor"))
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
 	monitorService.StartSystemMetricsSampler(5 * time.Second)
 	// LCU and OCR are application-scoped shared services. Exactly one game module
@@ -365,6 +367,7 @@ func main() {
 	wailsLogger := slog.New(applicationLogHandler).With("module", "core")
 	updateTempRoot := paths.TempDir
 	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
+	updateService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "updater"))
 	windowsOptions := application.WindowsOptions{}
 	if os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS") == "1" {
 		// Enable CDP only for the dedicated memory-diagnostics run. Normal launches
