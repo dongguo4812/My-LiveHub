@@ -12,6 +12,8 @@ import (
 type RateLimitedHandler struct {
 	next    slog.Handler
 	limiter *RateLimiter
+	module  string
+	polling bool
 }
 
 func NewRateLimitedHandler(next slog.Handler) *RateLimitedHandler {
@@ -35,15 +37,18 @@ func isPollingRecord(record slog.Record) bool {
 }
 
 func (h *RateLimitedHandler) Handle(ctx context.Context, record slog.Record) error {
-	if isPollingRecord(record) {
-		module := ""
-		record.Attrs(func(attr slog.Attr) bool {
-			if attr.Key == "module" {
-				module = attr.Value.String()
-				return false
-			}
-			return true
-		})
+	polling := h.polling
+	module := h.module
+	record.Attrs(func(attr slog.Attr) bool {
+		switch attr.Key {
+		case "polling":
+			if attr.Value.Kind() == slog.KindBool && attr.Value.Bool() { polling = true }
+		case "module":
+			if module == "" { module = attr.Value.String() }
+		}
+		return true
+	})
+	if polling {
 		key := strconv.Itoa(int(record.Level)) + "\x00" +
 			strconv.FormatUint(uint64(record.PC), 10) + "\x00" + module + "\x00" + record.Message
 		if !h.limiter.Allow(key, time.Minute) {
@@ -54,9 +59,14 @@ func (h *RateLimitedHandler) Handle(ctx context.Context, record slog.Record) err
 }
 
 func (h *RateLimitedHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &RateLimitedHandler{next: h.next.WithAttrs(attrs), limiter: h.limiter}
+	module, polling := h.module, h.polling
+	for _, attr := range attrs {
+		if attr.Key == "module" { module = attr.Value.String() }
+		if attr.Key == "polling" && attr.Value.Kind() == slog.KindBool && attr.Value.Bool() { polling = true }
+	}
+	return &RateLimitedHandler{next: h.next.WithAttrs(attrs), limiter: h.limiter, module: module, polling: polling}
 }
 
 func (h *RateLimitedHandler) WithGroup(name string) slog.Handler {
-	return &RateLimitedHandler{next: h.next.WithGroup(name), limiter: h.limiter}
+	return &RateLimitedHandler{next: h.next.WithGroup(name), limiter: h.limiter, module: h.module, polling: h.polling}
 }
