@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const (
@@ -30,7 +30,7 @@ type MatchHistoryLCU interface {
 type MatchHistoryService struct {
 	store *MatchHistoryStore
 	lcu MatchHistoryLCU
-	logger *log.Logger
+	logger logging.Logger
 
 	mu sync.RWMutex
 	ctx context.Context
@@ -44,11 +44,11 @@ type MatchHistoryService struct {
 	newMatches chan struct{}
 }
 
-func NewMatchHistoryService(store *MatchHistoryStore, client MatchHistoryLCU, logger *log.Logger) (*MatchHistoryService, error) {
+func NewMatchHistoryService(store *MatchHistoryStore, client MatchHistoryLCU, logger logging.Logger) (*MatchHistoryService, error) {
 	if store == nil || client == nil {
 		return nil, errors.New("LOL match history service requires cache store and shared LCU service")
 	}
-	if logger == nil { logger = log.Default() }
+	if logger == nil { logger = logging.NewModuleLogger(nil, "lolhex") }
 	return &MatchHistoryService{store:store,lcu:client,logger:logger,message:"等待英雄联盟客户端",lobbySubscribers:make(map[chan *int]struct{}),newMatches:make(chan struct{},1)},nil
 }
 
