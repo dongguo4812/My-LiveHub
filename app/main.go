@@ -206,6 +206,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize Bilibili adapter: %v", err)
 	}
+	bilibiliAdapter.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	bilibiliAdapter.SetMediaCatalog(mediaCatalog)
 
 	platformManager := platform.NewManager()
