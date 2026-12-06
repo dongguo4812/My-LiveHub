@@ -32,9 +32,13 @@ type DanmakuDisplayService struct {
 	logger logging.Logger
 }
 
-func (s *DanmakuDisplayService) SetLogger(logger logging.Logger) {
+func (s *DanmakuDisplayService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.logger = logging.WithModule(logger, "danmaku")
+}
+
+func ConfigureDanmakuDisplayServiceLogger(s *DanmakuDisplayService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *DanmakuDisplayService) logf(format string, args ...any) {
