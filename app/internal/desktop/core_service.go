@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/core"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -20,10 +21,16 @@ type CoreService struct {
 	app *core.App
 	mu sync.RWMutex
 	snapshotEmitter func(CoreStatusSnapshot)
+	logger logging.Logger
 }
 
 func NewCoreService(app *core.App) *CoreService {
-	return &CoreService{app: app}
+	return &CoreService{app: app, logger: logging.NewModuleLogger(nil, "core")}
+}
+
+func (s *CoreService) SetLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "core")
 }
 
 func AttachCoreStatusSnapshotEmitter(s *CoreService, emit func(CoreStatusSnapshot)) {
@@ -53,21 +60,32 @@ func (s *CoreService) GetModules() []core.ModuleSnapshot {
 
 func (s *CoreService) StartModule(name string) error {
 	defer s.publishSnapshot()
+	if s.logger != nil { s.logger.Info("module start requested", "module_name", name) }
 	// LOL Hex may need up to 35 seconds to spawn and verify its local service.
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	return s.app.Modules().StartModule(ctx, name)
+	err := s.app.Modules().StartModule(ctx, name)
+	if s.logger != nil {
+		if err != nil { s.logger.Error("module start failed", "module_name", name, "error", err) } else { s.logger.Info("module started", "module_name", name) }
+	}
+	return err
 }
 
 func (s *CoreService) StopModule(name string) error {
 	defer s.publishSnapshot()
+	if s.logger != nil { s.logger.Info("module stop requested", "module_name", name) }
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	return s.app.Modules().StopModule(ctx, name)
+	err := s.app.Modules().StopModule(ctx, name)
+	if s.logger != nil {
+		if err != nil { s.logger.Error("module stop failed", "module_name", name, "error", err) } else { s.logger.Info("module stopped", "module_name", name) }
+	}
+	return err
 }
 
 func (s *CoreService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	err := s.app.Start(ctx)
+	if s.logger != nil { if err != nil { s.logger.Error("application service startup failed", "error", err) } else { s.logger.Info("application service started") } }
 	s.publishSnapshot()
 	return err
 }
@@ -76,6 +94,7 @@ func (s *CoreService) ServiceShutdown() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	err := s.app.Shutdown(ctx)
+	if s.logger != nil { if err != nil { s.logger.Error("application shutdown failed", "error", err) } else { s.logger.Info("application shutdown completed") } }
 	s.publishSnapshot()
 	return err
 }
