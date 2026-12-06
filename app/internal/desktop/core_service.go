@@ -28,9 +28,13 @@ func NewCoreService(app *core.App) *CoreService {
 	return &CoreService{app: app, logger: logging.NewModuleLogger(nil, "core")}
 }
 
-func (s *CoreService) SetLogger(logger logging.Logger) {
+func (s *CoreService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.logger = logging.WithModule(logger, "core")
+}
+
+func ConfigureCoreServiceLogger(s *CoreService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func AttachCoreStatusSnapshotEmitter(s *CoreService, emit func(CoreStatusSnapshot)) {
