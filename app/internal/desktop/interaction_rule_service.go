@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"log"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -79,6 +80,7 @@ func (s *InteractionRuleService) GetRules() []InteractionRule {
 }
 
 func (s *InteractionRuleService) SaveRules(rules []InteractionRule) error {
+	log.Printf("[互动规则] 用户操作：保存规则 count=%d", len(rules))
 	if s == nil { return errors.New("互动规则服务不可用") }
 	if err := validateInteractionRules(rules); err != nil { return err }
 	data, err := json.Marshal(rules); if err != nil { return err }
