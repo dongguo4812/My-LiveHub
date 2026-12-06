@@ -147,8 +147,13 @@ func detectUpdatePackageType(root string) string {
 	return "portable"
 }
 
-func (s *UpdateService) CheckForUpdates() (UpdateInfo, error) {
-	if logger := s.log(); logger != nil { logger.Info("update check started", "current_version", s.currentVersion) }
+func (s *UpdateService) CheckForUpdates() (info UpdateInfo, resultErr error) {
+	if logger := s.log(); logger != nil {
+		currentVersion := ""
+		if s != nil { currentVersion = s.currentVersion }
+		logger.Info("update check started", "current_version", currentVersion)
+		defer func() { if resultErr != nil { logger.Error("update check failed", "error", resultErr) } }()
+	}
 	if s == nil || runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
 		return UpdateInfo{}, errors.New("当前更新器仅支持 Windows x64")
 	}
@@ -240,8 +245,11 @@ func createUpdateWorkspace(applicationDir string) (string, error) {
 	return os.MkdirTemp(applicationDir, ".my-livehub-update-*")
 }
 
-func (s *UpdateService) InstallUpdate() error {
-	if logger := s.log(); logger != nil { logger.Info("update installation requested") }
+func (s *UpdateService) InstallUpdate() (resultErr error) {
+	if logger := s.log(); logger != nil {
+		logger.Info("update installation requested")
+		defer func() { if resultErr != nil { logger.Error("update installation failed", "error", resultErr) } }()
+	}
 	if s == nil || s.latest == nil || s.asset == nil {
 		return errors.New("请先检查更新")
 	}
