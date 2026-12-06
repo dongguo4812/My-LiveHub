@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 type HexScreenshotSelector interface {
@@ -41,7 +42,7 @@ type HexRuntime struct {
 	screenshotDir string
 	lcu           MatchHistoryLCU
 	screenshot    HexScreenshotSelector
-	logger        *log.Logger
+	logger        logging.Logger
 
 	store       *HexCardStore
 	assets      *AssetManager
@@ -64,7 +65,7 @@ type HexRuntime struct {
 	updateStatus HexAssetUpdateStatus
 }
 
-func NewHexRuntime(configPath, barConfigPath, cacheDir string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger *log.Logger) (*HexRuntime, error) {
+func NewHexRuntime(configPath, barConfigPath, cacheDir string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector, logger logging.Logger) (*HexRuntime, error) {
 	if client == nil || recognizer == nil || screenshot == nil {
 		return nil, errors.New("LOL Hex requires shared LCU, shared OCR and shared screenshot selector services")
 	}
@@ -75,7 +76,7 @@ func NewHexRuntime(configPath, barConfigPath, cacheDir string, client MatchHisto
 	if err != nil { return nil, err }
 	screenshotDir, err := ResolveScreenshotDirectory(cacheDir, config.ScreenshotDir)
 	if err != nil { return nil, err }
-	if logger == nil { logger = log.Default() }
+	if logger == nil { logger = logging.NewModuleLogger(nil, "lolhex") }
 	store, err := NewHexCardStore(filepath.Join(cacheDir, "state.json"), screenshotDir)
 	if err != nil { return nil, err }
 	if _, err := store.Load(); err != nil { return nil, err }
