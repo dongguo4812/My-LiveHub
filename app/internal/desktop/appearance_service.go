@@ -28,7 +28,7 @@ func (s *AppearanceService) SetLogger(logger applogging.Logger) {
 }
 
 func (s *AppearanceService) log() applogging.Logger {
-	if s == nil { return nil }
+	if s == nil { return applogging.NewModuleLogger(nil, "appearance") }
 	if s.eventLogger != nil { return s.eventLogger }
 	return applogging.NewModuleLogger(nil, "appearance")
 }
