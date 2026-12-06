@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"log"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +52,7 @@ func NewLive2DService(manager *config.Manager, current config.Live2DConfig, mode
 
 // Start enables Live2D model assets for scene rendering.
 func (s *Live2DService) Start() error {
+	log.Printf("[Live2D] 用户操作：Start")
 	if s == nil || s.modelRoot == "" { return errors.New("Live2D 模型服务不可用") }
 	if err := os.MkdirAll(s.modelRoot, 0o700); err != nil { return fmt.Errorf("初始化 Live2D 用户模型目录失败：%w", err) }
 	info, err := os.Stat(s.modelRoot)
@@ -64,6 +66,7 @@ func (s *Live2DService) Start() error {
 
 // Stop disables model asset delivery without discarding settings or model files.
 func (s *Live2DService) Stop() error {
+	log.Printf("[Live2D] 用户操作：Stop")
 	if s == nil { return nil }
 	s.mu.Lock(); s.enabled = false; s.mu.Unlock()
 	return nil
@@ -83,6 +86,7 @@ func (s *Live2DService) GetSettings() config.Live2DConfig {
 }
 
 func (s *Live2DService) UpdateSettings(next config.Live2DConfig) (config.Live2DConfig, error) {
+	log.Printf("[Live2D] 用户操作：UpdateSettings")
 	if s == nil || s.manager == nil { return config.Live2DConfig{}, errors.New("Live2D 设置服务不可用") }
 	if err := next.Validate(); err != nil { return config.Live2DConfig{}, err }
 	if err := config.SaveTyped(s.manager, "live2d.json", next, func(v config.Live2DConfig) error { return v.Validate() }); err != nil {
