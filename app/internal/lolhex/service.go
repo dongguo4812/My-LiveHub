@@ -1,7 +1,6 @@
 package lolhex
 
 import (
-	"log"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const lolHexStopCleanupTimeout = 36 * time.Second
@@ -37,7 +38,7 @@ type LOLHexService struct {
 	lcu        MatchHistoryLCU
 	ocr        SharedOCRRecognizer
 	screenshot HexScreenshotSelector
-	logger     *log.Logger
+	logger     logging.Logger
 }
 
 func NewLOLHexService(cacheDir, configPath string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector) (*LOLHexService, error) {
@@ -53,7 +54,7 @@ func NewLOLHexService(cacheDir, configPath string, client MatchHistoryLCU, recog
 	}, nil
 }
 
-func (s *LOLHexService) SetLogger(logger *log.Logger) {
+func (s *LOLHexService) SetLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.mu.Lock()
 	s.logger = logger
