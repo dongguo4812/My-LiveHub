@@ -3,7 +3,6 @@ package desktop
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"math"
 	"net/url"
 	"regexp"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -54,6 +54,7 @@ type BilibiliWebViewService struct {
 	pendingVideoURL string
 	playbackState BilibiliWebViewPlaybackState
 	playbackStateHandler func(BilibiliWebViewPlaybackState)
+	logger logging.Logger
 }
 
 func NewBilibiliWebViewService(musicService musicPlaybackController, managers ...*config.Manager) *BilibiliWebViewService {
@@ -62,6 +63,18 @@ func NewBilibiliWebViewService(musicService musicPlaybackController, managers ..
 		service.configManager = managers[0]
 	}
 	return service
+}
+
+func (s *BilibiliWebViewService) SetLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "bilibili")
+}
+
+func (s *BilibiliWebViewService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Printf(format, args...)
 }
 
 func AttachBilibiliWebViewApplication(s *BilibiliWebViewService, app *application.App) {
@@ -74,7 +87,7 @@ func AttachBilibiliWebViewApplication(s *BilibiliWebViewService, app *applicatio
 }
 
 func (s *BilibiliWebViewService) OpenVideo(bvid string) error {
-	log.Printf("[Bilibili网页播放器] 用户操作：OpenVideo")
+	s.logf("[Bilibili网页播放器] 用户操作：OpenVideo")
 	if s == nil {
 		return errors.New("B 站网页播放器服务不可用")
 	}
