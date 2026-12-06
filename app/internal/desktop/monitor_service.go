@@ -119,11 +119,15 @@ func NewMonitorServiceWithPlatformManager(logDir string, manager *platform.Manag
 }
 
 // SetLogger installs the shared structured logging backend for monitor events.
-func (s *MonitorService) SetLogger(logger logging.Logger) {
+func (s *MonitorService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.mu.Lock()
 	s.logger = logging.WithModule(logger, "monitor")
 	s.mu.Unlock()
+}
+
+func ConfigureMonitorServiceLogger(s *MonitorService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
