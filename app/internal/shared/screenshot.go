@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 type ScreenshotSelectorService struct {
@@ -32,7 +34,7 @@ type ScreenshotSelectorService struct {
 	triggerFile string
 	eventDir string
 	events chan string
-	logger *log.Logger
+	logger logging.Logger
 	watchCancel context.CancelFunc
 	watchDone chan struct{}
 }
@@ -44,8 +46,16 @@ func NewScreenshotSelectorService(runtimeDir, pythonRuntimeDir, screenshotDir, t
 	return &ScreenshotSelectorService{
 		runtimeDir: runtimeDir, pythonRuntimeDir: pythonRuntimeDir,
 		hexScreenshotDir: strings.TrimSpace(screenshotDir), tempRoot: strings.TrimSpace(tempRoot),
-		events: make(chan string, 16), logger: log.Default(),
+		events: make(chan string, 16), logger: logging.NewModuleLogger(nil, "screenshot"),
 	}, nil
+}
+
+// SetLogger installs the application-wide structured logger for screenshot events.
+func (s *ScreenshotSelectorService) SetLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.mu.Lock()
+	s.logger = logging.WithModule(logger, "screenshot")
+	s.mu.Unlock()
 }
 
 // SetConsumer selects the output contract before the shared manager starts the worker.
@@ -166,7 +176,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	cmd := exec.Command(python, launcher, "--shared-selector-worker", "--output-dir", outputDir, "--event-dir", eventDir, "--status-file", statusFile, "--stop-file", stopFile, "--trigger-file", triggerFile, "--parent-pid", fmt.Sprintf("%d", os.Getpid()))
 	cmd.Dir = s.runtimeDir
 	cmd.Env = sharedPythonRuntimeEnvironment(s.pythonRuntimeDir)
-	cmd.Stdout=log.Writer(); cmd.Stderr=log.Writer()
+	cmd.Stdout = logging.NewWriter(nil, "screenshot", slog.LevelInfo); cmd.Stderr = logging.NewWriter(nil, "screenshot", slog.LevelInfo)
 	configureBackgroundProcess(cmd)
 	if err=cmd.Start();err!=nil { s.cleanupWorkDir(); return fmt.Errorf("start shared screenshot selector: %w",err) }
 	done:=make(chan error,1)
