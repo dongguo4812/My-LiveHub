@@ -22,9 +22,13 @@ func NewAppearanceService(manager *config.Manager, current config.AppConfig, log
 	return service
 }
 
-func (s *AppearanceService) SetLogger(logger applogging.Logger) {
+func (s *AppearanceService) setLogger(logger applogging.Logger) {
 	if s == nil || logger == nil { return }
 	s.eventLogger = applogging.WithModule(logger, "appearance")
+}
+
+func ConfigureAppearanceServiceLogger(s *AppearanceService, logger applogging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *AppearanceService) log() applogging.Logger {
