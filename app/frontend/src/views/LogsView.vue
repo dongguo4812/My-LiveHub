@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 import * as MonitorService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
+import * as AppearanceService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/appearanceservice.js'
 
 type LogEntry = Awaited<ReturnType<typeof MonitorService.GetRecentLogs>>[number]
 const entries = ref<LogEntry[]>([])
@@ -54,7 +55,7 @@ async function refresh() {
   if (loading.value) return
   loading.value = true
   try {
-    showDebug.value = await MonitorService.GetDebugLoggingEnabled()
+    showDebug.value = await AppearanceService.GetDebugLoggingEnabled()
     availableDates.value = await MonitorService.GetLogDates()
     if (!availableDates.value.includes(selectedDate.value)) {
       const today = formatDate(new Date())
