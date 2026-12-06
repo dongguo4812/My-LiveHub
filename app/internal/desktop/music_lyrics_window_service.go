@@ -99,7 +99,7 @@ func (s *MusicLyricsWindowService) OpenWindow() error {
 }
 
 func (s *MusicLyricsWindowService) CloseWindow() {
-	log.Printf("[桌面歌词] 用户操作：CloseWindow")
+	s.logf("[桌面歌词] 用户操作：CloseWindow")
 	if s == nil { return }
 	s.mu.Lock()
 	window := s.window
