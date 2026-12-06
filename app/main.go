@@ -84,7 +84,9 @@ func main() {
 	}
 	// Every Go, Wails, and legacy log.Logger producer shares this handler.
 	// JSON records carry a stable module field and explicit polling metadata.
-	applicationLogHandler := applogging.NewHandler(applicationLogger.Output(), slog.LevelDebug)
+	debugLogLevel := &slog.LevelVar{}
+	debugLogLevel.Set(slog.LevelInfo)
+	applicationLogHandler := applogging.NewHandlerWithLeveler(applicationLogger.Output(), debugLogLevel)
 	applogging.SetDefaultHandler(applicationLogHandler)
 	log.SetOutput(applogging.NewWriter(applicationLogHandler, "core", slog.LevelInfo))
 	log.SetPrefix("")
@@ -117,6 +119,9 @@ func main() {
 	})
 	if err != nil {
 		log.Fatalf("load application configuration: %v", err)
+	}
+	if appConfig.Logging.ShowDebug {
+		debugLogLevel.Set(slog.LevelDebug)
 	}
 	if applicationLogger != nil {
 		retentionDays := appConfig.Logging.RetentionDays
@@ -377,6 +382,7 @@ func main() {
 	desktop.AttachTFTDisplayProvider(sceneService, tftService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
 	desktop.ConfigureAppearanceServiceLogger(appearanceService, applogging.NewModuleLogger(applicationLogHandler, "appearance"))
+	desktop.ConfigureAppearanceServiceDebugLevel(appearanceService, debugLogLevel)
 	// Keep DEBUG available in both development and production. Only records
 	// explicitly marked polling=true are rate-limited by the shared handler.
 	wailsLogLevel := slog.LevelDebug
