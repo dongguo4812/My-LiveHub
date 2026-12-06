@@ -182,8 +182,7 @@ func main() {
 	requestNoticeBroker := desktop.NewRequestNoticeBroker()
 	musicService := desktop.NewMusicServiceWithFanMedalChecker(configManager, musicConfig, fanMedalChecker, bilibiliEvents)
 	musicService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "music"))
-	musicLyricsWindowService := desktop.NewMusicLyricsWindowService(musicService)
-	musicLyricsWindowService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "music"))
+	musicLyricsWindowService := desktop.NewMusicLyricsWindowService(musicService, applogging.NewModuleLogger(applicationLogHandler, "music"))
 	bilibiliVideoResolver, err := bilibili.NewVideoResolver(bilibiliAuth, nil)
 	if err != nil { log.Fatalf("initialize Bilibili video resolver: %v", err) }
 	bilibiliWebViewService := desktop.NewBilibiliWebViewService(musicService, configManager)
