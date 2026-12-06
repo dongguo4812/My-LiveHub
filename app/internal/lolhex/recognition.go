@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/ocr"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const (
@@ -41,7 +41,7 @@ type RecognitionPipeline struct {
 	ocr           SharedOCRRecognizer
 	screenshotDir string
 	candidates    func() []AugmentCandidate
-	logger        *log.Logger
+	logger        logging.Logger
 	scanInterval  time.Duration
 
 	mu                 sync.Mutex
@@ -50,7 +50,7 @@ type RecognitionPipeline struct {
 	ignoredScreenshots map[string]struct{}
 }
 
-func NewRecognitionPipeline(store *HexCardStore, recognizer SharedOCRRecognizer, screenshotDir string, candidates func() []AugmentCandidate, logger *log.Logger) (*RecognitionPipeline, error) {
+func NewRecognitionPipeline(store *HexCardStore, recognizer SharedOCRRecognizer, screenshotDir string, candidates func() []AugmentCandidate, logger logging.Logger) (*RecognitionPipeline, error) {
 	if store == nil || recognizer == nil || strings.TrimSpace(screenshotDir) == "" {
 		return nil, errors.New("LOL Hex recognition pipeline requires card store, shared OCR and screenshot directory")
 	}
@@ -58,7 +58,7 @@ func NewRecognitionPipeline(store *HexCardStore, recognizer SharedOCRRecognizer,
 		candidates = func() []AugmentCandidate { return nil }
 	}
 	if logger == nil {
-		logger = log.Default()
+		logger = logging.NewModuleLogger(nil, "lolhex")
 	}
 	return &RecognitionPipeline{
 		store: store, ocr: recognizer, screenshotDir: screenshotDir,
@@ -110,7 +110,7 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 		case <-ticker.C:
 			paths, err := p.scanScreenshots()
 			if err != nil {
-				p.logger.Printf("[LOL Hex] 扫描截图目录失败：%v", err)
+				p.logger.Polling().Printf("[LOL Hex] 扫描截图目录失败：%v", err)
 			} else {
 				for _, path := range paths {
 					if _, exists := pending[path]; !exists {
