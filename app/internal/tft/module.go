@@ -105,9 +105,13 @@ func (s *TFTService) SetScreenshotSelector(selector *shared.ScreenshotSelectorSe
 	s.mu.Unlock()
 }
 
-func (s *TFTService) SetLogger(logger logging.Logger) {
+func (s *TFTService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.logger = logger
+}
+
+func ConfigureLogger(s *TFTService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *TFTService) logf(format string, args ...any) {
