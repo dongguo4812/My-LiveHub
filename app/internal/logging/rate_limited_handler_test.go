@@ -13,15 +13,13 @@ func TestRateLimitedHandlerLimitsOnlyExplicitPollingRecords(t *testing.T) {
 	var output bytes.Buffer
 	handler := NewRateLimitedHandler(slog.NewTextHandler(&output, nil))
 	logger := slog.New(handler).With("module", "music")
-	logger.Info("user clicked play", "track", "A")
-	logger.Info("user clicked play", "track", "B")
+	for _, track := range []string{"A", "B"} { logger.Info("user clicked play", "track", track) }
 	if got := strings.Count(output.String(), "user clicked play"); got != 2 {
 		t.Fatalf("user actions must never be rate-limited; got %d: %s", got, output.String())
 	}
 
 	output.Reset()
-	logger.Info("poll tick", "polling", true)
-	logger.Info("poll tick", "polling", true)
+	for range 2 { logger.Info("poll tick", "polling", true) }
 	if got := strings.Count(output.String(), "poll tick"); got != 1 {
 		t.Fatalf("identical polling records should be rate-limited; got %d: %s", got, output.String())
 	}
