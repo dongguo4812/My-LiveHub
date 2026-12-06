@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"log"
 	"context"
 	"errors"
 	"time"
@@ -54,6 +55,7 @@ func (s *BilibiliAuthService) connectAfterLogin() {
 }
 
 func (s *BilibiliAuthService) StartLogin() (bilibili.LoginSession, error) {
+	log.Printf("[Bilibili登录] 用户操作：StartLogin")
 	if s == nil || s.auth == nil { return bilibili.LoginSession{}, errors.New("Bilibili authentication service is unavailable") }
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -72,6 +74,7 @@ func (s *BilibiliAuthService) PollLogin(sessionID string) (bilibili.LoginStatus,
 }
 
 func (s *BilibiliAuthService) LoginWithCookie(cookie string) (*bilibili.Account, error) {
+	log.Printf("[Bilibili登录] 用户操作：LoginWithCookie")
 	if s == nil || s.auth == nil { return nil, errors.New("Bilibili authentication service is unavailable") }
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -90,6 +93,7 @@ func (s *BilibiliAuthService) GetAccount() (*bilibili.Account, error) {
 }
 
 func (s *BilibiliAuthService) Logout() error {
+	log.Printf("[Bilibili登录] 用户操作：Logout")
 	if s == nil || s.auth == nil { return errors.New("Bilibili authentication service is unavailable") }
 	return s.auth.Logout()
 }
