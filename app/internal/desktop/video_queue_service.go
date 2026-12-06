@@ -104,7 +104,7 @@ func (s *VideoQueueService) Start() error {
 
 // Stop disables event handling and clears the active request queue while keeping the service restartable.
 func (s *VideoQueueService) Stop() error {
-	log.Printf("[视频点播] 模块停止请求")
+	s.logf("[视频点播] 模块停止请求")
 	if s == nil { return nil }
 	s.mu.Lock()
 	wasActive := s.active
@@ -208,7 +208,7 @@ func (s *VideoQueueService) GetSettings() config.BilibiliConfig {
 }
 
 func (s *VideoQueueService) UpdateSettings(next config.BilibiliConfig) (config.BilibiliConfig, error) {
-	log.Printf("[视频点播] 用户操作：更新点播设置")
+	s.logf("[视频点播] 用户操作：更新点播设置")
 	if s == nil || s.manager == nil { return config.BilibiliConfig{}, errors.New("视频设置服务不可用") }
 	if strings.TrimSpace(next.VideoRequestPrefix) == "" { next.VideoRequestPrefix = "点播" }
 	if strings.TrimSpace(next.VideoSkipCommand) == "" { next.VideoSkipCommand = "下一个" }
@@ -238,7 +238,7 @@ func (s *VideoQueueService) UpdateSettings(next config.BilibiliConfig) (config.B
 }
 
 func (s *VideoQueueService) AddVideo(bvid, requester string, userID int) error {
-	log.Printf("[视频点播] 用户操作：添加视频入队列 bvid=%s requester=%q", bvid, requester)
+	s.logf("[视频点播] 用户操作：添加视频入队列 bvid=%s requester=%q", bvid, requester)
 	return s.addVideo(bvid, requester, userID, userID == 0)
 }
 
@@ -375,7 +375,7 @@ func (s *VideoQueueService) SkipCurrent() error {
 // the queue was empty. When a next item exists, it waits for OpenVideo to
 // return so callers never announce success before startup has succeeded.
 func (s *VideoQueueService) SkipCurrentWithResult() (finished bool, err error) {
-	log.Printf("[视频点播] 用户操作：跳过当前视频")
+	s.logf("[视频点播] 用户操作：跳过当前视频")
 	if s == nil { return false, errors.New("视频点播队列不可用") }
 	s.mu.Lock()
 	if !s.active { s.mu.Unlock(); return false, errors.New("视频点播功能未开启") }
@@ -420,7 +420,7 @@ func (s *VideoQueueService) SkipCurrentWithResult() (finished bool, err error) {
 }
 
 func (s *VideoQueueService) RemoveQueued(id uint64) error {
-	log.Printf("[视频点播] 用户操作：移除排队视频 id=%d", id)
+	s.logf("[视频点播] 用户操作：移除排队视频 id=%d", id)
 	if s == nil { return errors.New("视频点播队列不可用") }
 	s.mu.Lock()
 	if !s.active { s.mu.Unlock(); return errors.New("视频点播模块已停止") }
@@ -437,7 +437,7 @@ func (s *VideoQueueService) RemoveQueued(id uint64) error {
 }
 
 func (s *VideoQueueService) ClearQueue() {
-	log.Printf("[视频点播] 用户操作：清空待播队列")
+	s.logf("[视频点播] 用户操作：清空待播队列")
 	if s == nil { return }
 	s.mu.Lock()
 	if s.active { s.queue = s.queue[:0] }
@@ -519,12 +519,12 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	}
 	if !privileged && requireMedal {
 		if minLevel < 1 { minLevel = 1 }
-		if checker == nil { reason := "视频点播粉丝勋章校验服务不可用"; log.Printf("%s，拒绝用户 %d 的点播", reason, event.UserID); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
+		if checker == nil { reason := "视频点播粉丝勋章校验服务不可用"; s.logf("%s，拒绝用户 %d 的点播", reason, event.UserID); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 		allowed, level, err := checker.Check(ctx, event.UserID, minLevel)
 		cancel()
-		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); log.Printf("校验视频点播用户 %d 的主播粉丝勋章失败，已拒绝：%v", event.UserID, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
-		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); log.Printf("拒绝视频点播用户 %d：主播粉丝勋章等级 %d，要求 %d", event.UserID, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
+		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); s.logf("校验视频点播用户 %d 的主播粉丝勋章失败，已拒绝：%v", event.UserID, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
+		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); s.logf("拒绝视频点播用户 %d：主播粉丝勋章等级 %d，要求 %d", event.UserID, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 	}
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
