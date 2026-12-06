@@ -29,8 +29,11 @@ func (s *MusicLyricsWindowService) logf(format string, args ...any) {
 	logger.Printf(format, args...)
 }
 
-func NewMusicLyricsWindowService(musicService *MusicService) *MusicLyricsWindowService {
+func NewMusicLyricsWindowService(musicService *MusicService, loggers ...logging.Logger) *MusicLyricsWindowService {
 	service := &MusicLyricsWindowService{music: musicService}
+	if len(loggers) > 0 && loggers[0] != nil {
+		service.logger = logging.WithModule(loggers[0], "music")
+	}
 	if musicService != nil {
 		musicService.setPlaybackSnapshotEmitter(service.pushPlaybackSnapshot)
 	}
