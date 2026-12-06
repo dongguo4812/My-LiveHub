@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"log"
 	"errors"
 	"sync"
 	"time"
@@ -10,6 +9,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/danmaku"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/imagecache"
@@ -29,6 +29,19 @@ type DanmakuDisplayService struct {
 	pinned    bool
 	saveTimer *time.Timer
 	unsubscribe func()
+	logger logging.Logger
+}
+
+func (s *DanmakuDisplayService) SetLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "danmaku")
+}
+
+func (s *DanmakuDisplayService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "danmaku") }
+	logger.Printf(format, args...)
 }
 
 func NewDanmakuDisplayService(manager *config.Manager, current config.DanmakuDisplayConfig, windowCfg config.DanmakuWindowConfig, buffer *eventstream.Buffer, imageCache *imagecache.Manager) *DanmakuDisplayService {
@@ -45,7 +58,7 @@ func (s *DanmakuDisplayService) GetSettings() config.DanmakuDisplayConfig {
 }
 
 func (s *DanmakuDisplayService) UpdateSettings(next config.DanmakuDisplayConfig) (config.DanmakuDisplayConfig, error) {
-	log.Printf("[弹幕展示] 用户操作：UpdateSettings")
+	s.logf("[弹幕展示] 用户操作：UpdateSettings")
 	if s == nil || s.manager == nil { return config.DanmakuDisplayConfig{}, errors.New("弹幕显示设置服务不可用") }
 	if err := next.Validate(); err != nil { return config.DanmakuDisplayConfig{}, err }
 	if err := config.SaveTyped(s.manager, "danmaku_display.json", next, func(value config.DanmakuDisplayConfig) error { return value.Validate() }); err != nil { return config.DanmakuDisplayConfig{}, err }
