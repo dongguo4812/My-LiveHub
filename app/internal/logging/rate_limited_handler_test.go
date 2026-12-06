@@ -44,8 +44,8 @@ func TestRateLimitedHandlerSharesLimiterAcrossDerivedHandlers(t *testing.T) {
 	var output bytes.Buffer
 	limiter := newRateLimiter(func() time.Time { return time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local) })
 	base := &RateLimitedHandler{next: slog.NewTextHandler(&output, nil), limiter: limiter}
-	first := base.WithAttrs([]slog.Attr{slog.String("module", "main")})
-	second := base.WithGroup("runtime")
+	first := base.WithAttrs([]slog.Attr{slog.String("module", "main"), slog.Bool("polling", true)})
+	second := base.WithAttrs([]slog.Attr{slog.String("module", "main"), slog.Bool("polling", true)}).WithGroup("runtime")
 	record := slog.NewRecord(time.Now(), slog.LevelInfo, "poll tick", 456)
 	record.AddAttrs(slog.Bool("polling", true))
 	if err := first.Handle(context.Background(), record); err != nil { t.Fatal(err) }
