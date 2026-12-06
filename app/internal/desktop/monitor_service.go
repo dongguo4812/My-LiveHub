@@ -61,7 +61,9 @@ type SystemMetricsSnapshot struct {
 type MonitorLogEntry struct {
 	Time string `json:"time"`
 	Level string `json:"level"`
+	Module string `json:"module"`
 	Message string `json:"message"`
+	Polling bool `json:"polling"`
 }
 
 // WebView2InstanceSnapshot describes a Wails window that hosts a WebView2 instance.
@@ -529,6 +531,30 @@ func parseMonitorLogLine(raw string) (MonitorLogEntry, bool) {
 	line := strings.TrimSpace(raw)
 	if line == "" {
 		return MonitorLogEntry{}, false
+	}
+
+	// The unified logger writes slog JSON. Preserve its structured metadata
+	// instead of treating the complete JSON object as an INFO message.
+	if strings.HasPrefix(line, "{") {
+		var record struct {
+			Time string `json:"time"`
+			Level string `json:"level"`
+			Module string `json:"module"`
+			Message string `json:"msg"`
+			Polling bool `json:"polling"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err == nil && record.Message != "" {
+			level := strings.ToUpper(strings.TrimSpace(record.Level))
+			switch level {
+			case "DEBUG", "INFO", "WARN", "ERROR":
+			default:
+				level = "INFO"
+			}
+			return MonitorLogEntry{
+				Time: record.Time, Level: level, Module: record.Module,
+				Message: record.Message, Polling: record.Polling,
+			}, true
+		}
 	}
 
 	stamp, message := "", line
