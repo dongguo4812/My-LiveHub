@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
+
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
 )
 
