@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"log/slog"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	applogging "github.com/dongguo4812/My-LiveHub/app/internal/logging"
@@ -12,6 +13,7 @@ type AppearanceService struct {
 	current config.AppConfig
 	fileLogger *applogging.FileLogger
 	eventLogger applogging.Logger
+	debugLevel *slog.LevelVar
 }
 
 func NewAppearanceService(manager *config.Manager, current config.AppConfig, logger ...*applogging.FileLogger) *AppearanceService {
@@ -29,6 +31,12 @@ func (s *AppearanceService) setLogger(logger applogging.Logger) {
 
 func ConfigureAppearanceServiceLogger(s *AppearanceService, logger applogging.Logger) {
 	if s != nil { s.setLogger(logger) }
+}
+
+// ConfigureAppearanceServiceDebugLevel connects the persisted preference to the
+// shared handler. The level changes immediately and applies to every module.
+func ConfigureAppearanceServiceDebugLevel(s *AppearanceService, level *slog.LevelVar) {
+	if s != nil { s.debugLevel = level }
 }
 
 func (s *AppearanceService) log() applogging.Logger {
@@ -93,6 +101,29 @@ func (s *AppearanceService) UpdateLogRetentionDays(days int) (int, error) {
 	}
 	s.current = updated
 	return days, nil
+}
+
+func (s *AppearanceService) GetDebugLoggingEnabled() bool {
+	return s != nil && s.current.Logging.ShowDebug
+}
+
+func (s *AppearanceService) UpdateDebugLoggingEnabled(enabled bool) (bool, error) {
+	s.log().Info("用户操作：修改 DEBUG 日志显示", "enabled", enabled)
+	if s == nil || s.manager == nil {
+		return false, errors.New("logging configuration service is unavailable")
+	}
+	updated := s.current
+	updated.Logging.ShowDebug = enabled
+	if err := config.SaveTyped(s.manager, "app.json", updated, func(value config.AppConfig) error { return value.Validate() }); err != nil {
+		s.log().Error("保存 DEBUG 日志设置失败", "error", err)
+		return s.current.Logging.ShowDebug, err
+	}
+	s.current = updated
+	if s.debugLevel != nil {
+		if enabled { s.debugLevel.Set(slog.LevelDebug) } else { s.debugLevel.Set(slog.LevelInfo) }
+	}
+	s.log().Info("DEBUG 日志显示设置已更新", "enabled", enabled)
+	return enabled, nil
 }
 
 func (s *AppearanceService) GetWindowCloseBehavior() string {
