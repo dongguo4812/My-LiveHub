@@ -81,10 +81,14 @@ func main() {
 	applicationLogger, loggerErr := applogging.New(logDirectory)
 	if loggerErr != nil {
 		log.Printf("initialize application file logging at %q: %v", logDirectory, loggerErr)
-	} else {
-		log.SetOutput(applicationLogger.Output())
-		log.SetPrefix("[主程序] ")
-		log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds | log.Lshortfile)
+	}
+	// Every Go, Wails, and legacy log.Logger producer shares this handler.
+	// JSON records carry a stable module field and explicit polling metadata.
+	applicationLogHandler := applogging.NewHandler(applicationLogger.Output(), slog.LevelDebug)
+	log.SetOutput(applogging.NewWriter(applicationLogHandler, "core", slog.LevelInfo))
+	log.SetPrefix("")
+	log.SetFlags(0)
+	if applicationLogger != nil {
 		log.Printf("application logging initialized; file=%s", applicationLogger.Path())
 		defer func() {
 			if closeErr := applicationLogger.Close(); closeErr != nil {
@@ -175,7 +179,7 @@ func main() {
 	bilibiliEvents := eventstream.NewBuffer(eventBus)
 	requestNoticeBroker := desktop.NewRequestNoticeBroker()
 	musicService := desktop.NewMusicServiceWithFanMedalChecker(configManager, musicConfig, fanMedalChecker, bilibiliEvents)
-	musicService.SetLogger(log.New(applicationLogger.Output(), "[音乐] ", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
+	musicService.SetLogger(log.New(applogging.NewWriter(applicationLogHandler, "music", slog.LevelInfo), "", 0))
 	musicLyricsWindowService := desktop.NewMusicLyricsWindowService(musicService)
 	bilibiliVideoResolver, err := bilibili.NewVideoResolver(bilibiliAuth, nil)
 	if err != nil { log.Fatalf("initialize Bilibili video resolver: %v", err) }
@@ -312,7 +316,7 @@ func main() {
 	if err != nil {
 		log.Printf("LOL Hex built-in module unavailable: %v", err)
 	} else {
-		lolHexService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
+		lolHexService.SetLogger(log.New(applogging.NewWriter(applicationLogHandler, "lolhex", slog.LevelInfo), "", 0))
 	}
 	// TFT source code stays under app/internal/tft. Its writable
 	// runtime data uses the centralized module storage paths in every environment.
@@ -320,7 +324,7 @@ func main() {
 	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
 	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftPaths.CacheDir, lcuService, ocrService, configManager)
 	tftService.SetScreenshotSelector(screenshotSelectorService)
-	tftService.SetLogger(log.New(applicationLogger.Output(), "", log.Ldate|log.Ltime|log.Lmicroseconds|log.Lshortfile))
+	tftService.SetLogger(log.New(applogging.NewWriter(applicationLogHandler, "tft", slog.LevelInfo), "", 0))
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
 		log.Fatalf("register TFT module: %v", err)
 	}
@@ -358,8 +362,7 @@ func main() {
 	// Keep DEBUG available in both development and production. Only records
 	// explicitly marked polling=true are rate-limited by the shared handler.
 	wailsLogLevel := slog.LevelDebug
-	wailsHandler := applogging.NewRateLimitedHandler(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel, AddSource: true}))
-	wailsLogger := slog.New(wailsHandler).With("module", "主程序")
+	wailsLogger := slog.New(applicationLogHandler).With("module", "core")
 	updateTempRoot := paths.TempDir
 	updateService := desktop.NewUpdateServiceWithTempRoot(currentVersion, applicationPath, updateTempRoot, func() { if wailsApp != nil { wailsApp.Quit() } })
 	windowsOptions := application.WindowsOptions{}
