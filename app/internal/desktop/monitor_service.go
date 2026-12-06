@@ -113,7 +113,7 @@ func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorServi
 }
 
 func NewMonitorServiceWithPlatformManager(logDir string, manager *platform.Manager, _ ...string) *MonitorService {
-	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager, frontendLogLimiter: logging.NewRateLimiter()}
+	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager}
 }
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
@@ -272,15 +272,10 @@ func (s *MonitorService) WriteFrontendLog(level, message string) {
 	if len(message) > 32768 {
 		message = message[:32768] + "…[truncated]"
 	}
-	// Repeated normal frontend diagnostics add no new information. Keep the
-	// first occurrence and at most one repeat per minute; warnings and errors
-	// are never rate-limited so every failure remains available for diagnosis.
-	if (level == "INFO" || level == "DEBUG") &&
-		s.frontendLogLimiter != nil &&
-		!s.frontendLogLimiter.Allow(level+"\x00"+message, time.Minute) {
-		return
-	}
-	log.Printf("frontend [%s] %s", level, message)
+	// Frontend output is an operation/diagnostic record, not a polling stream.
+	// Preserve every entry; polling producers must opt into the shared
+	// slog handler's explicit polling=true marker instead.
+	log.Printf("[前端] [%s] %s", level, message)
 }
 
 // AttachSystemMetricsEmitter connects the background sampler to the native renderer
