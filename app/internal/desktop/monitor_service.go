@@ -3,7 +3,6 @@ package desktop
 import (
 	"bufio"
 	"encoding/json"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -130,6 +129,13 @@ func ConfigureMonitorServiceLogger(s *MonitorService, logger logging.Logger) {
 	if s != nil { s.setLogger(logger) }
 }
 
+func (s *MonitorService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "monitor") }
+	logger.Printf(format, args...)
+}
+
 // AttachWebView2Monitoring supplies the live Wails window registry context.
 func (s *MonitorService) AttachWebView2Monitoring(app *application.App) {
 	if s == nil { return }
@@ -188,9 +194,9 @@ func (s *MonitorService) RecordFrontendHeartbeat() {
 	s.frontendHeartbeatStarted = true
 	s.mu.Unlock()
 	if first {
-		log.Printf("frontend heartbeat: monitoring started")
+		s.logf("frontend heartbeat: monitoring started")
 	} else if wasStale {
-		log.Printf("frontend heartbeat: recovered after interruption")
+		s.logf("frontend heartbeat: recovered after interruption")
 	}
 }
 
@@ -221,9 +227,9 @@ func (s *MonitorService) SetFrontendMonitoringSuspended(suspended bool) {
 	s.mu.Unlock()
 	if changed {
 		if suspended {
-			log.Printf("frontend heartbeat: stale detection suspended because main window is hidden or minimised")
+			s.logf("frontend heartbeat: stale detection suspended because main window is hidden or minimised")
 		} else {
-			log.Printf("frontend heartbeat: stale detection resumed after main window became visible")
+			s.logf("frontend heartbeat: stale detection resumed after main window became visible")
 		}
 	}
 }
@@ -254,10 +260,10 @@ func (s *MonitorService) StartFrontendHeartbeatWatchdog(checkEvery, staleAfter t
 			s.mu.Unlock()
 			if becameStale {
 				if lastSeen.IsZero() {
-					log.Printf("frontend heartbeat: STALE; no heartbeat received since application startup; threshold=%s; frontend may have failed to mount or renderer/event-loop may be unresponsive",
+					s.logf("frontend heartbeat: STALE; no heartbeat received since application startup; threshold=%s; frontend may have failed to mount or renderer/event-loop may be unresponsive",
 						staleAfter)
 				} else {
-					log.Printf("frontend heartbeat: STALE; last_seen=%s; threshold=%s; renderer/event-loop unresponsive or page suspended",
+					s.logf("frontend heartbeat: STALE; last_seen=%s; threshold=%s; renderer/event-loop unresponsive or page suspended",
 						lastSeen.Format(time.RFC3339Nano), staleAfter)
 				}
 			}
