@@ -311,6 +311,7 @@ func main() {
 	if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
 	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, pythonRuntimeRoot, hexScreenshotDir, screenshotTempRoot)
 	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
+	screenshotSelectorService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "screenshot"))
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
 		log.Fatalf("initialize shared game services: %v", err)
