@@ -159,7 +159,7 @@ func (s *TFTService) watchTFTStats(ctx context.Context) {
 				syncPending=true; clearPending=true
 				s.logf("[TFT] 检测到 EndOfGameSummary：开始自动更新战绩并清空 TFT 海克斯截图")
 				if err:=s.ClearRecognitionHistoryAndScreenshots(); err!=nil {
-					s.logf("[TFT] 自动清空 TFT 海克斯截图失败，将重试：%v",err)
+					s.warnf("[TFT] 自动清空 TFT 海克斯截图失败，将重试", "error", err)
 				} else { clearPending=false; s.logf("[TFT] 已自动清空 TFT 海克斯截图及识别记录") }
 				if s.lcuService!=nil && s.lcuService.Snapshot().Available {
 					refreshCtx,cancel:=context.WithTimeout(ctx,5*time.Minute)
@@ -170,7 +170,7 @@ func (s *TFTService) watchTFTStats(ctx context.Context) {
 						s.logf("[TFT] 已根据 EndOfGameSummary 自动刷新单人排位、双人排位和普通匹配战绩")
 					} else {
 						s.mu.Lock(); if s.runtimeCtx==ctx { s.health.Error="自动更新 TFT 战绩失败，10 秒后重试："+err.Error() }; s.mu.Unlock()
-						s.logf("[TFT] 自动更新三个模式战绩失败，将重试：%v",err)
+						s.warnf("[TFT] 自动更新三个模式战绩失败，将重试", "error", err)
 					}
 				}
 			}
