@@ -46,7 +46,7 @@ watch(()=>route.query.checkUpdate, value=>{
 },{immediate:true})
 async function apply(){await saveAppearance(theme.value,accentColor.value)}
 async function saveRetention(){await saveLogRetentionDays(logRetentionDays.value)}
-async function saveDebugLogging(value:boolean){await saveDebugLoggingEnabled(value)}
+async function saveDebugLogging(value:boolean){if(!await saveDebugLoggingEnabled(value))await loadAppearance()}
 async function saveCloseBehavior(){await saveWindowCloseBehavior(windowCloseBehavior.value)}
 </script>
 <template><section class="settings-page"><div><p class="eyebrow">PERSONALIZE YOUR WORKSPACE</p><h2>系统设置</h2><p class="description">调整客户端外观和运行日志。设置保存在本地配置中，重启后继续生效。</p></div>
