@@ -217,6 +217,7 @@ func main() {
 	}
 
 	platformService := desktop.NewPlatformService(platformManager, bilibiliEvents, mediaCatalog)
+	desktop.ConfigurePlatformServiceLogger(platformService, applogging.NewModuleLogger(applicationLogHandler, "platform"))
 	var wailsApp *application.App
 	voiceService, err := voice.NewService(bilibiliEvents, configManager, voiceConfig, func(name string, data any) error {
 		if wailsApp == nil {
@@ -232,8 +233,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize voice service: %v", err)
 	}
+	voice.ConfigureVoiceServiceLogger(voiceService, applogging.NewModuleLogger(applicationLogHandler, "voice"))
 	interactionRuleService, err := desktop.NewInteractionRuleService(configManager, bilibiliEvents, voiceService)
 	if err != nil { log.Fatalf("initialize interaction rule service: %v", err) }
+	desktop.ConfigureInteractionRuleServiceLogger(interactionRuleService, applogging.NewModuleLogger(applicationLogHandler, "interaction"))
 	if err := coreApp.Modules().Register("voice", voice.NewModule(voiceService)); err != nil {
 		log.Fatalf("register voice module: %v", err)
 	}
@@ -247,6 +250,7 @@ func main() {
 	if pathErr != nil { log.Fatalf("resolve Live2D paths: %v", pathErr) }
 	live2DModelRoot := filepath.Join(live2DPaths.CacheDir, "models")
 	live2dService := desktop.NewLive2DService(configManager, live2dConfig, live2DModelRoot)
+	desktop.ConfigureLive2DServiceLogger(live2dService, applogging.NewModuleLogger(applicationLogHandler, "live2d"))
 	if err := coreApp.Modules().Register("live2d", desktop.NewLive2DModule(live2dService)); err != nil {
 		log.Fatalf("register Live2D module: %v", err)
 	}
@@ -343,6 +347,9 @@ func main() {
 		log.Fatalf("register LOL Hex module: %v", err)
 	}
 	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)
+	desktop.ConfigureBilibiliSettingsServiceLogger(bilibiliSettingsService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
+	bilibiliAuthService := desktop.NewBilibiliAuthService(bilibiliAuth, platformManager)
+	desktop.ConfigureBilibiliAuthServiceLogger(bilibiliAuthService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
@@ -365,6 +372,7 @@ func main() {
 	sceneAssets = desktop.WrapLive2DAssetHandler(live2dService, sceneAssets)
 	sceneService, err := desktop.NewSceneService(configManager, bilibiliEvents, sceneAssets, musicService, videoQueueService, live2dService)
 	if err != nil { log.Fatalf("initialize scene browser source service: %v", err) }
+	desktop.ConfigureSceneServiceLogger(sceneService, applogging.NewModuleLogger(applicationLogHandler, "scene"))
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
 	desktop.AttachTFTDisplayProvider(sceneService, tftService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
@@ -406,7 +414,7 @@ func main() {
 			application.NewService(monitorService),
 			application.NewService(gameServicesMonitorService),
 			application.NewService(platformService),
-			application.NewService(desktop.NewBilibiliAuthService(bilibiliAuth, platformManager)),
+			application.NewService(bilibiliAuthService),
 			application.NewService(bilibiliSettingsService),
 			application.NewService(appearanceService),
 			application.NewService(danmakuDisplayService),
