@@ -128,6 +128,13 @@ func (s *TFTService) pollingLogf(format string, args ...any) {
 	logger.Polling().Printf(format, args...)
 }
 
+func (s *TFTService) warnf(message string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "tft") }
+	logger.Warn(message, args...)
+}
+
 func (s *TFTService) requestLCU(ctx context.Context, path string) (lcu.HTTPResult, error) {
 	if s == nil || s.lcuService == nil {
 		return lcu.HTTPResult{}, errors.New("共享 LCU 服务不可用")
