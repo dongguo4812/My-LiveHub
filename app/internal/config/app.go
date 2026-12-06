@@ -40,7 +40,7 @@ func DefaultAppearanceConfig() AppearanceConfig {
 }
 
 func DefaultLoggingConfig() LoggingConfig {
-	return LoggingConfig{RetentionDays: DefaultLogRetentionDays}
+	return LoggingConfig{RetentionDays: DefaultLogRetentionDays, ShowDebug: false}
 }
 
 func DefaultWindowConfig() WindowConfig {
