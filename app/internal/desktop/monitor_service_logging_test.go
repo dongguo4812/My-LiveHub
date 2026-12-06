@@ -40,3 +40,21 @@ func TestWriteFrontendLogPreservesEveryFrontendRecord(t *testing.T) {
 		t.Fatalf("ERROR messages must never be suppressed: %q", output.String())
 	}
 }
+
+func TestParseMonitorLogLinePreservesStructuredMetadata(t *testing.T) {
+	line := `{"time":"2026-12-06T20:30:00+08:00","level":"DEBUG","msg":"heartbeat snapshot","module":"monitor","polling":true}`
+	entry, ok := parseMonitorLogLine(line)
+	if !ok {
+		t.Fatal("expected JSON log line to parse")
+	}
+	if entry.Level != "DEBUG" || entry.Module != "monitor" || entry.Message != "heartbeat snapshot" || !entry.Polling {
+		t.Fatalf("structured metadata was not preserved: %#v", entry)
+	}
+}
+
+func TestParseMonitorLogLineKeepsLegacyTextCompatibility(t *testing.T) {
+	entry, ok := parseMonitorLogLine(`time=2026-12-06T20:30:00+08:00 level=ERROR msg="legacy failure" module=core`)
+	if !ok || entry.Level != "ERROR" {
+		t.Fatalf("legacy text log was not parsed: %#v, ok=%t", entry, ok)
+	}
+}
