@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"log"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/tft"
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const layoutConfigName = "layouts.json"
@@ -100,6 +100,23 @@ type SceneService struct {
 	listener net.Listener
 	baseURL  string
 	mouthOpen float64
+	logger logging.Logger
+}
+
+func (s *SceneService) setLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "scene")
+}
+
+func ConfigureSceneServiceLogger(s *SceneService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
+}
+
+func (s *SceneService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "scene") }
+	logger.Printf(format, args...)
 }
 
 func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets http.Handler, musicProvider sceneMusicProvider, videoProvider sceneVideoProvider, live2dProvider sceneLive2DProvider) (*SceneService, error) {
@@ -224,7 +241,7 @@ func (s *SceneService) GetScenes() ([]LayoutScene, error) {
 }
 
 func (s *SceneService) SaveScene(scene LayoutScene) (LayoutScene, error) {
-	log.Printf("[场景编辑] 用户操作：保存场景 id=%s name=%q layers=%d", scene.ID, scene.Name, len(scene.Layers))
+	s.logf("[场景编辑] 用户操作：保存场景 id=%s name=%q layers=%d", scene.ID, scene.Name, len(scene.Layers))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value, err := s.load()
@@ -252,7 +269,7 @@ func (s *SceneService) SaveScene(scene LayoutScene) (LayoutScene, error) {
 }
 
 func (s *SceneService) DeleteScene(id string) error {
-	log.Printf("[场景编辑] 用户操作：删除场景 id=%s", id)
+	s.logf("[场景编辑] 用户操作：删除场景 id=%s", id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value, err := s.load()
