@@ -16,6 +16,7 @@ type AppearanceConfig struct {
 
 type LoggingConfig struct {
 	RetentionDays int `json:"retention_days"`
+	ShowDebug     bool `json:"show_debug"`
 }
 
 type WindowConfig struct {
