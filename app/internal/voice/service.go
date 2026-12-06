@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"log"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -384,6 +385,7 @@ func (s *VoiceService) GetConfig() config.VoiceConfig {
 }
 
 func (s *VoiceService) SaveConfig(cfg config.VoiceConfig) error {
+	log.Printf("[语音播报] 用户操作：保存配置 engine=%s enabled=%t", cfg.Engine, cfg.Enabled)
 	if s == nil {
 		return errors.New("voice service is unavailable")
 	}
@@ -439,6 +441,7 @@ func (s *VoiceService) GetVoices(locale string) ([]VoiceOption, error) {
 }
 
 func (s *VoiceService) TestSpeech(text string) error {
+	log.Printf("[语音播报] 用户操作：测试播报 text_length=%d", len([]rune(text)))
 	if s == nil {
 		return errors.New("voice service is unavailable")
 	}
@@ -453,18 +456,21 @@ func (s *VoiceService) TestSpeech(text string) error {
 }
 
 func (s *VoiceService) PauseSpeech() {
+	log.Printf("[语音播报] 用户操作：暂停播报")
 	if s != nil && s.emit != nil {
 		_ = s.emit("voice:control", map[string]string{"action": "pause"})
 	}
 }
 
 func (s *VoiceService) ResumeSpeech() {
+	log.Printf("[语音播报] 用户操作：恢复播报")
 	if s != nil && s.emit != nil {
 		_ = s.emit("voice:control", map[string]string{"action": "resume"})
 	}
 }
 
 func (s *VoiceService) StopSpeech() {
+	log.Printf("[语音播报] 用户操作：停止播报")
 	if s != nil {
 		s.stopPendingPlayback()
 	}
