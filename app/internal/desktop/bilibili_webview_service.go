@@ -65,9 +65,13 @@ func NewBilibiliWebViewService(musicService musicPlaybackController, managers ..
 	return service
 }
 
-func (s *BilibiliWebViewService) SetLogger(logger logging.Logger) {
+func (s *BilibiliWebViewService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.logger = logging.WithModule(logger, "bilibili")
+}
+
+func ConfigureBilibiliWebViewServiceLogger(s *BilibiliWebViewService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *BilibiliWebViewService) logf(format string, args ...any) {
