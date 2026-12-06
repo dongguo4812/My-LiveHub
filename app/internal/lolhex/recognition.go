@@ -168,7 +168,7 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 				retry.nextAttempt = time.Now().Add(screenshotRetryDelay(retry.attempts))
 				pending[path] = retry
 				if processErr != nil {
-					p.logger.Printf("[LOL Hex] 截图处理失败，%s 后重试 %s：%v", retry.nextAttempt.Sub(time.Now()).Round(time.Millisecond), filepath.Base(path), processErr)
+					p.logger.Polling().Printf("[LOL Hex] 截图处理失败，%s 后重试 %s：%v", retry.nextAttempt.Sub(time.Now()).Round(time.Millisecond), filepath.Base(path), processErr)
 				}
 			}
 		}
