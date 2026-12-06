@@ -171,7 +171,8 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
       if (event === 'timeupdate' && htmlAudioDiagTimeupdateMode === 'binding-only') htmlAudioDiagBindingOnlyCallsRejected++
       htmlAudioDiagBindingInFlight--
     }
-    console.error('HTMLAudio state bridge failed', error)
+    if (event === 'timeupdate') logPollingError('HTMLAudio state bridge failed', error)
+    else console.error('HTMLAudio state bridge failed', error)
     return null
   }
 }
