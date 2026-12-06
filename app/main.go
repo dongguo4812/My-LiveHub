@@ -354,10 +354,9 @@ func main() {
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
 	desktop.AttachTFTDisplayProvider(sceneService, tftService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
-	// Wails DEBUG contains high-frequency internal WebView2, asset-request, and
-	// binding diagnostics. Keep application INFO/WARN/ERROR while suppressing
-	// this noisy runtime trace in both development and production.
-	wailsLogLevel := slog.LevelInfo
+	// Keep DEBUG available in both development and production. Only records
+	// explicitly marked polling=true are rate-limited by the shared handler.
+	wailsLogLevel := slog.LevelDebug
 	wailsHandler := applogging.NewRateLimitedHandler(slog.NewTextHandler(applicationLogger.Output(), &slog.HandlerOptions{Level: wailsLogLevel, AddSource: true}))
 	wailsLogger := slog.New(wailsHandler).With("module", "主程序")
 	updateTempRoot := paths.TempDir
