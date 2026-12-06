@@ -86,6 +86,13 @@ func newGiftCatalog(client *http.Client) *giftCatalog {
 	}
 }
 
+func (c *giftCatalog) logf(format string, args ...any) {
+	if c == nil { return }
+	logger := c.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Printf(format, args...)
+}
+
 func (c *giftCatalog) Refresh(ctx context.Context, roomID int) error {
 	return c.refresh(ctx, roomID, false)
 }
@@ -106,7 +113,7 @@ func (c *giftCatalog) refresh(ctx context.Context, roomID int, force bool) error
 	if usePlatformEndpoints {
 		var areaErr error
 		parentAreaID, areaID, areaErr = fetchRoomAreaIDs(ctx, c.client, roomID)
-		if areaErr != nil { c.logger.Printf("[bilibili] room %d gift catalog could not resolve area IDs; continuing without them: %v", roomID, areaErr) }
+		if areaErr != nil { c.logf("[bilibili] room %d gift catalog could not resolve area IDs; continuing without them: %v", roomID, areaErr) }
 	}
 	gifts := make(map[int]giftCatalogResource)
 	if err := c.fetchGiftEndpoint(ctx, c.endpoint, roomID, parentAreaID, areaID, gifts, 0); err != nil { return err }
@@ -116,12 +123,12 @@ func (c *giftCatalog) refresh(ctx context.Context, roomID int, force bool) error
 		// selectable in the live-room gift picker.
 		giftConfigEndpoint := "https://api.live.bilibili.com/xlive/web-room/v1/giftPanel/giftConfig"
 		if err := c.fetchGiftEndpoint(ctx, giftConfigEndpoint, roomID, parentAreaID, areaID, gifts, 0); err != nil {
-			c.logger.Printf("[bilibili] room %d supplementary gift config unavailable: %v", roomID, err)
+			c.logf("[bilibili] room %d supplementary gift config unavailable: %v", roomID, err)
 		}
 		for _, tabID := range []int{2, 3} {
 			endpoint := "https://api.live.bilibili.com/xlive/web-room/v1/giftPanel/tabRoomGiftList"
 			if err := c.fetchGiftEndpoint(ctx, endpoint, roomID, parentAreaID, areaID, gifts, tabID); err != nil {
-				c.logger.Printf("[bilibili] room %d optional gift tab %d unavailable: %v", roomID, tabID, err)
+				c.logf("[bilibili] room %d optional gift tab %d unavailable: %v", roomID, tabID, err)
 			}
 		}
 	}
