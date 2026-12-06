@@ -327,7 +327,7 @@ func main() {
 	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
 	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftPaths.CacheDir, lcuService, ocrService, configManager)
 	tftService.SetScreenshotSelector(screenshotSelectorService)
-	tftService.SetLogger(log.New(applogging.NewWriter(applicationLogHandler, "tft", slog.LevelInfo), "", 0))
+	tftService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "tft"))
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
 		log.Fatalf("register TFT module: %v", err)
 	}
