@@ -85,6 +85,7 @@ func (s *LOLHexService) GetStatus() LOLHexStatus {
 }
 
 func (s *LOLHexService) Start() (LOLHexStatus,error) {
+	if s != nil { s.mu.Lock(); logger := s.logger; s.mu.Unlock(); if logger != nil { logger.Printf("[LOL Hex] 用户操作：启动模块") } }
 	return s.startWithContext(context.Background())
 }
 
@@ -133,6 +134,7 @@ func (s *LOLHexService) getStatusUnlocked() LOLHexStatus {
 }
 
 func (s *LOLHexService) Stop() (LOLHexStatus,error) {
+	if s != nil { s.mu.Lock(); logger := s.logger; s.mu.Unlock(); if logger != nil { logger.Printf("[LOL Hex] 用户操作：停止模块") } }
 	ctx,cancel:=context.WithTimeout(context.Background(),lolHexStopCleanupTimeout)
 	defer cancel()
 	return s.stopWithContext(ctx)
