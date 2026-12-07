@@ -90,7 +90,7 @@ func (c *giftCatalog) logf(format string, args ...any) {
 	if c == nil { return }
 	logger := c.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
-	logger.Info(fmt.Sprintf(format, args...))
+	logger.Warn(fmt.Sprintf(format, args...))
 }
 
 func (c *giftCatalog) Refresh(ctx context.Context, roomID int) error {
@@ -917,7 +917,7 @@ func (a *Adapter) Connect(ctx context.Context) error {
 					}
 				}
 				if !a.mediaCatalog.MarkRefreshed("bilibili", strconv.Itoa(roomID), resource.TypeGift, refreshedAt) {
-					a.logf("[bilibili] room %d gift catalog fetched %d items but failed to mark refresh time (attempted_timestamp %s)", roomID, len(items), formatClockDiagnostic(refreshedAt))
+					a.logger.Error(fmt.Sprintf("[bilibili] room %d gift catalog fetched %d items but failed to mark refresh time (attempted_timestamp %s)", roomID, len(items), formatClockDiagnostic(refreshedAt)))
 					return
 				}
 				a.logf("[bilibili] room %d gift catalog refreshed: %d items registered; persisted_refresh_timestamp %s", roomID, registered, formatClockDiagnostic(refreshedAt))
