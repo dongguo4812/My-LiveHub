@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"errors"
 	"sync"
 	"time"
@@ -45,7 +46,7 @@ func (s *DanmakuDisplayService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "danmaku") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewDanmakuDisplayService(manager *config.Manager, current config.DanmakuDisplayConfig, windowCfg config.DanmakuWindowConfig, buffer *eventstream.Buffer, imageCache *imagecache.Manager) *DanmakuDisplayService {
