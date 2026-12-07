@@ -524,12 +524,12 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	}
 	if !privileged && requireMedal {
 		if minLevel < 1 { minLevel = 1 }
-		if checker == nil { reason := "视频点播粉丝勋章校验服务不可用"; s.logf("%s，拒绝用户 %d 的点播", reason, event.UserID); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
+		if checker == nil { reason := "视频点播粉丝勋章校验服务不可用"; s.warnf("%s，拒绝用户 %d 的点播", reason, event.UserID); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 		allowed, level, err := checker.Check(ctx, event.UserID, minLevel)
 		cancel()
-		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); s.logf("校验视频点播用户 %d 的主播粉丝勋章失败，已拒绝：%v", event.UserID, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
-		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); s.logf("拒绝视频点播用户 %d：主播粉丝勋章等级 %d，要求 %d", event.UserID, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
+		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); s.errorf("校验视频点播用户 %d 的主播粉丝勋章失败，已拒绝：%v", event.UserID, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
+		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); s.warnf("拒绝视频点播用户 %d：主播粉丝勋章等级 %d，要求 %d", event.UserID, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 	}
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
