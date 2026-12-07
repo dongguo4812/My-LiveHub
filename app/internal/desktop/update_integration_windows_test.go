@@ -111,7 +111,7 @@ func TestPortableUpdaterRollsBackVersionMismatch(t *testing.T) {
 		"My-LiveHub/new-file.dll":[]byte("new file"),
 	})
 	task:=updateTask{Root:root,Exe:exe,Package:archive,PackageType:"portable",TargetVersion:"1.0.2",TempDir:temp}
-	if err:=applyPortableUpdate(task,func(string,...any){});err==nil{t.Fatal("expected version mismatch")}
+	if err:=applyPortableUpdate(task, updaterTestLogger());err==nil{t.Fatal("expected version mismatch")}
 	actual,err:=os.ReadFile(exe);if err!=nil{t.Fatal(err)}
 	if string(actual)!=string(oldExecutable){t.Fatal("version mismatch did not restore old executable")}
 	support,err:=os.ReadFile(filepath.Join(root,"support.dll"));if err!=nil||string(support)!="old support"{t.Fatalf("support rollback = %q, %v",support,err)}
@@ -127,6 +127,6 @@ func TestPortableUpdaterRejectsZipTraversal(t *testing.T) {
 	archive:=filepath.Join(temp,"update.zip")
 	writeUpdateArchive(t,archive,map[string][]byte{"../escape.txt":[]byte("must-not-write"),"My-LiveHub.exe":[]byte("new executable")})
 	task:=updateTask{Root:root,Exe:exe,Package:archive,PackageType:"portable",TargetVersion:"1.0.2",TempDir:temp}
-	if err:=applyPortableUpdate(task,func(string,...any){});err==nil{t.Fatal("expected traversal archive to be rejected")}
+	if err:=applyPortableUpdate(task, updaterTestLogger());err==nil{t.Fatal("expected traversal archive to be rejected")}
 	if _,err:=os.Stat(filepath.Join(filepath.Dir(root),"escape.txt"));!os.IsNotExist(err){t.Fatalf("traversal wrote outside target: %v",err)}
 }
