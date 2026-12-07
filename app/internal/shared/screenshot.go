@@ -275,19 +275,19 @@ func (s *ScreenshotSelectorService) watchEvents(ctx context.Context) {
 			select {
 			case s.events <- capturePath:
 				if s.logger != nil {
-					s.logger.Printf("[shared screenshot] delivered %s capture event: %s", consumer, capturePath)
+					s.logger.Info(fmt.Sprintf("[shared screenshot] delivered %s capture event: %s", consumer, capturePath))
 				}
 				// Acknowledge the disk event only after it is durably handed to the
 				// in-process consumer. If removal fails, duplicate delivery is safe:
 				// the recognition pipeline deduplicates screenshots by filename.
 				if err := os.Remove(path); err != nil && s.logger != nil {
-					s.logger.Printf("[shared screenshot] remove delivered event %s: %v", path, err)
+					s.logger.Info(fmt.Sprintf("[shared screenshot] remove delivered event %s: %v", path, err))
 				}
 			default:
 				// Keep the event file for the next poll. Deleting it here loses a
 				// capture whenever the bounded channel is temporarily full.
 				if s.logger != nil {
-					s.logger.Polling().Printf("[shared screenshot] event queue full; retaining %s", capturePath)
+					s.logger.Polling().Info(fmt.Sprintf("[shared screenshot] event queue full; retaining %s", capturePath))
 				}
 			}
 		}
