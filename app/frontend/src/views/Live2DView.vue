@@ -2,7 +2,7 @@
 defineOptions({ name: 'Live2DView' })
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { WriteFrontendLog } from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice'
+import { WriteFrontendLog } from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
 import { getLive2DSettings, updateLive2DSettings, listLive2DModels, type Live2DConfig, type Live2DModel } from '../services/live2d'
 import { getScenes, getBrowserSourceURL } from '../services/layouts'
 import { getLive2DMicrophoneState, isLive2DMicrophonePreferred, setLive2DMicrophonePreference, setLive2DMouthDriver, startLive2DMicrophone, stopLive2DMicrophone, updateLive2DMicrophoneConfig } from '../services/live2dMicrophone'
