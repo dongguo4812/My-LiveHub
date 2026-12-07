@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -321,10 +322,14 @@ func TestSceneTFTStatusHandler(t *testing.T) {
 }
 
 func TestSceneTFTOverlayHandlers(t *testing.T) {
+	matches := make([]tft.TFTMatchRecord, 20)
+	for i := range matches {
+		matches[i] = tft.TFTMatchRecord{MatchID: fmt.Sprintf("match-%02d", i), Placement: i%8 + 1, GameStartMS: int64(i+1) * 60_000}
+	}
 	provider := &testSceneTFTProvider{
 		cfg: config.TFTConfig{RankedMode: config.TFTModeNormal, MaxGames: 7, BatchGapMin: 100000},
 		snapshot: tft.TFTHistorySnapshot{
-			Mode: config.TFTModeNormal, RankStatus: "ranked",
+			Mode: config.TFTModeNormal, RankStatus: "ranked", Matches: matches,
 			Ranked: tft.TFTRankedQueue{Tier: "GOLD", LeaguePoints: 42, Fields: []string{"leaguePoints"}},
 			Batch: tft.TFTBatchSummary{AveragePlacement: 3.5, CurrentBatchCount: 2},
 		},
@@ -354,7 +359,7 @@ func TestSceneTFTOverlayHandlers(t *testing.T) {
 	if provider.mode != config.TFTModeNormal || payload.Mode != config.TFTModeNormal || payload.MaxGames != 7 {
 		t.Fatalf("unexpected TFT overlay payload: %#v (requested mode %q)", payload, provider.mode)
 	}
-	if payload.History.Batch.CurrentBatchCount != 2 || payload.History.Ranked.Tier != "GOLD" {
+	if payload.History.Batch.CurrentBatchCount != 20 || len(payload.History.Batch.RecentMatches) != 15 || payload.History.Ranked.Tier != "GOLD" {
 		t.Fatalf("unexpected TFT history in overlay: %#v", payload.History)
 	}
 
