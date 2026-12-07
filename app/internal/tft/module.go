@@ -125,7 +125,7 @@ func (s *TFTService) pollingLogf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "tft") }
-	logger.Polling().Printf(format, args...)
+	logger.Polling().Info(fmt.Sprintf(format, args...))
 }
 
 func (s *TFTService) warnf(message string, args ...any) {
