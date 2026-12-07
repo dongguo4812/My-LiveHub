@@ -142,7 +142,7 @@ func (s *MatchHistoryService) refresh(ctx context.Context, notify bool) (bool,st
 func (s *MatchHistoryService) refreshFailed(err error) (bool,string,bool) {
 	message:="战绩刷新失败："+err.Error()
 	s.setMessage(message)
-	s.logger.Info(fmt.Sprintf("[LOL 战绩条] %s",message))
+	s.logger.Error("战绩刷新失败", "error", err)
 	return false,message,false
 }
 
