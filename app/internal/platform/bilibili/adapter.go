@@ -90,7 +90,7 @@ func (c *giftCatalog) logf(format string, args ...any) {
 	if c == nil { return }
 	logger := c.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func (c *giftCatalog) Refresh(ctx context.Context, roomID int) error {
