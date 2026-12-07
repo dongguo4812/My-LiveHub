@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
 type TFTMatch = { match_id: string; placement: number; game_start_ms: number }
-type TFTRank = { tier?: string; division?: string; league_points?: number; fields?: string[] }
+type TFTRank = { tier?: string; division?: string; league_points?: number; provisional_games_remaining?: number; fields?: string[] }
 type TFTBatch = { average_placement: number; current_batch_count: number; recent_matches: TFTMatch[] }
 type TFTHistory = { mode: string; rank_status: string; ranked: TFTRank; batch: TFTBatch }
 type TFTOverlayPayload = { mode: string; max_games: number; account_id: string; history: TFTHistory }
@@ -27,6 +27,7 @@ const rank = computed(() => history.value?.ranked)
 const rankTitle = computed(() => {
   const status = history.value?.rank_status
   if (status === 'unranked') return '未定级'
+  if (status === 'provisional') return '定级中'
   if (status === 'unavailable') return '段位获取失败'
   if (status === 'client_unavailable') return '尚未连接游戏客户端'
   if (status !== 'ranked' || !rank.value?.tier) return '暂无段位数据'
@@ -99,6 +100,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <div v-if="payload.account_id" class="account-id">{{ payload.account_id }}</div>
           <strong>{{ rankTitle }}</strong>
           <span v-if="history?.rank_status === 'ranked' && rank?.fields?.includes('leaguePoints')" class="rank-lp">{{ rank.league_points ?? 0 }} 胜点</span>
+          <span v-else-if="history?.rank_status === 'provisional'" class="rank-caption">剩余 {{ rank?.provisional_games_remaining ?? 0 }} 场定级</span>
           <span v-else class="rank-caption">{{ rankCaption }}</span>
         </div>
       </div>
