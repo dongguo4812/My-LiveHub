@@ -70,7 +70,7 @@ func (s *InteractionRuleService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "interaction") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewInteractionRuleService(manager *config.Manager, buffer *eventstream.Buffer, voiceService *voice.VoiceService) (*InteractionRuleService, error) {
