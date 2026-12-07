@@ -81,6 +81,18 @@ func (s *BilibiliWebViewService) logf(format string, args ...any) {
 	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
 	logger.Info(fmt.Sprintf(format, args...))
 }
+func (s *BilibiliWebViewService) warnf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Warn(fmt.Sprintf(format, args...))
+}
+func (s *BilibiliWebViewService) errorf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Error(fmt.Sprintf(format, args...))
+}
 
 func AttachBilibiliWebViewApplication(s *BilibiliWebViewService, app *application.App) {
 	if s == nil {
