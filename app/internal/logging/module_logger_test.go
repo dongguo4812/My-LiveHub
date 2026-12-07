@@ -21,6 +21,7 @@ func TestModuleLoggerUsesSharedJSONHandlerAndModuleContext(t *testing.T) {
 		var record map[string]any
 		if err := json.Unmarshal([]byte(line), &record); err != nil { t.Fatalf("invalid JSON log record: %v: %s", err, line) }
 		if record["module"] != "music" { t.Fatalf("module context missing: %#v", record) }
+		if _, exists := record["source"]; exists { t.Fatalf("call-site source metadata should be omitted: %#v", record) }
 	}
 }
 
@@ -80,6 +81,7 @@ func TestStandardLogWriterStructuresWebView2Component(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
 		t.Fatalf("invalid JSON log record: %v: %s", err, output.String())
 	}
+	if _, exists := record["source"]; exists { t.Fatalf("call-site source metadata should be omitted: %#v", record) }
 	if record["module"] != "core" || record["component"] != "WebView2" || record["msg"] != "Environment created successfully" {
 		t.Fatalf("unexpected structured record: %#v", record)
 	}
