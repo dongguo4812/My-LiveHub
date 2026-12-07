@@ -138,6 +138,13 @@ func tftHasNumericField(object map[string]any, key string) bool {
 	}
 }
 
+func tftBool(value any, key string) bool {
+ object, ok := value.(map[string]any)
+ if !ok { return false }
+ result, _ := object[key].(bool)
+ return result
+}
+
 func tftInt(value any, key string) int {
 	object, ok := value.(map[string]any); if !ok { return 0 }
 	switch v := object[key].(type) {
