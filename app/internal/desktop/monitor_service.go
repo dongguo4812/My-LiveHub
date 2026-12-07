@@ -263,7 +263,7 @@ func (s *MonitorService) StartFrontendHeartbeatWatchdog(checkEvery, staleAfter t
 			s.mu.Unlock()
 			if becameStale {
 				if lastSeen.IsZero() {
-					s.logf("frontend heartbeat: STALE; no heartbeat received since application startup; threshold=%s; frontend may have failed to mount or renderer/event-loop may be unresponsive",
+					s.warnf("frontend heartbeat: STALE; no heartbeat received since application startup; threshold=%s; frontend may have failed to mount or renderer/event-loop may be unresponsive",
 						staleAfter)
 				} else {
 					s.logf("frontend heartbeat: STALE; last_seen=%s; threshold=%s; renderer/event-loop unresponsive or page suspended",
