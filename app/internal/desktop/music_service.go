@@ -378,7 +378,6 @@ func (s *MusicService) Seek(positionMS int64) error {
 
 func (s *MusicService) SetVolume(volume float64) error {
 	if s == nil { return music.ErrPlaybackEngineUnavailable }
-	s.logOperation("音量调整：volume=%.3f", volume)
 	if math.IsNaN(volume) || math.IsInf(volume, 0) { return errors.New("音量必须是 0 到 1 之间的数值") }
 	if volume < 0 { volume = 0 }
 	if volume > 1 { volume = 1 }
@@ -390,9 +389,10 @@ func (s *MusicService) SetVolume(volume float64) error {
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("当前播放引擎不支持音量调节") }
 
+	changed := candidate.Volume != volume
 	// Persist before applying the change so a failed disk write is visible to
 	// the caller and never reports a volume that will be lost after restart.
-	if candidate.Volume != volume {
+	if changed {
 		candidate.Volume = volume
 		if manager != nil {
 			if err := config.SaveTyped(manager, "music.json", candidate, func(value config.MusicConfig) error { return value.Validate() }); err != nil {
@@ -403,7 +403,15 @@ func (s *MusicService) SetVolume(volume float64) error {
 		s.value.Volume = volume
 		s.mu.Unlock()
 	}
-	return bridge.SetVolume(volume)
+	if err := bridge.SetVolume(volume); err != nil {
+		return err
+	}
+	// SetVolume is also used during player initialization to restore the saved
+	// value. Only a successful change to a different value is an adjustment.
+	if changed {
+		s.logOperation("音量调整：volume=%.3f", volume)
+	}
+	return nil
 }
 
 
