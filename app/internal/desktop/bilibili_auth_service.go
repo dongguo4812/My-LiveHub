@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"context"
 	"errors"
 	"time"
@@ -30,7 +31,7 @@ func (s *BilibiliAuthService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewBilibiliAuthService(auth *bilibili.AuthManager, managers ...*platform.Manager) *BilibiliAuthService {
