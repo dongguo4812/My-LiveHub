@@ -7,18 +7,25 @@ import (
 )
 
 // StandardLogWriter adapts the process-wide Go standard logger to the shared
-// structured application logger. Component tags such as [WebView2] are kept as
-// structured attributes instead of being left in the message text.
+// structured application logger. Component tags such as [WebView2] become
+// structured attributes rather than remaining in message text.
 type StandardLogWriter struct {
-	writer *Writer
+	logger *slog.Logger
+	level slog.Level
 }
 
 func NewStandardLogWriter(handler slog.Handler, module string, level slog.Level) io.Writer {
-	return &StandardLogWriter{writer: NewProcessOutputWriter(handler, module, level)}
+	if handler == nil {
+		handler = currentDefaultHandler()
+	}
+	if strings.TrimSpace(module) == "" {
+		module = "unknown"
+	}
+	return &StandardLogWriter{logger: slog.New(handler).With("module", module), level: level}
 }
 
 func (w *StandardLogWriter) Write(data []byte) (int, error) {
-	if w == nil || w.writer == nil {
+	if w == nil || w.logger == nil {
 		return len(data), nil
 	}
 	text := strings.TrimSpace(string(data))
@@ -30,23 +37,26 @@ func (w *StandardLogWriter) Write(data []byte) (int, error) {
 		if line == "" {
 			continue
 		}
+		logger := w.logger
 		if strings.HasPrefix(line, "[") {
 			if end := strings.IndexByte(line, ']'); end > 1 {
 				component := strings.TrimSpace(line[1:end])
 				message := strings.TrimSpace(line[end+1:])
 				if component != "" && message != "" {
-					w.writer.logger = w.writer.logger.With("component", component)
-					_, err := w.writer.Write([]byte(message + "\n"))
-					w.writer.logger = w.writer.logger.With("component", "")
-					if err != nil {
-						return 0, err
-					}
-					continue
+					logger = logger.With("component", component)
+					line = message
 				}
 			}
 		}
-		if _, err := w.writer.Write([]byte(line + "\n")); err != nil {
-			return 0, err
+		switch {
+		case w.level >= slog.LevelError:
+			logger.Error(line)
+		case w.level >= slog.LevelWarn:
+			logger.Warn(line)
+		case w.level >= slog.LevelInfo:
+			logger.Info(line)
+		default:
+			logger.Debug(line)
 		}
 	}
 	return len(data), nil
