@@ -174,7 +174,7 @@ async function loadLegacyRuntime() {
 }
 
 function onRuntimeMessage(event: MessageEvent) {
-  if (!runtimeFrame.value || event.source !== runtimeFrame.value.contentWindow || !event.data || event.data.modelUrl !== activeModelURL) return
+  if (!runtimeFrame.value || event.source !== runtimeFrame.value.contentWindow || event.origin !== window.location.origin || !event.data || event.data.modelUrl !== activeModelURL) return
   if (event.data.type === 'moc3-model-loaded') {
     runtimeStatus.value = 'MOC3 模型已加载并开始渲染'
   } else if (event.data.type === 'moc3-mouth-sync-status') {
