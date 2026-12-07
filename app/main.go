@@ -4,7 +4,6 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"log"
 	"log/slog"
 	"net/http/httputil"
 	"net/url"
@@ -42,12 +41,17 @@ var assets embed.FS
 var embeddedDefaultConfig embed.FS
 
 func main() {
+	coreLogger := applogging.NewModuleLogger(nil, "core")
+	fatalStartup := func(message string, err error) {
+		coreLogger.Error(message, "error", err)
+		os.Exit(1)
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "--lcu-query-helper" {
 		os.Exit(lcu.RunElevatedQueryHelper(os.Args))
 	}
 	if len(os.Args) == 3 && os.Args[1] == "--apply-update" {
 		if err := desktop.RunUpdateHelper(os.Args[2]); err != nil {
-			fmt.Fprintf(os.Stderr, "apply update: %v\\n", err)
+			coreLogger.Error("apply update failed", "error", err)
 			os.Exit(1)
 		}
 		return
@@ -64,7 +68,7 @@ func main() {
 	// databases, tray icon, and background services concurrently.
 	acquired, instanceErr := singleinstance.Acquire()
 	if instanceErr != nil {
-		fmt.Fprintf(os.Stderr, "无法检查程序实例状态：%v\n", instanceErr)
+		coreLogger.Error("无法检查程序实例状态", "error", instanceErr)
 		os.Exit(1)
 	}
 	if !acquired {
@@ -75,31 +79,28 @@ func main() {
 	environment := config.ResolveEnvironment(os.Args[1:])
 	paths, err := config.ResolveRuntimePaths(environment)
 	if err != nil {
-		log.Fatalf("initialize application data paths: %v", err)
+		fatalStartup("initialize application data paths", err)
 	}
 	logDirectory := paths.LogsDir
 	applicationLogger, loggerErr := applogging.New(logDirectory)
 	if loggerErr != nil {
-		log.Printf("initialize application file logging at %q: %v", logDirectory, loggerErr)
+		coreLogger.Error("initialize application file logging", "directory", logDirectory, "error", loggerErr)
 	}
-	// Every Go, Wails, and legacy log.Logger producer shares this handler.
-	// JSON records carry a stable module field and explicit polling metadata.
+	// Every application log producer uses this shared JSON handler.
 	debugLogLevel := &slog.LevelVar{}
 	debugLogLevel.Set(slog.LevelInfo)
 	applicationLogHandler := applogging.NewHandlerWithLeveler(applicationLogger.Output(), debugLogLevel)
 	applogging.SetDefaultHandler(applicationLogHandler)
-	log.SetOutput(applogging.NewWriter(applicationLogHandler, "core", slog.LevelInfo))
-	log.SetPrefix("")
-	log.SetFlags(0)
+	coreLogger = applogging.NewModuleLogger(applicationLogHandler, "core")
 	if applicationLogger != nil {
-		log.Printf("application logging initialized; file=%s", applicationLogger.Path())
+		coreLogger.Info("application logging initialized", "file", applicationLogger.Path())
 		defer func() {
 			if closeErr := applicationLogger.Close(); closeErr != nil {
-				log.Printf("close application log file: %v", closeErr)
+				coreLogger.Error("close application log file", "error", closeErr)
 			}
 		}()
 	}
-	log.Printf("starting My-LiveHub (environment=%s, workspace=%s)", environment, paths.DataDir)
+	coreLogger.Info("starting My-LiveHub", "environment", environment, "workspace", paths.DataDir)
 
 	var defaultConfigFS fs.FS
 	if environment == config.EnvironmentDevelopment {
@@ -107,18 +108,18 @@ func main() {
 	} else {
 		defaultConfigFS, err = fs.Sub(embeddedDefaultConfig, "config/default")
 		if err != nil {
-			log.Fatalf("open embedded default configuration: %v", err)
+			fatalStartup("open embedded default configuration", err)
 		}
 	}
 	configManager, err := config.NewManager(defaultConfigFS, paths.LocalDir)
 	if err != nil {
-		log.Fatalf("initialize configuration manager: %v", err)
+		fatalStartup("initialize configuration manager", err)
 	}
 	appConfig, err := config.LoadTyped[config.AppConfig](configManager, "app.json", func(value config.AppConfig) error {
 		return value.Validate()
 	})
 	if err != nil {
-		log.Fatalf("load application configuration: %v", err)
+		fatalStartup("load application configuration", err)
 	}
 	if appConfig.Logging.ShowDebug {
 		debugLogLevel.Set(slog.LevelDebug)
@@ -127,60 +128,60 @@ func main() {
 		retentionDays := appConfig.Logging.RetentionDays
 		if retentionDays == 0 { retentionDays = config.DefaultLogRetentionDays }
 		if retentionErr := applicationLogger.SetRetentionDays(retentionDays); retentionErr != nil {
-			log.Printf("apply configured log retention (%d days): %v", retentionDays, retentionErr)
+			coreLogger.Warn("apply configured log retention", "retention_days", retentionDays, "error", retentionErr)
 		} else {
-			log.Printf("log retention configured: %d days", retentionDays)
+			coreLogger.Info("log retention configured", "retention_days", retentionDays)
 		}
 	}
 	danmakuDisplayConfig, err := config.LoadTyped[config.DanmakuDisplayConfig](configManager, "danmaku_display.json", func(value config.DanmakuDisplayConfig) error {
 		return value.Validate()
 	})
 	if err != nil {
-		log.Fatalf("load danmaku display configuration: %v", err)
+		fatalStartup("load danmaku display configuration", err)
 	}
 	danmakuWindowConfig, err := config.LoadTyped[config.DanmakuWindowConfig](configManager, "danmaku_window.json", func(value config.DanmakuWindowConfig) error {
 		return value.Validate()
 	})
 	if err != nil {
-		log.Fatalf("load danmaku window configuration: %v", err)
+		fatalStartup("load danmaku window configuration", err)
 	}
 	coreApp, err := core.New(configManager, appConfig)
 	if err != nil {
-		log.Fatalf("initialize core application: %v", err)
+		fatalStartup("initialize core application", err)
 	}
 	coreService := desktop.NewCoreService(coreApp)
 	desktop.ConfigureCoreServiceLogger(coreService, applogging.NewModuleLogger(applicationLogHandler, "core"))
 
 	credentialStore, err := bilibili.NewDPAPICredentialStoreAt(paths.SecureDir)
 	if err != nil {
-		log.Fatalf("initialize Bilibili credential store: %v", err)
+		fatalStartup("initialize Bilibili credential store", err)
 	}
 	bilibiliAuth, err := bilibili.NewAuthManager(credentialStore, nil)
 	if err != nil {
-		log.Fatalf("initialize Bilibili authentication: %v", err)
+		fatalStartup("initialize Bilibili authentication", err)
 	}
 	bilibiliConfig, err := config.LoadTyped[config.BilibiliConfig](configManager, "bilibili.json", func(value config.BilibiliConfig) error {
 		return value.Validate()
 	})
 	if err != nil {
-		log.Fatalf("load Bilibili configuration: %v", err)
+		fatalStartup("load Bilibili configuration", err)
 	}
 	fanMedalChecker := bilibili.NewFanMedalChecker(bilibiliAuth, bilibiliConfig.RoomID)
 	musicConfig, err := config.LoadMusicConfig(configManager)
 	if err != nil {
-		log.Fatalf("load music configuration: %v", err)
+		fatalStartup("load music configuration", err)
 	}
 	voiceConfig, err := config.LoadTyped[config.VoiceConfig](configManager, "voice.json", func(value config.VoiceConfig) error {
 		return value.Validate()
 	})
 	if err != nil {
-		log.Fatalf("load voice configuration: %v", err)
+		fatalStartup("load voice configuration", err)
 	}
 	live2dConfig, err := config.LoadTyped[config.Live2DConfig](configManager, "live2d.json", func(value config.Live2DConfig) error {
 		return value.Validate()
 	})
 	if err != nil {
-		log.Fatalf("load Live2D configuration: %v", err)
+		fatalStartup("load Live2D configuration", err)
 	}
 	eventBus := eventstream.NewBus()
 	bilibiliEvents := eventstream.NewBuffer(eventBus)
@@ -189,11 +190,11 @@ func main() {
 	desktop.ConfigureMusicServiceLogger(musicService, applogging.NewModuleLogger(applicationLogHandler, "music"))
 	musicLyricsWindowService := desktop.NewMusicLyricsWindowService(musicService, applogging.NewModuleLogger(applicationLogHandler, "music"))
 	bilibiliVideoResolver, err := bilibili.NewVideoResolver(bilibiliAuth, nil)
-	if err != nil { log.Fatalf("initialize Bilibili video resolver: %v", err) }
+	if err != nil { fatalStartup("initialize Bilibili video resolver", err) }
 	bilibiliWebViewService := desktop.NewBilibiliWebViewService(musicService, configManager)
 	desktop.ConfigureBilibiliWebViewServiceLogger(bilibiliWebViewService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	videoQueueService, err := desktop.NewVideoQueueServiceWithFanMedalChecker(configManager, bilibiliConfig, bilibiliVideoResolver, bilibiliWebViewService, bilibiliEvents, fanMedalChecker)
-	if err != nil { log.Fatalf("initialize Bilibili video queue service: %v", err) }
+	if err != nil { fatalStartup("initialize Bilibili video queue service", err) }
 	desktop.ConfigureVideoQueueServiceLogger(videoQueueService, applogging.NewModuleLogger(applicationLogHandler, "video"))
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
 	videoQueueService.SetRequestNoticeBroker(requestNoticeBroker)
@@ -201,24 +202,24 @@ func main() {
 	mediaCatalogRoot := filepath.Join(paths.CacheDir, "media-resources")
 	mediaCatalog, catalogErr := resource.NewPersistentCatalog(mediaCatalogRoot)
 	if catalogErr != nil {
-		log.Printf("load local media resource catalog: %v", catalogErr)
+		coreLogger.Warn("load local media resource catalog", "error", catalogErr)
 	}
 	if mediaCatalog == nil {
 		mediaCatalog = resource.NewCatalog()
 	}
 	bilibiliAdapter, err := bilibili.NewAdapter(bilibiliAuth, bilibiliConfig.RoomID, bilibiliEvents)
 	if err != nil {
-		log.Fatalf("initialize Bilibili adapter: %v", err)
+		fatalStartup("initialize Bilibili adapter", err)
 	}
 	bilibiliAdapter.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	bilibiliAdapter.SetMediaCatalog(mediaCatalog)
 
 	platformManager := platform.NewManager()
 	if err := platformManager.Register(bilibiliAdapter); err != nil {
-		log.Fatalf("register Bilibili adapter: %v", err)
+		fatalStartup("register Bilibili adapter", err)
 	}
 	if err := coreApp.Modules().Register("platform-connections", platformManager); err != nil {
-		log.Fatalf("register platform connection module: %v", err)
+		fatalStartup("register platform connection module", err)
 	}
 
 	platformService := desktop.NewPlatformService(platformManager, bilibiliEvents, mediaCatalog)
@@ -236,28 +237,28 @@ func main() {
 		return nil
 	})
 	if err != nil {
-		log.Fatalf("initialize voice service: %v", err)
+		fatalStartup("initialize voice service", err)
 	}
 	voice.ConfigureVoiceServiceLogger(voiceService, applogging.NewModuleLogger(applicationLogHandler, "voice"))
 	interactionRuleService, err := desktop.NewInteractionRuleService(configManager, bilibiliEvents, voiceService)
-	if err != nil { log.Fatalf("initialize interaction rule service: %v", err) }
+	if err != nil { fatalStartup("initialize interaction rule service", err) }
 	desktop.ConfigureInteractionRuleServiceLogger(interactionRuleService, applogging.NewModuleLogger(applicationLogHandler, "interaction"))
 	if err := coreApp.Modules().Register("voice", voice.NewModule(voiceService)); err != nil {
-		log.Fatalf("register voice module: %v", err)
+		fatalStartup("register voice module", err)
 	}
 	if err := coreApp.Modules().Register("music", desktop.NewMusicModule(musicService)); err != nil {
-		log.Fatalf("register music module: %v", err)
+		fatalStartup("register music module", err)
 	}
 	if err := coreApp.Modules().Register("video", desktop.NewVideoModule(videoQueueService)); err != nil {
-		log.Fatalf("register video module: %v", err)
+		fatalStartup("register video module", err)
 	}
 	live2DPaths, pathErr := paths.ForModule("live2d")
-	if pathErr != nil { log.Fatalf("resolve Live2D paths: %v", pathErr) }
+	if pathErr != nil { fatalStartup("resolve Live2D paths", pathErr) }
 	live2DModelRoot := filepath.Join(live2DPaths.CacheDir, "models")
 	live2dService := desktop.NewLive2DService(configManager, live2dConfig, live2DModelRoot)
 	desktop.ConfigureLive2DServiceLogger(live2dService, applogging.NewModuleLogger(applicationLogHandler, "live2d"))
 	if err := coreApp.Modules().Register("live2d", desktop.NewLive2DModule(live2dService)); err != nil {
-		log.Fatalf("register Live2D module: %v", err)
+		fatalStartup("register Live2D module", err)
 	}
 
 	// TFT has its own typed configuration and module lifecycle. It is registered
@@ -267,18 +268,18 @@ func main() {
 		return value.Validate()
 	})
 	if err != nil {
-		log.Fatalf("load TFT configuration: %v", err)
+		fatalStartup("load TFT configuration", err)
 	}
 	lolHexConfig, err := configManager.Load("lol_hex_display.json")
 	if err != nil {
-		log.Fatalf("load LOL Hex configuration: %v", err)
+		fatalStartup("load LOL Hex configuration", err)
 	}
 	if err := configManager.Save("lol_hex_display.json", lolHexConfig); err != nil {
-		log.Fatalf("persist LOL Hex configuration defaults: %v", err)
+		fatalStartup("persist LOL Hex configuration defaults", err)
 	}
 	applicationPath, err := os.Executable()
 	if err != nil {
-		log.Fatalf("resolve application executable: %v", err)
+		fatalStartup("resolve application executable", err)
 	}
 	applicationRoot := filepath.Dir(applicationPath)
 	if filepath.Base(applicationRoot) == "bin" {
@@ -286,7 +287,7 @@ func main() {
 		applicationRoot = filepath.Dir(applicationRoot)
 	}
 	hexPaths, pathErr := paths.ForModule("lolhex")
-	if pathErr != nil { log.Fatalf("resolve LOL Hex paths: %v", pathErr) }
+	if pathErr != nil { fatalStartup("resolve LOL Hex paths", pathErr) }
 	hexCacheDir := hexPaths.CacheDir
 	// LOL Hex page templates and styles are embedded in the main executable.
 	// Its writable state, cache, logs, and screenshots use centralized paths.
@@ -309,7 +310,7 @@ func main() {
 	ocrRuntimeRoot := filepath.Join(sharedRuntimeRoot, "ocr", "runtime")
 	ocrService, err := ocr.NewService(ocrRuntimeRoot, pythonRuntimeRoot)
 	if err != nil {
-		log.Fatalf("initialize shared OCR service: %v", err)
+		fatalStartup("initialize shared OCR service", err)
 	}
 	ocrService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "ocr"))
 	sharedScreenshotRuntimeRoot := filepath.Join(sharedRuntimeRoot, "screenshot_selector")
@@ -317,39 +318,39 @@ func main() {
 	screenshotRelativeDir := "screenshots/inbox"
 	if configured, ok := lolHexConfig["screenshot_dir"].(string); ok && configured != "" { screenshotRelativeDir = configured }
 	hexScreenshotDir, err := lolhex.ResolveScreenshotDirectory(hexCacheDir, screenshotRelativeDir)
-	if err != nil { log.Fatalf("initialize LOL Hex screenshot import directory: %v", err) }
+	if err != nil { fatalStartup("initialize LOL Hex screenshot import directory", err) }
 	screenshotSelectorService, err := shared.NewScreenshotSelectorService(sharedScreenshotRuntimeRoot, pythonRuntimeRoot, hexScreenshotDir, screenshotTempRoot)
-	if err != nil { log.Fatalf("initialize shared screenshot selector: %v", err) }
+	if err != nil { fatalStartup("initialize shared screenshot selector", err) }
 	screenshotSelectorService.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "screenshot"))
 	sharedServices, err := shared.NewManager(lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
-		log.Fatalf("initialize shared game services: %v", err)
+		fatalStartup("initialize shared game services", err)
 	}
 	if err := sharedServices.SetServiceNames("LCU", "OCR", "截图选择器"); err != nil {
-		log.Fatalf("configure shared game services: %v", err)
+		fatalStartup("configure shared game services", err)
 	}
 	var lolHexService *lolhex.LOLHexService
 	lolHexService, err = lolhex.NewLOLHexService(hexCacheDir, filepath.Join(paths.LocalDir, "lol_hex_display.json"), lcuService, ocrService, screenshotSelectorService)
 	if err != nil {
-		log.Printf("LOL Hex built-in module unavailable: %v", err)
+		coreLogger.Error("LOL Hex built-in module unavailable", "error", err)
 	} else {
 		lolhex.ConfigureLogger(lolHexService, applogging.NewModuleLogger(applicationLogHandler, "lolhex"))
 	}
 	// TFT source code stays under app/internal/tft. Its writable
 	// runtime data uses the centralized module storage paths in every environment.
 	tftPaths, pathErr := paths.ForModule("tft")
-	if pathErr != nil { log.Fatalf("resolve TFT paths: %v", pathErr) }
+	if pathErr != nil { fatalStartup("resolve TFT paths", pathErr) }
 	tftService := tft.NewTFTServiceWithConfigManager(tftConfig, tftPaths.CacheDir, lcuService, ocrService, configManager)
 	tftService.SetScreenshotSelector(screenshotSelectorService)
 	tft.ConfigureLogger(tftService, applogging.NewModuleLogger(applicationLogHandler, "tft"))
 	if err := coreApp.Modules().Register("tft", tft.NewTFTModule(tftService, sharedServices)); err != nil {
-		log.Fatalf("register TFT module: %v", err)
+		fatalStartup("register TFT module", err)
 	}
 	// Hex is a built-in, manually started module. Register it even when its
 	// runtime resources are missing so the module manager can report a clear
 	// startup error instead of silently hiding it from the module list.
 	if err := coreApp.Modules().Register("lol-hex-display", lolhex.NewLOLHexModule(lolHexService, sharedServices)); err != nil {
-		log.Fatalf("register LOL Hex module: %v", err)
+		fatalStartup("register LOL Hex module", err)
 	}
 	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)
 	desktop.ConfigureBilibiliSettingsServiceLogger(bilibiliSettingsService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
@@ -358,7 +359,7 @@ func main() {
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
-	if cacheErr != nil { log.Printf("initialize local media image cache: %v", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
+	if cacheErr != nil { coreLogger.Warn("initialize local media image cache", "error", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
 	assetHandler = desktop.WrapLive2DAssetHandler(live2dService, assetHandler)
 	danmakuDisplayService := desktop.NewDanmakuDisplayService(configManager, danmakuDisplayConfig, danmakuWindowConfig, bilibiliEvents, imageCache)
 	desktop.ConfigureDanmakuDisplayServiceLogger(danmakuDisplayService, applogging.NewModuleLogger(applicationLogHandler, "danmaku"))
@@ -370,13 +371,13 @@ func main() {
 		}
 		viteURL, parseErr := url.Parse("http://127.0.0.1:" + vitePort)
 		if parseErr != nil {
-			log.Fatalf("configure scene development asset proxy: %v", parseErr)
+			fatalStartup("configure scene development asset proxy", parseErr)
 		}
 		sceneAssets = httputil.NewSingleHostReverseProxy(viteURL)
 	}
 	sceneAssets = desktop.WrapLive2DAssetHandler(live2dService, sceneAssets)
 	sceneService, err := desktop.NewSceneService(configManager, bilibiliEvents, sceneAssets, musicService, videoQueueService, live2dService)
-	if err != nil { log.Fatalf("initialize scene browser source service: %v", err) }
+	if err != nil { fatalStartup("initialize scene browser source service", err) }
 	desktop.ConfigureSceneServiceLogger(sceneService, applogging.NewModuleLogger(applicationLogHandler, "scene"))
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
 	desktop.AttachTFTDisplayProvider(sceneService, tftService)
@@ -456,17 +457,17 @@ func main() {
 	desktop.AttachMusicLyricsWindowApplication(musicLyricsWindowService, app)
 	desktop.AttachBilibiliWebViewApplication(bilibiliWebViewService, app)
 	app.OnShutdown(func() {
-		log.Printf("application shutdown started")
+		coreLogger.Info("application shutdown started")
 		danmakuDisplayService.CloseWindowForShutdown()
-		if err := sceneService.Shutdown(); err != nil { log.Printf("stop scene browser source service: %v", err) }
+		if err := sceneService.Shutdown(); err != nil { coreLogger.Error("stop scene browser source service", "error", err) }
 		musicLyricsWindowService.CloseWindowForShutdown()
 		videoQueueService.Close()
 		bilibiliWebViewService.CloseWindowForShutdown()
 		if err := musicService.Shutdown(); err != nil {
-			log.Printf("stop music playback engine: %v", err)
+			coreLogger.Error("stop music playback engine", "error", err)
 		}
 		if err := mediaCatalog.Close(); err != nil {
-			log.Printf("flush local media resource catalog: %v", err)
+			coreLogger.Error("flush local media resource catalog", "error", err)
 		}
 	})
 
@@ -491,8 +492,7 @@ func main() {
 		mainWindow.EmitEvent("monitor:game-services", gameServicesMonitorService.GetSnapshot())
 	})
 	logMainWindowState := func(reason string) {
-		log.Printf("main-window diagnostic: event=%s visible=%t minimised=%t maximised=%t focused=%t",
-			reason, mainWindow.IsVisible(), mainWindow.IsMinimised(), mainWindow.IsMaximised(), mainWindow.IsFocused())
+		coreLogger.Debug("main-window state changed", "event", reason, "visible", mainWindow.IsVisible(), "minimised", mainWindow.IsMinimised(), "maximised", mainWindow.IsMaximised(), "focused", mainWindow.IsFocused())
 	}
 	for _, item := range []struct {
 		event events.WindowEventType
@@ -524,7 +524,7 @@ func main() {
 		mainWindow.Focus()
 		logMainWindowState(reason + "_after_focus")
 	}
-	log.Printf("main-window diagnostic: created")
+	coreLogger.Debug("main window created")
 	// Restore auxiliary windows only after the main WebView runtime is ready.
 	// Creating the transparent overlay before app.Run() can initialise its
 	// WebView before the native event loop and break transparent composition.
@@ -532,12 +532,12 @@ func main() {
 		logMainWindowState("runtime_ready")
 		if os.Getenv("MYLIVEHUB_MEMORY_DIAGNOSTICS_LYRICS_OVERLAY") == "1" {
 			if err := musicLyricsWindowService.OpenWindow(); err != nil {
-				log.Printf("open diagnostic desktop lyrics overlay: %v", err)
+				coreLogger.Error("open diagnostic desktop lyrics overlay", "error", err)
 			}
 		}
 		if danmakuWindowConfig.OpenOnStartup {
 			if err := danmakuDisplayService.OpenWindow(); err != nil {
-				log.Printf("restore danmaku overlay window: %v", err)
+				coreLogger.Error("restore danmaku overlay window", "error", err)
 			}
 		}
 	})
@@ -568,33 +568,34 @@ func main() {
 		}
 	})
 	trayMenu.Add("显示主界面").OnClick(func(_ *application.Context) {
-		log.Printf("tray diagnostic: menu_action=show_main_window")
+		coreLogger.Info("user action: show main window from tray menu")
 		showMainWindow("tray_menu_show")
 	})
 	trayMenu.Add("检查更新").OnClick(func(_ *application.Context) {
-		log.Printf("tray diagnostic: menu_action=check_updates")
+		coreLogger.Info("user action: check updates from tray menu")
 		trayCheckUpdatesPending.Store(true)
 		showMainWindow("tray_menu_check_updates")
 	})
 	trayMenu.AddSeparator()
 	trayMenu.Add("退出 My-LiveHub").OnClick(func(_ *application.Context) {
-		log.Printf("tray diagnostic: menu_action=quit")
+		coreLogger.Info("user action: quit from tray menu")
 		app.Quit()
 	})
 	tray.SetMenu(trayMenu)
 	tray.OnClick(func() {
 		logMainWindowState("tray_click_before")
-		log.Printf("tray diagnostic: click_received")
+		coreLogger.Info("user action: tray icon clicked")
 		if mainWindow.IsVisible() {
-			log.Printf("tray diagnostic: action=hide")
+			coreLogger.Info("user action: hide main window")
 			mainWindow.Hide()
 			logMainWindowState("tray_click_after_hide")
 			return
 		}
-		log.Printf("tray diagnostic: action=show_and_focus")
+		coreLogger.Info("user action: show and focus main window")
 		showMainWindow("tray_click_restore")
 	})
 	if err := app.Run(); err != nil {
-		log.Fatal(err)
+		coreLogger.Error("Wails application exited with error", "error", err)
+		os.Exit(1)
 	}
 }
