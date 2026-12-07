@@ -20,7 +20,6 @@ type Logger interface {
 	Error(message string, args ...any)
 	With(args ...any) Logger
 	Polling() Logger
-	Printf(format string, args ...any)
 }
 
 var defaultHandlerMu sync.RWMutex
@@ -130,9 +129,6 @@ func (l *SlogLogger) Polling() Logger {
 	return l.With("polling", true)
 }
 
-func (l *SlogLogger) Printf(format string, args ...any) {
-	if l != nil && l.logger != nil { l.logger.Info(fmt.Sprintf(format, args...)) }
-}
 
 // Writer adapts legacy log.Logger output to the same structured handler.
 // Each complete line becomes one JSON log record with a stable module field.
@@ -141,7 +137,7 @@ type Writer struct {
 	level slog.Level
 }
 
-func NewWriter(handler slog.Handler, module string, level slog.Level) *Writer {
+func NewProcessOutputWriter(handler slog.Handler, module string, level slog.Level) *Writer {
 	if handler == nil {
 		handler = currentDefaultHandler()
 	}
@@ -197,7 +193,7 @@ func FromContext(ctx context.Context, fallback Logger) Logger {
 // NewPollingWriter adapts legacy log.Logger output and marks every emitted
 // record as polling. Use it only for a logger dedicated to a polling loop.
 func NewPollingWriter(handler slog.Handler, module string, level slog.Level) *Writer {
-	writer := NewWriter(handler, module, level)
+	writer := NewProcessOutputWriter(handler, module, level)
 	writer.logger = writer.logger.With("polling", true)
 	return writer
 }
