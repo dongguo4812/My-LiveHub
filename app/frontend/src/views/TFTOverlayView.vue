@@ -156,7 +156,7 @@ html, body, #app {
   background: transparent;
 
 }
- .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 0; width: 385px; height: 120px; min-height: 120px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
+ .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 0; width: 520px; height: 120px; min-height: 120px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
 .rank-content { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 0 4px; }
 .rank-emblem { display: block; width: auto; height: auto; max-width: 104px; max-height: 104px; flex: none; object-fit: contain; object-position: center; }
 .rank-placeholder { display: grid; place-items: center; width: 104px; height: 104px; flex: none; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; color: rgba(255,255,255,.5); font-size: 30px; }
@@ -172,7 +172,7 @@ html, body, #app {
  .mode-badge { position: absolute; top: 10px; right: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(148,163,184,.2); color: #e2e8f0; font-size: 12px; font-weight: 700; }
 .matches-panel { grid-area: matches; display: flex; flex-direction: column; min-width: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
 
-.placement-list { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); align-items: center; gap: 5px; width: 385px; max-width: 100%; box-sizing: border-box; }
+.placement-list { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); align-items: center; gap: 5px; width: 520px; max-width: 100%; box-sizing: border-box; }
 .placement { display: grid; place-items: center; width: 100%; min-width: 0; height: 36px; border-radius: 6px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .placement-1 { color: #422006; background: linear-gradient(135deg,#fde047,#eab308); }
 .placement-2 { color: #172554; background: linear-gradient(135deg,#bfdbfe,#3b82f6); }
