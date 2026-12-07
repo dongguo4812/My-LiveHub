@@ -1516,7 +1516,15 @@ func (s *MusicService) GetLyricsForRequest(track music.Track, requestID string) 
 		if current, ok := s.lyricsRequests[requestID]; ok && current.generation == generation { delete(s.lyricsRequests, requestID) }
 		s.lyricsMu.Unlock()
 	}()
-	return s.getLyrics(ctx, track)
+	lyrics, err := s.getLyrics(ctx, track)
+	// A request context cancelled through CancelLyrics (or service shutdown) is
+	// an expected lifecycle event, not a failed Wails binding. Only suppress
+	// context.Canceled when this request's own context was actually cancelled;
+	// a provider/runtime returning context.Canceled independently remains an error.
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		return "", nil
+	}
+	return lyrics, err
 }
 
 // CancelLyrics cancels an in-flight lyrics request without affecting playback
