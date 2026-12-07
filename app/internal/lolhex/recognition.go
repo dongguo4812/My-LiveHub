@@ -102,15 +102,15 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 			if p.validScreenshotPath(path) && !p.shouldIgnoreScreenshot(path) {
 				if _, exists := pending[path]; !exists {
 					pending[path] = screenshotRetryState{}
-					p.logger.Printf("[LOL Hex] 收到 F1 截图事件：%s", path)
+					p.logger.Info(fmt.Sprintf("[LOL Hex] 收到 F1 截图事件：%s", path))
 				}
 			} else {
-				p.logger.Printf("[LOL Hex] 忽略无效或已清理的 F1 截图事件：%s（截图目录：%s）", path, p.screenshotDir)
+				p.logger.Info(fmt.Sprintf("[LOL Hex] 忽略无效或已清理的 F1 截图事件：%s（截图目录：%s）", path, p.screenshotDir))
 			}
 		case <-ticker.C:
 			paths, err := p.scanScreenshots()
 			if err != nil {
-				p.logger.Polling().Printf("[LOL Hex] 扫描截图目录失败：%v", err)
+				p.logger.Polling().Warn("扫描截图目录失败", "error", err)
 			} else {
 				for _, path := range paths {
 					if _, exists := pending[path]; !exists {
@@ -247,7 +247,7 @@ func (p *RecognitionPipeline) Process(ctx context.Context, path string) (bool, e
 	if _, err := p.store.Append(card); err != nil {
 		return false, err
 	}
-	p.logger.Printf("[LOL Hex] 截图识别完成：%s | OCR=%s | 匹配=%s | 原因=%s", filename, result.Text, match.Name, reason)
+	p.logger.Info(fmt.Sprintf("[LOL Hex] 截图识别完成：%s | OCR=%s | 匹配=%s | 原因=%s", filename, result.Text, match.Name, reason))
 	return true, nil
 }
 
