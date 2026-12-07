@@ -130,12 +130,12 @@ func (r *HexRuntime) Start(parent context.Context) error {
 		return errors.Join(err, stopErr)
 	}
 	r.wg.Add(5)
-	go func(){defer r.wg.Done();if err:=r.pipeline.Run(ctx,r.screenshot);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Printf("[LOL Hex] 截图识别流水线退出：%v",err)}}()
+	go func(){defer r.wg.Done();if err:=r.pipeline.Run(ctx,r.screenshot);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Error("截图识别流水线退出", "error", err)}}()
 	go func(){defer r.wg.Done();r.assetWorker(ctx)}()
 	go func(){defer r.wg.Done();r.gameflowWorker(ctx)}()
 	go func(){defer r.wg.Done();r.watchScreenshotSelector(ctx)}()
 	go func(){defer r.wg.Done();if err:=server.Serve(listener);err!=nil&&!errors.Is(err,http.ErrServerClosed){r.setRuntimeError(err)}}()
-	r.logger.Printf("[LOL Hex] Go 服务已启动：%s；截图目录：%s",baseURL,r.screenshotDir)
+	r.logger.Info(fmt.Sprintf("[LOL Hex] Go 服务已启动：%s；截图目录：%s",baseURL,r.screenshotDir))
 	return nil
 }
 
@@ -160,7 +160,7 @@ func (r *HexRuntime) Stop(ctx context.Context) error {
 		r.stopping=false
 		r.status=HexRuntimeStatus{Port:r.config.Port}
 		r.mu.Unlock()
-		r.logger.Printf("[LOL Hex] Go 服务已停止")
+		r.logger.Info(fmt.Sprintf("[LOL Hex] Go 服务已停止"))
 	}
 	return stopErr
 }
@@ -248,7 +248,7 @@ func (r *HexRuntime) writeSuccessfulClientVersion(version string) error {
 func (r *HexRuntime) assetWorker(ctx context.Context) {
 	lastVersion, versionErr := r.readSuccessfulClientVersion()
 	if versionErr != nil {
-		r.logger.Printf("[LOL Hex] 读取上次成功更新的客户端版本失败，将重新检查海克斯数据：%v", versionErr)
+		r.logger.Warn("读取上次成功更新的客户端版本失败，将重新检查海克斯数据", "error", versionErr)
 		lastVersion = ""
 	}
 	nextAsset:=time.Now().Add(time.Duration(r.config.AssetCheckInterval)*time.Second)
@@ -265,9 +265,9 @@ func (r *HexRuntime) assetWorker(ctx context.Context) {
 					if version!="" {
 						if version!=lastVersion {
 							if lastVersion!="" {
-								r.logger.Printf("[LOL Hex] 检测到游戏版本变化：%s -> %s，更新海克斯索引",lastVersion,version)
+								r.logger.Info(fmt.Sprintf("[LOL Hex] 检测到游戏版本变化：%s -> %s，更新海克斯索引",lastVersion,version))
 							} else {
-								r.logger.Printf("[LOL Hex] 尚无该客户端版本的成功更新记录：%s，启动海克斯索引更新",version)
+								r.logger.Info(fmt.Sprintf("[LOL Hex] 尚无该客户端版本的成功更新记录：%s，启动海克斯索引更新",version))
 							}
 							pendingVersion=version
 							nextAsset=time.Now()
@@ -285,7 +285,7 @@ func (r *HexRuntime) assetWorker(ctx context.Context) {
 				retry=time.Minute
 				if pendingVersion!="" {
 					if err:=r.writeSuccessfulClientVersion(pendingVersion);err!=nil {
-						r.logger.Printf("[LOL Hex] 保存已更新的客户端版本失败：%v",err)
+						r.logger.Error("保存已更新的客户端版本失败", "error", err)
 						nextAsset=time.Now().Add(time.Minute)
 					} else {
 						lastVersion=pendingVersion
@@ -331,7 +331,7 @@ func (r *HexRuntime) finishAssetUpdate(ok bool,message string) {
 	value:=ok
 	r.updateStatus=HexAssetUpdateStatus{Running:false,Message:message,UpdatedAt:float64(time.Now().UnixNano())/1e9,OK:&value}
 	r.updateMu.Unlock()
-	r.logger.Printf("[LOL Hex] %s",message)
+	r.logger.Info(message)
 }
 
 
@@ -370,10 +370,10 @@ func (r *HexRuntime) gameflowWorker(ctx context.Context) {
 		}
 		if _, err := r.pipeline.Clear(); err != nil {
 			tracker.RetryCleanup()
-			r.logger.Polling().Printf("[LOL Hex] 对局阶段清理卡片失败，将继续重试：%v", err)
+			r.logger.Polling().Info("对局阶段清理卡片失败，将继续重试", "error", err)
 			return
 		}
-		r.logger.Printf("[LOL Hex] 进入对局准备阶段，已清理上一局海克斯卡片与截图")
+		r.logger.Info(fmt.Sprintf("[LOL Hex] 进入对局准备阶段，已清理上一局海克斯卡片与截图"))
 	}
 	handle()
 	for {
