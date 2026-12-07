@@ -74,6 +74,18 @@ func (s *VideoQueueService) logf(format string, args ...any) {
 	if logger == nil { logger = logging.NewModuleLogger(nil, "video") }
 	logger.Info(fmt.Sprintf(format, args...))
 }
+func (s *VideoQueueService) warnf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "video") }
+	logger.Warn(fmt.Sprintf(format, args...))
+}
+func (s *VideoQueueService) errorf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "video") }
+	logger.Error(fmt.Sprintf(format, args...))
+}
 
 var videoRequestBVPattern = regexp.MustCompile(`(?i)BV[0-9A-Za-z]{10}`)
 
