@@ -5,21 +5,22 @@ import "testing"
 func TestClassifyTFTRankStatus(t *testing.T) {
  tests := []struct {
   name string
-  tier string
+  queue TFTRankedQueue
   want string
  }{
-  {"unranked sentinel", "NONE", TFTRankStatusUnranked},
-  {"unranked alternate sentinel", "UNRANKED", TFTRankStatusUnranked},
-  {"iron", "IRON", TFTRankStatusRanked},
-  {"emerald", "EMERALD", TFTRankStatusRanked},
-  {"challenger", "CHALLENGER", TFTRankStatusRanked},
-  {"missing tier is unknown", "", TFTRankStatusUnknown},
-  {"unsupported tier is unknown", "PROVISIONAL", TFTRankStatusUnknown},
+  {"unranked sentinel takes precedence", TFTRankedQueue{Tier:"NONE", IsProvisional:true}, TFTRankStatusUnranked},
+  {"unranked alternate sentinel", TFTRankedQueue{Tier:"UNRANKED"}, TFTRankStatusUnranked},
+  {"iron takes precedence over provisional", TFTRankedQueue{Tier:"IRON", IsProvisional:true}, TFTRankStatusRanked},
+  {"emerald", TFTRankedQueue{Tier:"EMERALD"}, TFTRankStatusRanked},
+  {"challenger", TFTRankedQueue{Tier:"CHALLENGER"}, TFTRankStatusRanked},
+  {"empty tier with provisional", TFTRankedQueue{IsProvisional:true, ProvisionalGamesRemaining:5}, TFTRankStatusProvisional},
+  {"empty tier without provisional is unknown", TFTRankedQueue{IsProvisional:false}, TFTRankStatusUnknown},
+  {"unsupported non-empty tier remains unknown", TFTRankedQueue{Tier:"PROVISIONAL", IsProvisional:true}, TFTRankStatusUnknown},
  }
  for _, test := range tests {
   t.Run(test.name, func(t *testing.T) {
-   got := classifyTFTRankStatus(TFTRankedQueue{Tier: test.tier})
-   if got != test.want { t.Fatalf("classifyTFTRankStatus(%q) = %q, want %q", test.tier, got, test.want) }
+   got := classifyTFTRankStatus(test.queue)
+   if got != test.want { t.Fatalf("classifyTFTRankStatus(%+v) = %q, want %q", test.queue, got, test.want) }
   })
  }
 }
