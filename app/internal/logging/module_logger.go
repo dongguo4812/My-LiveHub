@@ -150,12 +150,31 @@ func (w *Writer) Write(data []byte) (int, error) {
 	if text == "" { return len(data), nil }
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" { continue }
+		if line == "" {
+			continue
+		}
+		level := w.level
+		for _, field := range strings.Fields(line) {
+			switch strings.Trim(field, "[]():") {
+			case "CRITICAL", "FATAL", "ERROR":
+				level = slog.LevelError
+			case "WARNING", "WARN":
+				level = slog.LevelWarn
+			case "INFO":
+				level = slog.LevelInfo
+			case "DEBUG":
+				level = slog.LevelDebug
+			}
+		}
 		switch {
-		case w.level >= slog.LevelError: w.logger.Error(line)
-		case w.level >= slog.LevelWarn: w.logger.Warn(line)
-		case w.level >= slog.LevelInfo: w.logger.Info(line)
-		default: w.logger.Debug(line)
+		case level >= slog.LevelError:
+			w.logger.Error(line)
+		case level >= slog.LevelWarn:
+			w.logger.Warn(line)
+		case level >= slog.LevelInfo:
+			w.logger.Info(line)
+		default:
+			w.logger.Debug(line)
 		}
 	}
 	return len(data), nil
