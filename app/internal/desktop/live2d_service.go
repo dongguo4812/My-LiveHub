@@ -59,7 +59,7 @@ func (s *Live2DService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "live2d") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewLive2DService(manager *config.Manager, current config.Live2DConfig, modelRoot string) *Live2DService {
