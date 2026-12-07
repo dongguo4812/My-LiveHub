@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"errors"
 	"sync"
 
@@ -26,7 +27,7 @@ func (s *MusicLyricsWindowService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "music") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewMusicLyricsWindowService(musicService *MusicService, loggers ...logging.Logger) *MusicLyricsWindowService {
