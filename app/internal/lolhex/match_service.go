@@ -135,14 +135,14 @@ func (s *MatchHistoryService) refresh(ctx context.Context, notify bool) (bool,st
 	message:=fmt.Sprintf("战绩刷新完成，账号 %s，缓存 %d 局，新增 %d 局",account,len(cache.Matches),added)
 	s.setMessage(message)
 	if added>0 && notify { select { case s.newMatches<-struct{}{}: default: } }
-	s.logger.Printf("[LOL 战绩条] %s",message)
+	s.logger.Info(fmt.Sprintf("[LOL 战绩条] %s",message))
 	return true,message,added>0
 }
 
 func (s *MatchHistoryService) refreshFailed(err error) (bool,string,bool) {
 	message:="战绩刷新失败："+err.Error()
 	s.setMessage(message)
-	s.logger.Printf("[LOL 战绩条] %s",message)
+	s.logger.Info(fmt.Sprintf("[LOL 战绩条] %s",message))
 	return false,message,false
 }
 
@@ -202,13 +202,13 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context, done chan s
 		_, _, hasNew := s.refresh(ctx, false)
 		if hasNew && !chaseDeadline.IsZero() {
 			chaseDeadline = time.Time{}
-			s.logger.Printf("[LOL 战绩条] 已发现新对局，结束结算追赶窗口")
+			s.logger.Info(fmt.Sprintf("[LOL 战绩条] 已发现新对局，结束结算追赶窗口"))
 		}
 		interval := barIdleRefreshInterval
 		if !chaseDeadline.IsZero() {
 			if time.Now().After(chaseDeadline) {
 				chaseDeadline = time.Time{}
-				s.logger.Printf("[LOL 战绩条] 5 分钟结算追赶窗口到期，恢复空闲刷新")
+				s.logger.Info(fmt.Sprintf("[LOL 战绩条] 5 分钟结算追赶窗口到期，恢复空闲刷新"))
 			} else {
 				interval = barChaseRefreshInterval
 			}
@@ -231,13 +231,13 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context, done chan s
 			snapshot := s.lcu.Snapshot()
 			if tracker.ObserveEvent(snapshot.Available, snapshot.SessionGeneration, snapshot.Account, event.Phase, s.lcu.GameflowPhase()) {
 				chaseDeadline = time.Now().Add(barChaseWindow)
-				s.logger.Printf("[LOL 战绩条] 检测到离开对局：立即刷新并开启 5 分钟追赶窗口")
+				s.logger.Info(fmt.Sprintf("[LOL 战绩条] 检测到离开对局：立即刷新并开启 5 分钟追赶窗口"))
 			}
 			// Return to the top immediately so the post-game refresh is not delayed.
 		case <-s.newMatches:
 			if !chaseDeadline.IsZero() {
 				chaseDeadline = time.Time{}
-				s.logger.Printf("[LOL 战绩条] 手动刷新发现新对局，结束结算追赶窗口")
+				s.logger.Info(fmt.Sprintf("[LOL 战绩条] 手动刷新发现新对局，结束结算追赶窗口"))
 			}
 			if !timer.Stop() {
 				select { case <-timer.C: default: }
@@ -246,7 +246,7 @@ func (s *MatchHistoryService) autoRefreshWorker(ctx context.Context, done chan s
 			snapshot := s.lcu.Snapshot()
 			if tracker.Observe(snapshot.Available, snapshot.SessionGeneration, snapshot.Account, s.lcu.GameflowPhase()) {
 				chaseDeadline = time.Now().Add(barChaseWindow)
-				s.logger.Printf("[LOL 战绩条] 检测到离开对局：立即刷新并开启 5 分钟追赶窗口")
+				s.logger.Info(fmt.Sprintf("[LOL 战绩条] 检测到离开对局：立即刷新并开启 5 分钟追赶窗口"))
 			}
 		}
 	}
