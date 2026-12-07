@@ -107,7 +107,7 @@ func(s *Service)Start(ctx context.Context)error{
 	worker.Dir=s.runtimeDir
 	configureBackgroundProcess(worker)
 	worker.Env=append(pythonRuntimeEnvironment(s.pythonRuntimeDir),"MY_LIVEHUB_OCR_WORKER_HOST=127.0.0.1",fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PORT=%d",port),"MY_LIVEHUB_OCR_WORKER_TOKEN="+token,fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PARENT_PID=%d",os.Getpid()),"PYTHONUNBUFFERED=1")
-	worker.Stdout, worker.Stderr = logging.NewWriter(nil, "ocr", slog.LevelInfo), logging.NewWriter(nil, "ocr", slog.LevelInfo)
+	worker.Stdout, worker.Stderr = logging.NewProcessOutputWriter(nil, "ocr", slog.LevelInfo), logging.NewProcessOutputWriter(nil, "ocr", slog.LevelInfo)
 	if err:=worker.Start();err!=nil{return fmt.Errorf("start shared OCR worker: %w",err)}
 	done:=make(chan error,1);go func(){done<-worker.Wait()}()
 	baseURL:=fmt.Sprintf("http://127.0.0.1:%d",port);deadline:=time.Now().Add(25*time.Second)
