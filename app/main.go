@@ -4,6 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"log"
 	"log/slog"
 	"net/http/httputil"
 	"net/url"
@@ -91,6 +92,10 @@ func main() {
 	debugLogLevel.Set(slog.LevelInfo)
 	applicationLogHandler := applogging.NewHandlerWithLeveler(applicationLogger.Output(), debugLogLevel)
 	applogging.SetDefaultHandler(applicationLogHandler)
+	// Wails and some native integrations still emit through the standard Go logger.
+	// Route that process-wide output through the same structured application handler.
+	log.SetOutput(applogging.NewStandardLogWriter(applicationLogHandler, "core", slog.LevelInfo))
+	log.SetFlags(0)
 	coreLogger = applogging.NewModuleLogger(applicationLogHandler, "core")
 	if applicationLogger != nil {
 		coreLogger.Info("application logging initialized", "file", applicationLogger.Path())
