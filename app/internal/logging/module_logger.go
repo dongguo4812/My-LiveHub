@@ -22,7 +22,7 @@ type Logger interface {
 }
 
 var defaultHandlerMu sync.RWMutex
-var defaultHandler slog.Handler = slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug, AddSource: true})
+var defaultHandler slog.Handler = slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})
 
 // SetDefaultHandler changes the process-wide fallback handler. It should be
 // called once during application bootstrap before services are constructed.
@@ -86,7 +86,6 @@ func NewHandlerWithLeveler(output io.Writer, level slog.Leveler) slog.Handler {
 	}
 	return NewRateLimitedHandler(slog.NewJSONHandler(output, &slog.HandlerOptions{
 		Level: level,
-		AddSource: true,
 	}))
 }
 
