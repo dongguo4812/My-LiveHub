@@ -356,7 +356,7 @@ func TestSceneTFTOverlayHandlers(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode TFT overlay: %v", err)
 	}
-	if provider.mode != config.TFTModeNormal || payload.Mode != config.TFTModeNormal || payload.MaxGames != 7 {
+	if provider.mode != config.TFTModeNormal || payload.Mode != config.TFTModeNormal || payload.MaxGames != 15 {
 		t.Fatalf("unexpected TFT overlay payload: %#v (requested mode %q)", payload, provider.mode)
 	}
 	if payload.History.Batch.CurrentBatchCount != 20 || len(payload.History.Batch.RecentMatches) != 15 || payload.History.Ranked.Tier != "GOLD" {
