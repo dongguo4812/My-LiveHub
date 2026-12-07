@@ -4,11 +4,15 @@ package desktop
 
 import (
 	"archive/zip"
+	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const updaterTestProgram = `package main
@@ -44,6 +48,10 @@ func writeUpdateArchive(t *testing.T, archivePath string, files map[string][]byt
 	if err:=f.Close();err!=nil{t.Fatal(err)}
 }
 
+func updaterTestLogger() logging.Logger {
+	return logging.NewModuleLogger(slog.NewTextHandler(io.Discard, nil), "updater")
+}
+
 func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 	root:=t.TempDir()
 	temp:=filepath.Join(root,".update-work")
@@ -70,7 +78,7 @@ func TestPortableUpdaterReplacesFilesAndPreservesUserData(t *testing.T) {
 		"My-LiveHub/cache/lolhex/state.json":[]byte("must-not-overwrite"),
 	})
 	task:=updateTask{Root:root,Exe:exe,Package:archive,PackageType:"portable",TargetVersion:"1.0.2",TempDir:temp}
-	if err:=applyPortableUpdate(task,func(string,...any){});err!=nil{t.Fatal(err)}
+	if err:=applyPortableUpdate(task, updaterTestLogger());err!=nil{t.Fatal(err)}
 	checks:=map[string]string{
 		"config/local/settings.json":"keep-config",
 		"cache/item.bin":"keep-cache",
