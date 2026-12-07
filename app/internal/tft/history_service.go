@@ -21,6 +21,7 @@ import (
 
 const (
  TFTRankStatusRanked = "ranked"
+ TFTRankStatusProvisional = "provisional"
  TFTRankStatusUnranked = "unranked"
  TFTRankStatusUnavailable = "unavailable"
  TFTRankStatusUnknown = "unknown"
@@ -40,6 +41,8 @@ type TFTMatchRecord struct {
 type TFTRankedQueue struct {
  QueueType string `json:"queue_type"`
  Tier string `json:"tier,omitempty"`
+ IsProvisional bool `json:"is_provisional"`
+ ProvisionalGamesRemaining int `json:"provisional_games_remaining"`
  Division string `json:"division,omitempty"`
  DivisionRawType string `json:"division_raw_type,omitempty"`
  DivisionRawValue string `json:"division_raw_value,omitempty"`
@@ -152,15 +155,22 @@ func (s *TFTHistoryService) fetchLCU(ctx context.Context,puuid string)([]TFTMatc
 
 
 func classifyTFTRankStatus(queue TFTRankedQueue) string {
- tier:=strings.ToUpper(strings.TrimSpace(queue.Tier))
- switch tier {
- case "NONE", "UNRANKED":
-  return TFTRankStatusUnranked
- case "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER":
-  return TFTRankStatusRanked
- default:
-  return TFTRankStatusUnknown
+ tier := strings.ToUpper(strings.TrimSpace(queue.Tier))
+ // A populated tier always takes precedence over provisional metadata.
+ if tier != "" {
+  switch tier {
+  case "NONE", "UNRANKED":
+   return TFTRankStatusUnranked
+  case "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER":
+   return TFTRankStatusRanked
+  default:
+   return TFTRankStatusUnknown
+  }
  }
+ if queue.IsProvisional {
+  return TFTRankStatusProvisional
+ }
+ return TFTRankStatusUnknown
 }
 
 

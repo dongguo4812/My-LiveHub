@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"sort"
@@ -20,6 +19,7 @@ import (
 	"github.com/Akegarasu/blivedm-go/message"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 type streamClient interface {
@@ -49,6 +49,7 @@ type giftCatalog struct {
 	endpoint string
 	ttl time.Duration
 	rooms map[int]giftCatalogEntry
+	logger logging.Logger
 }
 
 type giftCatalogEntry struct { gifts map[int]giftCatalogResource; expiresAt time.Time }
@@ -81,7 +82,15 @@ func newGiftCatalog(client *http.Client) *giftCatalog {
 		endpoint: "https://api.live.bilibili.com/xlive/web-room/v1/giftPanel/roomGiftList",
 		ttl: 24 * time.Hour,
 		rooms: make(map[int]giftCatalogEntry),
+		logger: logging.NewModuleLogger(nil, "bilibili"),
 	}
+}
+
+func (c *giftCatalog) logf(format string, args ...any) {
+	if c == nil { return }
+	logger := c.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Warn(fmt.Sprintf(format, args...))
 }
 
 func (c *giftCatalog) Refresh(ctx context.Context, roomID int) error {
@@ -104,7 +113,7 @@ func (c *giftCatalog) refresh(ctx context.Context, roomID int, force bool) error
 	if usePlatformEndpoints {
 		var areaErr error
 		parentAreaID, areaID, areaErr = fetchRoomAreaIDs(ctx, c.client, roomID)
-		if areaErr != nil { log.Printf("[bilibili] room %d gift catalog could not resolve area IDs; continuing without them: %v", roomID, areaErr) }
+		if areaErr != nil { c.logf("[bilibili] room %d gift catalog could not resolve area IDs; continuing without them: %v", roomID, areaErr) }
 	}
 	gifts := make(map[int]giftCatalogResource)
 	if err := c.fetchGiftEndpoint(ctx, c.endpoint, roomID, parentAreaID, areaID, gifts, 0); err != nil { return err }
@@ -114,12 +123,12 @@ func (c *giftCatalog) refresh(ctx context.Context, roomID int, force bool) error
 		// selectable in the live-room gift picker.
 		giftConfigEndpoint := "https://api.live.bilibili.com/xlive/web-room/v1/giftPanel/giftConfig"
 		if err := c.fetchGiftEndpoint(ctx, giftConfigEndpoint, roomID, parentAreaID, areaID, gifts, 0); err != nil {
-			log.Printf("[bilibili] room %d supplementary gift config unavailable: %v", roomID, err)
+			c.logf("[bilibili] room %d supplementary gift config unavailable: %v", roomID, err)
 		}
 		for _, tabID := range []int{2, 3} {
 			endpoint := "https://api.live.bilibili.com/xlive/web-room/v1/giftPanel/tabRoomGiftList"
 			if err := c.fetchGiftEndpoint(ctx, endpoint, roomID, parentAreaID, areaID, gifts, tabID); err != nil {
-				log.Printf("[bilibili] room %d optional gift tab %d unavailable: %v", roomID, tabID, err)
+				c.logf("[bilibili] room %d optional gift tab %d unavailable: %v", roomID, tabID, err)
 			}
 		}
 	}
@@ -202,13 +211,27 @@ type Adapter struct {
 	cancel context.CancelFunc
 	connectionFailureHandler func(error)
 	liveStatusChangeHandler func()
+	logger logging.Logger
 }
 
 func NewAdapter(auth *AuthManager, roomID int, events *eventstream.Buffer) (*Adapter, error) {
 	if auth == nil { return nil, errors.New("Bilibili authentication manager is required") }
 	if roomID < 0 { return nil, errors.New("Bilibili room ID cannot be negative") }
 	if events == nil { events = eventstream.NewBuffer() }
-	return &Adapter{auth: auth, roomID: roomID, liveStatus: "unknown", events: events, newStream: func(roomID int) streamClient { return client.NewClient(roomID) }, giftCatalog: newGiftCatalog(nil), recentGuardEvents: make(map[string]guardEventRecord)}, nil
+	return &Adapter{auth: auth, roomID: roomID, liveStatus: "unknown", events: events, newStream: func(roomID int) streamClient { return client.NewClient(roomID) }, giftCatalog: newGiftCatalog(nil), recentGuardEvents: make(map[string]guardEventRecord), logger: logging.NewModuleLogger(nil, "bilibili")}, nil
+}
+
+func (a *Adapter) SetLogger(logger logging.Logger) {
+	if a == nil || logger == nil { return }
+	a.logger = logging.WithModule(logger, "bilibili")
+	if a.giftCatalog != nil { a.giftCatalog.logger = a.logger }
+}
+
+func (a *Adapter) logf(format string, args ...any) {
+	if a == nil { return }
+	logger := a.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func medalName(m *message.Medal) string { if m == nil { return "" }; return m.Name }
@@ -859,28 +882,28 @@ func (a *Adapter) Connect(ctx context.Context) error {
 		a.mediaCatalog.IsFresh("bilibili", strconv.Itoa(roomID), resource.TypeGift, 24*time.Hour) &&
 		giftCatalogMetadataCurrent(a.mediaCatalog, roomID)
 	if hasGiftRefreshAt {
-		log.Printf("[bilibili] room %d gift catalog refresh decision: last_successful_refresh=%s; current_clock=%s; fresh=%t",
+		a.logf("[bilibili] room %d gift catalog refresh decision: last_successful_refresh=%s; current_clock=%s; fresh=%t",
 			roomID, formatClockDiagnostic(giftRefreshAt), formatClockDiagnostic(time.Now()), giftCatalogFresh)
 	} else {
-		log.Printf("[bilibili] room %d gift catalog refresh decision: no persisted refresh timestamp; current_clock=%s; fresh=%t",
+		a.logf("[bilibili] room %d gift catalog refresh decision: no persisted refresh timestamp; current_clock=%s; fresh=%t",
 			roomID, formatClockDiagnostic(time.Now()), giftCatalogFresh)
 	}
 	if a.giftCatalog != nil && !giftCatalogFresh {
 		refreshStartedAt := time.Now()
-		log.Printf("[bilibili] room %d gift catalog refresh started (persistent catalog fresh=%t; clock %s)", roomID, giftCatalogFresh, formatClockDiagnostic(refreshStartedAt))
+		a.logf("[bilibili] room %d gift catalog refresh started (persistent catalog fresh=%t; clock %s)", roomID, giftCatalogFresh, formatClockDiagnostic(refreshStartedAt))
 		go func() {
 			catalogCtx, catalogCancel := context.WithTimeout(runCtx, 8*time.Second)
 			defer catalogCancel()
 			if err := a.giftCatalog.ForceRefresh(catalogCtx, roomID); err != nil {
 				failedAt := time.Now()
-				log.Printf("[bilibili] room %d gift catalog refresh failed: %v (failed_at %s)", roomID, err, formatClockDiagnostic(failedAt))
+				a.logf("[bilibili] room %d gift catalog refresh failed: %v (failed_at %s)", roomID, err, formatClockDiagnostic(failedAt))
 				return
 			}
 			refreshedAt := time.Now()
-			log.Printf("[bilibili] room %d gift catalog remote request succeeded (refresh_started_at %s; response_validated_at %s)", roomID, formatClockDiagnostic(refreshStartedAt), formatClockDiagnostic(refreshedAt))
+			a.logf("[bilibili] room %d gift catalog remote request succeeded (refresh_started_at %s; response_validated_at %s)", roomID, formatClockDiagnostic(refreshStartedAt), formatClockDiagnostic(refreshedAt))
 			items := a.giftCatalog.Resources(roomID)
 			if len(items) == 0 {
-				log.Printf("[bilibili] room %d gift catalog refresh returned no resources (validated_at %s)", roomID, formatClockDiagnostic(refreshedAt))
+				a.logf("[bilibili] room %d gift catalog refresh returned no resources (validated_at %s)", roomID, formatClockDiagnostic(refreshedAt))
 				return
 			}
 			if a.mediaCatalog != nil {
@@ -894,16 +917,16 @@ func (a *Adapter) Connect(ctx context.Context) error {
 					}
 				}
 				if !a.mediaCatalog.MarkRefreshed("bilibili", strconv.Itoa(roomID), resource.TypeGift, refreshedAt) {
-					log.Printf("[bilibili] room %d gift catalog fetched %d items but failed to mark refresh time (attempted_timestamp %s)", roomID, len(items), formatClockDiagnostic(refreshedAt))
+					a.logger.Error(fmt.Sprintf("[bilibili] room %d gift catalog fetched %d items but failed to mark refresh time (attempted_timestamp %s)", roomID, len(items), formatClockDiagnostic(refreshedAt)))
 					return
 				}
-				log.Printf("[bilibili] room %d gift catalog refreshed: %d items registered; persisted_refresh_timestamp %s", roomID, registered, formatClockDiagnostic(refreshedAt))
+				a.logf("[bilibili] room %d gift catalog refreshed: %d items registered; persisted_refresh_timestamp %s", roomID, registered, formatClockDiagnostic(refreshedAt))
 			} else {
-				log.Printf("[bilibili] room %d gift catalog fetched %d items; persistent media catalog unavailable (fetched_at %s)", roomID, len(items), formatClockDiagnostic(refreshedAt))
+				a.logf("[bilibili] room %d gift catalog fetched %d items; persistent media catalog unavailable (fetched_at %s)", roomID, len(items), formatClockDiagnostic(refreshedAt))
 			}
 		}()
 	} else if giftCatalogFresh {
-		log.Printf("[bilibili] room %d gift catalog refresh skipped: persistent catalog is fresh", roomID)
+		a.logf("[bilibili] room %d gift catalog refresh skipped: persistent catalog is fresh", roomID)
 	}
 
 	go func() {

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"context"
 	"errors"
 	"time"
@@ -8,11 +9,29 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/bilibili"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 type BilibiliAuthService struct {
 	auth *bilibili.AuthManager
 	platforms *platform.Manager
+	logger logging.Logger
+}
+
+func (s *BilibiliAuthService) setLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "bilibili")
+}
+
+func ConfigureBilibiliAuthServiceLogger(s *BilibiliAuthService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
+}
+
+func (s *BilibiliAuthService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewBilibiliAuthService(auth *bilibili.AuthManager, managers ...*platform.Manager) *BilibiliAuthService {
@@ -54,6 +73,7 @@ func (s *BilibiliAuthService) connectAfterLogin() {
 }
 
 func (s *BilibiliAuthService) StartLogin() (bilibili.LoginSession, error) {
+	s.logf("[Bilibili登录] 用户操作：StartLogin")
 	if s == nil || s.auth == nil { return bilibili.LoginSession{}, errors.New("Bilibili authentication service is unavailable") }
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -72,6 +92,7 @@ func (s *BilibiliAuthService) PollLogin(sessionID string) (bilibili.LoginStatus,
 }
 
 func (s *BilibiliAuthService) LoginWithCookie(cookie string) (*bilibili.Account, error) {
+	s.logf("[Bilibili登录] 用户操作：LoginWithCookie")
 	if s == nil || s.auth == nil { return nil, errors.New("Bilibili authentication service is unavailable") }
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -90,6 +111,7 @@ func (s *BilibiliAuthService) GetAccount() (*bilibili.Account, error) {
 }
 
 func (s *BilibiliAuthService) Logout() error {
+	s.logf("[Bilibili登录] 用户操作：Logout")
 	if s == nil || s.auth == nil { return errors.New("Bilibili authentication service is unavailable") }
 	return s.auth.Logout()
 }

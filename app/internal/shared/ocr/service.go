@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -18,6 +18,8 @@ import (
 		"strings"
 	"sync"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 type Point struct { X float64 `json:"x"`; Y float64 `json:"y"` }
@@ -39,6 +41,7 @@ type Service struct {
 	done chan error
 	client *http.Client
 	baseURL, token string
+	logger logging.Logger
 }
 
 func NewService(runtimeDir, pythonRuntimeDir string) (*Service, error) {
@@ -52,7 +55,13 @@ func NewService(runtimeDir, pythonRuntimeDir string) (*Service, error) {
 		runtimeDir: runtimeDir,
 		pythonRuntimeDir: pythonRuntimeDir,
 		client: &http.Client{Timeout: 30 * time.Second},
+		logger: logging.NewModuleLogger(nil, "ocr"),
 	}, nil
+}
+
+func (s *Service) SetLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "ocr")
 }
 
 func pythonRuntimeEnvironment(home string) []string {
@@ -85,7 +94,7 @@ func(s *Service)Start(ctx context.Context)error{
 	if exited, processErr := s.reapExitedLocked(); !exited && s.command != nil && s.done != nil {
 		return nil
 	} else if exited && processErr != nil {
-		log.Printf("[OCR] 共享 Worker 意外退出，将在下次启动时重建：%v", processErr)
+		s.logger.Error("共享 Worker 意外退出，将在下次启动时重建", "error", processErr)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -98,7 +107,7 @@ func(s *Service)Start(ctx context.Context)error{
 	worker.Dir=s.runtimeDir
 	configureBackgroundProcess(worker)
 	worker.Env=append(pythonRuntimeEnvironment(s.pythonRuntimeDir),"MY_LIVEHUB_OCR_WORKER_HOST=127.0.0.1",fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PORT=%d",port),"MY_LIVEHUB_OCR_WORKER_TOKEN="+token,fmt.Sprintf("MY_LIVEHUB_OCR_WORKER_PARENT_PID=%d",os.Getpid()),"PYTHONUNBUFFERED=1")
-	worker.Stdout,worker.Stderr=log.Writer(),log.Writer()
+	worker.Stdout, worker.Stderr = logging.NewProcessOutputWriter(nil, "ocr", slog.LevelInfo), logging.NewProcessOutputWriter(nil, "ocr", slog.LevelInfo)
 	if err:=worker.Start();err!=nil{return fmt.Errorf("start shared OCR worker: %w",err)}
 	done:=make(chan error,1);go func(){done<-worker.Wait()}()
 	baseURL:=fmt.Sprintf("http://127.0.0.1:%d",port);deadline:=time.Now().Add(25*time.Second)
@@ -170,7 +179,7 @@ func(s *Service)Recognize(ctx context.Context,imagePath string)(Result,error){
 	s.mu.Unlock()
 	if exited {
 		if processErr != nil {
-			log.Printf("[OCR] 共享 Worker 意外退出，正在自动恢复：%v", processErr)
+			s.logger.Error("共享 Worker 意外退出，正在自动恢复", "error", processErr)
 		}
 		if err := s.Start(ctx); err != nil {
 			return Result{}, fmt.Errorf("restart shared OCR worker: %w", err)

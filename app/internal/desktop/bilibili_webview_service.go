@@ -1,9 +1,9 @@
 package desktop
 
 import (
+	"fmt"
 	"encoding/json"
 	"errors"
-	"log"
 	"math"
 	"net/url"
 	"regexp"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -54,6 +55,7 @@ type BilibiliWebViewService struct {
 	pendingVideoURL string
 	playbackState BilibiliWebViewPlaybackState
 	playbackStateHandler func(BilibiliWebViewPlaybackState)
+	logger logging.Logger
 }
 
 func NewBilibiliWebViewService(musicService musicPlaybackController, managers ...*config.Manager) *BilibiliWebViewService {
@@ -62,6 +64,34 @@ func NewBilibiliWebViewService(musicService musicPlaybackController, managers ..
 		service.configManager = managers[0]
 	}
 	return service
+}
+
+func (s *BilibiliWebViewService) setLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "bilibili")
+}
+
+func ConfigureBilibiliWebViewServiceLogger(s *BilibiliWebViewService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
+}
+
+func (s *BilibiliWebViewService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Info(fmt.Sprintf(format, args...))
+}
+func (s *BilibiliWebViewService) warnf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Warn(fmt.Sprintf(format, args...))
+}
+func (s *BilibiliWebViewService) errorf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
+	logger.Error(fmt.Sprintf(format, args...))
 }
 
 func AttachBilibiliWebViewApplication(s *BilibiliWebViewService, app *application.App) {
@@ -74,6 +104,7 @@ func AttachBilibiliWebViewApplication(s *BilibiliWebViewService, app *applicatio
 }
 
 func (s *BilibiliWebViewService) OpenVideo(bvid string) error {
+	s.logf("[Bilibili网页播放器] 用户操作：OpenVideo")
 	if s == nil {
 		return errors.New("B 站网页播放器服务不可用")
 	}
@@ -192,6 +223,7 @@ func (s *BilibiliWebViewService) setPlaybackStateHandler(handler func(BilibiliWe
 }
 
 func (s *BilibiliWebViewService) EnterWebFullscreen() error {
+	s.logf("[Bilibili网页播放器] 用户操作：EnterWebFullscreen")
 	window := s.currentWindow()
 	if window == nil {
 		return errors.New("请先打开 B 站网页播放器")
@@ -201,6 +233,7 @@ func (s *BilibiliWebViewService) EnterWebFullscreen() error {
 }
 
 func (s *BilibiliWebViewService) ReplayFromStart() error {
+	s.logf("[Bilibili网页播放器] 用户操作：ReplayFromStart")
 	window := s.currentWindow()
 	if window == nil {
 		return errors.New("请先打开 B 站网页播放器")
@@ -239,6 +272,7 @@ func (s *BilibiliWebViewService) GetPlaybackState() BilibiliWebViewPlaybackState
 }
 
 func (s *BilibiliWebViewService) CloseWindow() {
+	s.logf("[Bilibili网页播放器] 用户操作：CloseWindow")
 	if s == nil {
 		return
 	}
@@ -338,7 +372,7 @@ func (s *BilibiliWebViewService) persistWindowBounds(window *application.Webview
 		return
 	}
 	if err := s.saveWindowBounds(x, y, width, height); err != nil {
-		log.Printf("保存 B 站播放器窗口位置和尺寸失败：%v", err)
+		s.errorf("保存 B 站播放器窗口位置和尺寸失败：%v", err)
 	}
 }
 

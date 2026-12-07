@@ -1,6 +1,11 @@
 import { Events } from '@wailsio/runtime'
 import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
 
+function logPollingError(...values: unknown[]) {
+  if (window.myLiveHubLog) window.myLiveHubLog.polling('music', 'ERROR', ...values)
+  else console.error(...values)
+}
+
 type Resource = {
   url: string
   source_id: string
@@ -137,7 +142,8 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
         return null
       } catch (error) {
         if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') htmlAudioDiagNativeMessagesFailed++
-        console.error('HTMLAudio native WebMessage bridge failed; falling back to Wails binding', error)
+        if (event === 'timeupdate') logPollingError('HTMLAudio native WebMessage bridge failed; falling back to Wails binding', error)
+        else console.error('HTMLAudio native WebMessage bridge failed; falling back to Wails binding', error)
       }
     }
 
@@ -165,7 +171,8 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
       if (event === 'timeupdate' && htmlAudioDiagTimeupdateMode === 'binding-only') htmlAudioDiagBindingOnlyCallsRejected++
       htmlAudioDiagBindingInFlight--
     }
-    console.error('HTMLAudio state bridge failed', error)
+    if (event === 'timeupdate') logPollingError('HTMLAudio state bridge failed', error)
+    else console.error('HTMLAudio state bridge failed', error)
     return null
   }
 }
@@ -252,7 +259,7 @@ function playbackTimeSyncTick() {
         if (htmlAudioDiagTimeupdateMode === 'binding-only') htmlAudioDiagBindingOnlyCallsRejected++
         htmlAudioDiagBindingInFlight--
       }
-      console.error('HTMLAudio state bridge failed', error)
+      logPollingError('HTMLAudio state bridge failed', error)
       playbackTimeSyncInFlight = false
     },
   )

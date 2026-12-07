@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const (
@@ -42,16 +44,16 @@ type AssetManager struct {
 	iconDir     string
 	sourcePath  string
 	client      *http.Client
-	logger      interface{ Printf(string, ...any) }
+	logger      logging.Logger
 	cardStore   *HexCardStore
 }
 
-func NewAssetManager(dataDir string, logger interface{ Printf(string, ...any) }) (*AssetManager, error) {
+func NewAssetManager(dataDir string, logger logging.Logger) (*AssetManager, error) {
 	if strings.TrimSpace(dataDir) == "" {
 		return nil, errors.New("LOL Hex asset data directory is required")
 	}
 	if logger == nil {
-		logger = discardLogger{}
+		logger = logging.NewModuleLogger(nil, "lolhex")
 	}
 	iconDir := filepath.Join(dataDir, "hex_icons")
 	if err := os.MkdirAll(iconDir, 0755); err != nil {
@@ -73,7 +75,7 @@ func NewAssetManager(dataDir string, logger interface{ Printf(string, ...any) })
 					return nil, fmt.Errorf("decode cached LOL Hex assets: %w (remove corrupt source: %v)", decodeErr, removeErr)
 				}
 			}
-			manager.logger.Printf("[LOL Hex] 缓存索引损坏，已备份并等待后台重建：%v", decodeErr)
+			manager.logger.Warn("缓存索引损坏，已备份并等待后台重建", "error", decodeErr)
 			manager.index = make(map[string]HexAsset)
 		}
 		if manager.index == nil {
@@ -85,8 +87,6 @@ func NewAssetManager(dataDir string, logger interface{ Printf(string, ...any) })
 	return manager, nil
 }
 
-type discardLogger struct{}
-func (discardLogger) Printf(string, ...any) {}
 
 func NormalizeTencentAssets(payload []byte) (map[string]HexAsset, error) {
 	var raw any
@@ -304,10 +304,10 @@ func (m *AssetManager) Update(ctx context.Context, force bool) error {
 		merged = MergeAugmentAssets(tencent, cdragon)
 	case tencentFetchErr == nil:
 		merged = tencent
-		m.logger.Printf("[LOL Hex] CommunityDragon 补充源暂不可用，仅使用腾讯数据：%v", cdragonFetchErr)
+		m.logger.Warn("CommunityDragon 补充源暂不可用，仅使用腾讯数据", "error", cdragonFetchErr)
 	default:
 		merged = cdragon
-		m.logger.Printf("[LOL Hex] 腾讯数据源暂不可用，使用 CommunityDragon 有效数据：%v", tencentFetchErr)
+		m.logger.Warn("腾讯数据源暂不可用，使用 CommunityDragon 有效数据", "error", tencentFetchErr)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -325,7 +325,7 @@ func (m *AssetManager) Update(ctx context.Context, force bool) error {
 		}
 	}
 	if err := m.updateIcons(ctx, merged); err != nil {
-		m.logger.Printf("[LOL Hex] 图标缓存更新未全部完成：%v", err)
+		m.logger.Warn("图标缓存更新未全部完成", "error", err)
 	}
 	return nil
 }

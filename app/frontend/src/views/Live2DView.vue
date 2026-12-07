@@ -2,6 +2,7 @@
 defineOptions({ name: 'Live2DView' })
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { WriteFrontendLog } from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
 import { getLive2DSettings, updateLive2DSettings, listLive2DModels, type Live2DConfig, type Live2DModel } from '../services/live2d'
 import { getScenes, getBrowserSourceURL } from '../services/layouts'
 import { getLive2DMicrophoneState, isLive2DMicrophonePreferred, setLive2DMicrophonePreference, setLive2DMouthDriver, startLive2DMicrophone, stopLive2DMicrophone, updateLive2DMicrophoneConfig } from '../services/live2dMicrophone'
@@ -173,12 +174,20 @@ async function loadLegacyRuntime() {
 }
 
 function onRuntimeMessage(event: MessageEvent) {
-  if (!runtimeFrame.value || event.source !== runtimeFrame.value.contentWindow || !event.data || event.data.modelUrl !== activeModelURL) return
+  if (!runtimeFrame.value || event.source !== runtimeFrame.value.contentWindow || event.origin !== window.location.origin || !event.data || event.data.modelUrl !== activeModelURL) return
   if (event.data.type === 'moc3-model-loaded') {
     runtimeStatus.value = 'MOC3 模型已加载并开始渲染'
   } else if (event.data.type === 'moc3-mouth-sync-status') {
     const ids = Array.isArray(event.data.parameterIds) ? event.data.parameterIds.join('、') : ''
     mouthCapability.value = event.data.supported ? '支持：' + ids : (event.data.reason || '模型没有可用的嘴型参数')
+  } else if (event.data.type === 'mylivehub-runtime-log') {
+    const level = ['DEBUG', 'INFO', 'WARN', 'ERROR'].includes(String(event.data.level).toUpperCase())
+      ? String(event.data.level).toUpperCase()
+      : 'INFO'
+    const message = String(event.data.message || '')
+    if (message) {
+      void WriteFrontendLog(level, JSON.stringify({ module: 'live2d', message, polling: false }))
+    }
   } else if (event.data.type === 'moc3-model-error') {
     runtimeError.value = String(event.data.message || 'MOC3 模型资源加载失败')
     runtimeStatus.value = '模型加载失败'

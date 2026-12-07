@@ -16,6 +16,7 @@ import (
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/tft"
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const layoutConfigName = "layouts.json"
@@ -99,6 +100,23 @@ type SceneService struct {
 	listener net.Listener
 	baseURL  string
 	mouthOpen float64
+	logger logging.Logger
+}
+
+func (s *SceneService) setLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "scene")
+}
+
+func ConfigureSceneServiceLogger(s *SceneService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
+}
+
+func (s *SceneService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "scene") }
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets http.Handler, musicProvider sceneMusicProvider, videoProvider sceneVideoProvider, live2dProvider sceneLive2DProvider) (*SceneService, error) {
@@ -223,6 +241,7 @@ func (s *SceneService) GetScenes() ([]LayoutScene, error) {
 }
 
 func (s *SceneService) SaveScene(scene LayoutScene) (LayoutScene, error) {
+	s.logf("[场景编辑] 用户操作：保存场景 id=%s name=%q layers=%d", scene.ID, scene.Name, len(scene.Layers))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value, err := s.load()
@@ -250,6 +269,7 @@ func (s *SceneService) SaveScene(scene LayoutScene) (LayoutScene, error) {
 }
 
 func (s *SceneService) DeleteScene(id string) error {
+	s.logf("[场景编辑] 用户操作：删除场景 id=%s", id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value, err := s.load()
@@ -410,13 +430,16 @@ func (s *SceneService) handleTFTOverlay(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "读取 TFT 展示数据失败："+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	// The scene overlay always shows the latest 15 matches, independently of
+	// the TFT page's configurable history display count.
+	snapshot.Batch = tft.BuildTFTBatchSummary(snapshot.Matches, snapshot.Batch.ManualBoundaryMS, 15, cfg.BatchGapMin)
 	accountID := ""
 	if identityProvider, ok := provider.(interface { GetAccountIdentity() (string, error) }); ok {
 		accountID, _ = identityProvider.GetAccountIdentity()
 	}
 	writeSceneJSON(w, map[string]any{
 		"mode": cfg.RankedMode,
-		"max_games": cfg.MaxGames,
+		"max_games": 15,
 		"account_id": accountID,
 		"history": snapshot,
 	})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/ocr"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const (
@@ -41,7 +41,7 @@ type RecognitionPipeline struct {
 	ocr           SharedOCRRecognizer
 	screenshotDir string
 	candidates    func() []AugmentCandidate
-	logger        *log.Logger
+	logger        logging.Logger
 	scanInterval  time.Duration
 
 	mu                 sync.Mutex
@@ -50,7 +50,7 @@ type RecognitionPipeline struct {
 	ignoredScreenshots map[string]struct{}
 }
 
-func NewRecognitionPipeline(store *HexCardStore, recognizer SharedOCRRecognizer, screenshotDir string, candidates func() []AugmentCandidate, logger *log.Logger) (*RecognitionPipeline, error) {
+func NewRecognitionPipeline(store *HexCardStore, recognizer SharedOCRRecognizer, screenshotDir string, candidates func() []AugmentCandidate, logger logging.Logger) (*RecognitionPipeline, error) {
 	if store == nil || recognizer == nil || strings.TrimSpace(screenshotDir) == "" {
 		return nil, errors.New("LOL Hex recognition pipeline requires card store, shared OCR and screenshot directory")
 	}
@@ -58,7 +58,7 @@ func NewRecognitionPipeline(store *HexCardStore, recognizer SharedOCRRecognizer,
 		candidates = func() []AugmentCandidate { return nil }
 	}
 	if logger == nil {
-		logger = log.Default()
+		logger = logging.NewModuleLogger(nil, "lolhex")
 	}
 	return &RecognitionPipeline{
 		store: store, ocr: recognizer, screenshotDir: screenshotDir,
@@ -102,15 +102,15 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 			if p.validScreenshotPath(path) && !p.shouldIgnoreScreenshot(path) {
 				if _, exists := pending[path]; !exists {
 					pending[path] = screenshotRetryState{}
-					p.logger.Printf("[LOL Hex] 收到 F1 截图事件：%s", path)
+					p.logger.Info(fmt.Sprintf("[LOL Hex] 收到 F1 截图事件：%s", path))
 				}
 			} else {
-				p.logger.Printf("[LOL Hex] 忽略无效或已清理的 F1 截图事件：%s（截图目录：%s）", path, p.screenshotDir)
+				p.logger.Info(fmt.Sprintf("[LOL Hex] 忽略无效或已清理的 F1 截图事件：%s（截图目录：%s）", path, p.screenshotDir))
 			}
 		case <-ticker.C:
 			paths, err := p.scanScreenshots()
 			if err != nil {
-				p.logger.Printf("[LOL Hex] 扫描截图目录失败：%v", err)
+				p.logger.Polling().Warn("扫描截图目录失败", "error", err)
 			} else {
 				for _, path := range paths {
 					if _, exists := pending[path]; !exists {
@@ -168,7 +168,7 @@ func (p *RecognitionPipeline) Run(ctx context.Context, source ScreenshotEventSou
 				retry.nextAttempt = time.Now().Add(screenshotRetryDelay(retry.attempts))
 				pending[path] = retry
 				if processErr != nil {
-					p.logger.Printf("[LOL Hex] 截图处理失败，%s 后重试 %s：%v", retry.nextAttempt.Sub(time.Now()).Round(time.Millisecond), filepath.Base(path), processErr)
+					p.logger.Polling().Info("截图处理失败，等待后重试", "retry_after", retry.nextAttempt.Sub(time.Now()).Round(time.Millisecond), "screenshot", filepath.Base(path), "error", processErr)
 				}
 			}
 		}
@@ -247,7 +247,7 @@ func (p *RecognitionPipeline) Process(ctx context.Context, path string) (bool, e
 	if _, err := p.store.Append(card); err != nil {
 		return false, err
 	}
-	p.logger.Printf("[LOL Hex] 截图识别完成：%s | OCR=%s | 匹配=%s | 原因=%s", filename, result.Text, match.Name, reason)
+	p.logger.Info(fmt.Sprintf("[LOL Hex] 截图识别完成：%s | OCR=%s | 匹配=%s | 原因=%s", filename, result.Text, match.Name, reason))
 	return true, nil
 }
 

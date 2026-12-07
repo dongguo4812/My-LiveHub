@@ -1,10 +1,12 @@
 package desktop
 
 import (
+	"fmt"
 	"errors"
 	"sync"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -18,10 +20,21 @@ type MusicLyricsWindowService struct {
 	mu     sync.RWMutex
 	app    *application.App
 	window *application.WebviewWindow
+	logger logging.Logger
 }
 
-func NewMusicLyricsWindowService(musicService *MusicService) *MusicLyricsWindowService {
+func (s *MusicLyricsWindowService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "music") }
+	logger.Info(fmt.Sprintf(format, args...))
+}
+
+func NewMusicLyricsWindowService(musicService *MusicService, loggers ...logging.Logger) *MusicLyricsWindowService {
 	service := &MusicLyricsWindowService{music: musicService}
+	if len(loggers) > 0 && loggers[0] != nil {
+		service.logger = logging.WithModule(loggers[0], "music")
+	}
 	if musicService != nil {
 		musicService.setPlaybackSnapshotEmitter(service.pushPlaybackSnapshot)
 	}
@@ -48,6 +61,7 @@ func AttachMusicLyricsWindowApplication(s *MusicLyricsWindowService, app *applic
 }
 
 func (s *MusicLyricsWindowService) OpenWindow() error {
+	s.logf("[桌面歌词] 用户操作：OpenWindow")
 	if s == nil { return errors.New("桌面歌词窗口服务不可用") }
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -84,6 +98,7 @@ func (s *MusicLyricsWindowService) OpenWindow() error {
 }
 
 func (s *MusicLyricsWindowService) CloseWindow() {
+	s.logf("[桌面歌词] 用户操作：CloseWindow")
 	if s == nil { return }
 	s.mu.Lock()
 	window := s.window

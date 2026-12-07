@@ -1,2 +1,44 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:rgba(0,0,0,0)!important;background-color:transparent!important;color-scheme:normal}body{position:relative}canvas{display:block;position:absolute;inset:0;width:100%;height:100%;background:rgba(0,0,0,0)!important;background-color:transparent!important}\n</style><script src="./Core/live2dcubismcore.min.js"></script><script type="module" crossorigin src="./runtime.js"></script></head><body></body></html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:rgba(0,0,0,0)!important;background-color:transparent!important;color-scheme:normal}body{position:relative}canvas{display:block;position:absolute;inset:0;width:100%;height:100%;background:rgba(0,0,0,0)!important;background-color:transparent!important}\n</style><script>
+(() => {
+  const modelUrl = new URLSearchParams(window.location.search).get('model') || '';
+  const stringify = value => {
+    if (value instanceof Error) return value.stack || value.message;
+    if (typeof value === 'string') return value;
+    try {
+      const result = JSON.stringify(value);
+      return result === undefined ? String(value) : result;
+    } catch {
+      return String(value);
+    }
+  };
+  const send = (level, values) => {
+    const message = values.map(stringify).join(' ');
+    if (!message) return;
+    window.parent.postMessage({
+      type: 'mylivehub-runtime-log',
+      modelUrl,
+      level,
+      message
+    }, window.location.origin);
+  };
+  for (const [method, level] of [
+    ['log', 'INFO'],
+    ['info', 'INFO'],
+    ['debug', 'DEBUG'],
+    ['warn', 'WARN'],
+    ['error', 'ERROR']
+  ]) {
+    console[method] = (...values) => send(level, values);
+  }
+  console.assert = (condition, ...values) => {
+    if (!condition) send('ERROR', ['Assertion failed:', ...values]);
+  };
+  window.addEventListener('error', event => {
+    send('ERROR', [event.message, event.filename, event.error]);
+  });
+  window.addEventListener('unhandledrejection', event => {
+    send('ERROR', ['Unhandled promise rejection:', event.reason]);
+  });
+})();
+</script><script src="./Core/live2dcubismcore.min.js"></script><script type="module" crossorigin src="./runtime.js"></script></head><body></body></html>

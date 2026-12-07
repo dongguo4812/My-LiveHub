@@ -23,7 +23,7 @@ type TFTHealth = {
   tft_detection_error?: string
 }
 type TFTSettings = { ranked_mode: string; max_games: number; batch_gap_min: number }
-type TFTRank = { queue_type?: string; tier?: string; division?: string; league_points?: number; wins?: number; losses?: number; fields?: string[] }
+type TFTRank = { queue_type?: string; tier?: string; division?: string; league_points?: number; wins?: number; losses?: number; provisional_games_remaining?: number; fields?: string[] }
 type TFTMatch = { match_id: string; placement: number; game_start_ms: number; duration_ms: number; queue_id: string; game_version?: string; set_name?: string; augments?: string[] }
 type TFTBatch = { average_placement: number; current_batch_count: number; total_match_count: number; current_batch_started_at: number; manual_boundary_ms: number; batch_gap_min: number; recent_matches: TFTMatch[] }
 type TFTHistory = { mode: string; rank_status: string; source: string; updated_at: string; ranked: TFTRank; matches: TFTMatch[]; warning?: string; batch: TFTBatch }
@@ -138,6 +138,7 @@ const rank = computed(() => history.value?.ranked)
 const rankTitle = computed(() => {
   const status = history.value?.rank_status
   if (status === 'unranked') return '未定级'
+  if (status === 'provisional') return '定级中'
   if (status === 'unavailable') return '段位获取失败'
   if (status === 'client_unavailable') return health.value?.lcu_available ? '等待段位数据' : '尚未连接游戏客户端'
   if (status !== 'ranked' || !rank.value?.tier || !tierNames[rank.value.tier.toUpperCase()]) return '暂无段位数据'
@@ -423,6 +424,7 @@ onUnmounted(() => {
             <span v-if="rank?.fields?.includes('leaguePoints')">{{ rank.league_points ?? 0 }} 胜点</span>
           </template>
           <span v-else-if="history?.rank_status === 'unranked'">尚未完成本模式定级</span>
+          <span v-else-if="history?.rank_status === 'provisional'">还剩 {{ rank?.provisional_games_remaining ?? 0 }} 场定级赛</span>
           <span v-else-if="history?.rank_status === 'unavailable'">段位接口请求失败，历史数据仍可独立刷新</span>
           <span v-else-if="history?.rank_status === 'client_unavailable'">启动并登录国服客户端后即可读取段位与战绩</span>
           <span v-else>尚未取得可确认的段位字段</span>

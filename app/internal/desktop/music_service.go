@@ -15,6 +15,7 @@ import (
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/events"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 )
 
@@ -53,6 +54,7 @@ type MusicViewSnapshot struct {
 type lyricsRequest struct { generation uint64; cancel context.CancelFunc }
 
 type MusicService struct {
+	logger logging.Logger
 	manager *config.Manager
 	buffer *events.Buffer
 	mu sync.RWMutex
@@ -119,6 +121,26 @@ type MusicService struct {
 	musicViewUpdatesMu sync.Mutex
 	musicViewUpdateCancel context.CancelFunc
 	musicViewUpdateDone chan struct{}
+}
+
+// SetLogger routes music operations to the shared application log with a stable module tag.
+func (s *MusicService) setLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.mu.Lock()
+	s.logger = logger
+	s.mu.Unlock()
+}
+
+func ConfigureMusicServiceLogger(s *MusicService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
+}
+
+func (s *MusicService) logOperation(format string, args ...any) {
+	if s == nil { return }
+	s.mu.RLock()
+	logger := s.logger
+	s.mu.RUnlock()
+	if logger != nil { logger.Info(fmt.Sprintf(format, args...)) }
 }
 
 func NewMusicService(manager *config.Manager, value config.MusicConfig, buffers ...*events.Buffer) *MusicService {
@@ -347,6 +369,7 @@ func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, posi
 
 func (s *MusicService) Seek(positionMS int64) error {
 	if s == nil { return music.ErrPlaybackEngineUnavailable }
+	s.logOperation("进度定位：position_ms=%d", positionMS)
 	s.mu.RLock(); engine := s.engine; s.mu.RUnlock()
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("当前播放引擎不支持进度定位") }
@@ -366,9 +389,10 @@ func (s *MusicService) SetVolume(volume float64) error {
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("当前播放引擎不支持音量调节") }
 
+	changed := candidate.Volume != volume
 	// Persist before applying the change so a failed disk write is visible to
 	// the caller and never reports a volume that will be lost after restart.
-	if candidate.Volume != volume {
+	if changed {
 		candidate.Volume = volume
 		if manager != nil {
 			if err := config.SaveTyped(manager, "music.json", candidate, func(value config.MusicConfig) error { return value.Validate() }); err != nil {
@@ -379,7 +403,15 @@ func (s *MusicService) SetVolume(volume float64) error {
 		s.value.Volume = volume
 		s.mu.Unlock()
 	}
-	return bridge.SetVolume(volume)
+	if err := bridge.SetVolume(volume); err != nil {
+		return err
+	}
+	// SetVolume is also used during player initialization to restore the saved
+	// value. Only a successful change to a different value is an adjustment.
+	if changed {
+		s.logOperation("音量调整：volume=%.3f", volume)
+	}
+	return nil
 }
 
 
@@ -410,6 +442,7 @@ func (s *MusicService) finishPlaybackResolution(generation uint64) {
 
 func (s *MusicService) start(ctx context.Context) error {
 	if s == nil || ctx == nil { return errors.New("music service and startup context are required") }
+	s.logOperation("音乐模块启动请求")
 	if s.buffer == nil { return errors.New("music event buffer is required") }
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
@@ -568,6 +601,7 @@ func (s *MusicService) waitForLXRuntime(ctx context.Context) error {
 
 func (s *MusicService) stop(ctx context.Context) error {
 	if s == nil { return nil }
+	s.logOperation("音乐模块停止请求")
 	if ctx == nil { return errors.New("music shutdown context is required") }
 	s.lifecycleMu.Lock()
 	s.mu.Lock()
@@ -968,6 +1002,7 @@ func (s *MusicService) GetConfig() config.MusicConfig {
 }
 
 func (s *MusicService) SaveConfig(value config.MusicConfig) error {
+	s.logOperation("用户操作：保存音乐配置")
 	if s == nil || s.manager == nil { return errors.New("music configuration service is unavailable") }
 	if err := value.Validate(); err != nil { return err }
 	oldCapacity := s.queue.Snapshot().Capacity
@@ -1030,14 +1065,17 @@ func (s *MusicService) GetSources() []music.SourceSnapshot {
 }
 
 func (s *MusicService) Search(keyword string) (MusicSearchResponse, error) {
+	s.logOperation("用户操作：搜索歌曲 keyword=%q", keyword)
 	return s.SearchPage(keyword, 1)
 }
 
 func (s *MusicService) SearchPage(keyword string, page int) (MusicSearchResponse, error) {
+	s.logOperation("用户操作：搜索歌曲 keyword=%q page=%d", keyword, page)
 	return s.searchPage(context.Background(), keyword, page)
 }
 
 func (s *MusicService) SearchSourcePage(keyword, source string, page int) (MusicSearchResponse, error) {
+	s.logOperation("用户操作：指定音源搜索 source=%s keyword=%q page=%d", source, keyword, page)
 	if s == nil {
 		return MusicSearchResponse{}, errors.New("洛雪搜索 SDK 未初始化")
 	}
@@ -1123,6 +1161,7 @@ func (s *MusicService) searchPage(parent context.Context, keyword string, page i
 
 
 func (s *MusicService) Enqueue(track music.Track, requestedBy string) (music.QueueItem, error) {
+	s.logOperation("用户操作：歌曲加入队列 title=%q artist=%q requester=%q", track.Title, track.Artist, requestedBy)
 	if s == nil || s.queue == nil { return music.QueueItem{}, errors.New("music queue is unavailable") }
 	s.mu.RLock(); enabled := s.value.Enabled; s.mu.RUnlock()
 	if !enabled { return music.QueueItem{}, errors.New("music module is disabled") }
@@ -1176,6 +1215,7 @@ func (s *MusicService) Enqueue(track music.Track, requestedBy string) (music.Que
 
 func (s *MusicService) PlayTrackNow(track music.Track) error {
 	if s == nil { return errors.New("music playback service is unavailable") }
+	s.logOperation("手动播放歌曲：title=%q artist=%q source=%s track_id=%s", track.Title, track.Artist, track.SourceID, track.ID)
 	// Manual one-off playback leaves playlist mode; audience requests remain in their own queue.
 	s.mu.Lock()
 	s.playlistPlaybackActive = false
@@ -1211,6 +1251,7 @@ func (s *MusicService) GetQueue() music.QueueSnapshot {
 
 // RemoveQueueItem removes one pending audience request. It never interrupts current playback.
 func (s *MusicService) RemoveQueueItem(id string) error {
+	s.logOperation("用户操作：移除队列项目 id=%s", id)
 	if s == nil || s.queue == nil { return errors.New("music queue is unavailable") }
 	if !s.queue.Remove(id) { return fmt.Errorf("待播歌曲不存在或已被播放：%s", id) }
 	return nil
@@ -1218,12 +1259,14 @@ func (s *MusicService) RemoveQueueItem(id string) error {
 
 // ClearQueue removes all pending audience requests and preserves the current track.
 func (s *MusicService) ClearQueue() {
+	s.logOperation("用户操作：清空音乐队列")
 	if s == nil || s.queue == nil { return }
 	s.queue.Clear()
 }
 
 // MoveQueueItem moves a pending audience request to a zero-based position.
 func (s *MusicService) MoveQueueItem(id string, targetIndex int) error {
+	s.logOperation("用户操作：调整队列顺序 id=%s target_index=%d", id, targetIndex)
 	if s == nil || s.queue == nil { return errors.New("music queue is unavailable") }
 	return s.queue.Move(id, targetIndex)
 }
@@ -1232,6 +1275,7 @@ func (s *MusicService) PlayNext() error { return s.playNext(context.Background()
 
 func (s *MusicService) playNext(parent context.Context) error {
 	if s == nil || s.engine == nil || s.queue == nil { return errors.New("music playback service is unavailable") }
+	s.logOperation("播放队列推进")
 	// Only one queue promotion/resolution may run at a time. Concurrent calls
 	// otherwise cancel each other's resolver contexts and can load the same
 	// current item more than once.
@@ -1328,18 +1372,21 @@ func (s *MusicService) playNext(parent context.Context) error {
 
 func (s *MusicService) Pause() error {
 	if s == nil || s.engine == nil { return music.ErrPlaybackEngineUnavailable }
+	s.logOperation("用户请求暂停播放")
 	// Keep the local HTMLAudio snapshot watcher alive while paused so the UI
 	// and lyrics retain the current track until playback resumes.
 	return s.engine.Pause(context.Background())
 }
 func (s *MusicService) Resume() error {
 	if s == nil || s.engine == nil { return music.ErrPlaybackEngineUnavailable }
+	s.logOperation("用户请求恢复播放")
 	if err := s.engine.Resume(context.Background()); err != nil { return err }
 	if s.queue.Snapshot().Current != nil { s.startPlaybackWatcher() }
 	return nil
 }
 func (s *MusicService) Next() error {
 	if s == nil || s.engine == nil || s.queue == nil { return errors.New("music playback service is unavailable") }
+	s.logOperation("用户请求切换下一首")
 	s.playbackNavigationMu.Lock()
 	defer s.playbackNavigationMu.Unlock()
 	snapshot := s.queue.Snapshot()
@@ -1360,6 +1407,7 @@ func (s *MusicService) CanPrevious() bool {
 }
 
 func (s *MusicService) Previous() error {
+	s.logOperation("用户操作：播放上一首")
 	if s == nil || s.engine == nil || s.queue == nil { return errors.New("music playback service is unavailable") }
 	s.playbackNavigationMu.Lock()
 	defer s.playbackNavigationMu.Unlock()
@@ -1409,6 +1457,7 @@ func (s *MusicService) pushHistory(item music.QueueItem) {
 	s.history = append(s.history, item)
 }
 func (s *MusicService) Stop() error {
+	s.logOperation("用户操作：停止当前播放")
 	if s == nil || s.engine == nil || s.queue == nil { return nil }
 	s.mu.Lock()
 	s.playbackStopGeneration++
@@ -1475,7 +1524,15 @@ func (s *MusicService) GetLyricsForRequest(track music.Track, requestID string) 
 		if current, ok := s.lyricsRequests[requestID]; ok && current.generation == generation { delete(s.lyricsRequests, requestID) }
 		s.lyricsMu.Unlock()
 	}()
-	return s.getLyrics(ctx, track)
+	lyrics, err := s.getLyrics(ctx, track)
+	// A request context cancelled through CancelLyrics (or service shutdown) is
+	// an expected lifecycle event, not a failed Wails binding. Only suppress
+	// context.Canceled when this request's own context was actually cancelled;
+	// a provider/runtime returning context.Canceled independently remains an error.
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		return "", nil
+	}
+	return lyrics, err
 }
 
 // CancelLyrics cancels an in-flight lyrics request without affecting playback

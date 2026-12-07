@@ -20,12 +20,40 @@ function formatLogValue(value: unknown): string {
   }
 }
 
-function forwardFrontendLog(level: string, values: unknown[]) {
+function moduleForCurrentWindow(): string {
+  const path = (window.location.pathname + window.location.hash).toLowerCase()
+  if (path.includes('tft')) return 'tft'
+  if (path.includes('hex')) return 'lolhex'
+  if (path.includes('music') || path.includes('lyrics')) return 'music'
+  if (path.includes('video')) return 'video'
+  if (path.includes('danmaku')) return 'danmaku'
+  if (path.includes('live2d')) return 'live2d'
+  if (path.includes('scene')) return 'scene'
+  if (path.includes('platform')) return 'platform'
+  return 'frontend'
+}
+
+function forwardFrontendLog(level: string, values: unknown[], module = moduleForCurrentWindow(), polling = false) {
   const message = values.map(formatLogValue).join(' ')
   if (!message) return
-  void WriteFrontendLog(level, message).catch(() => {
+  const payload = JSON.stringify({ module, message, polling })
+  void WriteFrontendLog(level, payload).catch(() => {
     // The WebView may already be shutting down; never recurse through console.
   })
+}
+
+declare global {
+  interface Window {
+    myLiveHubLog?: {
+      polling: (module: string, level: string, ...values: unknown[]) => void
+      event: (module: string, level: string, ...values: unknown[]) => void
+    }
+  }
+}
+
+window.myLiveHubLog = {
+  polling: (module, level, ...values) => forwardFrontendLog(level, values, module, true),
+  event: (module, level, ...values) => forwardFrontendLog(level, values, module, false),
 }
 
 // Keep the WebView console quiet while retaining application console output in

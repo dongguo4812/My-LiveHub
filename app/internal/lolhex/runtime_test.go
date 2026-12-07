@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
@@ -90,7 +92,7 @@ func TestHexRuntimeStartsAndStopsWithSharedServices(t *testing.T) {
 	cacheDir := filepath.Join(root, "cache", "lolhex")
 	client := &fakeMatchHistoryLCU{snapshot: lcu.Snapshot{Available: false}, phase: "None"}
 	screenshot := fakeHexScreenshot{events: make(chan string, 1), running: true}
-	runtime, err := NewHexRuntime(configPath, barConfigPath, cacheDir, client, &fakeSharedOCR{}, screenshot, log.New(io.Discard, "", 0))
+	runtime, err := NewHexRuntime(configPath, barConfigPath, cacheDir, client, &fakeSharedOCR{}, screenshot, logging.NewModuleLogger(slog.NewTextHandler(io.Discard, nil), "lolhex"))
 	if err != nil {
 		t.Fatal(err)
 	}

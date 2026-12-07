@@ -13,6 +13,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/imagecache"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 type PlatformService struct {
@@ -23,6 +24,23 @@ type PlatformService struct {
 	app        *application.App
 	lightTheme bool
 	unsubscribeEvents func()
+	logger logging.Logger
+}
+
+func (s *PlatformService) setLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "platform")
+}
+
+func ConfigurePlatformServiceLogger(s *PlatformService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
+}
+
+func (s *PlatformService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "platform") }
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewPlatformService(manager *platform.Manager, events *eventstream.Buffer, catalogs ...*resource.Catalog) *PlatformService {
@@ -85,6 +103,7 @@ func (s *PlatformService) GetBilibiliEvents() []eventstream.Event {
 }
 
 func (s *PlatformService) ConnectPlatform(platformID string) error {
+	s.logf("[平台连接] 用户操作：ConnectPlatform")
 	if s == nil || s.manager == nil {
 		return errors.New("platform connection manager is unavailable")
 	}
@@ -94,6 +113,7 @@ func (s *PlatformService) ConnectPlatform(platformID string) error {
 }
 
 func (s *PlatformService) DisconnectPlatform(platformID string) error {
+	s.logf("[平台连接] 用户操作：DisconnectPlatform")
 	if s == nil || s.manager == nil {
 		return errors.New("platform connection manager is unavailable")
 	}
@@ -104,6 +124,7 @@ func (s *PlatformService) DisconnectPlatform(platformID string) error {
 
 // OpenSimulatorWindow opens one independent simulator window per platform.
 func (s *PlatformService) OpenSimulatorWindow(platformID string) error {
+	s.logf("[平台连接] 用户操作：OpenSimulatorWindow")
 	if s == nil || s.app == nil {
 		return errors.New("simulator window service is unavailable")
 	}
@@ -151,6 +172,7 @@ func (s *PlatformService) SimulatePlatformEvent(
 	guardLevel int,
 	months int,
 ) (eventstream.Event, error) {
+	s.logf("[平台连接] 用户操作：SimulatePlatformEvent")
 	if s == nil || s.events == nil {
 		return eventstream.Event{}, errors.New("platform event service is unavailable")
 	}
@@ -159,12 +181,14 @@ func (s *PlatformService) SimulatePlatformEvent(
 
 // SimulatePlatformEventWithResource carries the selected catalog identity and image URL into the shared event pipeline.
 func (s *PlatformService) SimulatePlatformEventWithResource(platformID, eventType string, userID int, userName, content, giftName string, giftCount int, unitPrice, amount float64, duration, guardLevel, months, giftID int, giftImageURL string, giftResourceID string) (eventstream.Event, error) {
+	s.logf("[平台连接] 用户操作：SimulatePlatformEventWithResource")
 	return s.SimulatePlatformEventWithMediaResources(platformID, eventType, userID, userName, content, giftName, giftCount, unitPrice, amount, duration, guardLevel, months, giftID, giftImageURL, giftResourceID, nil)
 }
 
 // SimulatePlatformEventWithMediaResources resolves selected emoticon IDs from the platform catalog.
 // The simulator never accepts arbitrary image URLs: event tokens are built from registered resources.
 func (s *PlatformService) SimulatePlatformEventWithMediaResources(platformID, eventType string, userID int, userName, content, giftName string, giftCount int, unitPrice, amount float64, duration, guardLevel, months, giftID int, giftImageURL, giftResourceID string, emoticonResourceIDs []string) (eventstream.Event, error) {
+	s.logf("[平台连接] 用户操作：SimulatePlatformEventWithMediaResources")
 	if s == nil || s.events == nil { return eventstream.Event{}, errors.New("platform event service is unavailable") }
 	var emoticons []eventstream.EmoticonToken
 	if eventType == "danmaku" && s.mediaCatalog != nil && len(emoticonResourceIDs) > 0 {
@@ -198,6 +222,7 @@ func (s *PlatformService) SimulatePlatformEventWithMediaResources(platformID, ev
 
 // SimulateBilibiliEvent is retained for compatibility with the current simulator UI.
 func (s *PlatformService) SimulateBilibiliEvent(eventType string, userID int, userName, content, giftName string, giftCount int, unitPrice, amount float64, duration, guardLevel, months int) (eventstream.Event, error) {
+	s.logf("[平台连接] 用户操作：SimulateBilibiliEvent")
 	return s.SimulatePlatformEvent("bilibili", eventType, userID, userName, content, giftName, giftCount, unitPrice, amount, duration, guardLevel, months)
 }
 

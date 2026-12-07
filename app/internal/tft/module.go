@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared"
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/ocr"
@@ -53,7 +53,7 @@ type TFTService struct {
 	captureMu sync.Mutex
 	captureGeneration uint64 // guarded by captureMu; invalidates OCR work across cleanup
 	matchEnded bool // guarded by mu; blocks queued screenshots after a confirmed game end
-	logger *log.Logger
+	logger logging.Logger
 	screenshotSelector *shared.ScreenshotSelectorService
 	eventEmitter func(string, any)
 	screenshotDone chan struct{}
@@ -105,16 +105,34 @@ func (s *TFTService) SetScreenshotSelector(selector *shared.ScreenshotSelectorSe
 	s.mu.Unlock()
 }
 
-func (s *TFTService) SetLogger(logger *log.Logger) {
+func (s *TFTService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.logger = logger
+}
+
+func ConfigureLogger(s *TFTService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *TFTService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
-	if logger == nil { logger = log.Default() }
-	logger.Printf(format, args...)
+	if logger == nil { logger = logging.NewModuleLogger(nil, "tft") }
+	logger.Info(fmt.Sprintf(format, args...))
+}
+
+func (s *TFTService) pollingLogf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "tft") }
+	logger.Polling().Info(fmt.Sprintf(format, args...))
+}
+
+func (s *TFTService) warnf(message string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "tft") }
+	logger.Warn(message, args...)
 }
 
 func (s *TFTService) requestLCU(ctx context.Context, path string) (lcu.HTTPResult, error) {
@@ -184,6 +202,7 @@ func (s *TFTService) decorateHistorySnapshot(puuid string, snapshot TFTHistorySn
 }
 
 func (s *TFTService) StartNewBatch(mode string) (int64, error) {
+	s.logf("[TFT] 用户操作：开始新对局批次，mode=%s", mode)
 	if s == nil || s.historyService == nil || s.lcuService == nil { return 0, errors.New("TFT 批次服务不可用") }
 	if _, running := s.runtimeContext(); !running { return 0, errors.New("请先启动 TFT 模块") }
 	puuid, err := s.currentPUUID()
@@ -192,6 +211,7 @@ func (s *TFTService) StartNewBatch(mode string) (int64, error) {
 }
 
 func (s *TFTService) UpdateSettings(mode string, maxGames, batchGapMin int) (config.TFTConfig, error) {
+	s.logf("[TFT] 用户操作：更新设置，mode=%s max_games=%d batch_gap_min=%d", mode, maxGames, batchGapMin)
 	if s == nil { return config.TFTConfig{}, errors.New("TFT 服务不可用") }
 	s.mu.RLock()
 	next := s.config
@@ -211,6 +231,7 @@ func (s *TFTService) UpdateSettings(mode string, maxGames, batchGapMin int) (con
 }
 
 func (s *TFTService) RefreshHistory(mode string) (TFTHistorySnapshot, error) {
+	s.logf("[TFT] 用户操作：刷新战绩，mode=%s", mode)
 	if s == nil || s.historyService == nil || s.lcuService == nil { return TFTHistorySnapshot{}, errors.New("TFT 历史服务不可用") }
 	if !s.lcuService.Snapshot().Available { return TFTHistorySnapshot{Mode:mode,RankStatus:TFTRankStatusClientUnavailable,Matches:[]TFTMatchRecord{},Warning:"尚未连接游戏客户端"}, nil }
 	ctx, running := s.runtimeContext()

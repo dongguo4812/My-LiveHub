@@ -1,7 +1,6 @@
 package lolhex
 
 import (
-	"log"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 const lolHexStopCleanupTimeout = 36 * time.Second
@@ -37,7 +38,7 @@ type LOLHexService struct {
 	lcu        MatchHistoryLCU
 	ocr        SharedOCRRecognizer
 	screenshot HexScreenshotSelector
-	logger     *log.Logger
+	logger     logging.Logger
 }
 
 func NewLOLHexService(cacheDir, configPath string, client MatchHistoryLCU, recognizer SharedOCRRecognizer, screenshot HexScreenshotSelector) (*LOLHexService, error) {
@@ -53,11 +54,15 @@ func NewLOLHexService(cacheDir, configPath string, client MatchHistoryLCU, recog
 	}, nil
 }
 
-func (s *LOLHexService) SetLogger(logger *log.Logger) {
+func (s *LOLHexService) setLogger(logger logging.Logger) {
 	if s == nil || logger == nil { return }
 	s.mu.Lock()
 	s.logger = logger
 	s.mu.Unlock()
+}
+
+func ConfigureLogger(s *LOLHexService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
 }
 
 func (s *LOLHexService) baseURL() string {
@@ -85,6 +90,7 @@ func (s *LOLHexService) GetStatus() LOLHexStatus {
 }
 
 func (s *LOLHexService) Start() (LOLHexStatus,error) {
+	if s != nil { s.mu.Lock(); logger := s.logger; s.mu.Unlock(); if logger != nil { logger.Info("用户操作：启动模块") } }
 	return s.startWithContext(context.Background())
 }
 
@@ -133,6 +139,7 @@ func (s *LOLHexService) getStatusUnlocked() LOLHexStatus {
 }
 
 func (s *LOLHexService) Stop() (LOLHexStatus,error) {
+	if s != nil { s.mu.Lock(); logger := s.logger; s.mu.Unlock(); if logger != nil { logger.Info("用户操作：停止模块") } }
 	ctx,cancel:=context.WithTimeout(context.Background(),lolHexStopCleanupTimeout)
 	defer cancel()
 	return s.stopWithContext(ctx)

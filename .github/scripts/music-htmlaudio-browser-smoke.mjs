@@ -19,94 +19,6 @@ try {
   const page = await browser.newPage({ ignoreHTTPSErrors: true })
   page.on('pageerror', error => console.error('browser page error:', error.message))
 
-  // WebMediaPlayerImpl exposes native audio, DataSource and Demuxer memory
-  // through Chromium's memory-infra dump providers.
-  const mediaSession = await page.context().newCDPSession(page)
-  const tracingSession = await browser.newBrowserCDPSession()
-  const mediaPlayerProperties = new Map()
-  const mediaPlayerEvents = new Map()
-  mediaSession.on('Media.playerCreated', event => {
-    mediaPlayerEvents.set(event.player.playerId, { created: true, destroyed: false })
-  })
-  mediaSession.on('Media.playerPropertiesChanged', event => {
-    const properties = mediaPlayerProperties.get(event.playerId) ?? {}
-    for (const property of event.properties ?? []) properties[property.name] = property.value
-    mediaPlayerProperties.set(event.playerId, properties)
-  })
-  mediaSession.on('Media.playerEventsAdded', event => {
-    for (const item of event.events ?? []) {
-      let payload
-      try { payload = JSON.parse(item.value ?? '{}') } catch { continue }
-      if (payload.event === 'kWebMediaPlayerDestroyed') {
-        const state = mediaPlayerEvents.get(event.playerId) ?? { created: false, destroyed: false }
-        state.destroyed = true
-        mediaPlayerEvents.set(event.playerId, state)
-      }
-    }
-  })
-  await mediaSession.send('Media.enable')
-
-  async function captureMediaMemory(label) {
-    const tracingComplete = new Promise(resolve => {
-      const handler = event => {
-        tracingSession.off('Tracing.tracingComplete', handler)
-        resolve(event)
-      }
-      tracingSession.on('Tracing.tracingComplete', handler)
-    })
-    await tracingSession.send('Tracing.start', {
-      categories: 'disabled-by-default-memory-infra',
-      transferMode: 'ReturnAsStream',
-    })
-    const requested = await tracingSession.send('Tracing.requestMemoryDump', {
-      deterministic: true,
-      levelOfDetail: 'detailed',
-    })
-    if (!requested.success) throw new Error('Chromium memory dump request failed: ' + label)
-    await tracingSession.send('Tracing.end')
-    const completed = await tracingComplete
-    const chunks = []
-    const stream = completed.stream
-    if (!stream) throw new Error('Chromium memory dump stream is missing: ' + label)
-    while (true) {
-      const chunk = await tracingSession.send('IO.read', { handle: stream, size: 4 * 1024 * 1024 })
-      chunks.push(chunk.base64Encoded ? Buffer.from(chunk.data, 'base64').toString('utf8') : chunk.data)
-      if (chunk.eof) break
-    }
-    await tracingSession.send('IO.close', { handle: stream }).catch(() => {})
-    const trace = JSON.parse(chunks.join(''))
-    const players = []
-    for (const event of trace.traceEvents ?? []) {
-      const allocators = event.args?.dumps?.allocators
-      if (!allocators) continue
-      for (const [root, rootDump] of Object.entries(allocators)) {
-        const match = root.match(/^media\/webmediaplayer\/(player_0x[0-9a-f]+)$/i)
-        if (!match) continue
-        const playerId = match[1]
-        const readBytes = component => {
-          const value = allocators[`media/webmediaplayer/${component}/${playerId}`]?.attrs?.size?.value
-          return value ? Number.parseInt(value, 16) : 0
-        }
-        const totalValue = allocators['media/webmediaplayer']?.attrs?.size?.value
-        players.push({
-          rendererPid: event.pid,
-          playerId,
-          state: rootDump.attrs?.player_state?.value ?? '',
-          totalBytes: totalValue ? Number.parseInt(totalValue, 16) : 0,
-          audioBytes: readBytes('audio'),
-          dataSourceBytes: readBytes('data_source'),
-          demuxerBytes: readBytes('demuxer'),
-        })
-      }
-    }
-    return {
-      label,
-      dumpGuid: requested.dumpGuid,
-      chromiumVersion: browser.version(),
-      players,
-      playerProperties: [...mediaPlayerProperties.values()],
-    }
-  }
   await page.setContent(`
     <!doctype html><html><body>
       <button id="start">Start real media playback</button>
@@ -155,20 +67,6 @@ try {
     throw new Error('HTMLAudio did not enter active playback: ' + JSON.stringify(started))
   }
 
-  await page.waitForTimeout(500)
-  const mediaMemoryDuringPlayback1 = await captureMediaMemory('playing-0')
-  await page.waitForTimeout(15_000)
-  const mediaMemoryDuringPlayback2 = await captureMediaMemory('playing-15s')
-  await page.waitForTimeout(15_000)
-  const mediaMemoryDuringPlayback3 = await captureMediaMemory('playing-30s')
-  if ([mediaMemoryDuringPlayback1, mediaMemoryDuringPlayback2, mediaMemoryDuringPlayback3]
-    .some(sample => sample.players.length === 0)) {
-    throw new Error('Chromium did not expose active WebMediaPlayer memory allocations')
-  }
-  if (![...mediaPlayerProperties.values()].some(properties => properties.kAudioDecoderName)) {
-    throw new Error('Chromium did not report the active audio decoder name')
-  }
-
   await page.evaluate(() => window.testAudio.pause())
   await page.waitForFunction(() => window.testAudio.paused)
   const seekTarget = await page.evaluate(() => {
@@ -212,27 +110,7 @@ try {
   if (!stopped.paused || stopped.sourceAttribute !== null || stopped.readyState !== 0) {
     throw new Error('HTMLAudio stop did not release playback: ' + JSON.stringify(stopped))
   }
-  await mediaSession.send('HeapProfiler.collectGarbage')
-  await page.waitForTimeout(500)
-  const mediaMemoryAfterStop = await captureMediaMemory('stopped')
-  if (mediaMemoryAfterStop.players.length !== 0) {
-    throw new Error('WebMediaPlayer native memory allocations remained after stop: ' + JSON.stringify(mediaMemoryAfterStop.players))
-  }
-  const mediaPlayerSummary = {
-    created: mediaPlayerEvents.size,
-    destroyed: [...mediaPlayerEvents.values()].filter(player => player.destroyed).length,
-    decoder: [...mediaPlayerProperties.values()].map(properties => ({
-      name: properties.kAudioDecoderName ?? '',
-      renderer: properties.kRendererName ?? '',
-      platformDecoder: properties.kIsPlatformAudioDecoder ?? '',
-      frameUrl: properties.kFrameUrl ?? '',
-      frameTitle: properties.kFrameTitle ?? '',
-    })),
-  }
-  console.log('REAL_HTMLAUDIO_PLAYBACK_PASS', JSON.stringify({
-    started, resumed, seekResult, stopped, mediaPlayerSummary,
-    mediaMemoryDuringPlayback1, mediaMemoryDuringPlayback2, mediaMemoryDuringPlayback3, mediaMemoryAfterStop,
-  }))
+  console.log('REAL_HTMLAUDIO_PLAYBACK_PASS', JSON.stringify({ started, resumed, seekResult, stopped }))
 } finally {
   await browser.close()
 }

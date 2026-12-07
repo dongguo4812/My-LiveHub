@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
 type TFTMatch = { match_id: string; placement: number; game_start_ms: number }
-type TFTRank = { tier?: string; division?: string; league_points?: number; fields?: string[] }
+type TFTRank = { tier?: string; division?: string; league_points?: number; provisional_games_remaining?: number; fields?: string[] }
 type TFTBatch = { average_placement: number; current_batch_count: number; recent_matches: TFTMatch[] }
 type TFTHistory = { mode: string; rank_status: string; ranked: TFTRank; batch: TFTBatch }
 type TFTOverlayPayload = { mode: string; max_games: number; account_id: string; history: TFTHistory }
@@ -27,6 +27,7 @@ const rank = computed(() => history.value?.ranked)
 const rankTitle = computed(() => {
   const status = history.value?.rank_status
   if (status === 'unranked') return '未定级'
+  if (status === 'provisional') return '定级中'
   if (status === 'unavailable') return '段位获取失败'
   if (status === 'client_unavailable') return '尚未连接游戏客户端'
   if (status !== 'ranked' || !rank.value?.tier) return '暂无段位数据'
@@ -99,6 +100,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <div v-if="payload.account_id" class="account-id">{{ payload.account_id }}</div>
           <strong>{{ rankTitle }}</strong>
           <span v-if="history?.rank_status === 'ranked' && rank?.fields?.includes('leaguePoints')" class="rank-lp">{{ rank.league_points ?? 0 }} 胜点</span>
+          <span v-else-if="history?.rank_status === 'provisional'" class="rank-caption">剩余 {{ rank?.provisional_games_remaining ?? 0 }} 场定级</span>
           <span v-else class="rank-caption">{{ rankCaption }}</span>
         </div>
       </div>
@@ -148,7 +150,7 @@ html, body, #app {
   grid-template-areas: "top" "matches";
   align-items: center;
   column-gap: 24px;
-  row-gap: 12px;
+  row-gap: 2px;
   width: max-content;
   max-width: calc(100vw - 16px);
   min-height: 126px;
@@ -156,7 +158,7 @@ html, body, #app {
   background: transparent;
 
 }
- .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 0; width: 385px; height: 120px; min-height: 120px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
+ .top-panel { grid-area: top; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 0; width: 520px; height: 120px; min-height: 120px; box-sizing: border-box; padding: 0 20px 0 0; border: 0; border-radius: 14px; background: linear-gradient(110deg, rgba(10,17,31,.96), rgba(24,31,48,.92)); box-shadow: inset 0 0 0 1px rgba(226,232,240,.24), 0 8px 28px rgba(0,0,0,.34); backdrop-filter: blur(12px); }
 .rank-content { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 0 4px; }
 .rank-emblem { display: block; width: auto; height: auto; max-width: 104px; max-height: 104px; flex: none; object-fit: contain; object-position: center; }
 .rank-placeholder { display: grid; place-items: center; width: 104px; height: 104px; flex: none; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; color: rgba(255,255,255,.5); font-size: 30px; }
@@ -172,7 +174,7 @@ html, body, #app {
  .mode-badge { position: absolute; top: 10px; right: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(148,163,184,.2); color: #e2e8f0; font-size: 12px; font-weight: 700; }
 .matches-panel { grid-area: matches; display: flex; flex-direction: column; min-width: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
 
-.placement-list { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); align-items: center; gap: 5px; width: 385px; max-width: 100%; box-sizing: border-box; }
+.placement-list { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); align-items: center; gap: 2px; width: 520px; max-width: 100%; box-sizing: border-box; }
 .placement { display: grid; place-items: center; width: 100%; min-width: 0; height: 36px; border-radius: 6px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .placement-1 { color: #422006; background: linear-gradient(135deg,#fde047,#eab308); }
 .placement-2 { color: #172554; background: linear-gradient(135deg,#bfdbfe,#3b82f6); }

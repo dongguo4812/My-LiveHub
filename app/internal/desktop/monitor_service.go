@@ -1,8 +1,9 @@
 package desktop
 
 import (
+	"fmt"
 	"bufio"
-	"log"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,7 +62,9 @@ type SystemMetricsSnapshot struct {
 type MonitorLogEntry struct {
 	Time string `json:"time"`
 	Level string `json:"level"`
+	Module string `json:"module"`
 	Message string `json:"message"`
+	Polling bool `json:"polling"`
 }
 
 // WebView2InstanceSnapshot describes a Wails window that hosts a WebView2 instance.
@@ -81,6 +84,7 @@ type FrontendHeartbeatSnapshot struct {
 type MonitorService struct {
 	startedAt time.Time
 	frontendLogLimiter *logging.RateLimiter
+	logger logging.Logger
 	logDir string
 	mu sync.Mutex
 	webViewApp *application.App
@@ -113,7 +117,38 @@ func NewMonitorService(logDir string, additionalLogDirs ...string) *MonitorServi
 }
 
 func NewMonitorServiceWithPlatformManager(logDir string, manager *platform.Manager, _ ...string) *MonitorService {
-	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager, frontendLogLimiter: logging.NewRateLimiter()}
+	return &MonitorService{startedAt: time.Now(), logDir: logDir, platformManager: manager, logger: logging.NewModuleLogger(nil, "monitor")}
+}
+
+// SetLogger installs the shared structured logging backend for monitor events.
+func (s *MonitorService) setLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.mu.Lock()
+	s.logger = logging.WithModule(logger, "monitor")
+	s.mu.Unlock()
+}
+
+func ConfigureMonitorServiceLogger(s *MonitorService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
+}
+
+func (s *MonitorService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "monitor") }
+	logger.Info(fmt.Sprintf(format, args...))
+}
+func (s *MonitorService) warnf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "monitor") }
+	logger.Warn(fmt.Sprintf(format, args...))
+}
+func (s *MonitorService) errorf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "monitor") }
+	logger.Error(fmt.Sprintf(format, args...))
 }
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
@@ -174,9 +209,9 @@ func (s *MonitorService) RecordFrontendHeartbeat() {
 	s.frontendHeartbeatStarted = true
 	s.mu.Unlock()
 	if first {
-		log.Printf("frontend heartbeat: monitoring started")
+		s.logf("frontend heartbeat: monitoring started")
 	} else if wasStale {
-		log.Printf("frontend heartbeat: recovered after interruption")
+		s.logf("frontend heartbeat: recovered after interruption")
 	}
 }
 
@@ -207,9 +242,9 @@ func (s *MonitorService) SetFrontendMonitoringSuspended(suspended bool) {
 	s.mu.Unlock()
 	if changed {
 		if suspended {
-			log.Printf("frontend heartbeat: stale detection suspended because main window is hidden or minimised")
+			s.logf("frontend heartbeat: stale detection suspended because main window is hidden or minimised")
 		} else {
-			log.Printf("frontend heartbeat: stale detection resumed after main window became visible")
+			s.logf("frontend heartbeat: stale detection resumed after main window became visible")
 		}
 	}
 }
@@ -240,10 +275,10 @@ func (s *MonitorService) StartFrontendHeartbeatWatchdog(checkEvery, staleAfter t
 			s.mu.Unlock()
 			if becameStale {
 				if lastSeen.IsZero() {
-					log.Printf("frontend heartbeat: STALE; no heartbeat received since application startup; threshold=%s; frontend may have failed to mount or renderer/event-loop may be unresponsive",
+					s.warnf("frontend heartbeat: STALE; no heartbeat received since application startup; threshold=%s; frontend may have failed to mount or renderer/event-loop may be unresponsive",
 						staleAfter)
 				} else {
-					log.Printf("frontend heartbeat: STALE; last_seen=%s; threshold=%s; renderer/event-loop unresponsive or page suspended",
+					s.logf("frontend heartbeat: STALE; last_seen=%s; threshold=%s; renderer/event-loop unresponsive or page suspended",
 						lastSeen.Format(time.RFC3339Nano), staleAfter)
 				}
 			}
@@ -264,23 +299,36 @@ func (s *MonitorService) WriteFrontendLog(level, message string) {
 		level = "INFO"
 	}
 	message = strings.TrimSpace(message)
-	if message == "" {
-		return
+	if message == "" { return }
+
+	// The frontend sends a JSON envelope so module and polling context survive
+	// the WebView bridge without inventing a second log format.
+	var entry struct {
+		Module string `json:"module"`
+		Message string `json:"message"`
+		Polling bool `json:"polling"`
+	}
+	if strings.HasPrefix(message, "{") && json.Unmarshal([]byte(message), &entry) == nil && strings.TrimSpace(entry.Message) != "" {
+		message = entry.Message
+	} else {
+		entry.Module = "frontend"
 	}
 	message = strings.ReplaceAll(message, "\r", "")
 	message = strings.ReplaceAll(message, "\n", "\\n")
-	if len(message) > 32768 {
-		message = message[:32768] + "…[truncated]"
+	if len(message) > 32768 { message = message[:32768] + "…[truncated]" }
+	s.mu.Lock()
+	logger := s.logger
+	s.mu.Unlock()
+	if logger == nil { logger = logging.NewModuleLogger(nil, "frontend") }
+	if entry.Module == "" { entry.Module = "frontend" }
+	logger = logging.WithModule(logger, entry.Module)
+	if entry.Polling { logger = logger.Polling() }
+	switch level {
+	case "DEBUG": logger.Debug(message, "source", "webview")
+	case "WARN": logger.Warn(message, "source", "webview")
+	case "ERROR": logger.Error(message, "source", "webview")
+	default: logger.Info(message, "source", "webview")
 	}
-	// Repeated normal frontend diagnostics add no new information. Keep the
-	// first occurrence and at most one repeat per minute; warnings and errors
-	// are never rate-limited so every failure remains available for diagnosis.
-	if (level == "INFO" || level == "DEBUG") &&
-		s.frontendLogLimiter != nil &&
-		!s.frontendLogLimiter.Allow(level+"\x00"+message, time.Minute) {
-		return
-	}
-	log.Printf("frontend [%s] %s", level, message)
 }
 
 // AttachSystemMetricsEmitter connects the background sampler to the native renderer
@@ -496,6 +544,30 @@ func parseMonitorLogLine(raw string) (MonitorLogEntry, bool) {
 	line := strings.TrimSpace(raw)
 	if line == "" {
 		return MonitorLogEntry{}, false
+	}
+
+	// The unified logger writes slog JSON. Preserve its structured metadata
+	// instead of treating the complete JSON object as an INFO message.
+	if strings.HasPrefix(line, "{") {
+		var record struct {
+			Time string `json:"time"`
+			Level string `json:"level"`
+			Module string `json:"module"`
+			Message string `json:"msg"`
+			Polling bool `json:"polling"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err == nil && record.Message != "" {
+			level := strings.ToUpper(strings.TrimSpace(record.Level))
+			switch level {
+			case "DEBUG", "INFO", "WARN", "ERROR":
+			default:
+				level = "INFO"
+			}
+			return MonitorLogEntry{
+				Time: record.Time, Level: level, Module: record.Module,
+				Message: record.Message, Polling: record.Polling,
+			}, true
+		}
 	}
 
 	stamp, message := "", line

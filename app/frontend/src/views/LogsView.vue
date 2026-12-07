@@ -2,9 +2,11 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 import * as MonitorService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
+import * as AppearanceService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/appearanceservice.js'
 
 type LogEntry = Awaited<ReturnType<typeof MonitorService.GetRecentLogs>>[number]
 const entries = ref<LogEntry[]>([])
+const showDebug = ref(false)
 const availableDates = ref<string[]>([])
 const selectedDate = ref('')
 const availableDateSet = computed(() => new Set(availableDates.value))
@@ -35,7 +37,7 @@ let timer: ReturnType<typeof setInterval> | undefined
 const filtered = computed(() => {
   const query = keyword.value.trim().toLocaleLowerCase()
   return entries.value.filter(item => {
-    const levelMatch = level.value === 'ALL' || item.level === level.value
+    const levelMatch = (showDebug.value || item.level !== 'DEBUG') && (level.value === 'ALL' || item.level === level.value)
     const textMatch = !query || `${item.time} ${item.level} ${item.message}`.toLocaleLowerCase().includes(query)
     return levelMatch && textMatch
   })
@@ -45,6 +47,7 @@ const counts = computed(() => ({
   error: entries.value.filter(item => item.level === 'ERROR').length,
   warn: entries.value.filter(item => item.level === 'WARN').length,
   info: entries.value.filter(item => item.level === 'INFO').length,
+  debug: entries.value.filter(item => item.level === 'DEBUG').length,
 }))
 const lastUpdated = ref<Date | null>(null)
 
@@ -52,6 +55,7 @@ async function refresh() {
   if (loading.value) return
   loading.value = true
   try {
+    showDebug.value = await AppearanceService.GetDebugLoggingEnabled()
     availableDates.value = await MonitorService.GetLogDates()
     if (!availableDates.value.includes(selectedDate.value)) {
       const today = formatDate(new Date())
@@ -133,7 +137,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <el-option label="错误 ERROR" value="ERROR" />
           <el-option label="警告 WARN" value="WARN" />
           <el-option label="信息 INFO" value="INFO" />
-          <el-option label="调试 DEBUG" value="DEBUG" />
+          <el-option label="调试 DEBUG" value="DEBUG" :disabled="!showDebug" />
         </el-select>
         <el-switch :model-value="autoRefresh" active-text="每 30 秒自动刷新" @change="setAutoRefresh" />
         <el-dropdown @command="exportLogs">
@@ -144,13 +148,15 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <div class="table-meta"><span>显示 {{ filtered.length }} / {{ entries.length }} 条</span><span>当前日期 {{ selectedDate || '—' }} · 已加载该日期全部轮转日志</span></div>
       <el-table :data="visibleEntries" size="small" stripe height="520" empty-text="没有匹配的日志记录" @row-click="handleLogRowClick">
         <el-table-column prop="time" label="时间" width="180" />
+        <el-table-column prop="module" label="模块" width="130"><template #default="{ row }">{{ row.module || '—' }}</template></el-table-column>
         <el-table-column label="级别" width="105">
           <template #default="{ row }"><el-tag size="small" :type="levelType(row.level)">{{ row.level }}</el-tag></template>
         </el-table-column>
+        <el-table-column label="标记" width="85"><template #default="{ row }"><el-tag v-if="row.polling" size="small" type="info">轮询</el-tag><span v-else>—</span></template></el-table-column>
         <el-table-column prop="message" label="日志内容" min-width="320" show-overflow-tooltip />
       </el-table>
       <div v-if="hasMore" class="load-more"><span>已显示 {{ visibleEntries.length }} / {{ filtered.length }} 条匹配日志</span><el-button size="small" @click="loadMore">加载更多（100 条）</el-button></div>
-      <p class="footnote">点击任意日志行可查看完整内容。日历仅允许选择存在日志的日期；主程序与 LOL Hex 日志会合并，按时间倒序展示，最新记录在最上方。保留期限可在「系统设置」中调整。</p>
+      <p class="footnote">点击任意日志行可查看完整内容。默认隐藏 DEBUG；在「系统设置 → 运行日志」开启后才会记录并显示调试日志。模块列标识日志来源，“轮询”标记表示该记录经过轮询限频处理。</p>
     </el-card>
 
     <el-drawer :model-value="!!selected" title="日志详情" size="min(680px, 92vw)" @close="selected = null">

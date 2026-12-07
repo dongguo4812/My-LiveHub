@@ -1161,7 +1161,7 @@ func TestGetLyricsForRequestCancelsLXScriptAndDoesNotStartNativeFallback(t *test
 	service.CancelLyrics("lyrics-request-1")
 	select {
 	case err := <-result:
-		if !errors.Is(err, context.Canceled) { t.Fatalf("GetLyricsForRequest error = %v, want context.Canceled", err) }
+		if err != nil { t.Fatalf("expected cancellation to complete normally, got error: %v", err) }
 	case <-time.After(time.Second):
 		t.Fatal("lyrics request did not return after cancellation")
 	}
@@ -1188,7 +1188,7 @@ func TestShutdownCancelsInFlightLyricsRequests(t *testing.T) {
 	if err := service.Shutdown(); err != nil { t.Fatal(err) }
 	select {
 	case err := <-result:
-		if !errors.Is(err, context.Canceled) { t.Fatalf("request error = %v, want context.Canceled", err) }
+		if err != nil { t.Fatalf("shutdown cancellation should complete normally, got error: %v", err) }
 	case <-time.After(time.Second): t.Fatal("lyrics request did not stop during shutdown")
 	}
 }
@@ -1238,6 +1238,16 @@ func TestGetLyricsDoesNotCacheFailedProviderResults(t *testing.T) {
 	if _, ok := service.cachedLyrics(track); ok { t.Fatal("failed lyrics request must not be cached") }
 }
 
+
+func TestGetLyricsPreservesProviderContextCanceledWithoutRequestCancellation(t *testing.T) {
+	service := NewMusicServiceWithDependencies(nil, config.DefaultMusicConfig(), &nextTrackTestEngine{})
+	service.scriptRuntime = &staticLyricsLXRuntime{err: context.Canceled}
+	track := music.Track{ID:"tx_provider_cancel", SourceID:"tx", LXSourceKey:"tx", Title:"脚本主动返回取消"}
+	_, err := service.GetLyricsForRequest(track, "provider-cancel-request")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("provider context.Canceled without request cancellation must remain an error, got %v", err)
+	}
+}
 
 func TestGetLyricsDoesNotFallBackAfterScriptTimeout(t *testing.T) {
 	service := NewMusicServiceWithDependencies(nil, config.DefaultMusicConfig(), &nextTrackTestEngine{})

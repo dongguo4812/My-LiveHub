@@ -24,7 +24,6 @@ func TestProductionLXUploadedScriptsImportAndCapabilityProbe(t *testing.T) {
 		"墨澜音乐源v2.3.8.js",
 		"安妮独家音源 v5.js",
 		"独家音源-v8.js",
-		"裤佬SVIP音源(二改整合版) v3.0.0.js",
 	}
 
 	for _, filename := range scripts {

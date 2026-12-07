@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/shared/lcu"
 )
@@ -47,7 +49,7 @@ func newHTTPTestRuntime(t *testing.T) *HexRuntime {
 	return &HexRuntime{
 		config:DefaultHexConfig(),screenshotDir:screenshotDir,
 		lcu:client,screenshot:fakeHexScreenshot{events:make(chan string,1),running:true},
-		logger:log.New(io.Discard,"",0),store:store,assets:assets,pipeline:pipeline,
+		logger:logging.NewModuleLogger(slog.NewTextHandler(io.Discard,nil),"lolhex"),store:store,assets:assets,pipeline:pipeline,
 		matchHistory:history,champions:champions,ctx:ctx,cancel:cancel,status:HexRuntimeStatus{Running:true},
 	}
 }

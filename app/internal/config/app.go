@@ -16,6 +16,7 @@ type AppearanceConfig struct {
 
 type LoggingConfig struct {
 	RetentionDays int `json:"retention_days"`
+	ShowDebug     bool `json:"show_debug"`
 }
 
 type WindowConfig struct {
@@ -39,7 +40,7 @@ func DefaultAppearanceConfig() AppearanceConfig {
 }
 
 func DefaultLoggingConfig() LoggingConfig {
-	return LoggingConfig{RetentionDays: DefaultLogRetentionDays}
+	return LoggingConfig{RetentionDays: DefaultLogRetentionDays, ShowDebug: false}
 }
 
 func DefaultWindowConfig() WindowConfig {

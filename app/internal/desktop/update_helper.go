@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 type updateTask struct {
@@ -36,23 +39,30 @@ func RunUpdateHelper(taskPath string) error {
 	task.TempDir, err = filepath.Abs(task.TempDir); if err != nil { return err }
 	if task.PID <= 0 || task.PackageType != "portable" && task.PackageType != "installer" || task.TargetVersion == "" { return errors.New("更新任务参数无效") }
 	if !pathWithin(task.Root, task.Exe) || !pathWithin(task.TempDir, task.Package) { return errors.New("更新任务路径越界") }
-	logPath := filepath.Join(task.TempDir, "update-helper.log")
-	logf := func(format string, args ...any) { f, e := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); if e == nil { _, _ = fmt.Fprintf(f, "[%s] %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format,args...)); _ = f.Close() } }
-	logf("Updater started: version=%s type=%s", task.TargetVersion, task.PackageType)
-	if err := waitForUpdateProcess(task.PID, 180*time.Second); err != nil { return updateFailure(task, logf, fmt.Errorf("等待主程序退出失败: %w",err)) }
-	logf("Application exited; applying update")
+	fileLogger, logErr := logging.New(filepath.Join(task.Root, "logs"))
+	var logger logging.Logger
+	if logErr == nil {
+		logger = logging.NewModuleLogger(logging.NewHandler(fileLogger.Output(), slog.LevelInfo), "updater")
+		defer fileLogger.Close()
+	} else {
+		logger = logging.NewModuleLogger(nil, "updater")
+		logger.Error("无法打开统一日志文件，更新辅助进程将使用备用日志输出", "error", logErr)
+	}
+	logger.Info("updater started", "version", task.TargetVersion, "package_type", task.PackageType)
+	if err := waitForUpdateProcess(task.PID, 180*time.Second); err != nil { return updateFailure(task, logger, fmt.Errorf("等待主程序退出失败: %w",err)) }
+	logger.Info("application exited; applying update")
 	var applyErr error
-	if task.PackageType == "portable" { applyErr = applyPortableUpdate(task, logf) } else { applyErr = applyInstallerUpdate(task, logf) }
-	if applyErr != nil { return updateFailure(task, logf, applyErr) }
-	if err := verifyUpdatedExecutable(task.Exe, task.TargetVersion, task.TempDir); err != nil { return updateFailure(task, logf, err) }
-	logf("Update verified; restarting application")
-	if err := startUpdatedApplication(task.Exe); err != nil { return updateFailure(task, logf, fmt.Errorf("启动更新后的程序失败: %w",err)) }
+	if task.PackageType == "portable" { applyErr = applyPortableUpdate(task, logger) } else { applyErr = applyInstallerUpdate(task, logger) }
+	if applyErr != nil { return updateFailure(task, logger, applyErr) }
+	if err := verifyUpdatedExecutable(task.Exe, task.TargetVersion, task.TempDir); err != nil { return updateFailure(task, logger, err) }
+	logger.Info("update verified; restarting application")
+	if err := startUpdatedApplication(task.Exe); err != nil { return updateFailure(task, logger, fmt.Errorf("启动更新后的程序失败: %w",err)) }
 	_ = os.RemoveAll(task.TempDir)
 	return nil
 }
 
-func updateFailure(task updateTask, logf func(string,...any), cause error) error {
-	logf("UPDATE FAILED: %v", cause)
+func updateFailure(task updateTask, logger logging.Logger, cause error) error {
+	logger.Error("update failed", "error", cause)
 	failureDir := filepath.Join(task.Root,"logs")
 	if err := os.MkdirAll(failureDir,0700); err == nil { _ = os.WriteFile(filepath.Join(failureDir,"update-failed.txt"),[]byte(cause.Error()),0600) }
 	if _, err := os.Stat(task.Exe); err == nil { _ = startUpdatedApplication(task.Exe) }
@@ -80,7 +90,7 @@ func copyUpdateFile(source,destination string) error {
 	if copyErr!=nil{return copyErr}; if syncErr!=nil{return syncErr}; return closeErr
 }
 
-func applyPortableUpdate(task updateTask, logf func(string,...any)) error {
+func applyPortableUpdate(task updateTask, logger logging.Logger) error {
 	stage:=filepath.Join(task.TempDir,"stage")
 	backup:=filepath.Join(task.TempDir,"backup")
 	if err:=os.MkdirAll(stage,0700); err!=nil{return err}
@@ -122,11 +132,11 @@ func applyPortableUpdate(task updateTask, logf func(string,...any)) error {
 	if err:=copyUpdateFile(filepath.Join(sourceRoot,"My-LiveHub.exe"),stagedExe);err!=nil{rollback();return err}
 	if err:=replaceUpdateFile(stagedExe,task.Exe);err!=nil{rollback();return fmt.Errorf("替换主程序失败: %w",err)}
 	if err:=verifyUpdatedExecutable(task.Exe,task.TargetVersion,task.TempDir);err!=nil{rollback();return fmt.Errorf("免安装更新版本验证失败，已回滚: %w",err)}
-	logf("Portable files replaced and verified")
+	logger.Info("portable update files replaced and verified")
 	return nil
 }
 
-func applyInstallerUpdate(task updateTask, logf func(string,...any)) error {
+func applyInstallerUpdate(task updateTask, logger logging.Logger) error {
 	backup:=filepath.Join(task.TempDir,"installer-backup")
 	if err:=os.MkdirAll(backup,0700);err!=nil{return err}
 	var files []string
@@ -142,7 +152,7 @@ func applyInstallerUpdate(task updateTask, logf func(string,...any)) error {
 	err = runInstallerPackage(task.Package, task.Root)
 	if err==nil { err=verifyUpdatedExecutable(task.Exe,task.TargetVersion,task.TempDir) }
 	if err==nil{return nil}
-	logf("Installer failed or verification failed: %v",err)
+	logger.Error("installer failed or verification failed", "error", err)
 	_ = filepath.WalkDir(task.Root,func(path string,d os.DirEntry,e error) error {
 		if e!=nil{return nil}; if d.IsDir()||pathWithin(task.TempDir,path){return nil}
 		rel,_:=filepath.Rel(task.Root,path); if isUpdatePreserved(rel){return nil}; _=os.Remove(path); return nil

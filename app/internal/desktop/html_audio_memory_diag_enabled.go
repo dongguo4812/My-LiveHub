@@ -4,12 +4,12 @@ package desktop
 
 import (
 	"context"
-	"log"
 	"runtime"
 	"sync/atomic"
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
 var htmlAudioMemoryDiag struct {
@@ -85,10 +85,21 @@ func htmlAudioDiagMaybeLog() {
 	if now-last < 60 || !htmlAudioMemoryDiag.lastHeapSample.CompareAndSwap(last, now) { return }
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
-	log.Printf("HTMLAudio memory diagnostics: binding entered=%d returned=%d errors=%d inflight=%d peak=%d; engine entered=%d returned=%d errors=%d inflight=%d peak=%d; Go heap_alloc=%d heap_objects=%d heap_sys=%d num_gc=%d",
-		htmlAudioMemoryDiag.bindingEntered.Load(), htmlAudioMemoryDiag.bindingReturned.Load(), htmlAudioMemoryDiag.bindingErrors.Load(), htmlAudioMemoryDiag.bindingInFlight.Load(), htmlAudioMemoryDiag.bindingPeak.Load(),
-		htmlAudioMemoryDiag.engineEntered.Load(), htmlAudioMemoryDiag.engineReturned.Load(), htmlAudioMemoryDiag.engineErrors.Load(), htmlAudioMemoryDiag.engineInFlight.Load(), htmlAudioMemoryDiag.enginePeak.Load(),
-		mem.HeapAlloc, mem.HeapObjects, mem.HeapSys, mem.NumGC)
+	logging.NewModuleLogger(nil, "music").Polling().Info("HTMLAudio memory diagnostics",
+		"binding_entered", htmlAudioMemoryDiag.bindingEntered.Load(),
+		"binding_returned", htmlAudioMemoryDiag.bindingReturned.Load(),
+		"binding_errors", htmlAudioMemoryDiag.bindingErrors.Load(),
+		"binding_inflight", htmlAudioMemoryDiag.bindingInFlight.Load(),
+		"binding_peak", htmlAudioMemoryDiag.bindingPeak.Load(),
+		"engine_entered", htmlAudioMemoryDiag.engineEntered.Load(),
+		"engine_returned", htmlAudioMemoryDiag.engineReturned.Load(),
+		"engine_errors", htmlAudioMemoryDiag.engineErrors.Load(),
+		"engine_inflight", htmlAudioMemoryDiag.engineInFlight.Load(),
+		"engine_peak", htmlAudioMemoryDiag.enginePeak.Load(),
+		"heap_alloc", mem.HeapAlloc,
+		"heap_objects", mem.HeapObjects,
+		"heap_sys", mem.HeapSys,
+		"num_gc", mem.NumGC)
 }
 
 func startHTMLAudioMemoryDiagnostic(s *MusicService, mediaURL string) error {

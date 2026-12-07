@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"errors"
 	"sync"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/danmaku"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/imagecache"
@@ -28,6 +30,23 @@ type DanmakuDisplayService struct {
 	pinned    bool
 	saveTimer *time.Timer
 	unsubscribe func()
+	logger logging.Logger
+}
+
+func (s *DanmakuDisplayService) setLogger(logger logging.Logger) {
+	if s == nil || logger == nil { return }
+	s.logger = logging.WithModule(logger, "danmaku")
+}
+
+func ConfigureDanmakuDisplayServiceLogger(s *DanmakuDisplayService, logger logging.Logger) {
+	if s != nil { s.setLogger(logger) }
+}
+
+func (s *DanmakuDisplayService) logf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "danmaku") }
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewDanmakuDisplayService(manager *config.Manager, current config.DanmakuDisplayConfig, windowCfg config.DanmakuWindowConfig, buffer *eventstream.Buffer, imageCache *imagecache.Manager) *DanmakuDisplayService {
@@ -44,6 +63,7 @@ func (s *DanmakuDisplayService) GetSettings() config.DanmakuDisplayConfig {
 }
 
 func (s *DanmakuDisplayService) UpdateSettings(next config.DanmakuDisplayConfig) (config.DanmakuDisplayConfig, error) {
+	s.logf("[弹幕展示] 用户操作：UpdateSettings")
 	if s == nil || s.manager == nil { return config.DanmakuDisplayConfig{}, errors.New("弹幕显示设置服务不可用") }
 	if err := next.Validate(); err != nil { return config.DanmakuDisplayConfig{}, err }
 	if err := config.SaveTyped(s.manager, "danmaku_display.json", next, func(value config.DanmakuDisplayConfig) error { return value.Validate() }); err != nil { return config.DanmakuDisplayConfig{}, err }
@@ -109,6 +129,7 @@ func AttachDanmakuDisplayApplication(s *DanmakuDisplayService, app *application.
 }
 
 func (s *DanmakuDisplayService) OpenWindow() error {
+	s.logf("[弹幕展示] 用户操作：OpenWindow")
 	if s == nil { return errors.New("弹幕展示窗口服务不可用") }
 	s.mu.Lock(); defer s.mu.Unlock()
 	if s.app == nil { return errors.New("桌面窗口服务尚未初始化") }
@@ -168,7 +189,10 @@ func (s *DanmakuDisplayService) persistWindowGeometryAndOpenState(window *applic
 	if err := config.SaveTyped(s.manager, "danmaku_window.json", next, func(value config.DanmakuWindowConfig) error { return value.Validate() }); err != nil { return }
 	s.mu.Lock(); s.windowCfg = next; s.mu.Unlock()
 }
-func (s *DanmakuDisplayService) CloseWindow() { s.closeWindow(false) }
+func (s *DanmakuDisplayService) CloseWindow() {
+	s.logf("[弹幕展示] 用户操作：CloseWindow")
+	s.closeWindow(false)
+}
 func (s *DanmakuDisplayService) CloseWindowForShutdown() { s.closeWindow(true) }
 func (s *DanmakuDisplayService) closeWindow(preserveOpenPreference bool) {
 	if s == nil { return }
@@ -192,6 +216,7 @@ func (s *DanmakuDisplayService) persistWindowGeometryForClose(window *applicatio
 	if err := config.SaveTyped(s.manager, "danmaku_window.json", next, func(value config.DanmakuWindowConfig) error { return value.Validate() }); err == nil { s.mu.Lock(); s.windowCfg = next; s.mu.Unlock() }
 }
 func (s *DanmakuDisplayService) SetWindowPinned(pinned bool) error {
+	s.logf("[弹幕展示] 用户操作：SetWindowPinned")
 	if s == nil { return errors.New("弹幕展示窗口服务不可用") }
 	s.mu.Lock(); defer s.mu.Unlock()
 	if s.window == nil { return errors.New("请先打开弹幕展示窗口") }
