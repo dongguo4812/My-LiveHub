@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"errors"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
@@ -29,7 +30,7 @@ func (s *BilibiliSettingsService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewBilibiliSettingsService(manager *config.Manager, current config.BilibiliConfig, adapter *bilibili.Adapter, checkers ...interface { SetRoomID(int) }) *BilibiliSettingsService {
