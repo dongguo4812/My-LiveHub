@@ -360,7 +360,7 @@ func (s *BilibiliWebViewService) persistWindowBounds(window *application.Webview
 		return
 	}
 	if err := s.saveWindowBounds(x, y, width, height); err != nil {
-		s.logf("保存 B 站播放器窗口位置和尺寸失败：%v", err)
+		s.errorf("保存 B 站播放器窗口位置和尺寸失败：%v", err)
 	}
 }
 
