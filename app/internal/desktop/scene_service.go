@@ -439,7 +439,7 @@ func (s *SceneService) handleTFTOverlay(w http.ResponseWriter, r *http.Request) 
 	}
 	writeSceneJSON(w, map[string]any{
 		"mode": cfg.RankedMode,
-		"max_games": cfg.MaxGames,
+		"max_games": 15,
 		"account_id": accountID,
 		"history": snapshot,
 	})
