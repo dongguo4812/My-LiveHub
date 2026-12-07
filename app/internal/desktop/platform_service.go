@@ -40,7 +40,7 @@ func (s *PlatformService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "platform") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func NewPlatformService(manager *platform.Manager, events *eventstream.Buffer, catalogs ...*resource.Catalog) *PlatformService {
