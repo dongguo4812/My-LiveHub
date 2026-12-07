@@ -118,7 +118,7 @@ func (s *TFTService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "tft") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func (s *TFTService) pollingLogf(format string, args ...any) {
