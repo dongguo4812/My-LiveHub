@@ -228,7 +228,7 @@ func (r *HexRuntime) startAssetUpdate(reset bool) bool {
 	go func(){
 		defer r.wg.Done()
 		defer r.assetTaskMu.Unlock()
-		if err:=r.executeAssetUpdate(ctx,reset);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Printf("[LOL Hex] 手动索引任务未完成：%v",err)}
+		if err:=r.executeAssetUpdate(ctx,reset);err!=nil&&!errors.Is(err,context.Canceled){r.logger.Info(fmt.Sprintf("[LOL Hex] 手动索引任务未完成：%v",err))}
 	}()
 	return true
 }
