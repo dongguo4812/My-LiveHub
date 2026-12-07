@@ -231,7 +231,7 @@ func (a *Adapter) logf(format string, args ...any) {
 	if a == nil { return }
 	logger := a.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func medalName(m *message.Medal) string { if m == nil { return "" }; return m.Name }
