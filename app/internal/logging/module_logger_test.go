@@ -38,13 +38,13 @@ func TestPollingLoggerLimitsOnlyInfoAndDebug(t *testing.T) {
 	if got := strings.Count(output.String(), "poll error"); got != 2 { t.Fatalf("errors must all be kept, got %d", got) }
 }
 
-func TestProcessOutputWriterUsesSameStructuredHandler(t *testing.T) {
+func TestProcessOutputWriterPreservesPythonLogLevels(t *testing.T) {
 	var output bytes.Buffer
 	writer := NewProcessOutputWriter(NewHandler(&output, slog.LevelDebug), "updater", slog.LevelInfo)
-	if _, err := writer.Write([]byte("2026-12-07 10:00:00 INFO updater download started\n")); err != nil { t.Fatal(err) }
+	if _, err := writer.Write([]byte("2026-12-07 10:00:00 ERROR updater download failed\n")); err != nil { t.Fatal(err) }
 	var record map[string]any
 	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil { t.Fatalf("invalid JSON record: %v", err) }
-	if record["module"] != "updater" || record["msg"] != "2026-12-07 10:00:00 INFO updater download started" { t.Fatalf("unexpected structured record: %#v", record) }
+	if record["module"] != "updater" || record["msg"] != "2026-12-07 10:00:00 ERROR updater download failed" { t.Fatalf("unexpected structured record: %#v", record) }
 }
 
 func TestHandlerLevelVarChangesDebugVisibilityAtRuntime(t *testing.T) {
