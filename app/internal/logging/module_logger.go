@@ -2,7 +2,6 @@ package logging
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -130,8 +129,8 @@ func (l *SlogLogger) Polling() Logger {
 }
 
 
-// Writer adapts legacy log.Logger output to the same structured handler.
-// Each complete line becomes one JSON log record with a stable module field.
+// Writer adapts child-process stdout/stderr to the shared structured handler.
+ // Python logging levels are preserved when present in the emitted line.
 type Writer struct {
 	logger *slog.Logger
 	level slog.Level
@@ -189,11 +188,3 @@ func FromContext(ctx context.Context, fallback Logger) Logger {
 	return fallback
 }
 
-
-// NewPollingWriter adapts legacy log.Logger output and marks every emitted
-// record as polling. Use it only for a logger dedicated to a polling loop.
-func NewPollingWriter(handler slog.Handler, module string, level slog.Level) *Writer {
-	writer := NewProcessOutputWriter(handler, module, level)
-	writer.logger = writer.logger.With("polling", true)
-	return writer
-}
