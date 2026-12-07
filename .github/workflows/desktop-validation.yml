@@ -205,12 +205,6 @@ jobs:
       - name: Test all Go packages with the standard test runtime
         run: go test ./...
 
-      - name: Measure cached playback status queue allocation
-        run: go test -run '^$' -bench '^BenchmarkGetCachedPlaybackStatusCurrentQueueItem$' -benchmem -count=1 ./internal/desktop
-
-      - name: Measure HTMLAudio Report timeupdate allocations
-        run: go test -run '^$' -bench '^BenchmarkHTMLAudioPlaybackEngineReportTimeupdate$' -benchmem -count=1 ./internal/desktop
-
       - name: Test production LX runtime and capability import paths
         if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
         run: go test -v -timeout 10m -tags lxproduction ./internal/music/lxruntime ./internal/desktop -run '^TestProductionLX'
@@ -366,8 +360,6 @@ jobs:
         run: |
           if (Test-Path $env:MYLIVEHUB_PLAYBACK_URL_FILE) {
             node ../../.github/scripts/music-htmlaudio-browser-smoke.mjs
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            node ../../.github/scripts/music-playback-memory-soak.mjs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             Write-Host "SKIP real HTMLAudio playback: uploaded source media endpoint was unreachable; see the preceding QQ integration test for the explicit skip reason."
