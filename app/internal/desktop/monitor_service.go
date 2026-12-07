@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"bufio"
 	"encoding/json"
 	"os"
@@ -135,7 +136,7 @@ func (s *MonitorService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "monitor") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
