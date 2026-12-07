@@ -138,6 +138,18 @@ func (s *MonitorService) logf(format string, args ...any) {
 	if logger == nil { logger = logging.NewModuleLogger(nil, "monitor") }
 	logger.Info(fmt.Sprintf(format, args...))
 }
+func (s *MonitorService) warnf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "monitor") }
+	logger.Warn(fmt.Sprintf(format, args...))
+}
+func (s *MonitorService) errorf(format string, args ...any) {
+	if s == nil { return }
+	logger := s.logger
+	if logger == nil { logger = logging.NewModuleLogger(nil, "monitor") }
+	logger.Error(fmt.Sprintf(format, args...))
+}
 
 // AttachWebView2Monitoring supplies the live Wails window registry context.
 func (s *MonitorService) AttachWebView2Monitoring(app *application.App) {
