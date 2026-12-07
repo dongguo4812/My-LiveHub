@@ -69,3 +69,18 @@ func TestHandlerLevelVarChangesDebugVisibilityAtRuntime(t *testing.T) {
 		t.Fatalf("DEBUG record remained visible after disabling: %s", output.String())
 	}
 }
+
+func TestStandardLogWriterStructuresWebView2Component(t *testing.T) {
+	var output bytes.Buffer
+	writer := NewStandardLogWriter(NewHandler(&output, slog.LevelDebug), "core", slog.LevelInfo)
+	if _, err := writer.Write([]byte("[WebView2] Environment created successfully\n")); err != nil {
+		t.Fatal(err)
+	}
+	var record map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
+		t.Fatalf("invalid JSON log record: %v: %s", err, output.String())
+	}
+	if record["module"] != "core" || record["component"] != "WebView2" || record["msg"] != "Environment created successfully" {
+		t.Fatalf("unexpected structured record: %#v", record)
+	}
+}
