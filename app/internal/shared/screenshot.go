@@ -176,7 +176,7 @@ func (s *ScreenshotSelectorService) Start(ctx context.Context) error {
 	cmd := exec.Command(python, launcher, "--shared-selector-worker", "--output-dir", outputDir, "--event-dir", eventDir, "--status-file", statusFile, "--stop-file", stopFile, "--trigger-file", triggerFile, "--parent-pid", fmt.Sprintf("%d", os.Getpid()))
 	cmd.Dir = s.runtimeDir
 	cmd.Env = sharedPythonRuntimeEnvironment(s.pythonRuntimeDir)
-	cmd.Stdout = logging.NewWriter(nil, "screenshot", slog.LevelInfo); cmd.Stderr = logging.NewWriter(nil, "screenshot", slog.LevelInfo)
+	cmd.Stdout = logging.NewProcessOutputWriter(nil, "screenshot", slog.LevelInfo); cmd.Stderr = logging.NewProcessOutputWriter(nil, "screenshot", slog.LevelInfo)
 	configureBackgroundProcess(cmd)
 	if err=cmd.Start();err!=nil { s.cleanupWorkDir(); return fmt.Errorf("start shared screenshot selector: %w",err) }
 	done:=make(chan error,1)
