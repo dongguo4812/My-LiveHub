@@ -140,7 +140,7 @@ func (s *MusicService) logOperation(format string, args ...any) {
 	s.mu.RLock()
 	logger := s.logger
 	s.mu.RUnlock()
-	if logger != nil { logger.Printf(format, args...) }
+	if logger != nil { logger.Info(fmt.Sprintf(format, args...)) }
 }
 
 func NewMusicService(manager *config.Manager, value config.MusicConfig, buffers ...*events.Buffer) *MusicService {
