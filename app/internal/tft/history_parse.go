@@ -78,6 +78,7 @@ func parseTFTRankedQueues(value any) []TFTRankedQueue {
 			QueueType: queueType, Tier: tftString(item, "tier"), Division: normalizeTFTDivision(tftString(item, "division")),
 			DivisionRawType: fmt.Sprintf("%T", item["division"]), DivisionRawValue: tftSafeRankRawValue(item["division"]),
 			LeaguePoints: tftInt(item, "leaguePoints"), Wins: tftInt(item, "wins"), Losses: tftInt(item, "losses"),
+			IsProvisional: tftBool(item, "isProvisional"), ProvisionalGamesRemaining: tftInt(item, "provisionalGamesRemaining"),
 			Sources: []string{source},
 		}
 		if candidate.Tier != "" { candidate.Fields = append(candidate.Fields, "tier") }
