@@ -130,7 +130,7 @@ func (l *SlogLogger) Polling() Logger {
 
 
 // Writer adapts child-process stdout/stderr to the shared structured handler.
- // Python logging levels are preserved when present in the emitted line.
+// Python logging levels are preserved when present in the emitted line.
 type Writer struct {
 	logger *slog.Logger
 	level slog.Level
