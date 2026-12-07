@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"encoding/json"
 	"errors"
 	"math"
@@ -78,7 +79,7 @@ func (s *BilibiliWebViewService) logf(format string, args ...any) {
 	if s == nil { return }
 	logger := s.logger
 	if logger == nil { logger = logging.NewModuleLogger(nil, "bilibili") }
-	logger.Printf(format, args...)
+	logger.Info(fmt.Sprintf(format, args...))
 }
 
 func AttachBilibiliWebViewApplication(s *BilibiliWebViewService, app *application.App) {
