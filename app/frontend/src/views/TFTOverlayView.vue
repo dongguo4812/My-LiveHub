@@ -148,7 +148,7 @@ html, body, #app {
   grid-template-areas: "top" "matches";
   align-items: center;
   column-gap: 24px;
-  row-gap: 12px;
+  row-gap: 2px;
   width: max-content;
   max-width: calc(100vw - 16px);
   min-height: 126px;
