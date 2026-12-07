@@ -430,6 +430,9 @@ func (s *SceneService) handleTFTOverlay(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "读取 TFT 展示数据失败："+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	// The scene overlay always shows the latest 15 matches, independently of
+	// the TFT page's configurable history display count.
+	snapshot.Batch = tft.BuildTFTBatchSummary(snapshot.Matches, snapshot.Batch.ManualBoundaryMS, 15, cfg.BatchGapMin)
 	accountID := ""
 	if identityProvider, ok := provider.(interface { GetAccountIdentity() (string, error) }); ok {
 		accountID, _ = identityProvider.GetAccountIdentity()
