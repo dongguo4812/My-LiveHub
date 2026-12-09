@@ -19,7 +19,7 @@ const error = ref('')
 const success = ref('')
 const testText = ref('My-LiveHub 语音播报测试。')
 const engineOptions = [
-  { label: 'Microsoft Edge TTS（本地直连）', value: 'edge' },
+  { label: 'Microsoft Edge TTS（现有接入）', value: 'edge' },
   { label: 'Azure Neural TTS（在线 API）', value: 'azure' },
   { label: '火山引擎 TTS（在线 API）', value: 'volcengine' },
 ] as const
