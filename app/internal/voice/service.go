@@ -19,6 +19,7 @@ const (
 	QueueCapacity      = 100
 	PlaybackWaitLimit  = 5 * time.Minute
 	SynthesisTimeLimit = 90 * time.Second
+	VoiceListTimeLimit = 60 * time.Second
 )
 
 type EventEmitter func(name string, data any) error
@@ -445,7 +446,7 @@ func (s *VoiceService) GetVoices(locale string) ([]VoiceOption, error) {
 		return items, nil
 	}
 	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), VoiceListTimeLimit)
 	defer cancel()
 	items, err := engine.ListVoices(ctx, locale)
 	if err != nil {
