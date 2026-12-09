@@ -27,19 +27,24 @@ let unsubscribeStatus: (() => void) | undefined
 let voiceLoadSequence = 0
 
 const edgeChineseVoiceNames: Record<string, string> = {
-  "zh-CN-XiaoxiaoNeural": "晓晓",
-  "zh-CN-XiaoyiNeural": "晓伊",
-  "zh-CN-YunjianNeural": "云健",
-  "zh-CN-YunxiNeural": "云希",
-  "zh-CN-YunxiaNeural": "云夏",
-  "zh-CN-YunyangNeural": "云扬",
+  "zh-CN-XiaoxiaoNeural": "晓晓 · 普通话女声",
+  "zh-CN-XiaoyiNeural": "晓伊 · 普通话女声",
+  "zh-CN-YunjianNeural": "云健 · 普通话男声",
+  "zh-CN-YunxiNeural": "云希 · 普通话男声",
+  "zh-CN-YunxiaNeural": "云夏 · 普通话男童声",
+  "zh-CN-YunyangNeural": "云扬 · 普通话男声",
+  "zh-CN-liaoning-XiaobeiNeural": "晓北 · 东北女声",
+  "zh-CN-shaanxi-XiaoniNeural": "晓妮 · 陕西女声",
+  "zh-HK-HiuGaaiNeural": "晓佳 · 粤语女声",
+  "zh-HK-HiuMaanNeural": "晓曼 · 粤语女声",
+  "zh-HK-WanLungNeural": "云龙 · 粤语男声",
+  "zh-TW-HsiaoChenNeural": "晓臻 · 台湾女声",
+  "zh-TW-HsiaoYuNeural": "晓雨 · 台湾女声",
+  "zh-TW-YunJheNeural": "云哲 · 台湾男声",
 }
 
 function voiceDisplayName(item: VoiceOption) {
-  const chineseName = edgeChineseVoiceNames[item.id]
-  if (!chineseName) return `${item.name} · ${item.locale} · ${item.gender}`
-  const gender = item.gender.toLowerCase() === 'female' ? '女声' : '男声'
-  return `${chineseName} · ${gender}`
+  return edgeChineseVoiceNames[item.id] ?? `${item.name} · ${item.locale} · ${item.gender}`
 }
 
 const rate = computed({
@@ -76,7 +81,7 @@ async function loadVoices() {
   const engine = currentConfig.engine
   voiceLoading.value = true
   try {
-    let result = await VoiceService.GetVoicesForEngine(engine, 'zh-CN')
+    let result = await VoiceService.GetVoicesForEngine(engine, engine === 'edge' ? 'zh' : 'zh-CN')
     if (!result.some(item => item.id === currentConfig.voice)) {
       result = await VoiceService.GetVoicesForEngine(engine, '')
     }
