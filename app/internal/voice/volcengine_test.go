@@ -35,14 +35,14 @@ func TestVolcengineEngineSynthesizeSkipsInvalidDetectedLanguage(t *testing.T) {
 		case "/web/langdetect/v1/":
 			detectCalled = true
 			if r.Method != http.MethodPost || r.Header.Get("Origin") != "chrome-extension://klgfhbiooeogdfodpopgppeadghjjemk" {
-				t.Fatalf("unexpected language-detection request: method=%s headers=%v", r.Method, r.Header)
+				t.Errorf("unexpected language-detection request: method=%s headers=%v", r.Method, r.Header)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"language":"not_lang","base_resp":{"status_code":0}}`))
 		case "/crx/tts/v1/":
 			synthesizeCalled = true
 			if r.Method != http.MethodPost || r.Header.Get("User-Agent") == "" {
-				t.Fatalf("unexpected synthesis request: method=%s headers=%v", r.Method, r.Header)
+				t.Errorf("unexpected synthesis request: method=%s headers=%v", r.Method, r.Header)
 			}
 			var payload struct {
 				Text     string `json:"text"`
@@ -50,10 +50,10 @@ func TestVolcengineEngineSynthesizeSkipsInvalidDetectedLanguage(t *testing.T) {
 				Language string `json:"language"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Fatalf("decode synthesis request: %v", err)
+				t.Errorf("decode synthesis request: %v", err)
 			}
 			if payload.Text != "测试播报" || payload.Speaker != "zh_female_story" || payload.Language != "" {
-				t.Fatalf("unexpected synthesis payload: %+v", payload)
+				t.Errorf("unexpected synthesis payload: %+v", payload)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"audio":{"data":"` + audioBase64 + `"},"base_resp":{"status_code":0,"status_message":""}}`))
@@ -91,7 +91,7 @@ func TestVolcengineEngineSynthesizeIncludesDetectedLanguage(t *testing.T) {
 				t.Fatalf("decode synthesis request: %v", err)
 			}
 			if payload.Language != "zh" {
-				t.Fatalf("expected detected language zh, got %q", payload.Language)
+				t.Errorf("expected detected language zh, got %q", payload.Language)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"audio":{"data":"bXAz"},"base_resp":{"status_code":0}}`))
