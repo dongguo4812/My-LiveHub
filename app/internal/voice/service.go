@@ -95,7 +95,7 @@ func (s *VoiceService) logf(format string, args ...any) {
 }
 
 func NewService(buffer *eventstream.Buffer, manager *config.Manager, cfg config.VoiceConfig, emit EventEmitter) (*VoiceService, error) {
-	return NewServiceWithEngines(buffer, manager, cfg, emit, NewEdgeEngine(), NewAzureEngine(), NewVolcengineEngine())
+	return NewServiceWithEngines(buffer, manager, cfg, emit, NewEdgeEngine(), NewVolcengineEngine())
 }
 
 func NewServiceWithEngines(buffer *eventstream.Buffer, manager *config.Manager, cfg config.VoiceConfig, emit EventEmitter, engines ...Engine) (*VoiceService, error) {
