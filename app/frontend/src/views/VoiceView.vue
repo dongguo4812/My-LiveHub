@@ -19,8 +19,8 @@ const error = ref('')
 const success = ref('')
 const testText = ref('My-LiveHub 语音播报测试。')
 const engineOptions = [
-  { label: 'Microsoft Edge TTS（现有接入）', value: 'edge' },
-  { label: '火山引擎 TTS（在线 API）', value: 'volcengine' },
+  { label: 'Microsoft Edge TTS', value: 'edge' },
+  { label: '火山引擎 TTS', value: 'volcengine' },
 ] as const
 const engineLabel = computed(() => engineOptions.find(item => item.value === config.value?.engine)?.label ?? '未知引擎')
 let unsubscribeStatus: (() => void) | undefined
@@ -170,7 +170,7 @@ onUnmounted(() => {
       <div>
         <p class="eyebrow">VOICE OUTPUT</p>
         <h2>语音播报</h2>
-        <p class="description">通过统一语音引擎接口处理平台事件，支持 Edge TTS 和火山引擎 TTS。在线 API 会将播报文本发送至所配置的第三方服务。</p>
+        <p class="description">通过统一语音引擎接口处理平台事件，支持 Edge TTS 和火山引擎 TTS。</p>
       </div>
       <el-tag :type="status?.running ? 'success' : 'info'" effect="plain">
         {{ status?.running ? '模块运行中' : '模块未启动' }}
