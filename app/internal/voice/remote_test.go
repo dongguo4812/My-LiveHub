@@ -71,7 +71,7 @@ func TestRemoteAPIEngineReportsAPIError(t *testing.T) {
 
 	engine := newRemoteAPIEngine("azure", server.URL)
 	_, err := engine.Synthesize(context.Background(), "测试", SynthesisOptions{Voice: "invalid"})
-	if err == nil || !containsString(err.Error(), "unknown voice") {
+	if err == nil || !strings.Contains(err.Error(), "unknown voice") {
 		t.Fatalf("expected API error detail, got %v", err)
 	}
 }
