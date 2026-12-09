@@ -182,6 +182,11 @@ func main() {
 	if err != nil {
 		fatalStartup("load voice configuration", err)
 	}
+	// Azure TTS has been removed. Reset legacy persisted selections to the default Edge voice.
+	if voiceConfig.Engine == "azure" {
+		voiceConfig.Engine = "edge"
+		voiceConfig.Voice = "zh-CN-XiaoxiaoNeural"
+	}
 	live2dConfig, err := config.LoadTyped[config.Live2DConfig](configManager, "live2d.json", func(value config.Live2DConfig) error {
 		return value.Validate()
 	})
