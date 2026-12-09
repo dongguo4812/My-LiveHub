@@ -37,10 +37,6 @@ func NewAzureEngine() *RemoteAPIEngine {
 	return newRemoteAPIEngine("azure", defaultTTSAPIBaseURL)
 }
 
-func NewVolcengineEngine() *RemoteAPIEngine {
-	return newRemoteAPIEngine("volcengine", defaultTTSAPIBaseURL)
-}
-
 func newRemoteAPIEngine(provider, baseURL string) *RemoteAPIEngine {
 	return &RemoteAPIEngine{
 		provider: provider,
