@@ -19,6 +19,7 @@ const (
 	QueueCapacity      = 100
 	PlaybackWaitLimit  = 5 * time.Minute
 	SynthesisTimeLimit = 90 * time.Second
+	VoiceListTimeLimit = 60 * time.Second
 )
 
 type EventEmitter func(name string, data any) error
@@ -94,7 +95,7 @@ func (s *VoiceService) logf(format string, args ...any) {
 }
 
 func NewService(buffer *eventstream.Buffer, manager *config.Manager, cfg config.VoiceConfig, emit EventEmitter) (*VoiceService, error) {
-	return NewServiceWithEngines(buffer, manager, cfg, emit, NewEdgeEngine())
+	return NewServiceWithEngines(buffer, manager, cfg, emit, NewEdgeEngine(), NewVolcengineEngine())
 }
 
 func NewServiceWithEngines(buffer *eventstream.Buffer, manager *config.Manager, cfg config.VoiceConfig, emit EventEmitter, engines ...Engine) (*VoiceService, error) {
@@ -431,13 +432,23 @@ func (s *VoiceService) GetVoices(locale string) ([]VoiceOption, error) {
 	if s == nil {
 		return nil, errors.New("voice service is unavailable")
 	}
-	cfg := s.GetConfig()
-	engine := s.engines[cfg.Engine]
+	return s.GetVoicesForEngine(s.GetConfig().Engine, locale)
+}
+
+// GetVoicesForEngine loads voices for the explicitly selected engine, including
+// unsaved frontend selections. This prevents a provider switch from returning
+// the previously persisted engine's voice list.
+func (s *VoiceService) GetVoicesForEngine(engineID, locale string) ([]VoiceOption, error) {
+	if s == nil {
+		return nil, errors.New("voice service is unavailable")
+	}
+	engineID = strings.TrimSpace(engineID)
+	engine := s.engines[engineID]
 	if engine == nil {
-		return nil, fmt.Errorf("voice engine %q is unavailable", cfg.Engine)
+		return nil, fmt.Errorf("voice engine %q is unavailable", engineID)
 	}
 	locale = strings.TrimSpace(locale)
-	cacheKey := cfg.Engine + "|" + locale
+	cacheKey := engineID + "|" + locale
 	s.mu.Lock()
 	if cached, ok := s.voiceCache[cacheKey]; ok && time.Now().Before(cached.expiresAt) {
 		items := append([]VoiceOption(nil), cached.items...)
@@ -445,7 +456,7 @@ func (s *VoiceService) GetVoices(locale string) ([]VoiceOption, error) {
 		return items, nil
 	}
 	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), VoiceListTimeLimit)
 	defer cancel()
 	items, err := engine.ListVoices(ctx, locale)
 	if err != nil {

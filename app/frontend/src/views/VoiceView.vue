@@ -18,7 +18,34 @@ const voiceLoading = ref(false)
 const error = ref('')
 const success = ref('')
 const testText = ref('My-LiveHub 语音播报测试。')
+const engineOptions = [
+  { label: 'Microsoft Edge TTS', value: 'edge' },
+  { label: '火山引擎 TTS', value: 'volcengine' },
+] as const
+const engineLabel = computed(() => engineOptions.find(item => item.value === config.value?.engine)?.label ?? '未知引擎')
 let unsubscribeStatus: (() => void) | undefined
+let voiceLoadSequence = 0
+
+const edgeChineseVoiceNames: Record<string, string> = {
+  "zh-CN-XiaoxiaoNeural": "晓晓 · 普通话女声",
+  "zh-CN-XiaoyiNeural": "晓伊 · 普通话女声",
+  "zh-CN-YunjianNeural": "云健 · 普通话男声",
+  "zh-CN-YunxiNeural": "云希 · 普通话男声",
+  "zh-CN-YunxiaNeural": "云夏 · 普通话男童声",
+  "zh-CN-YunyangNeural": "云扬 · 普通话男声",
+  "zh-CN-liaoning-XiaobeiNeural": "晓北 · 东北女声",
+  "zh-CN-shaanxi-XiaoniNeural": "晓妮 · 陕西女声",
+  "zh-HK-HiuGaaiNeural": "晓佳 · 粤语女声",
+  "zh-HK-HiuMaanNeural": "晓曼 · 粤语女声",
+  "zh-HK-WanLungNeural": "云龙 · 粤语男声",
+  "zh-TW-HsiaoChenNeural": "晓臻 · 台湾女声",
+  "zh-TW-HsiaoYuNeural": "晓雨 · 台湾女声",
+  "zh-TW-YunJheNeural": "云哲 · 台湾男声",
+}
+
+function voiceDisplayName(item: VoiceOption) {
+  return edgeChineseVoiceNames[item.id] ?? `${item.name} · ${item.locale} · ${item.gender}`
+}
 
 const rate = computed({
   get: () => Number.parseInt(config.value?.rate ?? '+0%', 10) || 0,
@@ -48,17 +75,34 @@ async function loadConfig() {
 }
 
 async function loadVoices() {
+  const currentConfig = config.value
+  if (!currentConfig) return
+  const sequence = ++voiceLoadSequence
+  const engine = currentConfig.engine
   voiceLoading.value = true
   try {
-    voices.value = await VoiceService.GetVoices('zh-CN')
-    if (config.value && !voices.value.some(item => item.id === config.value?.voice)) {
-      voices.value = await VoiceService.GetVoices('')
+    let result = await VoiceService.GetVoicesForEngine(engine, engine === 'edge' ? 'zh' : 'zh-CN')
+    if (!result.some(item => item.id === currentConfig.voice)) {
+      result = await VoiceService.GetVoicesForEngine(engine, '')
+    }
+    if (sequence !== voiceLoadSequence || config.value?.engine !== engine) return
+    voices.value = result
+    if (!result.some(item => item.id === currentConfig.voice)) {
+      currentConfig.voice = result[0]?.id ?? ''
     }
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason)
+    if (sequence === voiceLoadSequence) {
+      error.value = reason instanceof Error ? reason.message : String(reason)
+    }
   } finally {
-    voiceLoading.value = false
+    if (sequence === voiceLoadSequence) voiceLoading.value = false
   }
+}
+
+async function handleEngineChange() {
+  if (!config.value) return
+  config.value.voice = ''
+  await loadVoices()
 }
 
 async function saveConfig() {
@@ -155,7 +199,7 @@ onUnmounted(() => {
       <div>
         <p class="eyebrow">VOICE OUTPUT</p>
         <h2>语音播报</h2>
-        <p class="description">通过统一语音引擎接口处理平台事件。当前提供 Edge TTS，后续可扩展其他语音引擎。Edge TTS 使用微软在线服务，播报文本会发送至微软服务器。</p>
+        <p class="description">通过统一语音引擎接口处理平台事件，支持 Edge TTS 和火山引擎 TTS。</p>
       </div>
       <el-tag :type="status?.running ? 'success' : 'info'" effect="plain">
         {{ status?.running ? '模块运行中' : '模块未启动' }}
@@ -166,7 +210,7 @@ onUnmounted(() => {
     <el-alert v-if="success" :title="success" type="success" :closable="true" show-icon @close="success = ''" />
 
     <el-card shadow="never">
-      <template #header><div class="card-heading"><strong>播报引擎</strong><el-tag type="success">Edge TTS</el-tag></div></template>
+      <template #header><div class="card-heading"><strong>播报引擎</strong><el-tag type="success">{{ engineLabel }}</el-tag></div></template>
       <div v-if="loading && !config" class="loading-state" role="status" aria-live="polite">
         <el-icon class="is-loading"><Loading /></el-icon>
         <span>正在加载语音设置…</span>
@@ -178,20 +222,23 @@ onUnmounted(() => {
         </div>
         <el-divider />
         <div class="setting-row">
-          <div><strong>语音引擎</strong><p>采用可插拔引擎接口，当前版本实现 Edge TTS。</p></div>
-          <el-select model-value="edge" disabled style="width: 260px"><el-option label="Microsoft Edge TTS" value="edge" /></el-select>
-        </div>
-        <el-divider />
-        <div class="setting-row">
-          <div><strong>播报声音</strong><p>从 Edge TTS 在线语音目录加载普通话声音。</p></div>
-          <el-select v-model="config.voice" filterable :loading="voiceLoading" placeholder="选择语音" style="width: 360px">
-            <el-option v-for="item in voices" :key="item.id" :label="`${item.name} · ${item.locale} · ${item.gender}`" :value="item.id" />
+          <div><strong>语音引擎</strong><p>选择 Edge 或火山引擎；切换后会重新加载对应音色。</p></div>
+          <el-select v-model="config.engine" style="width: 320px" @change="handleEngineChange">
+            <el-option v-for="item in engineOptions" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </div>
         <el-divider />
-        <div class="slider-row"><div><strong>语速</strong><span>{{ config.rate }}</span></div><el-slider v-model="rate" :min="-50" :max="50" /></div>
-        <div class="slider-row"><div><strong>音量</strong><span>{{ config.volume }}</span></div><el-slider v-model="volume" :min="-50" :max="50" /></div>
-        <div class="slider-row"><div><strong>音调</strong><span>{{ config.pitch }}</span></div><el-slider v-model="pitch" :min="-50" :max="50" /></div>
+        <div class="setting-row">
+          <div><strong>播报声音</strong><p>从当前引擎的在线音色目录加载可用声音。</p></div>
+          <el-select v-model="config.voice" filterable :loading="voiceLoading" placeholder="选择语音" style="width: 360px">
+            <el-option v-for="item in voices" :key="item.id" :label="voiceDisplayName(item)" :value="item.id" />
+          </el-select>
+        </div>
+        <el-divider />
+        <div class="slider-row"><div><strong>语速</strong><span>{{ config.rate }}</span></div><el-slider v-model="rate" :min="-50" :max="50" :disabled="config.engine === 'volcengine'" /></div>
+        <div class="slider-row"><div><strong>音量</strong><span>{{ config.volume }}</span></div><el-slider v-model="volume" :min="-50" :max="50" :disabled="config.engine !== 'edge'" /></div>
+        <div class="slider-row"><div><strong>音调</strong><span>{{ config.pitch }}</span></div><el-slider v-model="pitch" :min="-50" :max="50" :disabled="config.engine === 'volcengine'" /></div>
+        <p v-if="config.engine === 'volcengine'" class="hint">当前火山引擎 API 暂不支持通过此接口调整语速、音量和音调。</p>
       </div>
       <div class="card-actions">
         <el-button type="primary" :loading="saving" @click="saveConfig">保存设置</el-button>
