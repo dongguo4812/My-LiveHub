@@ -26,6 +26,22 @@ const engineLabel = computed(() => engineOptions.find(item => item.value === con
 let unsubscribeStatus: (() => void) | undefined
 let voiceLoadSequence = 0
 
+const edgeChineseVoiceNames: Record<string, string> = {
+  "zh-CN-XiaoxiaoNeural": "晓晓",
+  "zh-CN-XiaoyiNeural": "晓伊",
+  "zh-CN-YunjianNeural": "云健",
+  "zh-CN-YunxiNeural": "云希",
+  "zh-CN-YunxiaNeural": "云夏",
+  "zh-CN-YunyangNeural": "云扬",
+}
+
+function voiceDisplayName(item: VoiceOption) {
+  const chineseName = edgeChineseVoiceNames[item.id]
+  if (!chineseName) return `${item.name} · ${item.locale} · ${item.gender}`
+  const gender = item.gender.toLowerCase() === 'female' ? '女声' : '男声'
+  return `${chineseName} · ${gender}`
+}
+
 const rate = computed({
   get: () => Number.parseInt(config.value?.rate ?? '+0%', 10) || 0,
   set: (value: number) => { if (config.value) config.value.rate = `${value >= 0 ? '+' : ''}${value}%` },
@@ -210,7 +226,7 @@ onUnmounted(() => {
         <div class="setting-row">
           <div><strong>播报声音</strong><p>从当前引擎的在线音色目录加载可用声音。</p></div>
           <el-select v-model="config.voice" filterable :loading="voiceLoading" placeholder="选择语音" style="width: 360px">
-            <el-option v-for="item in voices" :key="item.id" :label="`${item.name} · ${item.locale} · ${item.gender}`" :value="item.id" />
+            <el-option v-for="item in voices" :key="item.id" :label="voiceDisplayName(item)" :value="item.id" />
           </el-select>
         </div>
         <el-divider />
