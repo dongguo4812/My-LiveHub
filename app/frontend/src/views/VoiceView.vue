@@ -24,6 +24,7 @@ const engineOptions = [
 ] as const
 const engineLabel = computed(() => engineOptions.find(item => item.value === config.value?.engine)?.label ?? '未知引擎')
 let unsubscribeStatus: (() => void) | undefined
+let voiceLoadSequence = 0
 
 const rate = computed({
   get: () => Number.parseInt(config.value?.rate ?? '+0%', 10) || 0,
@@ -53,20 +54,27 @@ async function loadConfig() {
 }
 
 async function loadVoices() {
+  const currentConfig = config.value
+  if (!currentConfig) return
+  const sequence = ++voiceLoadSequence
+  const engine = currentConfig.engine
   voiceLoading.value = true
   try {
-    voices.value = await VoiceService.GetVoices('zh-CN')
-    const currentConfig = config.value
-    if (currentConfig && !voices.value.some(item => item.id === currentConfig.voice)) {
-      voices.value = await VoiceService.GetVoices('')
+    let result = await VoiceService.GetVoicesForEngine(engine, 'zh-CN')
+    if (!result.some(item => item.id === currentConfig.voice)) {
+      result = await VoiceService.GetVoicesForEngine(engine, '')
     }
-    if (currentConfig && !voices.value.some(item => item.id === currentConfig.voice)) {
-      currentConfig.voice = voices.value[0]?.id ?? ''
+    if (sequence !== voiceLoadSequence || config.value?.engine !== engine) return
+    voices.value = result
+    if (!result.some(item => item.id === currentConfig.voice)) {
+      currentConfig.voice = result[0]?.id ?? ''
     }
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason)
+    if (sequence === voiceLoadSequence) {
+      error.value = reason instanceof Error ? reason.message : String(reason)
+    }
   } finally {
-    voiceLoading.value = false
+    if (sequence === voiceLoadSequence) voiceLoading.value = false
   }
 }
 
