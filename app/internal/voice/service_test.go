@@ -134,6 +134,9 @@ func TestServiceReportsSynthesisErrors(t *testing.T) {
 type alternateFakeEngine struct { fakeEngine }
 
 func (e *alternateFakeEngine) ID() string { return "alternate" }
+func (e *alternateFakeEngine) ListVoices(context.Context, string) ([]VoiceOption, error) {
+	return []VoiceOption{{ID: "alternate-voice", Name: "Alternate Voice", Locale: "zh-CN"}}, nil
+}
 
 func TestServiceRegistrySupportsAdditionalEngineImplementations(t *testing.T) {
 	cfg := config.DefaultVoiceConfig()
@@ -146,8 +149,12 @@ func TestServiceRegistrySupportsAdditionalEngineImplementations(t *testing.T) {
 	if got := service.GetConfig().Engine; got != "alternate" {
 		t.Fatalf("selected engine = %q, want alternate", got)
 	}
-	if _, err := service.GetVoices("zh-CN"); err != nil {
-		t.Fatalf("GetVoices() error = %v", err)
+	voices, err := service.GetVoicesForEngine("alternate", "zh-CN")
+	if err != nil {
+		t.Fatalf("GetVoicesForEngine() error = %v", err)
+	}
+	if len(voices) != 1 || voices[0].ID != "alternate-voice" {
+		t.Fatalf("voices for selected engine = %+v, want alternate-voice", voices)
 	}
 }
 
