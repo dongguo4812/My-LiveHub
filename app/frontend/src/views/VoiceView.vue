@@ -57,11 +57,12 @@ async function loadVoices() {
   voiceLoading.value = true
   try {
     voices.value = await VoiceService.GetVoices('zh-CN')
-    if (config.value && !voices.value.some(item => item.id === config.value.voice)) {
+    const currentConfig = config.value
+    if (currentConfig && !voices.value.some(item => item.id === currentConfig.voice)) {
       voices.value = await VoiceService.GetVoices('')
     }
-    if (config.value && !voices.value.some(item => item.id === config.value.voice)) {
-      config.value.voice = voices.value[0]?.id ?? ''
+    if (currentConfig && !voices.value.some(item => item.id === currentConfig.voice)) {
+      currentConfig.voice = voices.value[0]?.id ?? ''
     }
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
