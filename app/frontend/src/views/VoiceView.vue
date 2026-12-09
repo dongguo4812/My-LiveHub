@@ -20,7 +20,6 @@ const success = ref('')
 const testText = ref('My-LiveHub 语音播报测试。')
 const engineOptions = [
   { label: 'Microsoft Edge TTS（现有接入）', value: 'edge' },
-  { label: 'Azure Neural TTS（在线 API）', value: 'azure' },
   { label: '火山引擎 TTS（在线 API）', value: 'volcengine' },
 ] as const
 const engineLabel = computed(() => engineOptions.find(item => item.value === config.value?.engine)?.label ?? '未知引擎')
@@ -171,7 +170,7 @@ onUnmounted(() => {
       <div>
         <p class="eyebrow">VOICE OUTPUT</p>
         <h2>语音播报</h2>
-        <p class="description">通过统一语音引擎接口处理平台事件，支持 Edge TTS、Azure Neural TTS 和火山引擎 TTS。在线 API 会将播报文本发送至所配置的第三方服务。</p>
+        <p class="description">通过统一语音引擎接口处理平台事件，支持 Edge TTS 和火山引擎 TTS。在线 API 会将播报文本发送至所配置的第三方服务。</p>
       </div>
       <el-tag :type="status?.running ? 'success' : 'info'" effect="plain">
         {{ status?.running ? '模块运行中' : '模块未启动' }}
@@ -194,7 +193,7 @@ onUnmounted(() => {
         </div>
         <el-divider />
         <div class="setting-row">
-          <div><strong>语音引擎</strong><p>选择 Edge、Azure 或火山引擎；切换后会重新加载对应音色。</p></div>
+          <div><strong>语音引擎</strong><p>选择 Edge 或火山引擎；切换后会重新加载对应音色。</p></div>
           <el-select v-model="config.engine" style="width: 320px" @change="handleEngineChange">
             <el-option v-for="item in engineOptions" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
@@ -211,7 +210,6 @@ onUnmounted(() => {
         <div class="slider-row"><div><strong>音量</strong><span>{{ config.volume }}</span></div><el-slider v-model="volume" :min="-50" :max="50" :disabled="config.engine !== 'edge'" /></div>
         <div class="slider-row"><div><strong>音调</strong><span>{{ config.pitch }}</span></div><el-slider v-model="pitch" :min="-50" :max="50" :disabled="config.engine === 'volcengine'" /></div>
         <p v-if="config.engine === 'volcengine'" class="hint">当前火山引擎 API 暂不支持通过此接口调整语速、音量和音调。</p>
-        <p v-else-if="config.engine === 'azure'" class="hint">Azure API 支持语速和音调调整；音量控制仅适用于 Edge TTS。</p>
       </div>
       <div class="card-actions">
         <el-button type="primary" :loading="saving" @click="saveConfig">保存设置</el-button>
