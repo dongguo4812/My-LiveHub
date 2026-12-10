@@ -1740,6 +1740,9 @@ func (s *MusicService) setLastError(err error) {
 
 func (s *MusicService) cancelPlaybackWatcher() {
 	s.mu.Lock()
+	watcherWasActive := s.watchCancel != nil
+	itemID := s.playbackStartedItemID
+	generation := s.playGeneration
 	if s.playResolveCancel != nil {
 		s.playResolveCancel()
 		s.playResolveCancel = nil
@@ -1753,6 +1756,9 @@ func (s *MusicService) cancelPlaybackWatcher() {
 	}
 	s.playGeneration++
 	s.mu.Unlock()
+	if watcherWasActive {
+		s.logOperation("播放状态监听器已取消：item_id=%s generation=%d", itemID, generation)
+	}
 }
 
 func (s *MusicService) setPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
@@ -1766,10 +1772,17 @@ func (s *MusicService) setPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
 func (s *MusicService) startPlaybackWatcherForItem(itemID string) {
 	if s == nil || s.queue == nil || strings.TrimSpace(itemID) == "" { return }
 	s.mu.Lock()
-	if s.shuttingDown || s.playbackStopping { s.mu.Unlock(); return }
+	if s.shuttingDown || s.playbackStopping {
+		s.mu.Unlock()
+		s.logOperation("播放状态监听器未启动：服务正在停止 item_id=%s", itemID)
+		return
+	}
 	current := s.queue.Snapshot().Current
 	if current == nil || current.ID != itemID || s.playbackStartedItemID != itemID {
+		currentID, startedID := "", s.playbackStartedItemID
+		if current != nil { currentID = current.ID }
 		s.mu.Unlock()
+		s.logOperation("播放状态监听器未启动：队列项目不匹配 item_id=%s current_id=%s started_id=%s", itemID, currentID, startedID)
 		return
 	}
 	if s.watchCancel != nil { s.watchCancel() }
@@ -1779,6 +1792,7 @@ func (s *MusicService) startPlaybackWatcherForItem(itemID string) {
 	generation := s.playGeneration
 	s.watchWG.Add(1)
 	s.mu.Unlock()
+	s.logOperation("播放状态监听器已启动：item_id=%s generation=%d poll_interval_ms=500", itemID, generation)
 	go func() { defer s.watchWG.Done(); s.watchPlayback(ctx, generation) }()
 }
 
@@ -1800,14 +1814,25 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 	defer ticker.Stop()
 	startedAt := time.Now()
 	sawPlaying := false
+	lastState := music.PlaybackState("")
 	for {
 		select {
 		case <-ctx.Done():
+			s.logOperation("播放状态监听器退出：generation=%d reason=%v saw_playing=%t", generation, ctx.Err(), sawPlaying)
 			return
 		case <-ticker.C:
 			snapshot, err := s.engine.Snapshot(ctx)
-			if err != nil { continue }
+			if err != nil {
+				s.logOperation("播放状态监听器读取快照失败：generation=%d error=%v", generation, err)
+				continue
+			}
 			s.setPlaybackSnapshot(snapshot)
+			if snapshot.State != lastState {
+				currentID := ""
+				if current := s.queue.Snapshot().Current; current != nil { currentID = current.ID }
+				s.logOperation("播放状态监听器采样状态变化：generation=%d item_id=%s state=%s saw_playing=%t position_ms=%d duration_ms=%d", generation, currentID, snapshot.State, sawPlaying, snapshot.PositionMS, snapshot.DurationMS)
+				lastState = snapshot.State
+			}
 			if snapshot.State == music.PlaybackPlaying {
 				sawPlaying = true
 			}
@@ -1878,7 +1903,12 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 				}
 				continue
 			}
-			if !playbackSnapshotEnded(sawPlaying, snapshot) { continue }
+			if !playbackSnapshotEnded(sawPlaying, snapshot) {
+				if snapshot.State == music.PlaybackStopped && !sawPlaying {
+					s.logOperation("播放状态监听器观察到 stopped，但此前未采样到 playing，暂不推进队列：generation=%d", generation)
+				}
+				continue
+			}
 
 			s.mu.RLock()
 			generationCurrent := s.playGeneration == generation
@@ -1886,11 +1916,18 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if !generationCurrent || ctx.Err() != nil { return }
 
 			currentItem := s.queue.Snapshot().Current
-			if currentItem != nil { s.pushHistory(*currentItem) }
+			currentID := ""
+			if currentItem != nil { currentID = currentItem.ID; s.pushHistory(*currentItem) }
+			s.logOperation("播放状态监听器确认歌曲结束，准备推进队列：generation=%d item_id=%s queue_pending=%d playlist_active=%t", generation, currentID, len(s.queue.Snapshot().Items), s.hasActivePlaylistPlayback())
 			s.queue.FinishCurrent()
-			if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
+			advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem)
+			if advanceErr != nil {
 				s.setLastError(fmt.Errorf("歌曲播放结束后推进下一首失败：%w", advanceErr))
 			}
+			next := s.queue.Snapshot().Current
+			nextID := ""
+			if next != nil { nextID = next.ID }
+			s.logOperation("播放状态监听器队列推进完成：generation=%d next_item_id=%s error=%v", generation, nextID, advanceErr)
 			return
 		}
 	}
