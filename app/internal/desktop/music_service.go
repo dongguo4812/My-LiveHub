@@ -1827,12 +1827,6 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 				continue
 			}
 			s.setPlaybackSnapshot(snapshot)
-			if snapshot.State != lastState {
-				currentID := ""
-				if current := s.queue.Snapshot().Current; current != nil { currentID = current.ID }
-				s.logOperation("播放状态监听器采样状态变化：generation=%d item_id=%s state=%s saw_playing=%t position_ms=%d duration_ms=%d", generation, currentID, snapshot.State, sawPlaying, snapshot.PositionMS, snapshot.DurationMS)
-				lastState = snapshot.State
-			}
 			if snapshot.State == music.PlaybackPlaying {
 				sawPlaying = true
 			}
@@ -1840,6 +1834,12 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			// even when Playing -> Stopped happens between two 500ms snapshot polls.
 			if bridge, ok := s.engine.(*htmlAudioPlaybackEngine); ok && bridge.HasObservedPlaying() {
 				sawPlaying = true
+			}
+			if snapshot.State != lastState {
+				currentID := ""
+				if current := s.queue.Snapshot().Current; current != nil { currentID = current.ID }
+				s.logOperation("播放状态监听器采样状态变化：generation=%d item_id=%s state=%s saw_playing=%t position_ms=%d duration_ms=%d", generation, currentID, snapshot.State, sawPlaying, snapshot.PositionMS, snapshot.DurationMS)
+				lastState = snapshot.State
 			}
 			// A provider can return a clipped preview (30 seconds or less)
 			// even when the matched track metadata describes a full-length song.
