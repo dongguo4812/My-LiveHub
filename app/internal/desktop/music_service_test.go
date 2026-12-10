@@ -1862,21 +1862,26 @@ func TestHTMLAudioEndedBetweenWatcherPollsAdvancesRandomPlaylistRepeatedly(t *te
 	}
 	service.playlistPlaybackTracks = tracks
 	service.playlistPlaybackIndex = 0
+	service.playlistPlaybackMode = "random"
 
 	if err := service.PlayNext(); err != nil { t.Fatalf("start random playlist: %v", err) }
 	origin := "http://wails.localhost"
+	var previousTrackID string
 	var previousSession uint64
-	for i, track := range tracks {
+	const plays = 6
+	for i := 0; i < plays; i++ {
 		var load htmlAudioCommand
 		select {
 		case load = <-commands:
 		case <-time.After(2*time.Second): t.Fatalf("random playlist track %d load command was not emitted", i+1)
 		}
-		if load.Command != "load" || load.Track.ID != track.ID {
-			t.Fatalf("random playlist load %d = %#v, want track %q", i+1, load, track.ID)
-		}
+		if load.Command != "load" { t.Fatalf("random playlist command %d = %#v, want load", i+1, load) }
+		found := false
+		for _, candidate := range tracks { if load.Track.ID == candidate.ID { found = true; break } }
+		if !found { t.Fatalf("random playlist selected unknown track %q", load.Track.ID) }
+		if load.Track.ID == previousTrackID { t.Fatalf("random playlist repeated adjacent track %q", load.Track.ID) }
 		if load.SessionID == previousSession { t.Fatalf("track %d reused HTMLAudio session %d", i+1, load.SessionID) }
-		previousSession = load.SessionID
+		previousTrackID, previousSession = load.Track.ID, load.SessionID
 
 		// Deliver both authoritative browser events synchronously, before the
 		// 500ms watcher can sample the transient Playing snapshot.
@@ -1891,12 +1896,15 @@ func TestHTMLAudioEndedBetweenWatcherPollsAdvancesRandomPlaylistRepeatedly(t *te
 			}
 		}
 	}
+	// Stop the intentionally looping random playlist after six consecutive
+	// end-to-next transitions so the final watcher can settle without another load.
+	service.mu.Lock()
+	service.playlistPlaybackActive = false
+	service.mu.Unlock()
 	select {
 	case extra := <-commands:
-		t.Fatalf("random playlist emitted unexpected extra command after final track: %#v", extra)
+		t.Fatalf("random playlist emitted unexpected extra command after test stop: %#v", extra)
 	case <-time.After(700*time.Millisecond):
 	}
-	if service.hasActivePlaylistPlayback() {
-		t.Fatal("random playlist remained active after its final track ended")
-	}
+	if service.hasActivePlaylistPlayback() { t.Fatal("random playlist remained active after test stop") }
 }
