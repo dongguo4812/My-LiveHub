@@ -1858,7 +1858,10 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			}
 			// 暂停期间不根据进度判断结束。
 			if snapshot.State == music.PlaybackPaused { continue }
-			if !sawPlaying {
+			// PlaybackStopped is emitted only by an accepted HTMLAudio ended
+			// event. Do not wait for a playing poll: a short track can end between
+			// watcher startup and its first 500ms snapshot.
+			if !sawPlaying && snapshot.State != music.PlaybackStopped {
 				if time.Since(startedAt) >= musicPlaybackStartTimeout {
 					if ctx.Err() != nil { return }
 					timeoutErr := errors.New("播放器启动超时（10 秒内未进入播放状态）")
@@ -1943,8 +1946,10 @@ func shouldFallbackForShortPlayback(expectedDurationMS, actualDurationMS int64) 
 // playbackSnapshotEnded mirrors Bili_Live_Danmaku's wait_song_end:
 // after observing real playback, stopped or near-end progress means completion.
 func playbackSnapshotEnded(sawPlaying bool, snapshot music.PlaybackSnapshot) bool {
-	if !sawPlaying || snapshot.State == music.PlaybackPaused { return false }
+	// PlaybackStopped is the engine's explicit ended-event state. It is
+	// authoritative even if the watcher has not yet sampled PlaybackPlaying.
 	if snapshot.State == music.PlaybackStopped { return true }
+	if !sawPlaying || snapshot.State == music.PlaybackPaused { return false }
 	return snapshot.State == music.PlaybackPlaying &&
 		snapshot.DurationMS > 0 &&
 		snapshot.PositionMS >= snapshot.DurationMS-2000
