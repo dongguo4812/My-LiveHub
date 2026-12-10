@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"errors"
 	"encoding/json"
 	"sync/atomic"
