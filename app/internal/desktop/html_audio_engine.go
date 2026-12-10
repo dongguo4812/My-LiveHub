@@ -31,6 +31,7 @@ type htmlAudioPlaybackEngine struct {
 	track music.Track
 	resource music.PlaybackResource
 	sessionID uint64
+	playedSessionID uint64
 	retried bool
 	refreshing bool
 	volume float64
@@ -160,6 +161,15 @@ func (e *htmlAudioPlaybackEngine) Snapshot(context.Context) (music.PlaybackSnaps
 	if result.Track != nil { track := *result.Track; result.Track = &track }
 	return result, nil
 }
+
+// HasObservedPlaying retains the authoritative playing event for the active
+// HTMLAudio session even if the 500ms service watcher misses the transient
+// Playing snapshot before the browser reports ended.
+func (e *htmlAudioPlaybackEngine) HasObservedPlaying() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.sessionID != 0 && e.playedSessionID == e.sessionID
+}
 func (e *htmlAudioPlaybackEngine) Seek(positionMS int64) error {
 	if positionMS < 0 { positionMS = 0 }
 	e.mu.Lock(); defer e.mu.Unlock()
@@ -220,6 +230,7 @@ func (e *htmlAudioPlaybackEngine) ReportWithDisposition(sessionID uint64, event 
 		e.snapshot.State = music.PlaybackPaused
 		e.snapshot.Error = strings.TrimSpace(message)
 	case "playing":
+		e.playedSessionID = sessionID
 		e.snapshot.State = music.PlaybackPlaying
 		e.snapshot.Error = ""
 	case "pause":
