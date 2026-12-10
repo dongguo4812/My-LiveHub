@@ -1836,6 +1836,11 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if snapshot.State == music.PlaybackPlaying {
 				sawPlaying = true
 			}
+			// The HTMLAudio event stream is authoritative: retain a playing event
+			// even when Playing -> Stopped happens between two 500ms snapshot polls.
+			if bridge, ok := s.engine.(*htmlAudioPlaybackEngine); ok && bridge.HasObservedPlaying() {
+				sawPlaying = true
+			}
 			// A provider can return a clipped preview (30 seconds or less)
 			// even when the matched track metadata describes a full-length song.
 			// Detect this only after playback has actually started, then reuse the
