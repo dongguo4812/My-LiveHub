@@ -235,9 +235,9 @@ func TestProductionLXUploadedScriptsResolveRealPlaybackURL(t *testing.T) {
 							break
 						}
 					}
-					// This test must validate the uploaded script's declared search action.
-					// Never substitute the native provider here: doing so would hide a broken
-					// community search payload/response contract.
+					// Search is performed through the platform's production provider path
+					// for the selected source. Playback URL resolution below must still run
+					// through this exact uploaded script's native musicUrl action.
 
 					if candidate == nil {
 						preview := make([]string, 0, 6)
