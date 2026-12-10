@@ -359,7 +359,12 @@ func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, posi
 	s.mu.RUnlock()
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("HTMLAudio playback is not active") }
-	err := bridge.Report(sessionID, event, positionMS, durationMS, message)
+	before, _ := bridge.Snapshot(context.Background())
+	disposition, err := bridge.ReportWithDisposition(sessionID, event, positionMS, durationMS, message)
+	if event == "ended" {
+		after, _ := bridge.Snapshot(context.Background())
+		s.logOperation("HTMLAudio ended事件引擎处理结果：session_id=%d disposition=%s before_state=%s after_state=%s error=%v", sessionID, disposition, before.State, after.State, err)
+	}
 	if err == nil {
 		s.emitPlaybackSnapshot()
 		if event != "timeupdate" { s.pushMusicViewSnapshot() }
