@@ -126,13 +126,13 @@ func diagnoseHTSQQBackends(t *testing.T) {
 // exercised through MusicService when the selected source supports them.
 func TestProductionLXUploadedScriptsResolveRealPlaybackURL(t *testing.T) {
 	if os.Getenv("MYLIVEHUB_LX_UPLOADED_PLAYBACK_INTEGRATION") != "1" {
-		t.Skip("set MYLIVEHUB_LX_UPLOADED_PLAYBACK_INTEGRATION=1 to test real playback through the selected 墨澜聚合音源 script")
+		t.Skip("set MYLIVEHUB_LX_UPLOADED_PLAYBACK_INTEGRATION=1 to test real playback through the selected HelloWorld uploaded LX script")
 	}
 
-	// Validate the exact user-selected 墨澜聚合音源 script. Do not substitute
+	// Validate the exact user-selected HelloWorld uploaded LX script. Do not substitute
 	// another uploaded script or a native provider in this integration suite.
 	scripts := []string{
-		"墨澜音乐源v2.3.8.js",
+		"HelloWorld音源(中秋快乐).js",
 	}
 	// Run independent script runtimes concurrently, but cap outbound provider
 	// traffic so CI does not overload upstream music APIs.
@@ -325,9 +325,9 @@ func TestProductionLXUploadedScriptsResolveRealPlaybackURL(t *testing.T) {
 							filename, sourceID, query, resource.Quality, safeLXMediaURL(resource.URL), n)
 						if outputPath := strings.TrimSpace(os.Getenv("MYLIVEHUB_PLAYBACK_URL_FILE")); outputPath != "" {
 							if writeErr := os.WriteFile(outputPath, []byte(resource.URL), 0600); writeErr != nil {
-								t.Fatalf("write selected Mo Lan playback URL for browser smoke tests: %v", writeErr)
+								t.Fatalf("write selected HelloWorld playback URL for browser smoke tests: %v", writeErr)
 							}
-							t.Logf("selected Mo Lan playback URL written for browser smoke tests: %s", safeLXMediaURL(resource.URL))
+							t.Logf("selected HelloWorld playback URL written for browser smoke tests: %s", safeLXMediaURL(resource.URL))
 						}
 						success = true
 						break
@@ -406,11 +406,11 @@ func (e *playlistResolutionProbeEngine) Snapshot(context.Context) (music.Playbac
 func (e *playlistResolutionProbeEngine) loadCount() int { e.mu.Lock(); defer e.mu.Unlock(); return e.loads }
 
 // TestProductionLXPlaylistFirstAndRepeatedClickTiming creates a real two-song
-// playlist from the uploaded aggregate script and times the requested clicks.
+// playlist from the uploaded HelloWorld script and times the requested clicks.
 func TestProductionLXPlaylistFirstAndRepeatedClickTiming(t *testing.T) {
-	if os.Getenv("MYLIVEHUB_LX_UPLOADED_PLAYBACK_INTEGRATION")!="1" { t.Skip("requires live selected 墨澜 aggregate-script integration CI") }
+	if os.Getenv("MYLIVEHUB_LX_UPLOADED_PLAYBACK_INTEGRATION")!="1" { t.Skip("requires live selected HelloWorld uploaded-script integration CI") }
 	ctx,cancel:=context.WithTimeout(context.Background(),4*time.Minute); defer cancel()
-	const filename="墨澜音乐源v2.3.8.js"
+	const filename="HelloWorld音源(中秋快乐).js"
 	scriptPath:=filepath.Join("..","..","..","lx-js",filename)
 	source,err:=os.ReadFile(scriptPath); if err!=nil { t.Fatal(err) }
 	manager:=testLXConfigManager(t)
@@ -423,16 +423,16 @@ func TestProductionLXPlaylistFirstAndRepeatedClickTiming(t *testing.T) {
 	for _,id:=range imported.SupportedSources {
 		switch id { case "kg","kw","local","mg","tx","wy": enabled=append(enabled,id) }
 	}
-	if len(enabled)==0 { t.Fatalf("墨澜聚合音源 has no supported playback providers: %#v",imported.SupportedSources) }
+	if len(enabled)==0 { t.Fatalf("HelloWorld script has no supported playback providers: %#v",imported.SupportedSources) }
 	// Keep the playlist timing test on the same exact provider selected by CI
-	// for the 墨澜 aggregate source. Do not silently fall back to another source
+	// for the HelloWorld uploaded source. Do not silently fall back to another source
 	// or provider: that would measure a different script or network retry path.
 	if requestedProvider := strings.TrimSpace(os.Getenv("MYLIVEHUB_PLAYBACK_PROVIDER")); requestedProvider != "" {
 		filtered := enabled[:0]
 		for _, id := range enabled { if id == requestedProvider { filtered = append(filtered, id) } }
-		if len(filtered) == 0 { t.Fatalf("墨澜聚合音源 does not support requested provider %q; supported=%v", requestedProvider, enabled) }
+		if len(filtered) == 0 { t.Fatalf("HelloWorld script does not support requested provider %q; supported=%v", requestedProvider, enabled) }
 		enabled = filtered
-		t.Logf("playlist timing isolated to selected 墨澜 provider=%s", requestedProvider)
+		t.Logf("playlist timing isolated to selected HelloWorld provider=%s", requestedProvider)
 	}
 	// Search only the selected provider for both tracks. A fallback to other
 	// providers would measure network retry policy instead of first-click latency.
