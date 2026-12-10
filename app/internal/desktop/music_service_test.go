@@ -174,7 +174,7 @@ func TestPlaybackSnapshotEnded(t *testing.T) {
 		sawPlaying bool
 		want bool
 	}{
-		{name: "ended before watcher observed playing", snapshot: music.PlaybackSnapshot{State: music.PlaybackStopped}, sawPlaying: false, want: true},
+		{name: "stopped before playback observed", snapshot: music.PlaybackSnapshot{State: music.PlaybackStopped}, sawPlaying: false, want: false},
 		{name: "stopped after playback", snapshot: music.PlaybackSnapshot{State: music.PlaybackStopped}, sawPlaying: true, want: true},
 		{name: "playing at final two seconds", snapshot: music.PlaybackSnapshot{State: music.PlaybackPlaying, PositionMS: 98000, DurationMS: 100000}, sawPlaying: true, want: true},
 		{name: "playing before end threshold", snapshot: music.PlaybackSnapshot{State: music.PlaybackPlaying, PositionMS: 97000, DurationMS: 100000}, sawPlaying: true, want: false},
