@@ -52,7 +52,7 @@ func TestProductionLXBundledSearchActionsUseQuickJSHTTPForAllFivePlatforms(t *te
 			seen["wy"] = true
 			if err := r.ParseForm(); err != nil { t.Errorf("Netease form: %v", err) }
 			if len(r.Form.Get("params")) < 32 { t.Errorf("Netease EAPI params missing: %q", r.Form.Get("params")) }
-			_, _ = w.Write([]byte(`{"code":200,"data":{"totalCount":31,"resources":[{"baseInfo":{"simpleSongData":{"id":404,"name":"Netease page two","dt":183000,"ar":[{"name":"Singer"}],"al":{"id":44,"name":"Album","picUrl":"https://img.test/wy.jpg"},"privilege":{"maxbr":320000},"h":{"size":2048}}}}]}}`))
+			_, _ = w.Write([]byte(`{"code":200,"result":{"songCount":31,"songs":[{"id":404,"name":"Netease page two","dt":183000,"ar":[{"name":"Singer"}],"al":{"id":44,"name":"Album","picUrl":"https://img.test/wy.jpg"},"privilege":{"maxbr":320000},"h":{"size":2048}}]}}`))
 		case "/mg":
 			seen["mg"] = true
 			q := r.URL.Query()

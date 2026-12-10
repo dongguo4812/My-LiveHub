@@ -359,7 +359,7 @@ func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, posi
 	s.mu.RUnlock()
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("HTMLAudio playback is not active") }
-	err := bridge.Report(sessionID, event, positionMS, durationMS, message)
+	_, err := bridge.ReportWithDisposition(sessionID, event, positionMS, durationMS, message)
 	if err == nil {
 		s.emitPlaybackSnapshot()
 		if event != "timeupdate" { s.pushMusicViewSnapshot() }
@@ -1275,7 +1275,6 @@ func (s *MusicService) PlayNext() error { return s.playNext(context.Background()
 
 func (s *MusicService) playNext(parent context.Context) error {
 	if s == nil || s.engine == nil || s.queue == nil { return errors.New("music playback service is unavailable") }
-	s.logOperation("播放队列推进")
 	// Only one queue promotion/resolution may run at a time. Concurrent calls
 	// otherwise cancel each other's resolver contexts and can load the same
 	// current item more than once.
@@ -1329,6 +1328,8 @@ func (s *MusicService) playNext(parent context.Context) error {
 			}
 			current = &item
 		}
+
+		s.logOperation("播放队列推进：歌曲=%q，歌手=%q，音源=%s，track_id=%s", current.Track.Title, current.Track.Artist, current.Track.SourceID, current.Track.ID)
 
 		s.mu.Lock()
 		if s.playbackFallbackItemID != current.ID { s.playbackFallbackItemID = "" }
@@ -1748,6 +1749,7 @@ func (s *MusicService) cancelPlaybackWatcher() {
 	}
 	s.playGeneration++
 	s.mu.Unlock()
+
 }
 
 func (s *MusicService) setPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
@@ -1761,7 +1763,10 @@ func (s *MusicService) setPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
 func (s *MusicService) startPlaybackWatcherForItem(itemID string) {
 	if s == nil || s.queue == nil || strings.TrimSpace(itemID) == "" { return }
 	s.mu.Lock()
-	if s.shuttingDown || s.playbackStopping { s.mu.Unlock(); return }
+	if s.shuttingDown || s.playbackStopping {
+		s.mu.Unlock()
+		return
+	}
 	current := s.queue.Snapshot().Current
 	if current == nil || current.ID != itemID || s.playbackStartedItemID != itemID {
 		s.mu.Unlock()
@@ -1801,9 +1806,16 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			return
 		case <-ticker.C:
 			snapshot, err := s.engine.Snapshot(ctx)
-			if err != nil { continue }
+			if err != nil {
+				continue
+			}
 			s.setPlaybackSnapshot(snapshot)
 			if snapshot.State == music.PlaybackPlaying {
+				sawPlaying = true
+			}
+			// The HTMLAudio event stream is authoritative: retain a playing event
+			// even when Playing -> Stopped happens between two 500ms snapshot polls.
+			if bridge, ok := s.engine.(*htmlAudioPlaybackEngine); ok && bridge.HasObservedPlaying() {
 				sawPlaying = true
 			}
 			// A provider can return a clipped preview (30 seconds or less)
@@ -1873,7 +1885,9 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 				}
 				continue
 			}
-			if !playbackSnapshotEnded(sawPlaying, snapshot) { continue }
+			if !playbackSnapshotEnded(sawPlaying, snapshot) {
+				continue
+			}
 
 			s.mu.RLock()
 			generationCurrent := s.playGeneration == generation
@@ -1883,7 +1897,8 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			currentItem := s.queue.Snapshot().Current
 			if currentItem != nil { s.pushHistory(*currentItem) }
 			s.queue.FinishCurrent()
-			if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
+			advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem)
+			if advanceErr != nil {
 				s.setLastError(fmt.Errorf("歌曲播放结束后推进下一首失败：%w", advanceErr))
 			}
 			return

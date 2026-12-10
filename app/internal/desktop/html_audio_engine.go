@@ -31,6 +31,7 @@ type htmlAudioPlaybackEngine struct {
 	track music.Track
 	resource music.PlaybackResource
 	sessionID uint64
+	playedSessionID uint64
 	retried bool
 	refreshing bool
 	volume float64
@@ -160,6 +161,15 @@ func (e *htmlAudioPlaybackEngine) Snapshot(context.Context) (music.PlaybackSnaps
 	if result.Track != nil { track := *result.Track; result.Track = &track }
 	return result, nil
 }
+
+// HasObservedPlaying retains the authoritative playing event for the active
+// HTMLAudio session even if the 500ms service watcher misses the transient
+// Playing snapshot before the browser reports ended.
+func (e *htmlAudioPlaybackEngine) HasObservedPlaying() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.sessionID != 0 && e.playedSessionID == e.sessionID
+}
 func (e *htmlAudioPlaybackEngine) Seek(positionMS int64) error {
 	if positionMS < 0 { positionMS = 0 }
 	e.mu.Lock(); defer e.mu.Unlock()
@@ -192,25 +202,35 @@ func (e *htmlAudioPlaybackEngine) SetVolume(volume float64) error {
 	e.volume = volume
 	return e.commandLocked("volume", 0, volume)
 }
-func (e *htmlAudioPlaybackEngine) Report(sessionID uint64, event string, positionMS, durationMS int64, message string) (result error) {
+func (e *htmlAudioPlaybackEngine) Report(sessionID uint64, event string, positionMS, durationMS int64, message string) error {
+	_, err := e.ReportWithDisposition(sessionID, event, positionMS, durationMS, message)
+	return err
+}
+
+// ReportWithDisposition applies an HTMLAudio event and reports whether it was
+// ignored because the event belonged to an old session or a URL refresh.
+func (e *htmlAudioPlaybackEngine) ReportWithDisposition(sessionID uint64, event string, positionMS, durationMS int64, message string) (disposition string, result error) {
 	htmlAudioDiagEngineEnter(event)
 	defer func() { htmlAudioDiagEngineExit(event, result) }()
 	e.mu.Lock()
-	if sessionID == 0 || sessionID != e.sessionID || e.refreshing {
+	if sessionID == 0 || sessionID != e.sessionID {
 		e.mu.Unlock()
-		return nil
+		return "ignored_stale_session", nil
+	}
+	if e.refreshing {
+		e.mu.Unlock()
+		return "ignored_refreshing", nil
 	}
 	if positionMS < 0 { positionMS = 0 }
 	if durationMS < 0 { durationMS = 0 }
 	switch event {
 	case "loadstart":
-		if e.snapshot.State != music.PlaybackPaused {
-			e.snapshot.State = music.PlaybackLoading
-		}
+		if e.snapshot.State != music.PlaybackPaused { e.snapshot.State = music.PlaybackLoading }
 	case "autoplayblocked":
 		e.snapshot.State = music.PlaybackPaused
 		e.snapshot.Error = strings.TrimSpace(message)
 	case "playing":
+		e.playedSessionID = sessionID
 		e.snapshot.State = music.PlaybackPlaying
 		e.snapshot.Error = ""
 	case "pause":
@@ -224,8 +244,6 @@ func (e *htmlAudioPlaybackEngine) Report(sessionID uint64, event string, positio
 		track, failed, refresh := e.track, e.resource, e.refresh
 		e.snapshot.Error = strings.TrimSpace(message)
 		if !e.retried && refresh != nil {
-			// Keep the watcher in Loading while the single bounded URL refresh
-			// is running; otherwise it could advance the queue before retry.
 			e.retried, e.refreshing = true, true
 			e.snapshot.State = music.PlaybackLoading
 			e.mu.Unlock()
@@ -233,19 +251,19 @@ func (e *htmlAudioPlaybackEngine) Report(sessionID uint64, event string, positio
 			e.mu.Lock()
 			if sessionID != e.sessionID {
 				e.mu.Unlock()
-				return nil
+				return "ignored_stale_session", nil
 			}
 			e.refreshing = false
 			if err != nil {
 				e.snapshot.State = music.PlaybackError
 				e.snapshot.Error = err.Error()
 				e.mu.Unlock()
-				return fmt.Errorf("HTMLAudio media failed and URL refresh failed: %w", err)
+				return "applied", fmt.Errorf("HTMLAudio media failed and URL refresh failed: %w", err)
 			}
 			if refreshed.URL == "" || refreshed.URL == failed.URL {
 				e.snapshot.State = music.PlaybackError
 				e.mu.Unlock()
-				return nil
+				return "applied", nil
 			}
 			e.resource = refreshed
 			e.snapshot = music.PlaybackSnapshot{State:music.PlaybackLoading, Track:&track}
@@ -255,13 +273,13 @@ func (e *htmlAudioPlaybackEngine) Report(sessionID uint64, event string, positio
 				e.snapshot.Error = emitErr.Error()
 			}
 			e.mu.Unlock()
-			return emitErr
+			return "applied", emitErr
 		}
 		e.snapshot.State = music.PlaybackError
 	default:
 		e.mu.Unlock()
-		return fmt.Errorf("unsupported HTMLAudio event %q", event)
+		return "rejected_unsupported_event", fmt.Errorf("unsupported HTMLAudio event %q", event)
 	}
 	e.mu.Unlock()
-	return nil
+	return "applied", nil
 }

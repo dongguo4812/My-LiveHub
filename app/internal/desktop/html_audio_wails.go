@@ -35,6 +35,7 @@ func AttachHTMLAudioPlayback(service *MusicService, app *application.App) {
 type htmlAudioTimeupdateRawMessage struct {
 	Type       string `json:"type"`
 	Event      string `json:"event,omitempty"`
+	EventID    string `json:"event_id,omitempty"`
 	SessionID  uint64 `json:"session_id"`
 	PositionMS int64  `json:"position_ms"`
 	DurationMS int64  `json:"duration_ms"`
@@ -73,7 +74,9 @@ func parseHTMLAudioTimeupdateRawMessage(message string) (htmlAudioTimeupdateRawM
 // over WebView2's native WebMessage channel. Unlike a Wails binding call, this
 // does not create an HTTP request that Chromium's DevTools Network domain retains.
 func HandleHTMLAudioTimeupdateRawMessage(service *MusicService, windowName, message, origin, topOrigin string) bool {
-	if service == nil || windowName != "main-window" || !isTrustedHTMLAudioMainOrigin(origin, topOrigin) {
+	if service == nil { return false }
+	if windowName != "main-window" || !isTrustedHTMLAudioMainOrigin(origin, topOrigin) {
+		service.logOperation("HTMLAudio原生消息来源校验拒绝：window=%s origin=%q top_origin=%q", windowName, origin, topOrigin)
 		return false
 	}
 	if message == htmlAudioTimeupdateRawMessageProbe {
@@ -87,6 +90,9 @@ func HandleHTMLAudioTimeupdateRawMessage(service *MusicService, windowName, mess
 	if payload.Type == htmlAudioTimeupdateRawMessageNoopType {
 		htmlAudioDiagNativeNoopMessage()
 		return true
+	}
+	if payload.Event == "ended" {
+		service.logOperation("HTMLAudio ended事件Go已收到：session_id=%d event_id=%s position_ms=%d duration_ms=%d", payload.SessionID, payload.EventID, payload.PositionMS, payload.DurationMS)
 	}
 	_ = service.ReportHTMLAudioEvent(payload.SessionID, payload.Event, payload.PositionMS, payload.DurationMS, payload.Message)
 	return true

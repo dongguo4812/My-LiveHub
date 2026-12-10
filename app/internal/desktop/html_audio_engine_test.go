@@ -443,3 +443,27 @@ func TestHandleHTMLAudioTimeupdateRawMessageUpdatesPlaybackEngine(t *testing.T) 
 		t.Fatalf("native timeupdate did not update playback snapshot: position=%d duration=%d", snapshot.PositionMS, snapshot.DurationMS)
 	}
 }
+
+
+func TestHTMLAudioPlaybackEngineRetainsPlayingObservationUntilSessionChanges(t *testing.T) {
+	engine := newHTMLAudioPlaybackEngine(nil)
+	engine.setEmitter(func(string, any) {})
+	first := music.Track{ID:"sticky-playing-first", SourceID:"tx"}
+	firstResource := music.PlaybackResource{URL:"https://media.example/first.mp3", SourceID:"tx", TrackID:first.ID}
+	if err := engine.LoadResource(context.Background(), first, firstResource); err != nil { t.Fatal(err) }
+	firstSession := engine.sessionID
+	if engine.HasObservedPlaying() { t.Fatal("new session must not inherit a previous playing observation") }
+	if err := engine.Report(firstSession, "playing", 0, 800, ""); err != nil { t.Fatal(err) }
+	if !engine.HasObservedPlaying() { t.Fatal("playing event was not retained") }
+	if err := engine.Report(firstSession, "ended", 800, 800, ""); err != nil { t.Fatal(err) }
+	if !engine.HasObservedPlaying() { t.Fatal("ended event erased the authoritative playing observation") }
+
+	second := music.Track{ID:"sticky-playing-second", SourceID:"tx"}
+	secondResource := music.PlaybackResource{URL:"https://media.example/second.mp3", SourceID:"tx", TrackID:second.ID}
+	if err := engine.LoadResource(context.Background(), second, secondResource); err != nil { t.Fatal(err) }
+	if engine.HasObservedPlaying() { t.Fatal("new session inherited the previous session's playing observation") }
+	if err := engine.Report(firstSession, "playing", 0, 800, ""); err != nil { t.Fatal(err) }
+	if engine.HasObservedPlaying() { t.Fatal("stale playing event marked the new session as played") }
+	if err := engine.Report(engine.sessionID, "playing", 0, 800, ""); err != nil { t.Fatal(err) }
+	if !engine.HasObservedPlaying() { t.Fatal("current session playing event was not retained") }
+}

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"errors"
 	"encoding/json"
 	"sync/atomic"
@@ -1678,4 +1679,216 @@ func TestAttachCurrentQueueTrackUsesNewTrackAfterEngineSnapshotChanges(t *testin
 	if got.Track == nil || got.Track.ID != "tx_next" {
 		t.Fatalf("track after engine switches = %#v, want B track", got.Track)
 	}
+}
+
+
+func TestHTMLAudioEndedRawMessageAdvancesMusicQueue(t *testing.T) {
+	value := config.DefaultMusicConfig()
+	value.Enabled = true
+	engine := newHTMLAudioPlaybackEngine(nil)
+	commands := make(chan htmlAudioCommand, 8)
+	engine.setEmitter(func(name string, payload any) {
+		if name != musicHTMLAudioCommandEvent { t.Errorf("unexpected command event %q", name); return }
+		commands <- payload.(htmlAudioCommand)
+	})
+	service := NewMusicServiceWithDependencies(nil, value, engine)
+	service.scriptRuntime = &fakeLXScriptRuntime{available: true}
+	defer service.Shutdown()
+
+	sourceIDs := service.enabledSearchSourceIDs()
+	if len(sourceIDs) == 0 { t.Fatal("no enabled music source available for playback test") }
+	source := sourceIDs[0]
+	first := music.Track{ID:source+"_first", SourceID:source, LXSourceKey:source, Title:"第一首测试歌曲", Artist:"测试歌手", SourceData:map[string]string{"songmid":"first"}}
+	second := music.Track{ID:source+"_second", SourceID:source, LXSourceKey:source, Title:"第二首测试歌曲", Artist:"测试歌手", SourceData:map[string]string{"songmid":"second"}}
+	if _, err := service.queue.Enqueue(first, "test"); err != nil { t.Fatal(err) }
+	if _, err := service.queue.Enqueue(second, "test"); err != nil { t.Fatal(err) }
+	if err := service.PlayNext(); err != nil { t.Fatalf("start first track: %v", err) }
+
+	var firstLoad htmlAudioCommand
+	select {
+	case firstLoad = <-commands:
+	case <-time.After(2*time.Second): t.Fatal("first HTMLAudio load command was not emitted")
+	}
+	if firstLoad.Command != "load" || firstLoad.Track.ID != first.ID {
+		t.Fatalf("first load command = %#v, want track %q", firstLoad, first.ID)
+	}
+	origin := "http://wails.localhost"
+	send := func(event string, sequence int) {
+		t.Helper()
+		payload, err := json.Marshal(htmlAudioTimeupdateRawMessage{
+			Type:htmlAudioEventRawMessageType, Event:event, EventID:fmt.Sprintf("%d:%d", firstLoad.SessionID, sequence),
+			SessionID:firstLoad.SessionID, PositionMS:180000, DurationMS:180000,
+		})
+		if err != nil { t.Fatal(err) }
+		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
+			t.Fatalf("production RawMessageHandler rejected %q event", event)
+		}
+	}
+	send("playing", 1)
+
+	// Wait until the real 500ms watcher has observed playback before ending it.
+	deadline := time.Now().Add(2*time.Second)
+	for {
+		snapshot, err := engine.Snapshot(context.Background())
+		if err != nil { t.Fatal(err) }
+		if snapshot.State == music.PlaybackPlaying {
+			service.mu.RLock()
+			cached := service.playbackSnapshot
+			valid := service.playbackSnapshotValid
+			service.mu.RUnlock()
+			if valid && cached.State == music.PlaybackPlaying { break }
+		}
+		if time.Now().After(deadline) { t.Fatal("playback watcher never observed the playing state") }
+		time.Sleep(10*time.Millisecond)
+	}
+
+	send("ended", 2)
+	deadline = time.Now().Add(3*time.Second)
+	for time.Now().Before(deadline) {
+		current := service.queue.Snapshot().Current
+		if current != nil && current.Track.ID == second.ID { break }
+		time.Sleep(10*time.Millisecond)
+	}
+	current := service.queue.Snapshot().Current
+	if current == nil || current.Track.ID != second.ID {
+		t.Fatalf("queue did not advance after production ended message; current=%#v queue=%#v", current, service.queue.Snapshot())
+	}
+	select {
+	case nextLoad := <-commands:
+		if nextLoad.Command != "load" || nextLoad.Track.ID != second.ID {
+			t.Fatalf("next HTMLAudio load command = %#v, want track %q", nextLoad, second.ID)
+		}
+	case <-time.After(2*time.Second):
+		t.Fatal("next HTMLAudio load command was not emitted after ended")
+	}
+}
+
+
+func TestHTMLAudioEndedAdvancesRandomPlaylistPlayback(t *testing.T) {
+	value := config.DefaultMusicConfig()
+	value.Enabled = true
+	engine := newHTMLAudioPlaybackEngine(nil)
+	commands := make(chan htmlAudioCommand, 8)
+	engine.setEmitter(func(name string, payload any) {
+		if name != musicHTMLAudioCommandEvent { t.Errorf("unexpected command event %q", name); return }
+		commands <- payload.(htmlAudioCommand)
+	})
+	service := NewMusicServiceWithDependencies(nil, value, engine)
+	service.scriptRuntime = &fakeLXScriptRuntime{available:true}
+	service.playlistPlaybackActive = true
+	service.playlistPlaybackMode = "random"
+	sourceIDs := service.enabledSearchSourceIDs()
+	if len(sourceIDs) == 0 { t.Fatal("no enabled music source available for playback test") }
+	source := sourceIDs[0]
+	first := music.Track{ID:source+"_playlist_first", SourceID:source, LXSourceKey:source, Title:"随机歌单第一首", Artist:"测试歌手", SourceData:map[string]string{"songmid":"first"}}
+	second := music.Track{ID:source+"_playlist_second", SourceID:source, LXSourceKey:source, Title:"随机歌单第二首", Artist:"测试歌手", SourceData:map[string]string{"songmid":"second"}}
+	service.playlistPlaybackTracks = []music.Track{first, second}
+	service.playlistPlaybackIndex = 0
+	defer service.Shutdown()
+
+	if err := service.PlayNext(); err != nil { t.Fatalf("start random playlist track: %v", err) }
+	var firstLoad htmlAudioCommand
+	select {
+	case firstLoad = <-commands:
+	case <-time.After(2*time.Second): t.Fatal("first playlist HTMLAudio load command was not emitted")
+	}
+	if firstLoad.Command != "load" || firstLoad.Track.ID != first.ID {
+		t.Fatalf("first playlist load command = %#v, want track %q", firstLoad, first.ID)
+	}
+	origin := "http://wails.localhost"
+	send := func(event string, sequence int) {
+		t.Helper()
+		payload, err := json.Marshal(htmlAudioTimeupdateRawMessage{
+			Type:htmlAudioEventRawMessageType, Event:event, EventID:fmt.Sprintf("%d:%d", firstLoad.SessionID, sequence),
+			SessionID:firstLoad.SessionID, PositionMS:180000, DurationMS:180000,
+		})
+		if err != nil { t.Fatal(err) }
+		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
+			t.Fatalf("production RawMessageHandler rejected playlist %q event", event)
+		}
+	}
+	send("playing", 1)
+	deadline := time.Now().Add(2*time.Second)
+	for {
+		service.mu.RLock()
+		observed := service.playbackSnapshotValid && service.playbackSnapshot.State == music.PlaybackPlaying
+		service.mu.RUnlock()
+		if observed { break }
+		if time.Now().After(deadline) { t.Fatal("playback watcher never observed the random playlist playing state") }
+		time.Sleep(10*time.Millisecond)
+	}
+	send("ended", 2)
+	deadline = time.Now().Add(3*time.Second)
+	for time.Now().Before(deadline) {
+		current := service.queue.Snapshot().Current
+		if current != nil && current.Track.ID == second.ID { break }
+		time.Sleep(10*time.Millisecond)
+	}
+	current := service.queue.Snapshot().Current
+	if current == nil || current.Track.ID != second.ID || current.RequestedBy != playlistPlayMarker {
+		t.Fatalf("random playlist did not advance after ended; current=%#v playlist_active=%t index=%d", current, service.hasActivePlaylistPlayback(), service.playlistPlaybackIndex)
+	}
+	select {
+	case nextLoad := <-commands:
+		if nextLoad.Command != "load" || nextLoad.Track.ID != second.ID {
+			t.Fatalf("next random playlist load command = %#v, want track %q", nextLoad, second.ID)
+		}
+	case <-time.After(2*time.Second):
+		t.Fatal("next random playlist HTMLAudio load command was not emitted after ended")
+	}
+}
+
+
+func TestHTMLAudioEndedBetweenWatcherPollsStillAdvancesQueue(t *testing.T) {
+	value := config.DefaultMusicConfig()
+	value.Enabled = true
+	engine := newHTMLAudioPlaybackEngine(nil)
+	commands := make(chan htmlAudioCommand, 8)
+	engine.setEmitter(func(name string, payload any) {
+		if name != musicHTMLAudioCommandEvent { t.Errorf("unexpected command event %q", name); return }
+		commands <- payload.(htmlAudioCommand)
+	})
+	service := NewMusicServiceWithDependencies(nil, value, engine)
+	service.scriptRuntime = &fakeLXScriptRuntime{available:true}
+	defer service.Shutdown()
+
+	sourceIDs := service.enabledSearchSourceIDs()
+	if len(sourceIDs) == 0 { t.Fatal("no enabled music source available for playback test") }
+	source := sourceIDs[0]
+	first := music.Track{ID:source+"_fast_first", SourceID:source, LXSourceKey:source, Title:"短时播放第一首", Artist:"测试歌手", SourceData:map[string]string{"songmid":"fast-first"}}
+	second := music.Track{ID:source+"_fast_second", SourceID:source, LXSourceKey:source, Title:"短时播放第二首", Artist:"测试歌手", SourceData:map[string]string{"songmid":"fast-second"}}
+	if _, err := service.queue.Enqueue(first, "test"); err != nil { t.Fatal(err) }
+	if _, err := service.queue.Enqueue(second, "test"); err != nil { t.Fatal(err) }
+	if err := service.PlayNext(); err != nil { t.Fatalf("start first track: %v", err) }
+	var firstLoad htmlAudioCommand
+	select {
+	case firstLoad = <-commands:
+	case <-time.After(2*time.Second): t.Fatal("first HTMLAudio load command was not emitted")
+	}
+	if firstLoad.Command != "load" || firstLoad.Track.ID != first.ID {
+		t.Fatalf("first load command = %#v, want track %q", firstLoad, first.ID)
+	}
+
+	// Reproduce a fast media lifecycle: the real HTMLAudio event sequence
+	// reaches Go between two 500ms watcher polls, so polling never sees Playing.
+	origin := "http://wails.localhost"
+	for sequence, event := range []string{"playing", "ended"} {
+		payload, err := json.Marshal(htmlAudioTimeupdateRawMessage{
+			Type:htmlAudioEventRawMessageType, Event:event, EventID:fmt.Sprintf("%d:%d", firstLoad.SessionID, sequence+1),
+			SessionID:firstLoad.SessionID, PositionMS:800, DurationMS:800,
+		})
+		if err != nil { t.Fatal(err) }
+		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
+			t.Fatalf("production RawMessageHandler rejected %q event", event)
+		}
+	}
+
+	deadline := time.Now().Add(2*time.Second)
+	for time.Now().Before(deadline) {
+		current := service.queue.Snapshot().Current
+		if current != nil && current.Track.ID == second.ID { return }
+		time.Sleep(10*time.Millisecond)
+	}
+	current := service.queue.Snapshot().Current
+	t.Fatalf("queue did not advance when playing and ended events both arrived between watcher polls; current=%#v cached_playback=%#v", current, service.playbackSnapshot)
 }
