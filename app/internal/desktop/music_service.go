@@ -1735,9 +1735,6 @@ func (s *MusicService) setLastError(err error) {
 
 func (s *MusicService) cancelPlaybackWatcher() {
 	s.mu.Lock()
-	watcherWasActive := s.watchCancel != nil
-	itemID := s.playbackStartedItemID
-	generation := s.playGeneration
 	if s.playResolveCancel != nil {
 		s.playResolveCancel()
 		s.playResolveCancel = nil
@@ -1771,8 +1768,6 @@ func (s *MusicService) startPlaybackWatcherForItem(itemID string) {
 	}
 	current := s.queue.Snapshot().Current
 	if current == nil || current.ID != itemID || s.playbackStartedItemID != itemID {
-		currentID, startedID := "", s.playbackStartedItemID
-		if current != nil { currentID = current.ID }
 		s.mu.Unlock()
 		return
 	}
@@ -1899,8 +1894,7 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if !generationCurrent || ctx.Err() != nil { return }
 
 			currentItem := s.queue.Snapshot().Current
-			currentID := ""
-			if currentItem != nil { currentID = currentItem.ID; s.pushHistory(*currentItem) }
+			if currentItem != nil { s.pushHistory(*currentItem) }
 			s.queue.FinishCurrent()
 			advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem)
 			if advanceErr != nil {
