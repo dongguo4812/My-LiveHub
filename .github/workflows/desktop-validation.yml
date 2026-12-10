@@ -343,6 +343,7 @@ jobs:
         shell: pwsh
         env:
           MYLIVEHUB_LX_UPLOADED_PLAYBACK_INTEGRATION: '1'
+          MYLIVEHUB_PLAYBACK_PROVIDER: 'kw'
           MYLIVEHUB_PLAYBACK_URL_FILE: ${{ runner.temp }}\my-livehub-playback-url.txt
           CGO_ENABLED: '0'
           MYLIVEHUB_QUICKJS_LIB: ${{ github.workspace }}\app\bin\lxqjs.dll
