@@ -1762,3 +1762,78 @@ func TestHTMLAudioEndedRawMessageAdvancesMusicQueue(t *testing.T) {
 		t.Fatal("next HTMLAudio load command was not emitted after ended")
 	}
 }
+
+
+func TestHTMLAudioEndedAdvancesRandomPlaylistPlayback(t *testing.T) {
+	value := config.DefaultMusicConfig()
+	value.Enabled = true
+	engine := newHTMLAudioPlaybackEngine(nil)
+	commands := make(chan htmlAudioCommand, 8)
+	engine.setEmitter(func(name string, payload any) {
+		if name != musicHTMLAudioCommandEvent { t.Errorf("unexpected command event %q", name); return }
+		commands <- payload.(htmlAudioCommand)
+	})
+	service := NewMusicServiceWithDependencies(nil, value, engine)
+	service.scriptRuntime = &fakeLXScriptRuntime{available:true}
+	service.playlistPlaybackActive = true
+	service.playlistPlaybackMode = "random"
+	sourceIDs := service.enabledSearchSourceIDs()
+	if len(sourceIDs) == 0 { t.Fatal("no enabled music source available for playback test") }
+	source := sourceIDs[0]
+	first := music.Track{ID:source+"_playlist_first", SourceID:source, LXSourceKey:source, Title:"随机歌单第一首", Artist:"测试歌手", SourceData:map[string]string{"songmid":"first"}}
+	second := music.Track{ID:source+"_playlist_second", SourceID:source, LXSourceKey:source, Title:"随机歌单第二首", Artist:"测试歌手", SourceData:map[string]string{"songmid":"second"}}
+	service.playlistPlaybackTracks = []music.Track{first, second}
+	service.playlistPlaybackIndex = 0
+	defer service.Shutdown()
+
+	if err := service.PlayNext(); err != nil { t.Fatalf("start random playlist track: %v", err) }
+	var firstLoad htmlAudioCommand
+	select {
+	case firstLoad = <-commands:
+	case <-time.After(2*time.Second): t.Fatal("first playlist HTMLAudio load command was not emitted")
+	}
+	if firstLoad.Command != "load" || firstLoad.Track.ID != first.ID {
+		t.Fatalf("first playlist load command = %#v, want track %q", firstLoad, first.ID)
+	}
+	origin := "http://wails.localhost"
+	send := func(event string, sequence int) {
+		t.Helper()
+		payload, err := json.Marshal(htmlAudioTimeupdateRawMessage{
+			Type:htmlAudioEventRawMessageType, Event:event, EventID:fmt.Sprintf("%d:%d", firstLoad.SessionID, sequence),
+			SessionID:firstLoad.SessionID, PositionMS:180000, DurationMS:180000,
+		})
+		if err != nil { t.Fatal(err) }
+		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
+			t.Fatalf("production RawMessageHandler rejected playlist %q event", event)
+		}
+	}
+	send("playing", 1)
+	deadline := time.Now().Add(2*time.Second)
+	for {
+		service.mu.RLock()
+		observed := service.playbackSnapshotValid && service.playbackSnapshot.State == music.PlaybackPlaying
+		service.mu.RUnlock()
+		if observed { break }
+		if time.Now().After(deadline) { t.Fatal("playback watcher never observed the random playlist playing state") }
+		time.Sleep(10*time.Millisecond)
+	}
+	send("ended", 2)
+	deadline = time.Now().Add(3*time.Second)
+	for time.Now().Before(deadline) {
+		current := service.queue.Snapshot().Current
+		if current != nil && current.Track.ID == second.ID { break }
+		time.Sleep(10*time.Millisecond)
+	}
+	current := service.queue.Snapshot().Current
+	if current == nil || current.Track.ID != second.ID || current.RequestedBy != playlistPlayMarker {
+		t.Fatalf("random playlist did not advance after ended; current=%#v playlist_active=%t index=%d", current, service.hasActivePlaylistPlayback(), service.playlistPlaybackIndex)
+	}
+	select {
+	case nextLoad := <-commands:
+		if nextLoad.Command != "load" || nextLoad.Track.ID != second.ID {
+			t.Fatalf("next random playlist load command = %#v, want track %q", nextLoad, second.ID)
+		}
+	case <-time.After(2*time.Second):
+		t.Fatal("next random playlist HTMLAudio load command was not emitted after ended")
+	}
+}
