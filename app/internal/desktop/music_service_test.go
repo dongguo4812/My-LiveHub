@@ -1862,6 +1862,7 @@ func TestHTMLAudioEndedBetweenWatcherPollsAdvancesRandomPlaylistRepeatedly(t *te
 	}
 	service.playlistPlaybackTracks = tracks
 	service.playlistPlaybackIndex = 0
+	service.playlistPlaybackActive = true
 	service.playlistPlaybackMode = "random"
 
 	if err := service.PlayNext(); err != nil { t.Fatalf("start random playlist: %v", err) }
