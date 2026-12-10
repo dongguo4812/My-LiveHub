@@ -39,7 +39,7 @@
     kgV3: 'http://mobilecdn.kugou.com/api/v3/search/song',
     tx: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
     txLegacy: 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
-    wy: 'http://interface.music.163.com/eapi/batch',
+    wy: 'https://interface.music.163.com/eapi/cloudsearch/pc',
     mg: 'https://jadeite.migu.cn/music_search/v3/search/searchAll',
     mgFallback: 'https://c.musicapp.migu.cn/v1.0/content/search_all.do'
   };
@@ -392,10 +392,13 @@
   }
 
   async function searchNetease(keyword, pageNo, limit, endpoints) {
-    const path = '/api/search/song/list/page';
+    // NetEase's supported cloudsearch EAPI route uses the matching
+    // /api/cloudsearch/pc path for request signing. The former /eapi/batch
+    // + /api/search/song/list/page combination is rejected with code 400.
+    const path = '/api/cloudsearch/pc';
     const payload = {
-      keyword, needCorrect: '1', channel: 'typing',
-      offset: limit * (pageNo - 1), scene: 'normal', total: pageNo === 1, limit
+      s: keyword, type: 1, limit, offset: limit * (pageNo - 1), total: true,
+      os: 'pc', appver: '2.10.2'
     };
     const plain = JSON.stringify(payload);
     const digest = lx.utils.crypto.md5('nobody' + path + 'use' + plain + 'md5forencrypt');
@@ -405,32 +408,31 @@
     ).toString('hex').toUpperCase();
     const raw = await http(endpoints.wy || defaults.wy, {
       method: 'post', headers: {
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/60.0.3112.90 Safari/537.36',
-        Origin: 'https://music.163.com', 'Content-Type': 'application/x-www-form-urlencoded'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+        Referer: 'https://music.163.com/',
+        Origin: 'https://music.163.com',
+        'Content-Type': 'application/x-www-form-urlencoded'
       }, form: { params: encrypted }, timeout: 15000
     });
     if (!raw || typeof raw !== 'object' || num(raw.code) !== 200) {
       throw new Error('网易云搜索失败，状态码：' + (raw && raw.code));
     }
-    const data = raw.data || {}, tracks = [];
-    for (const entry of data.resources || []) {
-      const item = entry.baseInfo && entry.baseInfo.simpleSongData;
-      if (!item) continue;
+    const data = raw.result || raw.data || {}, tracks = [];
+    for (const item of data.songs || []) {
       const album = item.al || {}, privilege = item.privilege || {}, qualities = [];
-      const maxLevel = str(privilege.maxBrLevel), maxBR = num(privilege.maxbr);
-      if (maxLevel === 'hires') qualities.push(quality('hires', item.hr && item.hr.size));
-      if (maxBR >= 999000) qualities.push(quality('flac', item.sq && item.sq.size));
-      if (maxBR >= 320000) qualities.push(quality('320k', item.h && item.h.size));
-      if (maxBR >= 128000) qualities.push(quality('128k', item.l && item.l.size));
+      const maxBR = num(privilege.maxbr || item.fee && 0);
+      if (item.hr && num(item.hr.size) > 0) qualities.push(quality('hires', item.hr.size));
+      if ((item.sq && num(item.sq.size) > 0) || maxBR >= 999000) qualities.push(quality('flac', item.sq && item.sq.size));
+      if ((item.h && num(item.h.size) > 0) || maxBR >= 320000) qualities.push(quality('320k', item.h && item.h.size));
+      if ((item.l && num(item.l.size) > 0) || maxBR >= 128000) qualities.push(quality('128k', item.l && item.l.size));
       qualities.reverse();
       const artists = (item.ar || []).map(a => str(a.name)).filter(Boolean);
       const id = str(item.id), albumID = str(album.id);
       tracks.push(track('wy', id, item.name, artists.join('、'), album.name,
         num(item.dt), album.picUrl, { songmid: id, album_id: albumID }, qualities));
     }
-    return page('wy', pageNo, num(data.totalCount), tracks, limit);
+    return page('wy', pageNo, num(data.songCount || data.totalCount), tracks, limit);
   }
-
   async function searchMigu(keyword, pageNo, limit, endpoints) {
     const now = String(Date.now()), device = '963B7AA0D21511ED807EE5846EC87D20';
     const signatureMD5 = '6cdc72a439cef99a3418d2a78aa28c73';
