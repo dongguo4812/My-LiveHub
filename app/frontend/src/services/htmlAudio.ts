@@ -6,6 +6,11 @@ function logPollingError(...values: unknown[]) {
   else console.error(...values)
 }
 
+function logPlaybackTrace(...values: unknown[]) {
+  if (window.myLiveHubLog) window.myLiveHubLog.polling('music', 'INFO', ...values)
+  else console.info(...values)
+}
+
 type Resource = {
   url: string
   source_id: string
@@ -27,6 +32,7 @@ type Command = {
 
 let audio: HTMLAudioElement
 let activeSession = 0
+let htmlAudioEventSequence = 0
 let disposed = false
 let audioContext: AudioContext | null = null
 let mediaSource: MediaElementAudioSourceNode | null = null
@@ -116,6 +122,7 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     // until Network.disable or a main-frame navigation. Diagnostic builds keep
     // the original binding path so the existing IPC instrumentation stays valid.
     const nativeWebView = (window as any).chrome?.webview
+    const eventID = event === 'timeupdate' ? '' : `${activeSession}:${++htmlAudioEventSequence}`
     const useNativeTimeupdate = event === 'timeupdate' && !htmlAudioDiagForceHTTPBinding
     const useNativeStateEvent = event !== 'timeupdate' && !htmlAudioMemoryDiagnosticsEnabled
     if ((useNativeTimeupdate || useNativeStateEvent) && typeof nativeWebView?.postMessage === 'function') {
@@ -132,12 +139,14 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
           : JSON.stringify({
               type: 'mylivehub:html-audio-event',
               event,
+              event_id: eventID,
               session_id: activeSession,
               position_ms: positionMS,
               duration_ms: durationMS,
               message,
             })
         nativeWebView.postMessage(payload)
+        if (event === 'ended') logPlaybackTrace('HTMLAudio ended事件postMessage调用已返回', { session_id: activeSession, event_id: eventID })
         if (htmlAudioMemoryDiagnosticsEnabled && event === 'timeupdate') htmlAudioDiagNativeMessagesSent++
         return null
       } catch (error) {
@@ -189,6 +198,7 @@ function bindAudioEvents(element: HTMLAudioElement): () => void {
     ['waiting', () => report('waiting', '', element)],
     ['stalled', () => report('stalled', '', element)],
     ['ended', () => {
+      logPlaybackTrace('HTMLAudio ended事件触发', { session_id: activeSession, current_time: element.currentTime, duration: element.duration })
       report('ended', '', element)
       if (element !== audio) return
       // Release the completed media player while retaining the reusable
