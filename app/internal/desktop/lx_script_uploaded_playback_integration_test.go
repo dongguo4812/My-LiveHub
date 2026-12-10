@@ -457,6 +457,19 @@ func TestProductionLXPlaylistFirstAndRepeatedClickTiming(t *testing.T) {
 				if strings.Contains(item.Title,query) && (strings.Contains(item.Artist,"周杰伦") || strings.Contains(strings.ToLower(item.Artist),"jay chou") || strings.Contains(item.Artist,"周董")) { match=&item; break }
 			}
 			if match==nil { t.Logf("SEARCH source=%s query=%q no canonical artist match results=%d",sourceID,query,len(page.Tracks)); ok=false; break }
+			// This test measures playlist click timing, not maximum audio fidelity.
+			// Prefer the provider's standard MP3 URL because high-quality catalog
+			// entries can point to expired or region-restricted FLAC media objects.
+			standardQualityAvailable := false
+			for _, quality := range match.Qualities {
+				if quality.Type == "128k" { standardQualityAvailable = true; break }
+			}
+			if !standardQualityAvailable {
+				t.Logf("SEARCH source=%s query=%q has no 128k timing-test quality", sourceID, query)
+				ok = false
+				break
+			}
+			match.SelectedQuality = "128k"
 			candidates=append(candidates,*match)
 		}
 		if ok && len(candidates)==2 { tracks=candidates; selectedSource=sourceID; break }
