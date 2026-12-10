@@ -1275,7 +1275,6 @@ func (s *MusicService) PlayNext() error { return s.playNext(context.Background()
 
 func (s *MusicService) playNext(parent context.Context) error {
 	if s == nil || s.engine == nil || s.queue == nil { return errors.New("music playback service is unavailable") }
-	s.logOperation("播放队列推进")
 	// Only one queue promotion/resolution may run at a time. Concurrent calls
 	// otherwise cancel each other's resolver contexts and can load the same
 	// current item more than once.
@@ -1329,6 +1328,8 @@ func (s *MusicService) playNext(parent context.Context) error {
 			}
 			current = &item
 		}
+
+		s.logOperation("播放队列推进：歌曲=%q，歌手=%q，音源=%s，track_id=%s", current.Track.Title, current.Track.Artist, current.Track.SourceID, current.Track.ID)
 
 		s.mu.Lock()
 		if s.playbackFallbackItemID != current.ID { s.playbackFallbackItemID = "" }
