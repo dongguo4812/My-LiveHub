@@ -37,6 +37,20 @@ function findPlayableUrl(body) {
   const item = findObject(body, x => typeof x.url === "string" && /^https?:\/\//i.test(x.url));
   return item?.url || "";
 }
+async function probePlaybackUrl(name, url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { headers: { Range: "bytes=0-1023" }, signal: controller.signal });
+    const contentType = response.headers.get("content-type") || "unknown";
+    await response.body?.cancel();
+    if (!response.ok) throw new Error("媒体服务器 HTTP " + response.status);
+    if (!contentType.startsWith("video/") && !contentType.includes("octet-stream")) throw new Error("媒体响应类型异常: " + contentType);
+    reports.push({ name, status: "PASS", http: response.status, contentType });
+  } catch (error) {
+    reports.push({ name, status: "FAIL", error: error.name === "AbortError" ? "媒体地址探测超时" : error.message });
+  } finally { clearTimeout(timer); }
+}
 function isEmptyPayload(body) {
   const keys = ["data", "result", "mvs", "videos", "hotComments", "comments", "subCount"];
   const values = keys.filter(k => k in body).map(k => body[k]);
@@ -91,8 +105,10 @@ async function main() {
 
   const defaultUrl = await request("MV播放地址（默认清晰度）", "/mv/url", { id: mvId });
   if (defaultUrl && !findPlayableUrl(defaultUrl)) throw new Error("默认清晰度接口未返回可用 HTTP(S) 播放地址");
+  if (defaultUrl) await probePlaybackUrl("默认清晰度媒体Range探测", findPlayableUrl(defaultUrl));
   const url720 = await request("MV播放地址（720P）", "/mv/url", { id: mvId, r: 720 });
   if (url720 && !findPlayableUrl(url720)) throw new Error("720P 接口未返回可用 HTTP(S) 播放地址");
+  if (url720) await probePlaybackUrl("720P媒体Range探测", findPlayableUrl(url720));
   await request("MV互动统计", "/mv/detail/info", { mvid: mvId }, { allowEmpty: true });
   await request("MV评论", "/comment/mv", { id: mvId, limit: 10, offset: 0 }, { allowEmpty: true });
   await request("相似MV", "/simi/mv", { mvid: mvId }, { allowEmpty: true });
