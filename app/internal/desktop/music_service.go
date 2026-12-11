@@ -1864,7 +1864,6 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 				if !generationCurrent || ctx.Err() != nil { return }
 				message := strings.TrimSpace(snapshot.Error)
 				if message == "" { message = "播放器报告媒体播放错误" }
-				currentItem := s.queue.Snapshot().Current
 				if attempted, fallbackErr := s.retryPlaybackWithFallback(ctx, generation, currentItem); attempted && fallbackErr == nil {
 					return
 				} else if fallbackErr != nil {
