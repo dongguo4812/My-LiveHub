@@ -2,7 +2,6 @@ package mv
 
 import (
 	"context"
-	"compress/zlib"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
