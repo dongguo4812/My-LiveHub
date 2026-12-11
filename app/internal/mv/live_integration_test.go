@@ -1,5 +1,5 @@
 package mv
-import ("context"; "os"; "testing"; "time")
+import ("context"; "io"; "net/http"; "os"; "strings"; "testing"; "time")
 func TestLiveNetEaseMVEndpoints(t *testing.T) {
  if os.Getenv("MYLIVEHUB_MV_LIVE_TEST") != "1" { t.Skip("live test disabled"); return }
  ctx,cancel:=context.WithTimeout(context.Background(),90*time.Second); defer cancel()
@@ -16,7 +16,7 @@ func TestLiveNetEaseMVEndpoints(t *testing.T) {
  }
  for _,c:=range checks { result,e:=c.call(); if e!=nil {t.Errorf("%s: %v",c.name,e)} else {t.Logf("%s returned %d items",c.name,len(ExtractMVItems(result)))} }
  if _,err:=client.Detail(ctx,items[0].ID,""); err!=nil {t.Errorf("detail: %v",err)}
- if _,err:=client.PlaybackURL(ctx,items[0].ID,720,""); err!=nil {t.Errorf("playback URL: %v",err)}
+ playback,err:=client.PlaybackURL(ctx,items[0].ID,720,""); if err!=nil {t.Fatalf("playback URL: %v",err)}\n playbackURL:=findString(playback,"url"); if playbackURL=="" {t.Fatalf("playback response has no URL: %#v",playback)}\n request,err:=http.NewRequestWithContext(ctx,http.MethodGet,playbackURL,nil); if err!=nil {t.Fatal(err)}; request.Header.Set("Range","bytes=0-1023"); request.Header.Set("User-Agent","Mozilla/5.0"); request.Header.Set("Referer","https://music.163.com/"); response,err:=http.DefaultClient.Do(request); if err!=nil {t.Fatalf("open playback media URL: %v",err)}; defer response.Body.Close(); mediaHead,readErr:=io.ReadAll(io.LimitReader(response.Body,1024)); if readErr!=nil {t.Fatalf("read playback media response: %v",readErr)}; contentType:=strings.ToLower(response.Header.Get("Content-Type")); if (response.StatusCode!=http.StatusPartialContent && response.StatusCode!=http.StatusOK) || len(mediaHead)==0 || (!strings.Contains(contentType,"video") && !strings.Contains(contentType,"octet-stream")) {t.Fatalf("playback media probe failed: status=%d content-type=%q bytes=%d",response.StatusCode,contentType,len(mediaHead))}; t.Logf("playback media probe succeeded: status=%d content-type=%s bytes=%d",response.StatusCode,contentType,len(mediaHead))
 }
 func TestLiveNetEaseQRLoginBootstrap(t *testing.T) {
  if os.Getenv("MYLIVEHUB_MV_LIVE_TEST") != "1" { t.Skip("live test disabled"); return }
