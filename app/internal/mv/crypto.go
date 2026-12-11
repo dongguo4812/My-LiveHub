@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 )
 
 var (
@@ -106,4 +108,37 @@ func rsaEncryptNoPadding(secret []byte) ([]byte, error) {
 		output = padded
 	}
 	return output, nil
+}
+
+const eapiAESKey = "e82ckenh8dichen8"
+
+func encryptEAPI(apiPath string, payload map[string]any) (string, error) {
+	if !strings.HasPrefix(apiPath, "/api/") {
+		return "", errors.New("NetEase EAPI path must start with /api/")
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("encode NetEase EAPI request: %w", err)
+	}
+	digest := md5.Sum([]byte("nobody" + apiPath + "use" + string(raw) + "md5forencrypt"))
+	message := apiPath + "-36cd479b6b5-" + string(raw) + "-36cd479b6b5-" + hex.EncodeToString(digest[:])
+	encrypted, err := aesECBEncrypt([]byte(message), []byte(eapiAESKey))
+	if err != nil {
+		return "", err
+	}
+	return strings.ToUpper(hex.EncodeToString(encrypted)), nil
+}
+
+func aesECBEncrypt(plain, key []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("initialize NetEase EAPI AES cipher: %w", err)
+	}
+	padding := aes.BlockSize - len(plain)%aes.BlockSize
+	padded := append(append([]byte(nil), plain...), bytes.Repeat([]byte{byte(padding)}, padding)...)
+	encrypted := make([]byte, len(padded))
+	for offset := 0; offset < len(padded); offset += aes.BlockSize {
+		block.Encrypt(encrypted[offset:offset+aes.BlockSize], padded[offset:offset+aes.BlockSize])
+	}
+	return encrypted, nil
 }

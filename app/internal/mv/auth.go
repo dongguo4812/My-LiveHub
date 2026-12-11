@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -268,7 +269,7 @@ func (m *AuthManager) requestEAPI(ctx context.Context, apiPath string, payload m
 	if err != nil {
 		return nil, nil, err
 	}
-	form := "params=" + urlQueryEscape(encrypted)
+	form := url.Values{"params": []string{encrypted}}.Encode()
 	endpointPath := strings.Replace(apiPath, "/api/", "/eapi/", 1)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(m.interfaceHost, "/")+endpointPath, strings.NewReader(form))
 	if err != nil {
