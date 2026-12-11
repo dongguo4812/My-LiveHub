@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Refresh, VideoPlay } from '@element-plus/icons-vue'
 import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
 
 defineOptions({ name: 'MVFavoritesView' })
@@ -202,11 +203,6 @@ onUnmounted(stopPolling)
     </el-dialog>
   </section>
 </template>
-
-<script lang="ts">
-import { Refresh, VideoPlay } from '@element-plus/icons-vue'
-export default { components: { Refresh, VideoPlay } }
-</script>
 
 <style scoped>
 .mv-favorites-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.page-heading h2{margin:0;font-size:26px}.eyebrow{margin:0 0 6px;color:var(--el-color-primary);font-size:11px;letter-spacing:1.4px}.description{margin:8px 0 0;color:var(--el-text-color-secondary)}.account-row{display:flex;align-items:center;justify-content:space-between;gap:18px}.account-row strong{font-size:16px}.account-row p{margin:6px 0 0;color:var(--el-text-color-secondary);font-size:13px}.account-actions{display:flex;align-items:center;gap:10px}.favorite-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;min-height:160px}.favorite-card{min-width:0;overflow:hidden}.favorite-cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--el-fill-color-light);cursor:pointer;aspect-ratio:16/9}.favorite-cover :deep(.el-image){width:100%;height:100%}.cover-placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--el-text-color-secondary);font-size:28px}.cover-play{position:absolute;inset:0;display:grid;place-items:center;background:#0005;color:#fff;font-size:34px;opacity:0;transition:opacity .15s}.favorite-cover:hover .cover-play{opacity:1}.favorite-copy{display:flex;flex-direction:column;gap:6px;padding:12px}.favorite-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.favorite-copy>span{color:var(--el-text-color-secondary);font-size:12px}.favorite-actions{display:flex;justify-content:space-between}.qr-login{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}.qr-image{width:260px;height:260px}.qr-login p{margin:0;font-weight:600}.qr-login small{color:var(--el-text-color-secondary)}

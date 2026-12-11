@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Star, VideoPlay } from '@element-plus/icons-vue'
 import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
 
 defineOptions({ name: 'MVView' })
@@ -62,6 +63,10 @@ async function loadCategory(category = activeCategory.value) {
   } finally {
     loading.value = false
   }
+}
+
+function handleCategoryChange(value: string) {
+  void loadCategory(value as Category)
 }
 
 async function search() {
@@ -136,7 +141,7 @@ onMounted(async () => {
         <el-button type="primary" size="large" :loading="loading && searching" @click="search">搜索</el-button>
       </div>
 
-      <el-tabs v-if="!searching" v-model="activeCategory" @tab-change="value => loadCategory(value as Category)">
+      <el-tabs v-if="!searching" v-model="activeCategory" @tab-change="handleCategoryChange">
         <el-tab-pane v-for="category in categories" :key="category.value" :label="category.label" :name="category.value" />
       </el-tabs>
       <div v-else class="search-heading">
