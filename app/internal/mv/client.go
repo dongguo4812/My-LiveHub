@@ -3,6 +3,7 @@ package mv
 import (
 	"bytes"
 	"context"
+	"compress/zlib"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -183,6 +184,8 @@ func (c *APIClient) requestWeAPI(ctx context.Context, host, path string, payload
 	body, err := io.ReadAll(io.LimitReader(resp.Body, apiResponseLimit+1))
 	if err != nil { return nil, fmt.Errorf("read NetEase MV API response: %w", err) }
 	if len(body) > apiResponseLimit { return nil, errors.New("NetEase MV API response exceeded size limit") }
+	body, err = decompressNetEaseResponse(body)
+	if err != nil { return nil, err }
 	var result map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
@@ -221,4 +224,20 @@ func safeAPIMessage(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) > 180 { return value[:180] }
 	return value
+}
+
+func decompressNetEaseResponse(body []byte) ([]byte, error) {
+	reader, err := zlib.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return body, nil
+	}
+	defer reader.Close()
+	decoded, err := io.ReadAll(io.LimitReader(reader, apiResponseLimit+1))
+	if err != nil {
+		return nil, fmt.Errorf("decompress NetEase API response: %w", err)
+	}
+	if len(decoded) > apiResponseLimit {
+		return nil, errors.New("decompressed NetEase API response exceeded size limit")
+	}
+	return decoded, nil
 }

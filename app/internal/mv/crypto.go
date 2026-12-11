@@ -58,11 +58,11 @@ func encryptWeAPIWithSecret(data map[string]string, secret []byte) (encryptedFor
 	for left, right := 0, len(reversed)-1; left < right; left, right = left+1, right-1 {
 		reversed[left], reversed[right] = reversed[right], reversed[left]
 	}
-	second, err := aesCBCEncrypt(firstEncoded, reversed, weapiIV)
+	second, err := aesCBCEncrypt(firstEncoded, secret, weapiIV)
 	if err != nil {
 		return encryptedForm{}, err
 	}
-	encryptedKey, err := rsaEncryptNoPadding(secret)
+	encryptedKey, err := rsaEncryptNoPadding(reversed)
 	if err != nil {
 		return encryptedForm{}, err
 	}

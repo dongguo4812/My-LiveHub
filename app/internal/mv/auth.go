@@ -2,6 +2,7 @@ package mv
 
 import (
 	"context"
+	"compress/zlib"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -294,6 +295,10 @@ func (m *AuthManager) requestEAPI(ctx context.Context, apiPath string, payload m
 	}
 	if len(body) > apiResponseLimit {
 		return nil, nil, errors.New("NetEase login response exceeded size limit")
+	}
+	body, err = decompressNetEaseResponse(body)
+	if err != nil {
+		return nil, nil, err
 	}
 	var result map[string]any
 	decoder := json.NewDecoder(strings.NewReader(string(body)))
