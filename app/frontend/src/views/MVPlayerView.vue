@@ -12,10 +12,7 @@ const actualQuality = ref(0)
 const playbackURL = ref('')
 const loading = ref(false)
 const error = ref('')
-const isFavorite = ref(false)
 const id = computed(() => String(route.query.id ?? ''))
-const title = computed(() => String(route.query.title ?? 'MV 播放器'))
-const artist = computed(() => String(route.query.artist ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
 const returnPath = computed(() => {
   const value = String(route.query.from ?? '/mv')
@@ -122,41 +119,15 @@ function playNext() {
     },
   })
 }
-async function refreshFavoriteState() {
-  try {
-    const snapshot = await MVService.ListMVFavorites(100, 0)
-    isFavorite.value = snapshot.items.some(item => item.id === id.value)
-  } catch {
-    isFavorite.value = false
-  }
-}
-
-async function toggleFavorite() {
-  try {
-    isFavorite.value = await MVService.ToggleMVFavorite({
-      id: id.value,
-      title: title.value,
-      artist: artist.value,
-      cover_url: cover.value,
-      duration_ms: 0,
-    }, !isFavorite.value)
-    ElMessage.success(isFavorite.value ? '已收藏 MV' : '已取消收藏')
-  } catch (reason) {
-    ElMessage.error(reason instanceof Error ? reason.message : String(reason))
-  }
-}
-
 function closePlayer() {
   MVService.CloseMVPlayerWindow()
 }
 
 onMounted(() => {
   void loadPlayback()
-  void refreshFavoriteState()
 })
 watch(id, () => {
   void loadPlayback()
-  void refreshFavoriteState()
 })
 onBeforeUnmount(() => {
   if (videoElement.value) {
@@ -169,29 +140,29 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="mv-player-page">
-    <header class="player-heading">
-      <el-button @click="closePlayer">返回</el-button>
-      <div class="player-title">
-        <strong>{{ title }}</strong>
-        <span>{{ artist }}</span>
-      </div>
-      <div class="player-actions">
-        <el-select v-model="quality" style="width:150px" @change="loadPlayback">
-          <el-option v-for="option in qualityOptions" :key="option.value" :label="option.label" :value="option.value" />
-        </el-select>
-        <span class="actual-quality">{{ actualQuality ? actualQuality + 'P' : '画质待定' }}</span>
-        <el-button :type="isFavorite ? 'warning' : 'default'" @click="toggleFavorite">{{ isFavorite ? '已收藏' : '收藏' }}</el-button>
-      </div>
-    </header>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <div v-loading="loading" class="video-stage">
-      <video ref="videoElement" controls playsinline :poster="cover" @ended="playNext" />
-      <el-empty v-if="!playbackURL && !loading && !error" description="正在准备播放资源" />
-    </div>
-  </section>
+  <main class="mv-pip-player">
+    <div class="drag-strip" aria-hidden="true"></div>
+    <button class="close-button" type="button" aria-label="关闭播放器" title="关闭播放器" @click="closePlayer">×</button>
+    <video
+      ref="videoElement"
+      class="mv-video"
+      controls
+      autoplay
+      playsinline
+      :poster="cover"
+      @ended="playNext"
+    />
+    <div v-if="loading" class="player-status">正在加载</div>
+    <div v-if="error" class="player-error">{{ error }}</div>
+  </main>
 </template>
 
 <style scoped>
-.mv-player-page{display:flex;flex-direction:column;gap:16px;min-height:calc(100vh - 150px)}.player-heading{display:flex;align-items:center;gap:16px}.player-title{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}.player-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.player-title span{color:var(--el-text-color-secondary);font-size:13px}.player-actions{display:flex;align-items:center;gap:8px}.actual-quality{color:var(--el-text-color-secondary);font-size:12px;white-space:nowrap}.video-stage{display:flex;flex:1;min-height:420px;align-items:center;justify-content:center;overflow:hidden;border-radius:12px;background:#08090d}.video-stage video{display:block;width:100%;max-height:calc(100vh - 250px);aspect-ratio:16/9;object-fit:contain}
+.mv-pip-player{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#000}
+.mv-video{display:block;width:100%;height:100%;object-fit:contain;background:#000}
+.drag-strip{position:absolute;z-index:3;top:0;left:0;right:44px;height:24px;--wails-draggable:drag;opacity:0}
+.close-button{position:absolute;z-index:4;top:8px;right:8px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.58);color:#fff;font-size:22px;line-height:26px;cursor:pointer;opacity:0;transition:opacity .15s}
+.mv-pip-player:hover .close-button,.close-button:focus-visible{opacity:1}
+.player-status,.player-error{position:absolute;z-index:2;left:50%;top:12px;transform:translateX(-50%);max-width:90%;padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;pointer-events:none}
+.player-error{top:auto;bottom:48px;color:#ffb4b4}
 </style>
