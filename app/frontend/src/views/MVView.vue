@@ -61,7 +61,7 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
       case 'exclusive':
         result = await MVService.ListExclusiveMV(pageSize, offset)
         items.value = result.items ?? []
-        total.value = result.total || items.value.length
+        total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
         break
       case 'personalized':
         result = await MVService.ListPersonalizedMV()
@@ -81,9 +81,15 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
       default:
         // /mv/first exposes a limit but no offset. Grow the requested window
         // and slice locally; cap at the endpoint's supported maximum (100).
-        result = await MVService.ListLatestMV('全部', Math.min(page.value * pageSize, 100))
+        result = await MVService.ListLatestMV('全部', 100)
         total.value = Math.min(result.total || result.items?.length || 0, 100)
         items.value = (result.items ?? []).slice(offset, offset + pageSize)
+    }
+    if (items.value.length === 0 && page.value > 1) {
+      page.value -= 1
+      categoryPages.value[category] = page.value
+      await loadCategory(category, page.value)
+      return
     }
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
