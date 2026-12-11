@@ -31,8 +31,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.23.x"
-          cache: true
-          cache-dependency-path: .tmp/netease-api/go.sum
+          cache: false
 
       - name: Start upstream Go API
         shell: bash
