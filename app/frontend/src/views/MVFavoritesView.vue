@@ -47,7 +47,7 @@ async function refresh() {
   }
 }
 
-function openPlayer(item: Favorite) {
+function openPlayer(item: Favorite, startIndex = favorites.value.findIndex(value => value.id === item.id)) {
   void router.push({
     path: '/mv/player',
     query: {
@@ -56,8 +56,15 @@ function openPlayer(item: Favorite) {
       artist: item.artist ?? '',
       cover: item.cover_url ?? '',
       from: route.fullPath,
+      queue: JSON.stringify(favorites.value),
+      queueIndex: String(Math.max(0, startIndex)),
     },
   })
+}
+
+function playAllFavorites() {
+  if (favorites.value.length === 0) return
+  openPlayer(favorites.value[0], 0)
 }
 
 async function removeFavorite(item: Favorite) {
@@ -169,6 +176,13 @@ onUnmounted(stopPolling)
       </el-card>
 
       <el-alert v-if="error" :title="error" type="error" :closable="true" show-icon @close="error = ''" />
+      <div class="favorite-list-heading">
+        <strong>{{ favorites.length }} 个收藏</strong>
+        <el-button type="primary" :disabled="loading || favorites.length === 0" @click="playAllFavorites">
+          <el-icon><VideoPlay /></el-icon>
+          全部播放
+        </el-button>
+      </div>
       <div v-loading="loading" class="favorite-grid">
         <el-card v-for="item in favorites" :key="item.id" class="favorite-card" shadow="hover" :body-style="{ padding: '0' }">
           <button class="favorite-cover" @click="openPlayer(item)">
@@ -205,5 +219,5 @@ onUnmounted(stopPolling)
 </template>
 
 <style scoped>
-.mv-favorites-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.page-heading h2{margin:0;font-size:26px}.eyebrow{margin:0 0 6px;color:var(--el-color-primary);font-size:11px;letter-spacing:1.4px}.description{margin:8px 0 0;color:var(--el-text-color-secondary)}.account-row{display:flex;align-items:center;justify-content:space-between;gap:18px}.account-row strong{font-size:16px}.account-row p{margin:6px 0 0;color:var(--el-text-color-secondary);font-size:13px}.account-actions{display:flex;align-items:center;gap:10px}.favorite-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;min-height:160px}.favorite-card{min-width:0;overflow:hidden}.favorite-cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--el-fill-color-light);cursor:pointer;aspect-ratio:16/9}.favorite-cover :deep(.el-image){width:100%;height:100%}.cover-placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--el-text-color-secondary);font-size:28px}.cover-play{position:absolute;inset:0;display:grid;place-items:center;background:#0005;color:#fff;font-size:34px;opacity:0;transition:opacity .15s}.favorite-cover:hover .cover-play{opacity:1}.favorite-copy{display:flex;flex-direction:column;gap:6px;padding:12px}.favorite-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.favorite-copy>span{color:var(--el-text-color-secondary);font-size:12px}.favorite-actions{display:flex;justify-content:space-between}.qr-login{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}.qr-image{width:260px;height:260px}.qr-login p{margin:0;font-weight:600}.qr-login small{color:var(--el-text-color-secondary)}
+.mv-favorites-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.page-heading h2{margin:0;font-size:26px}.eyebrow{margin:0 0 6px;color:var(--el-color-primary);font-size:11px;letter-spacing:1.4px}.description{margin:8px 0 0;color:var(--el-text-color-secondary)}.account-row{display:flex;align-items:center;justify-content:space-between;gap:18px}.account-row strong{font-size:16px}.account-row p{margin:6px 0 0;color:var(--el-text-color-secondary);font-size:13px}.account-actions{display:flex;align-items:center;gap:10px}.favorite-list-heading{display:flex;align-items:center;justify-content:space-between}.favorite-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;min-height:160px}.favorite-card{min-width:0;overflow:hidden}.favorite-cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--el-fill-color-light);cursor:pointer;aspect-ratio:16/9}.favorite-cover :deep(.el-image){width:100%;height:100%}.cover-placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--el-text-color-secondary);font-size:28px}.cover-play{position:absolute;inset:0;display:grid;place-items:center;background:#0005;color:#fff;font-size:34px;opacity:0;transition:opacity .15s}.favorite-cover:hover .cover-play{opacity:1}.favorite-copy{display:flex;flex-direction:column;gap:6px;padding:12px}.favorite-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.favorite-copy>span{color:var(--el-text-color-secondary);font-size:12px}.favorite-actions{display:flex;justify-content:space-between}.qr-login{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}.qr-image{width:260px;height:260px}.qr-login p{margin:0;font-weight:600}.qr-login small{color:var(--el-text-color-secondary)}
 </style>
