@@ -33,6 +33,10 @@ async function request(name, path, params = {}, options = {}) {
     throw error;
   } finally { clearTimeout(timer); }
 }
+function findPlayableUrl(body) {
+  const item = findObject(body, x => typeof x.url === "string" && /^https?:\\/\\//i.test(x.url));
+  return item?.url || "";
+}
 function isEmptyPayload(body) {
   const keys = ["data", "result", "mvs", "videos", "hotComments", "comments", "subCount"];
   const values = keys.filter(k => k in body).map(k => body[k]);
@@ -85,8 +89,10 @@ async function main() {
     await request("MV详情", "/mv/detail", { mvid: mvId });
   }
 
-  await request("MV播放地址（默认清晰度）", "/mv/url", { id: mvId });
-  await request("MV播放地址（720P）", "/mv/url", { id: mvId, r: 720 });
+  const defaultUrl = await request("MV播放地址（默认清晰度）", "/mv/url", { id: mvId });
+  if (defaultUrl && !findPlayableUrl(defaultUrl)) throw new Error("默认清晰度接口未返回可用 HTTP(S) 播放地址");
+  const url720 = await request("MV播放地址（720P）", "/mv/url", { id: mvId, r: 720 });
+  if (url720 && !findPlayableUrl(url720)) throw new Error("720P 接口未返回可用 HTTP(S) 播放地址");
   await request("MV互动统计", "/mv/detail/info", { mvid: mvId }, { allowEmpty: true });
   await request("MV评论", "/comment/mv", { id: mvId, limit: 10, offset: 0 }, { allowEmpty: true });
   await request("相似MV", "/simi/mv", { mvid: mvId }, { allowEmpty: true });
