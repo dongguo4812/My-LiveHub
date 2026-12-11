@@ -92,19 +92,19 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
       case 'top':
         result = await MVService.ListTopMV('全部', pageSize, offset)
         items.value = result.items ?? []
-        total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
+        updateCategoryTotal(category, result.total, offset, items.value.length)
         break
       case 'all':
         result = await MVService.ListAllMV('全部', '全部', '上升最快', pageSize, offset)
         items.value = result.items ?? []
-        total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
+        updateCategoryTotal(category, result.total, offset, items.value.length)
         break
       default:
         // /mv/first has no offset parameter. Use /mv/all with the "latest"
         // sort so every page is fetched from the server.
         result = await MVService.ListAllMV('全部', '全部', '最新', pageSize, offset)
         items.value = result.items ?? []
-        total.value = resolvePageTotal(result.total, offset, items.value.length)
+        updateCategoryTotal(category, result.total, offset, items.value.length)
     }
     if (items.value.length === 0 && page.value > 1) {
       const emptyPage = page.value
