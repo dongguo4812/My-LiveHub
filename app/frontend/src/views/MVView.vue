@@ -1,0 +1,174 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
+
+defineOptions({ name: 'MVView' })
+
+type MVItem = Awaited<ReturnType<typeof MVService.SearchMV>>['items'][number]
+type Category = 'latest' | 'exclusive' | 'personalized' | 'top' | 'all'
+
+const router = useRouter()
+const route = useRoute()
+const status = ref<Awaited<ReturnType<typeof MVService.GetMVStatus>> | null>(null)
+const items = ref<MVItem[]>([])
+const keyword = ref('')
+const loading = ref(false)
+const searching = ref(false)
+const activeCategory = ref<Category>('latest')
+const error = ref('')
+
+const categories: { label: string; value: Category }[] = [
+  { label: '最新 MV', value: 'latest' },
+  { label: '推荐 MV', value: 'personalized' },
+  { label: '网易出品', value: 'exclusive' },
+  { label: '排行榜', value: 'top' },
+  { label: '全部 MV', value: 'all' },
+]
+
+function formatDuration(value: number) {
+  const seconds = Math.max(0, Math.floor((value || 0) / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+async function refreshStatus() {
+  try {
+    status.value = await MVService.GetMVStatus()
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason)
+  }
+}
+
+async function loadCategory(category = activeCategory.value) {
+  if (!status.value?.running) return
+  loading.value = true
+  searching.value = false
+  error.value = ''
+  activeCategory.value = category
+  try {
+    let result
+    switch (category) {
+      case 'exclusive': result = await MVService.ListExclusiveMV(30, 0); break
+      case 'personalized': result = await MVService.ListPersonalizedMV(); break
+      case 'top': result = await MVService.ListTopMV('全部', 30, 0); break
+      case 'all': result = await MVService.ListAllMV('全部', '全部', '上升最快', 30, 0); break
+      default: result = await MVService.ListLatestMV('全部', 30)
+    }
+    items.value = result.items ?? []
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason)
+    items.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function search() {
+  if (!status.value?.running) return
+  if (!keyword.value.trim()) {
+    await loadCategory()
+    return
+  }
+  loading.value = true
+  searching.value = true
+  error.value = ''
+  try {
+    const result = await MVService.SearchMV(keyword.value.trim(), 30, 0)
+    items.value = result.items ?? []
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason)
+    items.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+function openPlayer(item: MVItem) {
+  void router.push({
+    path: '/mv/player',
+    query: {
+      id: item.id,
+      title: item.title,
+      artist: item.artist ?? '',
+      cover: item.cover_url ?? '',
+      from: route.fullPath,
+    },
+  })
+}
+
+async function addFavorite(item: MVItem) {
+  try {
+    await MVService.ToggleMVFavorite(item, true)
+    ElMessage.success(status.value?.logged_in ? '已收藏到网易云音乐' : '已添加到本地收藏')
+  } catch (reason) {
+    ElMessage.error(reason instanceof Error ? reason.message : String(reason))
+  }
+}
+
+onMounted(async () => {
+  await refreshStatus()
+  if (status.value?.running) await loadCategory('latest')
+})
+</script>
+
+<template>
+  <section class="mv-page">
+    <header class="page-heading">
+      <div>
+        <p class="eyebrow">NETEASE MUSIC VIDEO</p>
+        <h2>MV</h2>
+        <p class="description">搜索、发现和播放网易云音乐 MV。</p>
+      </div>
+      <el-button @click="router.push('/mv/favorites')">
+        <el-icon><Star /></el-icon>
+        我的收藏
+      </el-button>
+    </header>
+
+    <el-alert v-if="!status?.running" title="MV 模块尚未启动" description="请先在功能模块中启动 MV 服务。" type="warning" :closable="false" show-icon>
+      <template #default><el-button size="small" type="primary" @click="router.push('/modules')">前往功能模块</el-button></template>
+    </el-alert>
+
+    <template v-else>
+      <div class="mv-search">
+        <el-input v-model="keyword" clearable size="large" placeholder="搜索 MV 名称或歌手" @keyup.enter="search" @clear="loadCategory()" />
+        <el-button type="primary" size="large" :loading="loading && searching" @click="search">搜索</el-button>
+      </div>
+
+      <el-tabs v-if="!searching" v-model="activeCategory" @tab-change="value => loadCategory(value as Category)">
+        <el-tab-pane v-for="category in categories" :key="category.value" :label="category.label" :name="category.value" />
+      </el-tabs>
+      <div v-else class="search-heading">
+        <strong>搜索结果</strong>
+        <el-button link type="primary" @click="keyword = ''; loadCategory('latest')">返回推荐</el-button>
+      </div>
+
+      <el-alert v-if="error" :title="error" type="error" :closable="true" show-icon @close="error = ''" />
+      <div v-loading="loading" class="mv-grid">
+        <el-card v-for="item in items" :key="item.id" class="mv-card" shadow="hover" :body-style="{ padding: '0' }">
+          <button class="mv-cover" @click="openPlayer(item)">
+            <el-image :src="item.cover_url" fit="cover">
+              <template #error><div class="cover-placeholder">MV</div></template>
+            </el-image>
+            <span class="cover-duration">{{ formatDuration(item.duration_ms) }}</span>
+            <span class="cover-play"><el-icon><VideoPlay /></el-icon></span>
+          </button>
+          <div class="mv-card-content">
+            <strong :title="item.title">{{ item.title }}</strong>
+            <span>{{ item.artist || '未知歌手' }}</span>
+            <div class="mv-card-actions">
+              <el-button link type="primary" @click="openPlayer(item)">播放</el-button>
+              <el-button link @click="addFavorite(item)">收藏</el-button>
+            </div>
+          </div>
+        </el-card>
+      </div>
+      <el-empty v-if="!loading && !items.length && !error" description="没有找到 MV" />
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.mv-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.page-heading h2{margin:0;font-size:26px}.eyebrow{margin:0 0 6px;color:var(--el-color-primary);font-size:11px;letter-spacing:1.4px}.description{margin:8px 0 0;color:var(--el-text-color-secondary)}.mv-search{display:flex;gap:10px;max-width:760px}.mv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;min-height:180px}.mv-card{min-width:0;overflow:hidden}.mv-cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--el-fill-color-light);cursor:pointer;aspect-ratio:16/9}.mv-cover :deep(.el-image){width:100%;height:100%}.cover-placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--el-text-color-secondary);font-size:28px}.cover-duration{position:absolute;right:8px;bottom:8px;padding:2px 6px;border-radius:4px;background:#000a;color:#fff;font-size:11px}.cover-play{position:absolute;inset:0;display:grid;place-items:center;background:#0005;color:white;font-size:34px;opacity:0;transition:opacity .15s}.mv-cover:hover .cover-play{opacity:1}.mv-card-content{display:flex;flex-direction:column;gap:6px;padding:12px}.mv-card-content strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mv-card-content>span{overflow:hidden;color:var(--el-text-color-secondary);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.mv-card-actions{display:flex;justify-content:space-between;margin-top:2px}.search-heading{display:flex;align-items:center;justify-content:space-between}
+</style>

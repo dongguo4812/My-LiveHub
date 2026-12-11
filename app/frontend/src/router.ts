@@ -21,7 +21,7 @@ const routes=[
 {path:'/music/sources',component:() => import('./views/MusicSourceScriptsView.vue'),meta:{title:'JS 音源脚本管理',section:'功能模块'}},
 {path:'/music/playlists',component:() => import('./views/MusicPlaylistsView.vue'),meta:{title:'我的列表',section:'功能模块'}},
 {path:'/music/replace',component:() => import('./views/MusicReplaceSourceView.vue'),meta:{title:'歌曲换源',section:'功能模块'}},
-{path:'/video',component:() => import('./views/VideoView.vue'),meta:{title:'视频点播',section:'功能模块'}},
+{path:'/mv',name:'mv-home',component:() => import('./views/MVView.vue'),meta:{title:'MV 首页',section:'功能模块'}},\n{path:'/mv/favorites',name:'mv-favorites',component:() => import('./views/MVFavoritesView.vue'),meta:{title:'我的收藏',section:'功能模块'}},\n{path:'/mv/player',name:'mv-player',component:() => import('./views/MVPlayerView.vue'),meta:{title:'MV 播放器',section:'功能模块'}},\n{path:'/video',component:() => import('./views/VideoView.vue'),meta:{title:'视频点播',section:'功能模块'}},
 {path:'/live2d',component:() => import('./views/Live2DView.vue'),meta:{title:'Live2D',section:'功能模块'}},
 {path:'/danmaku/overlay',component:() => import('./views/DanmakuOverlayView.vue'),meta:{title:'弹幕展示',standalone:true}},
 {path:'/music/lyrics-overlay',component:() => import('./views/MusicLyricsOverlayView.vue'),meta:{title:'桌面歌词',standalone:true}},

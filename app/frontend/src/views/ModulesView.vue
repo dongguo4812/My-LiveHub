@@ -50,7 +50,7 @@ async function toggleModuleMicrophone() {
 const info: Record<string, { title: string; description: string; controllable: boolean }> = {
   'platform-connections': { title: '直播平台连接', description: '平台适配器生命周期；具体直播间连接仍在平台管理中操作。', controllable: false },
   voice: { title: '语音播报', description: '控制弹幕事件语音播报服务。', controllable: true },
-  music: { title: '音乐播放', description: '控制弹幕点歌监听与播放服务。停止时会结束当前播放并清空待播队列。', controllable: true },
+  music: { title: '音乐播放', description: '控制弹幕点歌监听与播放服务。停止时会结束当前播放并清空待播队列。', controllable: true },\n  mv: { title: 'MV', description: '独立的网易云 MV 搜索、播放、扫码登录和本地/远程收藏服务。', controllable: true },
   video: { title: '视频点播', description: '控制视频点播事件监听与待播队列。停止时清空待播队列，重新启动后可继续点播。', controllable: true },
   live2d: { title: 'Live2D', description: '控制 Live2D 模型资源服务及场景展示。', controllable: true },
   'lol-hex-display': { title: 'LOL Hex', description: '控制内置 LOL Hex 服务。启动后提供海克斯识别、战绩条和综合展示图层；应用启动时不会自动启动。', controllable: true },
