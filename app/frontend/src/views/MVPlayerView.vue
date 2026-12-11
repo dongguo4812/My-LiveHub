@@ -9,6 +9,7 @@ const router = useRouter()
 const videoElement = ref<HTMLVideoElement | null>(null)
 const loading = ref(false)
 const error = ref('')
+const MV_PLAYER_VOLUME_KEY = 'mylivehub.mv-player.volume'
 const id = computed(() => String(route.query.id ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
 type QueueItem = { id: string; title: string; artist?: string; cover_url?: string; duration_ms?: number }
@@ -100,11 +101,34 @@ function playNext() {
     },
   })
 }
+function restoreVolume() {
+  const video = videoElement.value
+  if (!video) return
+  try {
+    const saved = Number(localStorage.getItem(MV_PLAYER_VOLUME_KEY))
+    if (Number.isFinite(saved) && saved >= 0 && saved <= 1) video.volume = saved
+  } catch {
+    // If persistent storage is unavailable, retain the browser's default volume.
+  }
+}
+
+function persistVolume() {
+  const video = videoElement.value
+  if (!video) return
+  try {
+    localStorage.setItem(MV_PLAYER_VOLUME_KEY, String(video.volume))
+  } catch {
+    // Playback should continue even when persistent storage is unavailable.
+  }
+}
+
 function closePlayer() {
   MVService.CloseMVPlayerWindow()
 }
 
 onMounted(() => {
+  // Restore volume before assigning the media URL, avoiding a brief full-volume start.
+  restoreVolume()
   void loadPlayback()
 })
 watch(id, () => {
@@ -131,6 +155,7 @@ onBeforeUnmount(() => {
       playsinline
       :poster="cover"
       @ended="playNext"
+      @volumechange="persistVolume"
     />
     <div v-if="loading" class="player-status">正在加载</div>
     <div v-if="error" class="player-error">{{ error }}</div>
