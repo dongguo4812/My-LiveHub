@@ -71,16 +71,16 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
       case 'top':
         result = await MVService.ListTopMV('全部', pageSize, offset)
         items.value = result.items ?? []
-        total.value = result.total || items.value.length
+        total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
         break
       case 'all':
         result = await MVService.ListAllMV('全部', '全部', '上升最快', pageSize, offset)
         items.value = result.items ?? []
-        total.value = result.total || items.value.length
+        total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
         break
       default:
-        // /mv/first exposes a limit but no offset. Grow the requested window
-        // and slice locally; cap at the endpoint's supported maximum (100).
+        // /mv/first exposes a limit but no offset. Request its maximum window
+        // and slice locally; the other list endpoints use true server offsets.
         result = await MVService.ListLatestMV('全部', 100)
         total.value = Math.min(result.total || result.items?.length || 0, 100)
         items.value = (result.items ?? []).slice(offset, offset + pageSize)
@@ -117,7 +117,7 @@ async function search(targetPage = 1) {
   try {
     const result = await MVService.SearchMV(keyword.value.trim(), pageSize, (page.value - 1) * pageSize)
     items.value = result.items ?? []
-    total.value = result.total || items.value.length
+    total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
     items.value = []
