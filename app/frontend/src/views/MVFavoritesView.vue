@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onActivated, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, VideoPlay } from '@element-plus/icons-vue'
@@ -133,7 +133,7 @@ async function logout() {
   }
 }
 
-onMounted(() => { void refresh() })
+onActivated(() => { void refresh() })
 onUnmounted(stopPolling)
 </script>
 
