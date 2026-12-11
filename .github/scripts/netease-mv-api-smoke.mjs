@@ -34,7 +34,7 @@ async function request(name, path, params = {}, options = {}) {
   } finally { clearTimeout(timer); }
 }
 function findPlayableUrl(body) {
-  const item = findObject(body, x => typeof x.url === "string" && /^https?:\\/\\//i.test(x.url));
+  const item = findObject(body, x => typeof x.url === "string" && /^https?:\/\//i.test(x.url));
   return item?.url || "";
 }
 function isEmptyPayload(body) {
