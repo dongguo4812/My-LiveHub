@@ -96,6 +96,11 @@ jobs:
       - name: Test Go with production QuickJS runtime
         run: go test -tags lxproduction ./...
 
+      - name: Verify live NetEase MV API and QR login bootstrap
+        env:
+          MYLIVEHUB_MV_LIVE_TEST: '1'
+        run: go test -v -count=1 -timeout 3m ./internal/mv -run '^TestLiveNetEase'
+
       - name: Embed Windows application manifest and icon
         shell: pwsh
         run: |
