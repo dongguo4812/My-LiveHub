@@ -37,6 +37,8 @@ jobs:
         shell: bash
         run: |
           cd .tmp/netease-api
+          # The upstream cache package is unused by main.go, but its legacy redis module declaration is invalid with modern Go module resolution.
+          go mod edit -droprequire=github.com/go-redis/redis
           go mod download
           nohup go run . > "$RUNNER_TEMP/netease-api.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/netease-api.pid"
