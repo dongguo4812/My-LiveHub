@@ -478,6 +478,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	desktop.AttachDanmakuDisplayApplication(danmakuDisplayService, app)
 	desktop.AttachMusicLyricsWindowApplication(musicLyricsWindowService, app)
 	desktop.AttachBilibiliWebViewApplication(bilibiliWebViewService, app)
+	desktop.AttachMVPlayerWindowApplication(mvService, app)
 	app.OnShutdown(func() {
 		coreLogger.Info("application shutdown started")
 		danmakuDisplayService.CloseWindowForShutdown()
@@ -485,6 +486,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 		musicLyricsWindowService.CloseWindowForShutdown()
 		videoQueueService.Close()
 		bilibiliWebViewService.CloseWindowForShutdown()
+		mvService.CloseMVPlayerWindowForShutdown()
 		if err := musicService.Shutdown(); err != nil {
 			coreLogger.Error("stop music playback engine", "error", err)
 		}
