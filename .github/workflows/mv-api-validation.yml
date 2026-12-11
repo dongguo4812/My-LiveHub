@@ -54,7 +54,7 @@ jobs:
         env:
           MV_API_BASE_URL: http://127.0.0.1:3333
           MV_API_KEYWORD: 周杰伦
-          MV_API_COOKIE: \${{ secrets.NETEASE_MUSIC_COOKIE }}
+          MV_API_COOKIE: ${{ secrets.NETEASE_MUSIC_COOKIE }}
         run: node .github/scripts/netease-mv-api-smoke.mjs
 
       - name: Stop upstream Go API
