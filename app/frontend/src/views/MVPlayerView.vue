@@ -80,6 +80,7 @@ async function loadPlayback() {
   error.value = ''
   bottomCropRatio.value = 0
   cropSamples = []
+  cropAnalysisAttempts = 0
   cropDetectionLocked = false
   lastCropAnalysisAt = 0
   lastRequestedWidth = 0
@@ -134,6 +135,7 @@ function playNext() {
 }
 const bottomCropRatio = ref(0)
 let cropSamples: number[] = []
+let cropAnalysisAttempts = 0
 let cropDetectionLocked = false
 let lastCropAnalysisAt = 0
 let lastRequestedWidth = 0
@@ -179,10 +181,10 @@ function detectBottomBlackBar(): number {
         const r = pixels[offset]
         const g = pixels[offset + 1]
         const b = pixels[offset + 2]
-        if (r <= 38 && g <= 38 && b <= 38 && Math.max(r, g, b) - Math.min(r, g, b) <= 18) dark++
+        if (r <= 48 && g <= 48 && b <= 48 && Math.max(r, g, b) - Math.min(r, g, b) <= 24) dark++
         samples++
       }
-      return dark / samples >= 0.94
+      return dark / samples >= 0.90
     }
 
     let blackRows = 0
@@ -205,28 +207,40 @@ function detectBottomBlackBar(): number {
 }
 
 function analyzeBottomBlackBar() {
-  // Determine the crop once near the beginning of playback. Re-evaluating on
-  // every scene change makes the window jump whenever the picture gets dark.
+  // Ignore frames without a detectable bar instead of treating the first few
+  // dark/transition frames as proof that no crop is needed. Once a stable bar
+  // is confirmed, lock it so later scene changes cannot resize the window.
   if (cropDetectionLocked) return
   const now = performance.now()
   if (now - lastCropAnalysisAt < 400) return
   lastCropAnalysisAt = now
-  cropSamples.push(detectBottomBlackBar())
-  if (cropSamples.length < 6) return
+  cropAnalysisAttempts++
 
-  const positive = cropSamples.filter(value => value > 0)
-  if (positive.length >= 4) {
-    const sorted = [...positive].sort((a, b) => a - b)
+  const detected = detectBottomBlackBar()
+  if (detected > 0) cropSamples.push(detected)
+
+  // Use the most recent positive samples only. A dark scene or a frame without
+  // a clear bottom border must not dilute otherwise consistent detections.
+  const recent = cropSamples.slice(-8)
+  if (recent.length >= 5) {
+    const sorted = [...recent].sort((a, b) => a - b)
     const median = sorted[Math.floor(sorted.length / 2)]
-    if (Math.max(...positive) - Math.min(...positive) <= 0.02) {
-      bottomCropRatio.value = median
+    const stable = recent.filter(value => Math.abs(value - median) <= 0.025)
+    if (stable.length >= 5) {
+      const stableSorted = [...stable].sort((a, b) => a - b)
+      bottomCropRatio.value = stableSorted[Math.floor(stableSorted.length / 2)]
+      cropDetectionLocked = true
+      fitPlayerWidth()
+      return
     }
   }
 
-  // Lock even when no reliable bar is found. The player then keeps the
-  // original frame and never oscillates between cropped and uncropped sizes.
-  cropDetectionLocked = true
-  fitPlayerWidth()
+  // Bound the search so a video with no detectable letterbox is left intact.
+  // This is a one-time decision, not a recurring scene-by-scene adjustment.
+  if (cropAnalysisAttempts >= 30) {
+    cropDetectionLocked = true
+    fitPlayerWidth()
+  }
 }
 
 function restoreVolume() {
