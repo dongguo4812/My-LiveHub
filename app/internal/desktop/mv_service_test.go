@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -117,7 +116,6 @@ func TestMVFavoritesRemainLocalAcrossRemoteLoginAndLogout(t *testing.T) {
 }
 
 func TestMVExpiredRemoteSessionFallsBackToLocalWithoutLosingFavorites(t *testing.T) {
-	var accountCode = 301
 	service, server, store := newMVServiceTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/weapi/nuser/account/get" {
 			_, _ = w.Write([]byte(`{"code":301,"msg":"需要登录"}`))
@@ -126,7 +124,6 @@ func TestMVExpiredRemoteSessionFallsBackToLocalWithoutLosingFavorites(t *testing
 		http.NotFound(w, r)
 	}))
 	defer server.Close()
-	_ = accountCode
 	if _, err := service.AddLocalMVFavorite("2002", "Kept Local MV", "", "", 0); err != nil { t.Fatal(err) }
 	saveMVTestSession(t, store)
 	snapshot, err := service.ListMVFavorites(100, 0)
@@ -165,5 +162,4 @@ func TestMVRemoteFavoriteMutationUsesNetEaseOnlyWhenLoggedIn(t *testing.T) {
 	if _, err := service.ToggleMVFavorite(mv.MVItem{ID:"3003", Title:"Local mutation"}, true); err != nil { t.Fatal(err) }
 	local, err = service.ListLocalMVFavorites()
 	if err != nil || len(local) != 1 || local[0].ID != "3003" { t.Fatalf("local mutation did not persist locally: %#v err=%v", local, err) }
-	_ = context.Background()
 }
