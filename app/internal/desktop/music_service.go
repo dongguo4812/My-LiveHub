@@ -359,7 +359,13 @@ func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, posi
 	s.mu.RUnlock()
 	bridge, ok := engine.(*htmlAudioPlaybackEngine)
 	if !ok { return errors.New("HTMLAudio playback is not active") }
-	_, err := bridge.ReportWithDisposition(sessionID, event, positionMS, durationMS, message)
+	disposition, err := bridge.ReportWithDisposition(sessionID, event, positionMS, durationMS, message)
+	if event != "timeupdate" {
+		snapshot, snapshotErr := bridge.Snapshot(context.Background())
+		trackID, trackTitle := "", ""
+		if snapshot.Track != nil { trackID, trackTitle = snapshot.Track.ID, snapshot.Track.Title }
+		s.logOperation("HTMLAudio事件处理结果：session_id=%d event=%s disposition=%s track_id=%s track=%q state=%s position_ms=%d duration_ms=%d message=%q error=%v snapshot_error=%v", sessionID, event, disposition, trackID, trackTitle, snapshot.State, positionMS, durationMS, message, err, snapshotErr)
+	}
 	if err == nil {
 		s.emitPlaybackSnapshot()
 		if event != "timeupdate" { s.pushMusicViewSnapshot() }
@@ -1329,7 +1335,7 @@ func (s *MusicService) playNext(parent context.Context) error {
 			current = &item
 		}
 
-		s.logOperation("播放队列推进：歌曲=%q，歌手=%q，音源=%s，track_id=%s", current.Track.Title, current.Track.Artist, current.Track.SourceID, current.Track.ID)
+		s.logOperation("播放队列推进：歌曲=%q，歌手=%q，音源=%s，track_id=%s queue_item_id=%s", current.Track.Title, current.Track.Artist, current.Track.SourceID, current.Track.ID, current.ID)
 
 		s.mu.Lock()
 		if s.playbackFallbackItemID != current.ID { s.playbackFallbackItemID = "" }
@@ -1340,6 +1346,7 @@ func (s *MusicService) playNext(parent context.Context) error {
 			// Never retire the queue item or surface context.Canceled as a song error.
 			if errors.Is(err, context.Canceled) { return nil }
 			lastStartErr = fmt.Errorf("歌曲《%s》启动失败：%w", current.Track.Title, err)
+			s.logOperation("下一首启动失败：queue_item_id=%s track_id=%s track=%q source=%s stage=resolve_or_engine_load error=%v", current.ID, current.Track.ID, current.Track.Title, current.Track.SourceID, err)
 			s.setLastError(lastStartErr)
 			s.queue.FinishCurrent()
 			continue
@@ -1365,6 +1372,18 @@ func (s *MusicService) playNext(parent context.Context) error {
 		}
 		s.playbackStartedItemID = current.ID
 		s.mu.Unlock()
+		snapshot, snapshotErr := s.engine.Snapshot(context.Background())
+		state := music.PlaybackIdle
+		if snapshotErr == nil {
+			state = snapshot.State
+			// Publish the newly loaded track immediately. Waiting for the
+			// browser's loadstart event leaves the previous ended track cached
+			// if the renderer drops or delays the load command.
+			s.setPlaybackSnapshot(snapshot)
+			s.emitPlaybackSnapshot()
+			s.pushMusicViewSnapshot()
+		}
+		s.logOperation("下一首加载命令已提交：queue_item_id=%s track_id=%s track=%q session_state=%s snapshot_error=%v", current.ID, current.Track.ID, current.Track.Title, state, snapshotErr)
 		s.startPlaybackWatcherForItem(current.ID)
 		return nil
 	}
@@ -1760,6 +1779,16 @@ func (s *MusicService) setPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
 	s.mu.Unlock()
 }
 
+func (s *MusicService) setPlaybackSnapshotForGeneration(snapshot music.PlaybackSnapshot, generation uint64) bool {
+	if s == nil { return false }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.playGeneration != generation { return false }
+	s.playbackSnapshot = snapshot
+	s.playbackSnapshotValid = true
+	return true
+}
+
 func (s *MusicService) startPlaybackWatcherForItem(itemID string) {
 	if s == nil || s.queue == nil || strings.TrimSpace(itemID) == "" { return }
 	s.mu.Lock()
@@ -1809,7 +1838,11 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if err != nil {
 				continue
 			}
-			s.setPlaybackSnapshot(snapshot)
+			// A cancelled watcher may still be returning from Snapshot.
+			// Never let that stale result overwrite the next session's cache.
+			if ctx.Err() != nil || !s.setPlaybackSnapshotForGeneration(snapshot, generation) {
+				return
+			}
 			if snapshot.State == music.PlaybackPlaying {
 				sawPlaying = true
 			}
@@ -1843,13 +1876,16 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 				}
 			}
 			if snapshot.State == music.PlaybackError {
+				currentItem := s.queue.Snapshot().Current
+				trackID, trackTitle := "", ""
+				if currentItem != nil { trackID, trackTitle = currentItem.Track.ID, currentItem.Track.Title }
+				s.logOperation("播放监视器检测到媒体错误：generation=%d track_id=%s track=%q error=%q", generation, trackID, trackTitle, snapshot.Error)
 				s.mu.RLock()
 				generationCurrent := s.playGeneration == generation
 				s.mu.RUnlock()
 				if !generationCurrent || ctx.Err() != nil { return }
 				message := strings.TrimSpace(snapshot.Error)
 				if message == "" { message = "播放器报告媒体播放错误" }
-				currentItem := s.queue.Snapshot().Current
 				if attempted, fallbackErr := s.retryPlaybackWithFallback(ctx, generation, currentItem); attempted && fallbackErr == nil {
 					return
 				} else if fallbackErr != nil {
@@ -1888,6 +1924,10 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if !playbackSnapshotEnded(sawPlaying, snapshot) {
 				continue
 			}
+			currentForEnd := s.queue.Snapshot().Current
+			trackID, trackTitle := "", ""
+			if currentForEnd != nil { trackID, trackTitle = currentForEnd.Track.ID, currentForEnd.Track.Title }
+			s.logOperation("播放监视器判定歌曲结束：generation=%d track_id=%s track=%q state=%s position_ms=%d duration_ms=%d saw_playing=%t", generation, trackID, trackTitle, snapshot.State, snapshot.PositionMS, snapshot.DurationMS, sawPlaying)
 
 			s.mu.RLock()
 			generationCurrent := s.playGeneration == generation

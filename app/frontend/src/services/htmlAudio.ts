@@ -123,6 +123,18 @@ function report(event: string, message = '', source: HTMLAudioElement = audio): 
     // the original binding path so the existing IPC instrumentation stays valid.
     const nativeWebView = (window as any).chrome?.webview
     const eventID = event === 'timeupdate' ? '' : `${activeSession}:${++htmlAudioEventSequence}`
+    if (event === 'loadstart' || event === 'playing' || event === 'ended' || event === 'error' || event === 'autoplayblocked') {
+      logPlaybackTrace('HTMLAudio媒体事件已产生', {
+        session_id: activeSession,
+        event,
+        event_id: eventID,
+        current_time: source.currentTime,
+        duration: source.duration,
+        ready_state: source.readyState,
+        network_state: source.networkState,
+        message,
+      })
+    }
     const useNativeTimeupdate = event === 'timeupdate' && !htmlAudioDiagForceHTTPBinding
     const useNativeStateEvent = event !== 'timeupdate' && !htmlAudioMemoryDiagnosticsEnabled
     if ((useNativeTimeupdate || useNativeStateEvent) && typeof nativeWebView?.postMessage === 'function') {
@@ -670,7 +682,12 @@ export async function prepareHTMLAudioForLoudnessNormalization() {
 }
 
 function startAudioPlayback(sessionID: number, failureMode: 'error' | 'autoplayblocked') {
-  void audio.play().catch(reason => {
+  logPlaybackTrace('HTMLAudio play()调用开始', { session_id: sessionID, failure_mode: failureMode, ready_state: audio.readyState, network_state: audio.networkState })
+  void audio.play().then(() => {
+    if (!disposed && activeSession === sessionID) {
+      logPlaybackTrace('HTMLAudio play() Promise已兑现', { session_id: sessionID, paused: audio.paused, ended: audio.ended, ready_state: audio.readyState })
+    }
+  }).catch(reason => {
     if (disposed || activeSession !== sessionID) return
     if (reason instanceof DOMException && reason.name === 'AbortError') return
     const message = reason instanceof Error ? reason.message : String(reason)
@@ -703,7 +720,10 @@ async function execute(command: Command) {
     } catch (error) {
       console.error('loudness normalization initialisation failed; keeping media audible through native playback', error)
     }
-    if (disposed || latestLoadSession !== command.session_id) return
+    if (disposed || latestLoadSession !== command.session_id) {
+      logPlaybackTrace('HTMLAudio旧加载命令已丢弃', { session_id: command.session_id, latest_load_session: latestLoadSession, disposed })
+      return
+    }
     mediaElementHasLoadedTrack = true
     if (command.loudness_normalization) normalizerNode?.port.postMessage({ type: 'reset' })
     activeSession = command.session_id
@@ -715,6 +735,16 @@ async function execute(command: Command) {
     const requestedTime = Math.max(0, (command.position_ms ?? 0) / 1000)
     if (requestedTime > 0) audio.currentTime = requestedTime
     audio.load()
+    logPlaybackTrace('HTMLAudio加载命令已执行', {
+      session_id: command.session_id,
+      track_id: (command.track as any)?.id ?? '',
+      track: (command.track as any)?.title ?? '',
+      source_id: (command.track as any)?.source_id ?? '',
+      autoplay: command.autoplay !== false,
+      ready_state: audio.readyState,
+      network_state: audio.networkState,
+      src_present: Boolean(audio.getAttribute('src')),
+    })
     if (command.autoplay !== false) startAudioPlayback(command.session_id, 'error')
     return
   }
@@ -843,6 +873,16 @@ function compactPendingCommands(command: Command) {
 
 function enqueueAudioCommand(command: Command) {
   if (disposed || !command) return
+  if (command.command === 'load') {
+    logPlaybackTrace('HTMLAudio收到加载命令', {
+      session_id: command.session_id,
+      track_id: (command.track as any)?.id ?? '',
+      track: (command.track as any)?.title ?? '',
+      source_id: (command.track as any)?.source_id ?? '',
+      pending_before: pendingCommands.length,
+      drain_running: commandDrainRunning,
+    })
+  }
   compactPendingCommands(command)
 
   if (pendingCommands.length >= MAX_PENDING_AUDIO_COMMANDS) {
@@ -883,6 +923,7 @@ async function drainAudioCommands() {
         await execute(command)
       } catch (error) {
         // One rejected command must not poison the remaining command queue.
+        logPlaybackTrace('HTMLAudio命令执行失败', { command: command.command, session_id: command.session_id, error: error instanceof Error ? error.message : String(error) })
         console.error('HTMLAudio command failed', error)
       }
     }

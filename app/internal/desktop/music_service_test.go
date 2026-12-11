@@ -1886,9 +1886,79 @@ func TestHTMLAudioEndedBetweenWatcherPollsStillAdvancesQueue(t *testing.T) {
 	deadline := time.Now().Add(2*time.Second)
 	for time.Now().Before(deadline) {
 		current := service.queue.Snapshot().Current
-		if current != nil && current.Track.ID == second.ID { return }
+		if current != nil && current.Track.ID == second.ID { break }
 		time.Sleep(10*time.Millisecond)
 	}
 	current := service.queue.Snapshot().Current
-	t.Fatalf("queue did not advance when playing and ended events both arrived between watcher polls; current=%#v cached_playback=%#v", current, service.playbackSnapshot)
+	if current == nil || current.Track.ID != second.ID {
+		t.Fatalf("queue did not advance when playing and ended events both arrived between watcher polls; current=%#v cached_playback=%#v", current, service.playbackSnapshot)
+	}
+
+	// Queue promotion is not proof of playback. The next session must emit a
+	// real HTMLAudio load command and expose the second track as Loading.
+	var secondLoad htmlAudioCommand
+	select {
+	case secondLoad = <-commands:
+	case <-time.After(2*time.Second):
+		t.Fatal("queue advanced to the second track but no second HTMLAudio load command was emitted")
+	}
+	if secondLoad.Command != "load" || secondLoad.Track.ID != second.ID {
+		t.Fatalf("second load command = %#v, want load for track %q", secondLoad, second.ID)
+	}
+	if secondLoad.SessionID <= firstLoad.SessionID {
+		t.Fatalf("second session_id=%d must be newer than first session_id=%d", secondLoad.SessionID, firstLoad.SessionID)
+	}
+	engineSnapshot, err := engine.Snapshot(context.Background())
+	if err != nil { t.Fatal(err) }
+	if engineSnapshot.Track == nil || engineSnapshot.Track.ID != second.ID || engineSnapshot.State != music.PlaybackLoading {
+		t.Fatalf("engine snapshot after queue advance = %#v, want second track in Loading state", engineSnapshot)
+	}
+	cachedSnapshot, err := service.GetCachedPlaybackStatus()
+	if err != nil { t.Fatal(err) }
+	if cachedSnapshot.Track == nil || cachedSnapshot.Track.ID != second.ID || cachedSnapshot.State != music.PlaybackLoading {
+		t.Fatalf("cached UI snapshot after queue advance = %#v, want second track in Loading state", cachedSnapshot)
+	}
+}
+
+
+type staleWatcherSnapshotTestEngine struct {
+	music.PlaybackEngine
+	entered chan struct{}
+	release chan struct{}
+	snapshot music.PlaybackSnapshot
+}
+
+func (e *staleWatcherSnapshotTestEngine) Snapshot(context.Context) (music.PlaybackSnapshot, error) {
+	select { case <-e.entered: default: close(e.entered) }
+	<-e.release // Deliberately ignore cancellation to reproduce an in-flight native Snapshot.
+	return e.snapshot, nil
+}
+
+func TestCancelledPlaybackWatcherCannotOverwriteNewSessionSnapshot(t *testing.T) {
+	oldTrack := music.Track{ID:"old-session", Title:"上一首", Artist:"测试歌手"}
+	newTrack := music.Track{ID:"new-session", Title:"下一首", Artist:"测试歌手"}
+	engine := &staleWatcherSnapshotTestEngine{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		snapshot: music.PlaybackSnapshot{State:music.PlaybackStopped, Track:&oldTrack},
+	}
+	service := NewMusicServiceWithDependencies(nil, config.DefaultMusicConfig(), engine)
+	service.startPlaybackWatcher()
+	select {
+	case <-engine.entered:
+	case <-time.After(2*time.Second):
+		t.Fatal("playback watcher did not enter the blocking Snapshot")
+	}
+
+	// Replace the watcher/session while the old Snapshot is still in flight.
+	service.cancelPlaybackWatcher()
+	service.setPlaybackSnapshot(music.PlaybackSnapshot{State:music.PlaybackLoading, Track:&newTrack})
+	close(engine.release)
+	service.watchWG.Wait()
+
+	cached, err := service.GetCachedPlaybackStatus()
+	if err != nil { t.Fatal(err) }
+	if cached.Track == nil || cached.Track.ID != newTrack.ID || cached.State != music.PlaybackLoading {
+		t.Fatalf("stale watcher overwrote the new session snapshot: %#v", cached)
+	}
 }

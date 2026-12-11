@@ -329,7 +329,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~\AppData\Local\ms-playwright
-          key: playwright-${{ runner.os }}-chromium-1255-v1
+          key: playwright-${{ runner.os }}-chromium-1259-v2
+
+      - name: Install matching Playwright Chromium browser
+        shell: pwsh
+        working-directory: app/frontend
+        run: |
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify live QuickJS search across QQ, Kuwo, Kugou, Netease and Migu
         shell: pwsh
