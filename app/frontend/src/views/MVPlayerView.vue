@@ -7,24 +7,10 @@ import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app
 const route = useRoute()
 const router = useRouter()
 const videoElement = ref<HTMLVideoElement | null>(null)
-const quality = ref(0)
-const actualQuality = ref(0)
-const playbackURL = ref('')
 const loading = ref(false)
 const error = ref('')
 const id = computed(() => String(route.query.id ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
-const returnPath = computed(() => {
-  const value = String(route.query.from ?? '/mv')
-  return value.startsWith('/') && !value.startsWith('//') ? value : '/mv'
-})
-const qualityOptions = [
-  { label: '自动（最高画质）', value: 0 },
-  { label: '1080P', value: 1080 },
-  { label: '720P', value: 720 },
-  { label: '480P', value: 480 },
-  { label: '240P', value: 240 },
-]
 type QueueItem = { id: string; title: string; artist?: string; cover_url?: string; duration_ms?: number }
 const queue = computed<QueueItem[]>(() => {
   try {
@@ -61,16 +47,14 @@ function findPlaybackURL(value: unknown): string {
   return ''
 }
 
-async function loadPlayback(requestedQuality = quality.value) {
+async function loadPlayback() {
   if (!id.value) {
     error.value = '缺少 MV ID'
     return
   }
   loading.value = true
   error.value = ''
-  playbackURL.value = ''
-  actualQuality.value = 0
-  const candidates = requestedQuality === 0 ? [1080, 720, 480, 240] : [requestedQuality]
+  const candidates = [1080, 720, 480, 240]
   const failures: string[] = []
   try {
     for (const candidate of candidates) {
@@ -78,8 +62,6 @@ async function loadPlayback(requestedQuality = quality.value) {
         const result = await MVService.GetMVPlaybackURL(id.value, candidate)
         const url = findPlaybackURL(result)
         if (!url) throw new Error('未返回播放地址')
-        playbackURL.value = url
-        actualQuality.value = candidate
         await nextTick()
         if (videoElement.value) {
           videoElement.value.src = url
@@ -89,7 +71,6 @@ async function loadPlayback(requestedQuality = quality.value) {
         return
       } catch (reason) {
         failures.push(reason instanceof Error ? reason.message : String(reason))
-        if (requestedQuality !== 0) throw reason
       }
     }
     throw new Error('该 MV 没有可用的播放画质：' + failures.join('；'))
@@ -135,7 +116,6 @@ onBeforeUnmount(() => {
     videoElement.value.removeAttribute('src')
     videoElement.value.load()
   }
-  playbackURL.value = ''
 })
 </script>
 
