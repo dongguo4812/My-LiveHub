@@ -83,6 +83,25 @@ func (s *MVService) OpenMVPlayerWindow(id, title, artist, cover, queue string, q
 	return nil
 }
 
+// ResizeMVPlayerWindow changes only the player window width. Its height is locked
+// by the window options so the video aspect ratio can be matched without vertical resizing.
+func (s *MVService) ResizeMVPlayerWindow(width int) {
+	if s == nil || width <= 0 {
+		return
+	}
+	s.mu.RLock()
+	window := s.playerWindow
+	s.mu.RUnlock()
+	if window == nil {
+		return
+	}
+	_, height := window.Size()
+	if height <= 0 {
+		height = 540
+	}
+	window.SetSize(width, height)
+}
+
 // CloseMVPlayerWindow closes only the independent MV player window.
 func (s *MVService) CloseMVPlayerWindow() {
 	if s == nil {
