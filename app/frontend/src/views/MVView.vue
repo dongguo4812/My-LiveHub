@@ -117,7 +117,7 @@ async function search(targetPage = 1) {
   try {
     const result = await MVService.SearchMV(keyword.value.trim(), pageSize, (page.value - 1) * pageSize)
     items.value = result.items ?? []
-    total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
+    total.value = result.total || (page.value - 1) * pageSize + items.value.length + (items.value.length === pageSize ? 1 : 0)
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
     items.value = []
