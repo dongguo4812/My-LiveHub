@@ -12,6 +12,8 @@ const error = ref('')
 const MV_PLAYER_VOLUME_KEY = 'mylivehub.mv-player.volume'
 const id = computed(() => String(route.query.id ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
+const mvTitle = computed(() => String(route.query.title ?? '').trim() || '未知 MV')
+const mvArtist = computed(() => String(route.query.artist ?? '').trim() || '未知歌手')
 type QueueItem = { id: string; title: string; artist?: string; cover_url?: string; duration_ms?: number }
 const queue = computed<QueueItem[]>(() => {
   try {
@@ -146,6 +148,10 @@ onBeforeUnmount(() => {
 <template>
   <main class="mv-pip-player">
     <div class="drag-strip" aria-hidden="true"></div>
+    <div class="mv-info" aria-live="polite">
+      <div class="mv-info-title">{{ mvTitle }}</div>
+      <div class="mv-info-artist">{{ mvArtist }}</div>
+    </div>
     <button class="close-button" type="button" aria-label="关闭播放器" title="关闭播放器" @click="closePlayer">×</button>
     <video
       ref="videoElement"
@@ -166,6 +172,7 @@ onBeforeUnmount(() => {
 .mv-pip-player{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#000}
 .mv-video{display:block;width:100%;height:100%;object-fit:contain;background:#000}
 .drag-strip{position:absolute;z-index:3;top:0;left:0;right:44px;height:24px;--wails-draggable:drag;opacity:0}
+.mv-info{position:absolute;z-index:4;top:12px;left:14px;max-width:calc(100% - 76px);color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.9);pointer-events:none;overflow:hidden}.mv-info-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;line-height:20px}.mv-info-artist{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px;color:rgba(255,255,255,.82);font-size:12px;line-height:16px}
 .close-button{position:absolute;z-index:4;top:8px;right:8px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.58);color:#fff;font-size:22px;line-height:26px;cursor:pointer;opacity:0;transition:opacity .15s}
 .mv-pip-player:hover .close-button,.close-button:focus-visible{opacity:1}
 .player-status,.player-error{position:absolute;z-index:2;left:50%;top:12px;transform:translateX(-50%);max-width:90%;padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;pointer-events:none}
