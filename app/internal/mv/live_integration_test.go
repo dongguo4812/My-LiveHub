@@ -8,11 +8,11 @@ func TestLiveNetEaseMVEndpoints(t *testing.T) {
  items:=ExtractMVItems(search); if len(items)==0 { t.Fatalf("no parseable MV results: %#v",search) }
  t.Logf("search returned %d results; first=%s %s",len(items),items[0].ID,items[0].Title)
  checks:=[]struct{name string; call func()(map[string]any,error)}{
- {"latest",func()(map[string]any,error){return client.Latest(ctx,"全部",5,"")}},
+ {"latest",func()(map[string]any,error){return client.Latest(ctx,"",5,"")}},
  {"all",func()(map[string]any,error){return client.ListAll(ctx,"全部","全部","上升最快",5,0,"")}},
  {"exclusive",func()(map[string]any,error){return client.Exclusive(ctx,5,0,"")}},
  {"personalized",func()(map[string]any,error){return client.Personalized(ctx,"")}},
- {"top",func()(map[string]any,error){return client.Top(ctx,"全部",5,0,"")}},
+ {"top",func()(map[string]any,error){return client.Top(ctx,"",5,0,"")}},
  }
  for _,c:=range checks { result,e:=c.call(); if e!=nil {t.Errorf("%s: %v",c.name,e)} else {t.Logf("%s returned %d items",c.name,len(ExtractMVItems(result)))} }
  if _,err:=client.Detail(ctx,items[0].ID,""); err!=nil {t.Errorf("detail: %v",err)}
