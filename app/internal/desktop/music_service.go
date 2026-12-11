@@ -1374,7 +1374,15 @@ func (s *MusicService) playNext(parent context.Context) error {
 		s.mu.Unlock()
 		snapshot, snapshotErr := s.engine.Snapshot(context.Background())
 		state := music.PlaybackIdle
-		if snapshotErr == nil { state = snapshot.State }
+		if snapshotErr == nil {
+			state = snapshot.State
+			// Publish the newly loaded track immediately. Waiting for the
+			// browser's loadstart event leaves the previous ended track cached
+			// if the renderer drops or delays the load command.
+			s.setPlaybackSnapshot(snapshot)
+			s.emitPlaybackSnapshot()
+			s.pushMusicViewSnapshot()
+		}
 		s.logOperation("下一首加载命令已提交：queue_item_id=%s track_id=%s track=%q session_state=%s snapshot_error=%v", current.ID, current.Track.ID, current.Track.Title, state, snapshotErr)
 		s.startPlaybackWatcherForItem(current.ID)
 		return nil
@@ -1771,6 +1779,16 @@ func (s *MusicService) setPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
 	s.mu.Unlock()
 }
 
+func (s *MusicService) setPlaybackSnapshotForGeneration(snapshot music.PlaybackSnapshot, generation uint64) bool {
+	if s == nil { return false }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.playGeneration != generation { return false }
+	s.playbackSnapshot = snapshot
+	s.playbackSnapshotValid = true
+	return true
+}
+
 func (s *MusicService) startPlaybackWatcherForItem(itemID string) {
 	if s == nil || s.queue == nil || strings.TrimSpace(itemID) == "" { return }
 	s.mu.Lock()
@@ -1820,7 +1838,11 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if err != nil {
 				continue
 			}
-			s.setPlaybackSnapshot(snapshot)
+			// A cancelled watcher may still be returning from Snapshot.
+			// Never let that stale result overwrite the next session's cache.
+			if ctx.Err() != nil || !s.setPlaybackSnapshotForGeneration(snapshot, generation) {
+				return
+			}
 			if snapshot.State == music.PlaybackPlaying {
 				sawPlaying = true
 			}
