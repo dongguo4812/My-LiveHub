@@ -66,8 +66,8 @@ func TestLiveNetEaseMVEndpoints(t *testing.T) {
 				duplicates++
 			}
 		}
-		if duplicates == len(secondItems) {
-			t.Errorf("%s page 2 repeated every item from page 1; offset pagination is not working", check.name)
+		if duplicates > 0 {
+			t.Errorf("%s page 2 repeated %d items from page 1; offset pagination is not clean", check.name, duplicates)
 			continue
 		}
 		t.Logf("%s pagination succeeded: page1=%d page2=%d repeated=%d", check.name, len(firstItems), len(secondItems), duplicates)
