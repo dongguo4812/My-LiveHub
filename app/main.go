@@ -201,7 +201,7 @@ mvPaths, pathErr := paths.ForModule("mv")
 	if pathErr != nil {
 		fatalStartup("resolve MV paths", pathErr)
 	}
-	mvService, err := desktop.NewMVService(mvPaths.CacheDir)
+	mvService, err := desktop.NewMVService(mvPaths.CacheDir, paths.SecureDir)
 	if err != nil {
 		fatalStartup("initialize MV service", err)
 	}
