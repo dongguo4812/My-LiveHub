@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -44,6 +43,5 @@ func writeAtomically(destination string, data []byte) error {
 	if err := windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
 		return fmt.Errorf("replace favorites file: %w", err)
 	}
-	_ = unsafe.Pointer(nil)
 	return nil
 }
