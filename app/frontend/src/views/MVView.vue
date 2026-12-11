@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onActivated, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Star, VideoPlay } from '@element-plus/icons-vue'
@@ -111,9 +111,11 @@ async function addFavorite(item: MVItem) {
   }
 }
 
-onMounted(async () => {
+onActivated(async () => {
+  // MVView is cached by the app shell; onMounted does not run again after
+  // returning from the Modules page, so refresh lifecycle state on activation.
   await refreshStatus()
-  if (status.value?.running) await loadCategory('latest')
+  if (status.value?.running && items.value.length === 0) await loadCategory('latest')
 })
 </script>
 
