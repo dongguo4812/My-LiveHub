@@ -80,6 +80,7 @@ async function loadPlayback() {
   error.value = ''
   bottomCropRatio.value = 0
   cropSamples = []
+  cropDetectionLocked = false
   lastCropAnalysisAt = 0
   lastRequestedWidth = 0
   const candidates = [1080, 720, 480, 240]
@@ -133,6 +134,7 @@ function playNext() {
 }
 const bottomCropRatio = ref(0)
 let cropSamples: number[] = []
+let cropDetectionLocked = false
 let lastCropAnalysisAt = 0
 let lastRequestedWidth = 0
 let cropCanvas: HTMLCanvasElement | null = null
@@ -203,29 +205,28 @@ function detectBottomBlackBar(): number {
 }
 
 function analyzeBottomBlackBar() {
+  // Determine the crop once near the beginning of playback. Re-evaluating on
+  // every scene change makes the window jump whenever the picture gets dark.
+  if (cropDetectionLocked) return
   const now = performance.now()
-  if (now - lastCropAnalysisAt < 650) return
+  if (now - lastCropAnalysisAt < 400) return
   lastCropAnalysisAt = now
-  const detected = detectBottomBlackBar()
-  cropSamples.push(detected)
-  if (cropSamples.length > 4) cropSamples.shift()
+  cropSamples.push(detectBottomBlackBar())
+  if (cropSamples.length < 6) return
 
   const positive = cropSamples.filter(value => value > 0)
-  if (positive.length >= 3) {
+  if (positive.length >= 4) {
     const sorted = [...positive].sort((a, b) => a - b)
     const median = sorted[Math.floor(sorted.length / 2)]
-    if (Math.max(...positive) - Math.min(...positive) <= 0.025) {
-      if (Math.abs(bottomCropRatio.value - median) > 0.005) {
-        bottomCropRatio.value = median
-        fitPlayerWidth()
-      }
-      return
+    if (Math.max(...positive) - Math.min(...positive) <= 0.02) {
+      bottomCropRatio.value = median
     }
   }
-  if (cropSamples.length === 4 && positive.length <= 1 && bottomCropRatio.value !== 0) {
-    bottomCropRatio.value = 0
-    fitPlayerWidth()
-  }
+
+  // Lock even when no reliable bar is found. The player then keeps the
+  // original frame and never oscillates between cropped and uncropped sizes.
+  cropDetectionLocked = true
+  fitPlayerWidth()
 }
 
 function restoreVolume() {
@@ -285,7 +286,6 @@ onBeforeUnmount(() => {
       autoplay
       playsinline
       :poster="cover"
-      @loadedmetadata="fitPlayerWidth"
       @loadeddata="analyzeBottomBlackBar"
       @timeupdate="analyzeBottomBlackBar"
       @ended="playNext"
