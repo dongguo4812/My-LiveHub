@@ -30,21 +30,47 @@ func TestLiveNetEaseMVEndpoints(t *testing.T) {
 
 	checks := []struct {
 		name string
-		call func() (map[string]any, error)
+		first func() (map[string]any, error)
+		next func() (map[string]any, error)
 	}{
-		{"latest", func() (map[string]any, error) { return client.Latest(ctx, "", 5, "") }},
-		{"all", func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "上升最快", 5, 0, "") }},
-		{"exclusive", func() (map[string]any, error) { return client.Exclusive(ctx, 5, 0, "") }},
-		{"personalized", func() (map[string]any, error) { return client.Personalized(ctx, "") }},
-		{"top", func() (map[string]any, error) { return client.Top(ctx, "", 5, 0, "") }},
+		{"latest", func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "最新", 5, 0, "") }, func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "最新", 5, 5, "") }},
+		{"popular", func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "最热", 5, 0, "") }, func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "最热", 5, 5, "") }},
+		{"exclusive", func() (map[string]any, error) { return client.Exclusive(ctx, 5, 0, "") }, func() (map[string]any, error) { return client.Exclusive(ctx, 5, 5, "") }},
+		{"top", func() (map[string]any, error) { return client.Top(ctx, "", 5, 0, "") }, func() (map[string]any, error) { return client.Top(ctx, "", 5, 5, "") }},
+		{"all", func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "上升最快", 5, 0, "") }, func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "上升最快", 5, 5, "") }},
 	}
 	for _, check := range checks {
-		result, callErr := check.call()
-		if callErr != nil {
-			t.Errorf("%s: %v", check.name, callErr)
-		} else {
-			t.Logf("%s returned %d items", check.name, len(ExtractMVItems(result)))
+		first, firstErr := check.first()
+		if firstErr != nil {
+			t.Errorf("%s page 1: %v", check.name, firstErr)
+			continue
 		}
+		second, secondErr := check.next()
+		if secondErr != nil {
+			t.Errorf("%s page 2: %v", check.name, secondErr)
+			continue
+		}
+		firstItems := ExtractMVItems(first)
+		secondItems := ExtractMVItems(second)
+		if len(firstItems) == 0 || len(secondItems) == 0 {
+			t.Errorf("%s pagination returned empty data: page1=%d page2=%d", check.name, len(firstItems), len(secondItems))
+			continue
+		}
+		seen := make(map[string]struct{}, len(firstItems))
+		for _, item := range firstItems {
+			seen[item.ID] = struct{}{}
+		}
+		duplicates := 0
+		for _, item := range secondItems {
+			if _, exists := seen[item.ID]; exists {
+				duplicates++
+			}
+		}
+		if duplicates == len(secondItems) {
+			t.Errorf("%s page 2 repeated every item from page 1; offset pagination is not working", check.name)
+			continue
+		}
+		t.Logf("%s pagination succeeded: page1=%d page2=%d repeated=%d", check.name, len(firstItems), len(secondItems), duplicates)
 	}
 	if _, err := client.Detail(ctx, items[0].ID, ""); err != nil {
 		t.Errorf("detail: %v", err)
