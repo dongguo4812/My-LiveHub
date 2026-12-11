@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
 
 const route = useRoute()
@@ -88,7 +87,7 @@ function playNext() {
   const nextIndex = queueIndex.value + 1
   const next = queue.value[nextIndex]
   if (!next) {
-    ElMessage.info('收藏列表已播放完毕')
+    closePlayer()
     return
   }
   void router.replace({
