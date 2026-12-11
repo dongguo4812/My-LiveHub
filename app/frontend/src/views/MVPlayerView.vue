@@ -147,7 +147,7 @@ async function toggleFavorite() {
 }
 
 function closePlayer() {
-  void router.push(returnPath.value)
+  MVService.CloseMVPlayerWindow()
 }
 
 onMounted(() => {
