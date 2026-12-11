@@ -103,6 +103,17 @@ function playNext() {
     },
   })
 }
+function fitPlayerWidth() {
+  const video = videoElement.value
+  if (!video || !video.videoWidth || !video.videoHeight) return
+  // Keep the native window height unchanged and match its width to the video's
+  // actual aspect ratio, avoiding contain-mode letterboxing.
+  const height = window.innerHeight
+  if (!height) return
+  const width = Math.max(270, Math.round(height * video.videoWidth / video.videoHeight))
+  MVService.ResizeMVPlayerWindow(width)
+}
+
 function restoreVolume() {
   const video = videoElement.value
   if (!video) return
@@ -160,6 +171,7 @@ onBeforeUnmount(() => {
       autoplay
       playsinline
       :poster="cover"
+      @loadedmetadata="fitPlayerWidth"
       @ended="playNext"
       @volumechange="persistVolume"
     />
