@@ -5,6 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -23,8 +24,8 @@ var (
 )
 
 type encryptedForm struct {
-	Params     string `json:"params"`
-	EncSecKey  string `json:"encSecKey"`
+	Params    string `json:"params"`
+	EncSecKey string `json:"encSecKey"`
 }
 
 func encryptWeAPI(data map[string]string) (encryptedForm, error) {

@@ -2,7 +2,7 @@ package mv
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -29,23 +29,20 @@ func TestSearchUsesMVTypeAndCarriesSessionCookie(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := testClient(server)
-	result, err := client.Search(context.Background(), "测试 MV", 20, 40, "MUSIC_U=session")
+	result, err := testClient(server).Search(context.Background(), "测试 MV", 20, 40, "MUSIC_U=session")
 	if err != nil { t.Fatal(err) }
 	if responseCode(result["code"]) != 200 { t.Fatalf("unexpected response: %#v", result) }
 }
 
-func TestListAllUsesInterfaceEndpointAndJSONTags(t *testing.T) {
+func TestListAllUsesInterfaceEndpointAndEncryptedForm(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/weapi/mv/all" { t.Errorf("unexpected path: %s", r.URL.Path) }
 		if err := r.ParseForm(); err != nil { t.Fatal(err) }
-		// The payload is encrypted; validate that the endpoint and required form are present.
 		if r.Form.Get("params") == "" || r.Form.Get("encSecKey") == "" { t.Error("encrypted form fields are missing") }
 		_, _ = w.Write([]byte(`{"code":200,"data":[]}`))
 	}))
 	defer server.Close()
-	client := testClient(server)
-	if _, err := client.ListAll(context.Background(), "内地", "官方版", "最热", 10, 0, ""); err != nil { t.Fatal(err) }
+	if _, err := testClient(server).ListAll(context.Background(), "内地", "官方版", "最热", 10, 0, ""); err != nil { t.Fatal(err) }
 }
 
 func TestSubscribeRequiresLoginAndUsesDistinctActionPaths(t *testing.T) {
@@ -88,13 +85,8 @@ func TestEncryptWeAPIProducesValidFormValues(t *testing.T) {
 	encrypted, err := encryptWeAPIWithSecret(map[string]string{"s":"MV", "type":"1004"}, []byte("0123456789abcdef"))
 	if err != nil { t.Fatal(err) }
 	if _, err := url.QueryUnescape(encrypted.Params); err != nil { t.Fatal(err) }
-	if _, err := hexDecodeString(encrypted.EncSecKey); err != nil { t.Fatal(err) }
+	if _, err := hex.DecodeString(encrypted.EncSecKey); err != nil { t.Fatal(err) }
 	if len(encrypted.Params) == 0 || len(encrypted.EncSecKey) != 256 {
 		t.Fatalf("unexpected encrypted payload lengths: params=%d encSecKey=%d", len(encrypted.Params), len(encrypted.EncSecKey))
 	}
-	var _ = json.Number("")
-}
-
-func hexDecodeString(value string) ([]byte, error) {
-	return hex.DecodeString(value)
 }
