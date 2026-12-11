@@ -32,9 +32,6 @@ type MVFavoritesSnapshot struct {
 func ExtractMVPage(response map[string]any) MVPage {
 	items := ExtractMVItems(response)
 	total := extractTotal(response)
-	if total == 0 {
-		total = int64(len(items))
-	}
 	return MVPage{Items: items, Total: total}
 }
 
