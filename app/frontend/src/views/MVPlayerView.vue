@@ -192,38 +192,36 @@ function detectBottomBlackBar(): number {
 }
 
 function analyzeBottomBlackBar() {
-  // Ignore frames without a detectable bar instead of treating the first few
-  // dark/transition frames as proof that no crop is needed. Once a stable bar
-  // is confirmed, lock it so later scene changes cannot resize the window.
+  // Take exactly ten samples, 500 ms apart. Every sample participates in the
+  // final majority/stability decision; a single dark frame cannot determine
+  // the crop, and later scene changes cannot alter the locked result.
   if (cropDetectionLocked) return
   const now = performance.now()
-  if (now - lastCropAnalysisAt < 400) return
+  if (now - lastCropAnalysisAt < 500) return
   lastCropAnalysisAt = now
+
   cropAnalysisAttempts++
+  cropSamples.push(detectBottomBlackBar())
 
-  const detected = detectBottomBlackBar()
-  if (detected > 0) cropSamples.push(detected)
+  if (cropAnalysisAttempts < 10) return
 
-  // Use the most recent positive samples only. A dark scene or a frame without
-  // a clear bottom border must not dilute otherwise consistent detections.
-  const recent = cropSamples.slice(-8)
-  if (recent.length >= 5) {
-    const sorted = [...recent].sort((a, b) => a - b)
+  // Require at least seven of the ten frames to agree on a bottom-bar
+  // boundary. Zero values are retained as negative samples, rather than
+  // silently discarded, so transient dark scenes cannot bias the result.
+  const positive = cropSamples.filter(value => value > 0)
+  if (positive.length >= 7) {
+    const sorted = [...positive].sort((a, b) => a - b)
     const median = sorted[Math.floor(sorted.length / 2)]
-    const stable = recent.filter(value => Math.abs(value - median) <= 0.025)
-    if (stable.length >= 5) {
+    const stable = positive.filter(value => Math.abs(value - median) <= 0.025)
+    if (stable.length >= 7) {
       const stableSorted = [...stable].sort((a, b) => a - b)
       bottomCropRatio.value = stableSorted[Math.floor(stableSorted.length / 2)]
-      cropDetectionLocked = true
-      return
     }
   }
 
-  // Bound the search so a video with no detectable letterbox is left intact.
-  // This is a one-time decision, not a recurring scene-by-scene adjustment.
-  if (cropAnalysisAttempts >= 30) {
-    cropDetectionLocked = true
-  }
+  // Complete the decision after the tenth sample whether a stable bar was
+  // found or not. Never keep sampling or resize the player afterward.
+  cropDetectionLocked = true
 }
 
 function restoreVolume() {
