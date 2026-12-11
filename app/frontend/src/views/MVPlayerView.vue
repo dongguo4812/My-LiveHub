@@ -285,7 +285,9 @@ onBeforeUnmount(() => {
       autoplay
       playsinline
       :poster="cover"
-      @loadedmetadata="fitPlayerWidth"\n      @loadeddata="analyzeBottomBlackBar"\n      @timeupdate="analyzeBottomBlackBar"
+      @loadedmetadata="fitPlayerWidth"
+      @loadeddata="analyzeBottomBlackBar"
+      @timeupdate="analyzeBottomBlackBar"
       @ended="playNext"
       @volumechange="persistVolume"
     />
