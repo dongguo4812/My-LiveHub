@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/mv"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type MVService struct {
@@ -17,6 +18,8 @@ type MVService struct {
 	auth      *mv.AuthManager
 	mu        sync.RWMutex
 	running   bool
+	app *application.App
+	playerWindow *application.WebviewWindow
 }
 
 func NewMVService(cacheDir, secureDir string) (*MVService, error) {
