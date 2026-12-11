@@ -19,6 +19,12 @@ const loading = ref(false)
 const searching = ref(false)
 const activeCategory = ref<Category>('latest')
 const error = ref('')
+const pageSize = 30
+const page = ref(1)
+const total = ref(0)
+const categoryPages = ref<Record<Category, number>>({
+  latest: 1, exclusive: 1, personalized: 1, top: 1, all: 1,
+})
 
 const categories: { label: string; value: Category }[] = [
   { label: '最新 MV', value: 'latest' },
@@ -41,25 +47,49 @@ async function refreshStatus() {
   }
 }
 
-async function loadCategory(category = activeCategory.value) {
+async function loadCategory(category = activeCategory.value, targetPage = categoryPages.value[category]) {
   if (!status.value?.running) return
   loading.value = true
   searching.value = false
   error.value = ''
   activeCategory.value = category
+  page.value = Math.max(1, targetPage)
+  categoryPages.value[category] = page.value
   try {
+    const offset = (page.value - 1) * pageSize
     let result
     switch (category) {
-      case 'exclusive': result = await MVService.ListExclusiveMV(30, 0); break
-      case 'personalized': result = await MVService.ListPersonalizedMV(); break
-      case 'top': result = await MVService.ListTopMV('全部', 30, 0); break
-      case 'all': result = await MVService.ListAllMV('全部', '全部', '上升最快', 30, 0); break
-      default: result = await MVService.ListLatestMV('全部', 30)
+      case 'exclusive':
+        result = await MVService.ListExclusiveMV(pageSize, offset)
+        items.value = result.items ?? []
+        total.value = result.total || items.value.length
+        break
+      case 'personalized':
+        result = await MVService.ListPersonalizedMV()
+        total.value = result.total || result.items?.length || 0
+        items.value = (result.items ?? []).slice(offset, offset + pageSize)
+        break
+      case 'top':
+        result = await MVService.ListTopMV('全部', pageSize, offset)
+        items.value = result.items ?? []
+        total.value = result.total || items.value.length
+        break
+      case 'all':
+        result = await MVService.ListAllMV('全部', '全部', '上升最快', pageSize, offset)
+        items.value = result.items ?? []
+        total.value = result.total || items.value.length
+        break
+      default:
+        // /mv/first exposes a limit but no offset. Grow the requested window
+        // and slice locally; cap at the endpoint's supported maximum (100).
+        result = await MVService.ListLatestMV('全部', Math.min(page.value * pageSize, 100))
+        total.value = Math.min(result.total || result.items?.length || 0, 100)
+        items.value = (result.items ?? []).slice(offset, offset + pageSize)
     }
-    items.value = result.items ?? []
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
     items.value = []
+    total.value = 0
   } finally {
     loading.value = false
   }
@@ -69,7 +99,7 @@ function handleCategoryChange(value: string) {
   void loadCategory(value as Category)
 }
 
-async function search() {
+async function search(targetPage = 1) {
   if (!status.value?.running) return
   if (!keyword.value.trim()) {
     await loadCategory()
@@ -77,16 +107,24 @@ async function search() {
   }
   loading.value = true
   searching.value = true
+  page.value = Math.max(1, targetPage)
   error.value = ''
   try {
-    const result = await MVService.SearchMV(keyword.value.trim(), 30, 0)
+    const result = await MVService.SearchMV(keyword.value.trim(), pageSize, (page.value - 1) * pageSize)
     items.value = result.items ?? []
+    total.value = result.total || items.value.length
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
     items.value = []
+    total.value = 0
   } finally {
     loading.value = false
   }
+}
+
+function handlePageChange(value: number) {
+  if (searching.value) void search(value)
+  else void loadCategory(activeCategory.value, value)
 }
 
 function openPlayer(item: MVItem) {
@@ -172,10 +210,20 @@ onActivated(async () => {
         </el-card>
       </div>
       <el-empty v-if="!loading && !items.length && !error" description="没有找到 MV" />
+      <div v-if="total > pageSize" class="mv-pagination">
+        <el-pagination
+          :current-page="page"
+          :page-size="pageSize"
+          :total="total"
+          layout="prev, pager, next, total"
+          :disabled="loading"
+          @current-change="handlePageChange"
+        />
+      </div>
     </template>
   </section>
 </template>
 
 <style scoped>
-.mv-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.page-heading h2{margin:0;font-size:26px}.eyebrow{margin:0 0 6px;color:var(--el-color-primary);font-size:11px;letter-spacing:1.4px}.description{margin:8px 0 0;color:var(--el-text-color-secondary)}.mv-search{display:flex;gap:10px;max-width:760px}.mv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;min-height:180px}.mv-card{min-width:0;overflow:hidden}.mv-cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--el-fill-color-light);cursor:pointer;aspect-ratio:16/9}.mv-cover :deep(.el-image){width:100%;height:100%}.cover-placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--el-text-color-secondary);font-size:28px}.cover-duration{position:absolute;right:8px;bottom:8px;padding:2px 6px;border-radius:4px;background:#000a;color:#fff;font-size:11px}.cover-play{position:absolute;inset:0;display:grid;place-items:center;background:#0005;color:white;font-size:34px;opacity:0;transition:opacity .15s}.mv-cover:hover .cover-play{opacity:1}.mv-card-content{display:flex;flex-direction:column;gap:6px;padding:12px}.mv-card-content strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mv-card-content>span{overflow:hidden;color:var(--el-text-color-secondary);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.mv-card-actions{display:flex;justify-content:space-between;margin-top:2px}.search-heading{display:flex;align-items:center;justify-content:space-between}
+.mv-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.page-heading h2{margin:0;font-size:26px}.eyebrow{margin:0 0 6px;color:var(--el-color-primary);font-size:11px;letter-spacing:1.4px}.description{margin:8px 0 0;color:var(--el-text-color-secondary)}.mv-search{display:flex;gap:10px;max-width:760px}.mv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;min-height:180px}.mv-card{min-width:0;overflow:hidden}.mv-cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--el-fill-color-light);cursor:pointer;aspect-ratio:16/9}.mv-cover :deep(.el-image){width:100%;height:100%}.cover-placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--el-text-color-secondary);font-size:28px}.cover-duration{position:absolute;right:8px;bottom:8px;padding:2px 6px;border-radius:4px;background:#000a;color:#fff;font-size:11px}.cover-play{position:absolute;inset:0;display:grid;place-items:center;background:#0005;color:white;font-size:34px;opacity:0;transition:opacity .15s}.mv-cover:hover .cover-play{opacity:1}.mv-card-content{display:flex;flex-direction:column;gap:6px;padding:12px}.mv-card-content strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mv-card-content>span{overflow:hidden;color:var(--el-text-color-secondary);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.mv-card-actions{display:flex;justify-content:space-between;margin-top:2px}.search-heading{display:flex;align-items:center;justify-content:space-between}.mv-pagination{display:flex;justify-content:center;padding:8px 0}
 </style>
