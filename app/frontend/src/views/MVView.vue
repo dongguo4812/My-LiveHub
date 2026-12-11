@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onActivated, ref } from 'vue'
+import { computed, onActivated, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Star, VideoPlay } from '@element-plus/icons-vue'
@@ -22,7 +22,10 @@ const pageSize = 30
 const page = ref(1)
 const total = ref(0)
 const categoryTotals = ref<Record<Category, number>>({ latest: 0, exclusive: 0, personalized: 0, top: 0, all: 0 })
+const categoryTotalKnown = ref<Record<Category, boolean>>({ latest: false, exclusive: false, personalized: false, top: false, all: false })
 const searchTotal = ref(0)
+const searchTotalKnown = ref(false)
+const totalKnown = computed(() => searching.value ? searchTotalKnown.value : categoryTotalKnown.value[activeCategory.value])
 let lastSearchKeyword = ''
 const categoryPages = ref<Record<Category, number>>({
   latest: 1, exclusive: 1, personalized: 1, top: 1, all: 1,
@@ -37,8 +40,8 @@ const categories: { label: string; value: Category }[] = [
 ]
 
 function resolvePageTotal(reportedTotal: number, offset: number, count: number) {
-  // Some NetEase list responses omit total. Keep one provisional next page
-  // while a full page is returned; an empty request will cap pagination.
+  // When NetEase omits total, keep one provisional next page internally so
+  // the user can continue. This estimate must never be presented as a real total.
   if (reportedTotal > offset + count) return reportedTotal
   return offset + count + (count === pageSize ? 1 : 0)
 }
@@ -47,6 +50,7 @@ function updateCategoryTotal(category: Category, reportedTotal: number, offset: 
   // NetEase may return an inconsistent count on later pages (for example,
   // 5000 on page 1 and 61 on page 2). Never let a later response shrink the
   // total for the same category; only an empty-page probe may cap it.
+  if (reportedTotal > 0) categoryTotalKnown.value[category] = true
   const resolved = Math.max(reportedTotal, resolvePageTotal(reportedTotal, offset, count), offset + count)
   categoryTotals.value[category] = Math.max(categoryTotals.value[category], resolved)
   total.value = categoryTotals.value[category]
@@ -143,12 +147,14 @@ async function search(targetPage = 1) {
   if (normalizedKeyword !== lastSearchKeyword) {
     lastSearchKeyword = normalizedKeyword
     searchTotal.value = 0
+    searchTotalKnown.value = false
     page.value = 1
   }
   try {
     const offset = (page.value - 1) * pageSize
     const result = await MVService.SearchMV(normalizedKeyword, pageSize, offset)
     items.value = result.items ?? []
+    if (result.total > 0) searchTotalKnown.value = true
     searchTotal.value = Math.max(searchTotal.value, result.total, resolvePageTotal(result.total, offset, items.value.length), offset + items.value.length)
     total.value = searchTotal.value
   } catch (reason) {
@@ -245,7 +251,7 @@ onActivated(async () => {
           :current-page="page"
           :page-size="pageSize"
           :total="total"
-          layout="prev, pager, next, total"
+          :layout="totalKnown ? 'prev, pager, next, total' : 'prev, pager, next'"
           :disabled="loading"
           @current-change="handlePageChange"
         />
