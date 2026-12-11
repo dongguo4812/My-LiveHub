@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onActivated, onUnmounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, VideoPlay } from '@element-plus/icons-vue'
 import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
@@ -11,7 +11,6 @@ type Favorite = Awaited<ReturnType<typeof MVService.ListMVFavorites>>['items'][n
 type LoginSession = Awaited<ReturnType<typeof MVService.BeginNetEaseLogin>>
 
 const router = useRouter()
-const route = useRoute()
 const status = ref<Awaited<ReturnType<typeof MVService.GetMVStatus>> | null>(null)
 const favorites = ref<Favorite[]>([])
 const source = ref('local')
@@ -48,18 +47,11 @@ async function refresh() {
 }
 
 function openPlayer(item: Favorite, startIndex = favorites.value.findIndex(value => value.id === item.id)) {
-  void router.push({
-    path: '/mv/player',
-    query: {
-      id: item.id,
-      title: item.title,
-      artist: item.artist ?? '',
-      cover: item.cover_url ?? '',
-      from: route.fullPath,
-      queue: JSON.stringify(favorites.value),
-      queueIndex: String(Math.max(0, startIndex)),
-    },
-  })
+  const queue = JSON.stringify(favorites.value)
+  void MVService.OpenMVPlayerWindow(
+    item.id, item.title, item.artist ?? '', item.cover_url ?? '',
+    queue, Math.max(0, startIndex),
+  ).catch((reason: unknown) => ElMessage.error(reason instanceof Error ? reason.message : String(reason)))
 }
 
 function playAllFavorites() {
