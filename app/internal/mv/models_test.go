@@ -45,3 +45,21 @@ func TestExtractMVItemsDeduplicatesRepeatedObjects(t *testing.T) {
 		t.Fatalf("expected duplicate IDs to be collapsed, got %d", len(items))
 	}
 }
+
+
+func TestExtractMVPageKeepsUnknownTotalWhenAPIOmitsIt(t *testing.T) {
+	response := map[string]any{
+		"result": map[string]any{
+			"mvs": []any{
+				map[string]any{"id": "101", "name": "First MV", "artistName": "Singer", "duration": float64(120000)},
+			},
+		},
+	}
+	page := ExtractMVPage(response)
+	if len(page.Items) != 1 {
+		t.Fatalf("expected one parsed item, got %d", len(page.Items))
+	}
+	if page.Total != 0 {
+		t.Fatalf("expected unknown API total to remain zero, got %d", page.Total)
+	}
+}
