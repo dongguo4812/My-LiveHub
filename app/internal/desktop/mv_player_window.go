@@ -61,7 +61,7 @@ func (s *MVService) OpenMVPlayerWindow(id, title, artist, cover, queue string, q
 
 	window := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:      "mv-player-window",
-		Title:     "MV 播放器 - " + title,
+		Title:     "MV播放器",
 		Width:     1280,
 		Height:    800,
 		MinWidth:  720,
