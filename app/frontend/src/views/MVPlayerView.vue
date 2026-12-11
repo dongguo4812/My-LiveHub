@@ -50,6 +50,27 @@ function findPlaybackURL(value: unknown): string {
   return ''
 }
 
+async function canReadVideoPixels(url: string): Promise<boolean> {
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 5000)
+  try {
+    // Probe CORS before enabling crossOrigin on the video. If the CDN does not
+    // permit pixel access, leave the video untouched so playback still works.
+    const response = await fetch(url, {
+      method: 'GET',
+      mode: 'cors',
+      headers: { Range: 'bytes=0-0' },
+      signal: controller.signal,
+    })
+    await response.body?.cancel()
+    return response.ok
+  } catch {
+    return false
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
 async function loadPlayback() {
   if (!id.value) {
     error.value = '缺少 MV ID'
@@ -57,6 +78,10 @@ async function loadPlayback() {
   }
   loading.value = true
   error.value = ''
+  bottomCropRatio.value = 0
+  cropSamples = []
+  lastCropAnalysisAt = 0
+  lastRequestedWidth = 0
   const candidates = [1080, 720, 480, 240]
   const failures: string[] = []
   try {
@@ -67,6 +92,9 @@ async function loadPlayback() {
         if (!url) throw new Error('未返回播放地址')
         await nextTick()
         if (videoElement.value) {
+          const canInspectPixels = await canReadVideoPixels(url)
+          if (canInspectPixels) videoElement.value.crossOrigin = 'anonymous'
+          else videoElement.value.removeAttribute('crossorigin')
           videoElement.value.src = url
           videoElement.value.load()
           try { await videoElement.value.play() } catch { /* Browser autoplay may require a user gesture. */ }
@@ -103,15 +131,101 @@ function playNext() {
     },
   })
 }
+const bottomCropRatio = ref(0)
+let cropSamples: number[] = []
+let lastCropAnalysisAt = 0
+let lastRequestedWidth = 0
+let cropCanvas: HTMLCanvasElement | null = null
+let cropContext: CanvasRenderingContext2D | null = null
+
 function fitPlayerWidth() {
   const video = videoElement.value
   if (!video || !video.videoWidth || !video.videoHeight) return
-  // Keep the native window height unchanged and match its width to the video's
-  // actual aspect ratio, avoiding contain-mode letterboxing.
+  // The window height stays fixed. Width follows the visible picture after
+  // removing the detected bottom strip, not the encoded frame's full height.
+  const visibleHeight = video.videoHeight * (1 - bottomCropRatio.value)
   const height = window.innerHeight
-  if (!height) return
-  const width = Math.max(270, Math.round(height * video.videoWidth / video.videoHeight))
+  if (!height || visibleHeight <= 0) return
+  const width = Math.max(270, Math.round(height * video.videoWidth / visibleHeight))
+  if (Math.abs(width - lastRequestedWidth) < 3) return
+  lastRequestedWidth = width
   MVService.ResizeMVPlayerWindow(width)
+}
+
+function detectBottomBlackBar(): number {
+  const video = videoElement.value
+  if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) return 0
+  if (!cropCanvas) {
+    cropCanvas = document.createElement('canvas')
+    cropCanvas.width = 160
+    cropCanvas.height = 90
+    cropContext = cropCanvas.getContext('2d', { willReadFrequently: true })
+  }
+  if (!cropContext) return 0
+  try {
+    cropContext.drawImage(video, 0, 0, cropCanvas.width, cropCanvas.height)
+    const pixels = cropContext.getImageData(0, 0, cropCanvas.width, cropCanvas.height).data
+    const width = cropCanvas.width
+    const height = cropCanvas.height
+    const isBlackRow = (y: number) => {
+      let dark = 0
+      let samples = 0
+      // Ignore the outermost edges, where subtitles or compression artifacts
+      // are more likely to produce isolated pixels.
+      for (let x = 8; x < width - 8; x += 4) {
+        const offset = (y * width + x) * 4
+        const r = pixels[offset]
+        const g = pixels[offset + 1]
+        const b = pixels[offset + 2]
+        if (r <= 38 && g <= 38 && b <= 38 && Math.max(r, g, b) - Math.min(r, g, b) <= 18) dark++
+        samples++
+      }
+      return dark / samples >= 0.94
+    }
+
+    let blackRows = 0
+    const maxRows = Math.floor(height * 0.25)
+    for (let y = height - 1; y >= height - maxRows; y--) {
+      if (!isBlackRow(y)) break
+      blackRows++
+    }
+    // Ignore tiny borders and unusually large dark areas (likely scene content).
+    if (blackRows < Math.ceil(height * 0.02) || blackRows > maxRows) return 0
+    // The row immediately above the detected strip must contain visible image
+    // content; this avoids treating a generally dark frame as a letterbox.
+    const boundary = height - blackRows - 1
+    if (boundary < 0 || isBlackRow(boundary) || isBlackRow(Math.max(0, boundary - 1))) return 0
+    return blackRows / height
+  } catch {
+    // A cross-origin/tainted canvas must never interrupt video playback.
+    return 0
+  }
+}
+
+function analyzeBottomBlackBar() {
+  const now = performance.now()
+  if (now - lastCropAnalysisAt < 650) return
+  lastCropAnalysisAt = now
+  const detected = detectBottomBlackBar()
+  cropSamples.push(detected)
+  if (cropSamples.length > 4) cropSamples.shift()
+
+  const positive = cropSamples.filter(value => value > 0)
+  if (positive.length >= 3) {
+    const sorted = [...positive].sort((a, b) => a - b)
+    const median = sorted[Math.floor(sorted.length / 2)]
+    if (Math.max(...positive) - Math.min(...positive) <= 0.025) {
+      if (Math.abs(bottomCropRatio.value - median) > 0.005) {
+        bottomCropRatio.value = median
+        fitPlayerWidth()
+      }
+      return
+    }
+  }
+  if (cropSamples.length === 4 && positive.length <= 1 && bottomCropRatio.value !== 0) {
+    bottomCropRatio.value = 0
+    fitPlayerWidth()
+  }
 }
 
 function restoreVolume() {
@@ -171,7 +285,7 @@ onBeforeUnmount(() => {
       autoplay
       playsinline
       :poster="cover"
-      @loadedmetadata="fitPlayerWidth"
+      @loadedmetadata="fitPlayerWidth"\n      @loadeddata="analyzeBottomBlackBar"\n      @timeupdate="analyzeBottomBlackBar"
       @ended="playNext"
       @volumechange="persistVolume"
     />
@@ -182,7 +296,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .mv-pip-player{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#000}
-.mv-video{display:block;width:100%;height:100%;object-fit:contain;background:#000}
+.mv-video{display:block;width:100%;height:100%;object-fit:cover;object-position:center top;background:#000}
 .drag-strip{position:absolute;z-index:3;top:0;left:0;right:44px;height:24px;--wails-draggable:drag;opacity:0}
 .mv-info{position:absolute;z-index:4;top:12px;left:12px;max-width:calc(100% - 68px);color:#fff;pointer-events:none;overflow:hidden}.mv-info-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-size:21px;font-weight:800;line-height:28px;letter-spacing:.2px}.mv-info-artist{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;color:#fff;font-size:16px;font-weight:600;line-height:22px}
 .close-button{position:absolute;z-index:4;top:8px;right:8px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.58);color:#fff;font-size:22px;line-height:26px;cursor:pointer;opacity:0;transition:opacity .15s}
