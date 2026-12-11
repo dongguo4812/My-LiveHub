@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onActivated, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Star, VideoPlay } from '@element-plus/icons-vue'
 import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
@@ -11,7 +11,6 @@ type MVItem = Awaited<ReturnType<typeof MVService.SearchMV>>['items'][number]
 type Category = 'latest' | 'exclusive' | 'personalized' | 'top' | 'all'
 
 const router = useRouter()
-const route = useRoute()
 const status = ref<Awaited<ReturnType<typeof MVService.GetMVStatus>> | null>(null)
 const items = ref<MVItem[]>([])
 const keyword = ref('')
@@ -128,16 +127,8 @@ function handlePageChange(value: number) {
 }
 
 function openPlayer(item: MVItem) {
-  void router.push({
-    path: '/mv/player',
-    query: {
-      id: item.id,
-      title: item.title,
-      artist: item.artist ?? '',
-      cover: item.cover_url ?? '',
-      from: route.fullPath,
-    },
-  })
+  void MVService.OpenMVPlayerWindow(item.id, item.title, item.artist ?? '', item.cover_url ?? '', '', 0)
+    .catch((reason: unknown) => ElMessage.error(reason instanceof Error ? reason.message : String(reason)))
 }
 
 async function addFavorite(item: MVItem) {
