@@ -156,7 +156,7 @@ onMounted(async () => {
             <el-image :src="item.cover_url" fit="cover">
               <template #error><div class="cover-placeholder">MV</div></template>
             </el-image>
-            <span class="cover-duration">{{ formatDuration(item.duration_ms) }}</span>
+            <span class="cover-duration">{{ formatDuration(item.duration_ms ?? 0) }}</span>
             <span class="cover-play"><el-icon><VideoPlay /></el-icon></span>
           </button>
           <div class="mv-card-content">
