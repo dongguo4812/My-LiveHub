@@ -21,6 +21,9 @@ const error = ref('')
 const pageSize = 30
 const page = ref(1)
 const total = ref(0)
+const categoryTotals = ref<Record<Category, number>>({ latest: 0, exclusive: 0, personalized: 0, top: 0, all: 0 })
+const searchTotal = ref(0)
+let lastSearchKeyword = ''
 const categoryPages = ref<Record<Category, number>>({
   latest: 1, exclusive: 1, personalized: 1, top: 1, all: 1,
 })
@@ -38,6 +41,15 @@ function resolvePageTotal(reportedTotal: number, offset: number, count: number) 
   // while a full page is returned; an empty request will cap pagination.
   if (reportedTotal > offset + count) return reportedTotal
   return offset + count + (count === pageSize ? 1 : 0)
+}
+
+function updateCategoryTotal(category: Category, reportedTotal: number, offset: number, count: number) {
+  // NetEase may return an inconsistent count on later pages (for example,
+  // 5000 on page 1 and 61 on page 2). Never let a later response shrink the
+  // total for the same category; only an empty-page probe may cap it.
+  const resolved = Math.max(reportedTotal, resolvePageTotal(reportedTotal, offset, count), offset + count)
+  categoryTotals.value[category] = Math.max(categoryTotals.value[category], resolved)
+  total.value = categoryTotals.value[category]
 }
 
 function formatDuration(value: number) {
@@ -68,14 +80,14 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
       case 'exclusive':
         result = await MVService.ListExclusiveMV(pageSize, offset)
         items.value = result.items ?? []
-        total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
+        updateCategoryTotal(category, result.total, offset, items.value.length)
         break
       case 'personalized':
         // The personalized endpoint has no pagination parameters. Use the
         // paginated all-MV endpoint sorted by popularity so page 2 is real data.
         result = await MVService.ListAllMV('全部', '全部', '最热', pageSize, offset)
         items.value = result.items ?? []
-        total.value = resolvePageTotal(result.total, offset, items.value.length)
+        updateCategoryTotal(category, result.total, offset, items.value.length)
         break
       case 'top':
         result = await MVService.ListTopMV('全部', pageSize, offset)
@@ -101,6 +113,7 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
       // The requested page was empty: prevent the pagination control from
       // offering it again when the API does not provide a total count.
       total.value = previousPage * pageSize
+      categoryTotals.value[category] = total.value
       return
     }
   } catch (reason) {
@@ -126,10 +139,18 @@ async function search(targetPage = 1) {
   searching.value = true
   page.value = Math.max(1, targetPage)
   error.value = ''
+  const normalizedKeyword = keyword.value.trim()
+  if (normalizedKeyword !== lastSearchKeyword) {
+    lastSearchKeyword = normalizedKeyword
+    searchTotal.value = 0
+    page.value = 1
+  }
   try {
-    const result = await MVService.SearchMV(keyword.value.trim(), pageSize, (page.value - 1) * pageSize)
+    const offset = (page.value - 1) * pageSize
+    const result = await MVService.SearchMV(normalizedKeyword, pageSize, offset)
     items.value = result.items ?? []
-    total.value = resolvePageTotal(result.total, (page.value - 1) * pageSize, items.value.length)
+    searchTotal.value = Math.max(searchTotal.value, result.total, resolvePageTotal(result.total, offset, items.value.length), offset + items.value.length)
+    total.value = searchTotal.value
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
     items.value = []
