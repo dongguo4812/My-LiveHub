@@ -27,11 +27,18 @@ const categoryPages = ref<Record<Category, number>>({
 
 const categories: { label: string; value: Category }[] = [
   { label: '最新 MV', value: 'latest' },
-  { label: '推荐 MV', value: 'personalized' },
+  { label: '最热 MV', value: 'personalized' },
   { label: '网易出品', value: 'exclusive' },
   { label: '排行榜', value: 'top' },
   { label: '全部 MV', value: 'all' },
 ]
+
+function resolvePageTotal(reportedTotal: number, offset: number, count: number) {
+  // Some NetEase list responses omit total. Keep one provisional next page
+  // while a full page is returned; an empty request will cap pagination.
+  if (reportedTotal > offset + count) return reportedTotal
+  return offset + count + (count === pageSize ? 1 : 0)
+}
 
 function formatDuration(value: number) {
   const seconds = Math.max(0, Math.floor((value || 0) / 1000))
@@ -64,9 +71,11 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
         total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
         break
       case 'personalized':
-        result = await MVService.ListPersonalizedMV()
-        total.value = result.total || result.items?.length || 0
-        items.value = (result.items ?? []).slice(offset, offset + pageSize)
+        // The personalized endpoint has no pagination parameters. Use the
+        // paginated all-MV endpoint sorted by popularity so page 2 is real data.
+        result = await MVService.ListAllMV('全部', '全部', '最热', pageSize, offset)
+        items.value = result.items ?? []
+        total.value = resolvePageTotal(result.total, offset, items.value.length)
         break
       case 'top':
         result = await MVService.ListTopMV('全部', pageSize, offset)
@@ -79,16 +88,19 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
         total.value = result.total || offset + items.value.length + (items.value.length === pageSize ? 1 : 0)
         break
       default:
-        // /mv/first exposes a limit but no offset. Request its maximum window
-        // and slice locally; the other list endpoints use true server offsets.
-        result = await MVService.ListLatestMV('全部', 100)
-        total.value = Math.min(result.total || result.items?.length || 0, 100)
-        items.value = (result.items ?? []).slice(offset, offset + pageSize)
+        // /mv/first has no offset parameter. Use /mv/all with the "latest"
+        // sort so every page is fetched from the server.
+        result = await MVService.ListAllMV('全部', '全部', '最新', pageSize, offset)
+        items.value = result.items ?? []
+        total.value = resolvePageTotal(result.total, offset, items.value.length)
     }
     if (items.value.length === 0 && page.value > 1) {
-      page.value -= 1
-      categoryPages.value[category] = page.value
-      await loadCategory(category, page.value)
+      const emptyPage = page.value
+      const previousPage = emptyPage - 1
+      await loadCategory(category, previousPage)
+      // The requested page was empty: prevent the pagination control from
+      // offering it again when the API does not provide a total count.
+      total.value = previousPage * pageSize
       return
     }
   } catch (reason) {
@@ -117,7 +129,7 @@ async function search(targetPage = 1) {
   try {
     const result = await MVService.SearchMV(keyword.value.trim(), pageSize, (page.value - 1) * pageSize)
     items.value = result.items ?? []
-    total.value = result.total || (page.value - 1) * pageSize + items.value.length + (items.value.length === pageSize ? 1 : 0)
+    total.value = resolvePageTotal(result.total, (page.value - 1) * pageSize, items.value.length)
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
     items.value = []
