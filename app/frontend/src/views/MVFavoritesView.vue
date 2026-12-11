@@ -36,9 +36,20 @@ async function refresh() {
       favorites.value = []
       return
     }
-    const result = await MVService.ListMVFavorites(100, 0)
-    favorites.value = result.items ?? []
-    source.value = result.source
+    const collected: Favorite[] = []
+    let offset = 0
+    while (true) {
+      const result = await MVService.ListMVFavorites(100, offset)
+      source.value = result.source
+      const batch = result.items ?? []
+      collected.push(...batch)
+      // Local storage already returns its complete collection. The remote
+      // endpoint is offset-paginated, so continue until its final short page.
+      if (result.source !== 'netease' || batch.length < 100) break
+      offset += batch.length
+      if (offset >= 10000) break
+    }
+    favorites.value = collected
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
