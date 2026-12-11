@@ -61,9 +61,6 @@ function findArtistId(body) {
   return artist ? String(artist.artistId) : "";
 }
 async function main() {
-  const health = await fetch(base + "/ping").catch(() => null);
-  if (!health || !health.ok) throw new Error("Go API 服务未启动或 /ping 不可用: " + base);
-
   const search = await request("MV搜索（search type=1004）", "/search", { keywords: keyword, type: 1004, limit: 10, offset: 0 });
   let mvId = findMvId(search);
   let artistId = findArtistId(search);
