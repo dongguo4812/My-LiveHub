@@ -85,6 +85,7 @@ func (c *APIClient) ListAll(ctx context.Context, area, kind, order string, limit
 
 func (c *APIClient) Latest(ctx context.Context, area string, limit int, cookie string) (map[string]any, error) {
 	if limit <= 0 || limit > 100 { limit = 30 }
+	area = normalizeMVArea(area)
 	return c.requestWeAPI(ctx, c.interfaceHost, "/weapi/mv/first", map[string]string{
 		"area": area, "limit": strconv.Itoa(limit), "order": "true",
 	}, cookie)
@@ -104,10 +105,19 @@ func (c *APIClient) Personalized(ctx context.Context, cookie string) (map[string
 
 func (c *APIClient) Top(ctx context.Context, area string, limit, offset int, cookie string) (map[string]any, error) {
 	if limit <= 0 || limit > 100 { limit = 30 }
+	area = normalizeMVArea(area)
 	if offset < 0 { return nil, errors.New("MV 排行榜偏移量不能为负数") }
 	return c.requestWeAPI(ctx, c.musicHost, "/weapi/mv/toplist", map[string]string{
 		"area": area, "limit": strconv.Itoa(limit), "offset": strconv.Itoa(offset), "order": "true",
 	}, cookie)
+}
+
+func normalizeMVArea(area string) string {
+	area = strings.TrimSpace(area)
+	if area == "全部" || area == "全部地区" {
+		return ""
+	}
+	return area
 }
 
 func (c *APIClient) Detail(ctx context.Context, id, cookie string) (map[string]any, error) {
