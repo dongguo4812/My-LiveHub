@@ -88,6 +88,7 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 		}
 
 		for _, candidate := range candidates {
+			s.logOperation("播放资源解析开始：generation=%d track_id=%s track=%q artist=%q source=%s skip_current=%t", resolutionGeneration, candidate.ID, candidate.Title, candidate.Artist, source, skipCurrent)
 			candidate.ResolvedQuality = ""
 			if err := ctx.Err(); err != nil { return music.Track{}, err }
 			resolveCtx, resolveCancel := context.WithTimeout(ctx, fallbackSourceResolveTimeout)
@@ -100,12 +101,14 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 				} else {
 					failures = append(failures, source+": 播放资源解析失败："+resolveErr.Error())
 				}
+				s.logOperation("播放资源解析失败：generation=%d track_id=%s source=%s error=%v", resolutionGeneration, candidate.ID, source, resolveErr)
 				continue
 			}
 			// Keep the signed URL and media request context process-local. Track's
 			// JSON representation deliberately excludes this field.
 			if resource.Quality != "" { candidate.ResolvedQuality = resource.Quality }
 			if strings.TrimSpace(resource.URL) != "" { candidate.PlaybackResource = &resource }
+			s.logOperation("播放资源解析成功：generation=%d track_id=%s source=%s quality=%s url_present=%t requires_proxy=%t header_count=%d", resolutionGeneration, candidate.ID, source, resource.Quality, strings.TrimSpace(resource.URL) != "", resource.RequiresProxy, len(resource.Headers))
 			var loadErr error
 			s.mu.RLock()
 			generationCurrent := s.playResolveGeneration == resolutionGeneration
@@ -120,9 +123,16 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 			// Do not hold MusicService.mu while calling the engine. Stop must be
 			// able to acquire the lock and cancel this in-flight Load operation.
 			if resource.URL != "" && resourceAware {
+				s.logOperation("播放引擎加载开始：generation=%d track_id=%s source=%s engine=resource_aware", resolutionGeneration, candidate.ID, source)
 				loadErr = resourceEngine.LoadResource(ctx, candidate, resource)
 			} else {
+				s.logOperation("播放引擎加载开始：generation=%d track_id=%s source=%s engine=legacy", resolutionGeneration, candidate.ID, source)
 				loadErr = engine.Load(ctx, candidate)
+			}
+			if loadErr != nil {
+				s.logOperation("播放引擎加载失败：generation=%d track_id=%s source=%s error=%v", resolutionGeneration, candidate.ID, source, loadErr)
+			} else {
+				s.logOperation("播放引擎加载调用成功：generation=%d track_id=%s source=%s", resolutionGeneration, candidate.ID, source)
 			}
 			if loadErr != nil && resource.URL != "" && resourceAware {
 				// A resource-aware engine gets exactly one invalidation/re-resolution
@@ -146,7 +156,13 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 					if !generationCurrent || ctx.Err() != nil {
 						return music.Track{}, context.Canceled
 					}
+					s.logOperation("播放资源刷新成功，重试引擎加载：generation=%d track_id=%s source=%s quality=%s", resolutionGeneration, candidate.ID, source, fresh.Quality)
 					loadErr = resourceEngine.LoadResource(ctx, candidate, fresh)
+					if loadErr != nil {
+						s.logOperation("刷新资源后引擎加载仍失败：generation=%d track_id=%s source=%s error=%v", resolutionGeneration, candidate.ID, source, loadErr)
+					} else {
+						s.logOperation("刷新资源后引擎加载调用成功：generation=%d track_id=%s source=%s", resolutionGeneration, candidate.ID, source)
+					}
 				} else {
 					loadErr = fmt.Errorf("%v; refresh failed: %w", loadErr, refreshErr)
 				}
