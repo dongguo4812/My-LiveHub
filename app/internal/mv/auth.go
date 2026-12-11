@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -334,18 +335,35 @@ func cookieHeaderFromResponse(result map[string]any, cookies []*http.Cookie) str
 
 func findString(value map[string]any, keys ...string) string {
 	for _, key := range keys {
-		if text, ok := value[key].(string); ok && strings.TrimSpace(text) != "" {
-			return strings.TrimSpace(text)
+		if text := scalarString(value[key]); text != "" {
+			return text
 		}
 	}
 	if data := nestedMap(value, "data"); data != nil {
 		for _, key := range keys {
-			if text, ok := data[key].(string); ok && strings.TrimSpace(text) != "" {
-				return strings.TrimSpace(text)
+			if text := scalarString(data[key]); text != "" {
+				return text
 			}
 		}
 	}
 	return ""
+}
+
+func scalarString(value any) string {
+	switch item := value.(type) {
+	case string:
+		return strings.TrimSpace(item)
+	case json.Number:
+		return item.String()
+	case float64:
+		return strconv.FormatInt(int64(item), 10)
+	case int:
+		return strconv.Itoa(item)
+	case int64:
+		return strconv.FormatInt(item, 10)
+	default:
+		return ""
+	}
 }
 
 func nestedMap(value map[string]any, key string) map[string]any {
