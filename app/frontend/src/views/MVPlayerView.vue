@@ -83,7 +83,6 @@ async function loadPlayback() {
   cropAnalysisAttempts = 0
   cropDetectionLocked = false
   lastCropAnalysisAt = 0
-  lastRequestedWidth = 0
   const candidates = [1080, 720, 480, 240]
   const failures: string[] = []
   try {
@@ -138,23 +137,9 @@ let cropSamples: number[] = []
 let cropAnalysisAttempts = 0
 let cropDetectionLocked = false
 let lastCropAnalysisAt = 0
-let lastRequestedWidth = 0
 let cropCanvas: HTMLCanvasElement | null = null
 let cropContext: CanvasRenderingContext2D | null = null
 
-function fitPlayerWidth() {
-  const video = videoElement.value
-  if (!video || !video.videoWidth || !video.videoHeight) return
-  // The window height stays fixed. Width follows the visible picture after
-  // removing the detected bottom strip, not the encoded frame's full height.
-  const visibleHeight = video.videoHeight * (1 - bottomCropRatio.value)
-  const height = window.innerHeight
-  if (!height || visibleHeight <= 0) return
-  const width = Math.max(270, Math.round(height * video.videoWidth / visibleHeight))
-  if (Math.abs(width - lastRequestedWidth) < 3) return
-  lastRequestedWidth = width
-  MVService.ResizeMVPlayerWindow(width)
-}
 
 function detectBottomBlackBar(): number {
   const video = videoElement.value
@@ -230,7 +215,6 @@ function analyzeBottomBlackBar() {
       const stableSorted = [...stable].sort((a, b) => a - b)
       bottomCropRatio.value = stableSorted[Math.floor(stableSorted.length / 2)]
       cropDetectionLocked = true
-      fitPlayerWidth()
       return
     }
   }
@@ -239,7 +223,6 @@ function analyzeBottomBlackBar() {
   // This is a one-time decision, not a recurring scene-by-scene adjustment.
   if (cropAnalysisAttempts >= 30) {
     cropDetectionLocked = true
-    fitPlayerWidth()
   }
 }
 
@@ -300,6 +283,7 @@ onBeforeUnmount(() => {
       autoplay
       playsinline
       :poster="cover"
+      :style="{ clipPath: `inset(0 0 ${bottomCropRatio * 100}% 0)` }"
       @loadeddata="analyzeBottomBlackBar"
       @timeupdate="analyzeBottomBlackBar"
       @ended="playNext"
@@ -312,7 +296,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .mv-pip-player{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#000}
-.mv-video{display:block;width:100%;height:100%;object-fit:cover;object-position:center top;background:#000}
+.mv-video{display:block;width:100%;height:100%;object-fit:contain;object-position:center top;background:#000}
 .drag-strip{position:absolute;z-index:3;top:0;left:0;right:44px;height:24px;--wails-draggable:drag;opacity:0}
 .mv-info{position:absolute;z-index:4;top:12px;left:12px;max-width:calc(100% - 68px);color:#fff;pointer-events:none;overflow:hidden}.mv-info-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-size:21px;font-weight:800;line-height:28px;letter-spacing:.2px}.mv-info-artist{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;color:#fff;font-size:16px;font-weight:600;line-height:22px}
 .close-button{position:absolute;z-index:4;top:8px;right:8px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.58);color:#fff;font-size:22px;line-height:26px;cursor:pointer;opacity:0;transition:opacity .15s}
