@@ -197,6 +197,14 @@ func main() {
 	bilibiliEvents := eventstream.NewBuffer(eventBus)
 	requestNoticeBroker := desktop.NewRequestNoticeBroker()
 	musicService := desktop.NewMusicServiceWithFanMedalChecker(configManager, musicConfig, fanMedalChecker, bilibiliEvents)
+mvPaths, pathErr := paths.ForModule("mv")
+	if pathErr != nil {
+		fatalStartup("resolve MV paths", pathErr)
+	}
+	mvService, err := desktop.NewMVService(mvPaths.CacheDir, paths.SecureDir)
+	if err != nil {
+		fatalStartup("initialize MV service", err)
+	}
 	desktop.ConfigureMusicServiceLogger(musicService, applogging.NewModuleLogger(applicationLogHandler, "music"))
 	musicLyricsWindowService := desktop.NewMusicLyricsWindowService(musicService, applogging.NewModuleLogger(applicationLogHandler, "music"))
 	bilibiliVideoResolver, err := bilibili.NewVideoResolver(bilibiliAuth, nil)
@@ -258,6 +266,9 @@ func main() {
 	}
 	if err := coreApp.Modules().Register("music", desktop.NewMusicModule(musicService)); err != nil {
 		fatalStartup("register music module", err)
+	}
+if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err != nil {
+		fatalStartup("register MV module", err)
 	}
 	if err := coreApp.Modules().Register("video", desktop.NewVideoModule(videoQueueService)); err != nil {
 		fatalStartup("register video module", err)
@@ -439,6 +450,7 @@ func main() {
 			application.NewService(voiceService),
 			application.NewService(interactionRuleService),
 			application.NewService(musicService),
+			application.NewService(mvService),
 			application.NewService(musicLyricsWindowService),
 			application.NewService(videoQueueService),
 			application.NewService(live2dService),
@@ -466,6 +478,7 @@ func main() {
 	desktop.AttachDanmakuDisplayApplication(danmakuDisplayService, app)
 	desktop.AttachMusicLyricsWindowApplication(musicLyricsWindowService, app)
 	desktop.AttachBilibiliWebViewApplication(bilibiliWebViewService, app)
+	desktop.AttachMVPlayerWindowApplication(mvService, app)
 	app.OnShutdown(func() {
 		coreLogger.Info("application shutdown started")
 		danmakuDisplayService.CloseWindowForShutdown()
@@ -473,6 +486,7 @@ func main() {
 		musicLyricsWindowService.CloseWindowForShutdown()
 		videoQueueService.Close()
 		bilibiliWebViewService.CloseWindowForShutdown()
+		mvService.CloseMVPlayerWindowForShutdown()
 		if err := musicService.Shutdown(); err != nil {
 			coreLogger.Error("stop music playback engine", "error", err)
 		}
