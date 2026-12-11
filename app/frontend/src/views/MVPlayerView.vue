@@ -50,27 +50,6 @@ function findPlaybackURL(value: unknown): string {
   return ''
 }
 
-async function canReadVideoPixels(url: string): Promise<boolean> {
-  const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 5000)
-  try {
-    // Probe CORS before enabling crossOrigin on the video. If the CDN does not
-    // permit pixel access, leave the video untouched so playback still works.
-    const response = await fetch(url, {
-      method: 'GET',
-      mode: 'cors',
-      headers: { Range: 'bytes=0-0' },
-      signal: controller.signal,
-    })
-    await response.body?.cancel()
-    return response.ok
-  } catch {
-    return false
-  } finally {
-    window.clearTimeout(timeout)
-  }
-}
-
 async function loadPlayback() {
   if (!id.value) {
     error.value = '缺少 MV ID'
@@ -78,11 +57,6 @@ async function loadPlayback() {
   }
   loading.value = true
   error.value = ''
-  bottomCropRatio.value = 0
-  cropSamples = []
-  cropAnalysisAttempts = 0
-  cropDetectionLocked = false
-  lastCropAnalysisAt = 0
   const candidates = [1080, 720, 480, 240]
   const failures: string[] = []
   try {
@@ -93,9 +67,6 @@ async function loadPlayback() {
         if (!url) throw new Error('未返回播放地址')
         await nextTick()
         if (videoElement.value) {
-          const canInspectPixels = await canReadVideoPixels(url)
-          if (canInspectPixels) videoElement.value.crossOrigin = 'anonymous'
-          else videoElement.value.removeAttribute('crossorigin')
           videoElement.value.src = url
           videoElement.value.load()
           try { await videoElement.value.play() } catch { /* Browser autoplay may require a user gesture. */ }
@@ -132,98 +103,6 @@ function playNext() {
     },
   })
 }
-const bottomCropRatio = ref(0)
-let cropSamples: number[] = []
-let cropAnalysisAttempts = 0
-let cropDetectionLocked = false
-let lastCropAnalysisAt = 0
-let cropCanvas: HTMLCanvasElement | null = null
-let cropContext: CanvasRenderingContext2D | null = null
-
-
-function detectBottomBlackBar(): number {
-  const video = videoElement.value
-  if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) return 0
-  if (!cropCanvas) {
-    cropCanvas = document.createElement('canvas')
-    cropCanvas.width = 160
-    cropCanvas.height = 90
-    cropContext = cropCanvas.getContext('2d', { willReadFrequently: true })
-  }
-  if (!cropContext) return 0
-  try {
-    cropContext.drawImage(video, 0, 0, cropCanvas.width, cropCanvas.height)
-    const pixels = cropContext.getImageData(0, 0, cropCanvas.width, cropCanvas.height).data
-    const width = cropCanvas.width
-    const height = cropCanvas.height
-    const isBlackRow = (y: number) => {
-      let dark = 0
-      let samples = 0
-      // Ignore the outermost edges, where subtitles or compression artifacts
-      // are more likely to produce isolated pixels.
-      for (let x = 8; x < width - 8; x += 4) {
-        const offset = (y * width + x) * 4
-        const r = pixels[offset]
-        const g = pixels[offset + 1]
-        const b = pixels[offset + 2]
-        if (r <= 48 && g <= 48 && b <= 48 && Math.max(r, g, b) - Math.min(r, g, b) <= 24) dark++
-        samples++
-      }
-      return dark / samples >= 0.90
-    }
-
-    let blackRows = 0
-    const maxRows = Math.floor(height * 0.25)
-    for (let y = height - 1; y >= height - maxRows; y--) {
-      if (!isBlackRow(y)) break
-      blackRows++
-    }
-    // Ignore tiny borders and unusually large dark areas (likely scene content).
-    if (blackRows < Math.ceil(height * 0.02) || blackRows > maxRows) return 0
-    // The row immediately above the detected strip must contain visible image
-    // content; this avoids treating a generally dark frame as a letterbox.
-    const boundary = height - blackRows - 1
-    if (boundary < 0 || isBlackRow(boundary) || isBlackRow(Math.max(0, boundary - 1))) return 0
-    return blackRows / height
-  } catch {
-    // A cross-origin/tainted canvas must never interrupt video playback.
-    return 0
-  }
-}
-
-function analyzeBottomBlackBar() {
-  // Take exactly ten samples, 500 ms apart. Every sample participates in the
-  // final majority/stability decision; a single dark frame cannot determine
-  // the crop, and later scene changes cannot alter the locked result.
-  if (cropDetectionLocked) return
-  const now = performance.now()
-  if (now - lastCropAnalysisAt < 500) return
-  lastCropAnalysisAt = now
-
-  cropAnalysisAttempts++
-  cropSamples.push(detectBottomBlackBar())
-
-  if (cropAnalysisAttempts < 10) return
-
-  // Require at least seven of the ten frames to agree on a bottom-bar
-  // boundary. Zero values are retained as negative samples, rather than
-  // silently discarded, so transient dark scenes cannot bias the result.
-  const positive = cropSamples.filter(value => value > 0)
-  if (positive.length >= 7) {
-    const sorted = [...positive].sort((a, b) => a - b)
-    const median = sorted[Math.floor(sorted.length / 2)]
-    const stable = positive.filter(value => Math.abs(value - median) <= 0.025)
-    if (stable.length >= 7) {
-      const stableSorted = [...stable].sort((a, b) => a - b)
-      bottomCropRatio.value = stableSorted[Math.floor(stableSorted.length / 2)]
-    }
-  }
-
-  // Complete the decision after the tenth sample whether a stable bar was
-  // found or not. Never keep sampling or resize the player afterward.
-  cropDetectionLocked = true
-}
-
 function restoreVolume() {
   const video = videoElement.value
   if (!video) return
@@ -281,9 +160,6 @@ onBeforeUnmount(() => {
       autoplay
       playsinline
       :poster="cover"
-      :style="{ clipPath: `inset(0 0 ${bottomCropRatio * 100}% 0)` }"
-      @loadeddata="analyzeBottomBlackBar"
-      @timeupdate="analyzeBottomBlackBar"
       @ended="playNext"
       @volumechange="persistVolume"
     />
