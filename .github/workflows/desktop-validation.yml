@@ -205,6 +205,11 @@ jobs:
       - name: Test all Go packages with the standard test runtime
         run: go test ./...
 
+      - name: Verify live NetEase MV API and QR login bootstrap
+        env:
+          MYLIVEHUB_MV_LIVE_TEST: '1'
+        run: go test -v -timeout 3m ./internal/mv -run '^TestLiveNetEase'
+
       - name: Test production LX runtime and capability import paths
         if: needs.detect-music-changes.outputs.music == 'true' || github.event_name == 'workflow_dispatch'
         run: go test -v -timeout 10m -tags lxproduction ./internal/music/lxruntime ./internal/desktop -run '^TestProductionLX'
