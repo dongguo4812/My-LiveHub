@@ -42,6 +42,7 @@ function playAt(index: number) {
   if (!item) return
   try {
     localStorage.setItem(PLAYBACK_KEY, JSON.stringify({ currentId: item.id, currentIndex: index, playing: true, updatedAt: Date.now() }))
+    readPlaylist()
   } catch (reason) {
     ElMessage.error(reason instanceof Error ? reason.message : String(reason))
     return
@@ -59,8 +60,12 @@ function sendPlayerCommand(command: 'play' | 'pause' | 'previous' | 'next') {
 onMounted(() => {
   readPlaylist()
   window.addEventListener('storage', syncPlaylist)
+  window.addEventListener('focus', readPlaylist)
 })
-onUnmounted(() => window.removeEventListener('storage', syncPlaylist))
+onUnmounted(() => {
+  window.removeEventListener('storage', syncPlaylist)
+  window.removeEventListener('focus', readPlaylist)
+})
 </script>
 
 <template>
