@@ -34,12 +34,13 @@ func TestSearchUsesMVTypeAndCarriesSessionCookie(t *testing.T) {
 	if responseCode(result["code"]) != 200 { t.Fatalf("unexpected response: %#v", result) }
 }
 
-func TestListAllUsesEAPIAndPassesSeparateFilterParameters(t *testing.T) {
+func TestListAllUsesWeAPIAndPassesSeparateFilterParameters(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/eapi/mv/all" { t.Errorf("unexpected path: %s", r.URL.Path) }
+		if r.URL.Path != "/weapi/mv/all" { t.Errorf("unexpected path: %s", r.URL.Path) }
 		if err := r.ParseForm(); err != nil { t.Fatal(err) }
-		if r.Form.Get("params") == "" { t.Error("encrypted EAPI params are missing") }
-		if r.Form.Get("encSecKey") != "" { t.Error("EAPI must not send a WeAPI encSecKey") }
+		if r.Form.Get("params") == "" || r.Form.Get("encSecKey") == "" {
+			t.Error("WeAPI encrypted form fields are missing")
+		}
 		if got := r.Header.Get("Cookie"); !strings.Contains(got, "os=pc") {
 			t.Errorf("expected PC cookie, got %q", got)
 		}
