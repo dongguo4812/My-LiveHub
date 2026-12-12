@@ -18,6 +18,7 @@ const loading = ref(false)
 const searching = ref(false)
 const activeCategory = ref<Category>('all')
 const selectedArea = ref('全部')
+const selectedType = ref('全部')
 const selectedOrder = ref('上升最快')
 const error = ref('')
 const pageSize = 30
@@ -34,6 +35,7 @@ const categoryPages = ref<Record<Category, number>>({
 })
 
 const areas = ['全部', '内地', '港台', '欧美', '日本', '韩国']
+const types = ['全部', '官方版', '原生', '现场版']
 const orders = ['上升最快', '最热', '最新']
 
 const categories: { label: string; value: Category }[] = [
@@ -95,7 +97,7 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
         updateCategoryTotal(category, result.total, offset, items.value.length)
         break
       case 'all':
-        result = await MVService.ListAllMV(selectedArea.value, '全部', selectedOrder.value, pageSize, offset)
+        result = await MVService.ListAllMV(selectedArea.value, selectedType.value, selectedOrder.value, pageSize, offset)
         items.value = result.items ?? []
         updateCategoryTotal(category, result.total, offset, items.value.length)
         break
@@ -228,6 +230,10 @@ onActivated(async () => {
         <span>地区</span>
         <el-select v-model="selectedArea" aria-label="MV 地区筛选" @change="handleFilterChange">
           <el-option v-for="area in areas" :key="area" :label="area" :value="area" />
+        </el-select>
+        <span>类型</span>
+        <el-select v-model="selectedType" aria-label="MV 类型筛选" @change="handleFilterChange">
+          <el-option v-for="type in types" :key="type" :label="type" :value="type" />
         </el-select>
         <span>排序</span>
         <el-select v-model="selectedOrder" aria-label="MV 排序方式" @change="handleFilterChange">
