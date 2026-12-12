@@ -235,6 +235,9 @@ func (c *APIClient) requestEAPI(ctx context.Context, host, apiPath string, paylo
 		if message == "" {
 			message, _ = result["message"].(string)
 		}
+		if message == "" {
+			message = string(body)
+		}
 		return nil, &APIError{Code: code, Message: safeAPIMessage(message)}
 	}
 	return result, nil
@@ -285,6 +288,7 @@ func (c *APIClient) requestWeAPI(ctx context.Context, host, path string, payload
 	if code := responseCode(result["code"]); code != 0 && code != 200 {
 		message, _ := result["msg"].(string)
 		if message == "" { message, _ = result["message"].(string) }
+		if message == "" { message = string(body) }
 		return nil, &APIError{Code: code, Message: safeAPIMessage(message)}
 	}
 	return result, nil
