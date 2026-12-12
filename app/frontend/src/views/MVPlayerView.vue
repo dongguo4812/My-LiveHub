@@ -104,6 +104,13 @@ function playPrevious() {
   if (queueIndex.value > 0) selectQueueItem(queueIndex.value - 1)
 }
 
+function playPrevious() {
+  const previousIndex = queueIndex.value - 1
+  const previous = queue.value[previousIndex]
+  if (!previous) return
+  void router.replace({ path: '/mv/player', query: { ...route.query, id: previous.id, title: previous.title, artist: previous.artist ?? '', cover: previous.cover_url ?? '', queueIndex: String(previousIndex) } })
+}
+
 function playNext() {
   if (queueIndex.value + 1 < queue.value.length) selectQueueItem(queueIndex.value + 1)
 }
@@ -146,7 +153,21 @@ function closePlayer() {
   MVService.CloseMVPlayerWindow()
 }
 
+function handlePlayerCommand(event: StorageEvent) {
+  if (event.key !== 'mylivehub.mv.player.command' || !event.newValue) return
+  try {
+    const payload = JSON.parse(event.newValue) as { command?: string }
+    const video = videoElement.value
+    if (!video) return
+    if (payload.command === 'play') void video.play()
+    else if (payload.command === 'pause') video.pause()
+    else if (payload.command === 'next') playNext()
+    else if (payload.command === 'previous') playPrevious()
+  } catch { /* Ignore malformed cross-window commands. */ }
+}
+
 onMounted(() => {
+  window.addEventListener('storage', handlePlayerCommand)
   // Restore volume before assigning the media URL, avoiding a brief full-volume start.
   restoreVolume()
   void loadPlayback()
@@ -155,6 +176,7 @@ watch(id, () => {
   void loadPlayback()
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('storage', handlePlayerCommand)
   if (videoElement.value) {
     videoElement.value.pause()
     videoElement.value.removeAttribute('src')
