@@ -2,7 +2,7 @@
 import { computed, onActivated, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Star, VideoPlay, Plus } from '@element-plus/icons-vue'
+import { Star, VideoPlay } from '@element-plus/icons-vue'
 import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
 
 defineOptions({ name: 'MVView' })
@@ -11,18 +11,6 @@ type MVItem = Awaited<ReturnType<typeof MVService.SearchMV>>['items'][number]
 type Category = 'all' | 'exclusive' | 'top'
 
 const router = useRouter()
-const PLAYLIST_KEY = 'mylivehub.mv.playlist'
-
-function addToPlaylist(item: MVItem) {
-  try {
-    const raw = localStorage.getItem(PLAYLIST_KEY)
-    const queue = raw ? JSON.parse(raw) as MVItem[] : []
-    if (queue.some(entry => entry.id === item.id)) { ElMessage.info('该 MV 已在播放列表中'); return }
-    queue.push(item)
-    localStorage.setItem(PLAYLIST_KEY, JSON.stringify(queue))
-    ElMessage.success('已加入播放列表')
-  } catch (reason) { ElMessage.error(reason instanceof Error ? reason.message : String(reason)) }
-}
 const status = ref<Awaited<ReturnType<typeof MVService.GetMVStatus>> | null>(null)
 const items = ref<MVItem[]>([])
 const keyword = ref('')
@@ -190,9 +178,16 @@ function handlePageChange(value: number) {
 }
 
 function openPlayer(item: MVItem) {
-  const queue = JSON.stringify(items.value)
-  const queueIndex = Math.max(0, items.value.findIndex(value => value.id === item.id))
-  void MVService.OpenMVPlayerWindow(item.id, item.title, item.artist ?? '', item.cover_url ?? '', queue, queueIndex)
+  const queue = items.value.length ? items.value : [item]
+  const queueIndex = Math.max(0, queue.findIndex(value => value.id === item.id))
+  try {
+    localStorage.setItem('mylivehub.mv.playlist', JSON.stringify(queue))
+    localStorage.setItem('mylivehub.mv.playback', JSON.stringify({ currentId: item.id, currentIndex: queueIndex, playing: true, updatedAt: Date.now() }))
+  } catch (reason) {
+    ElMessage.error(reason instanceof Error ? reason.message : String(reason))
+    return
+  }
+  void MVService.OpenMVPlayerWindow(item.id, item.title, item.artist ?? '', item.cover_url ?? '', JSON.stringify(queue), queueIndex)
     .catch((reason: unknown) => ElMessage.error(reason instanceof Error ? reason.message : String(reason)))
 }
 
@@ -275,7 +270,6 @@ onActivated(async () => {
             <span>{{ item.artist || '未知歌手' }}</span>
             <div class="mv-card-actions">
               <el-button link type="primary" @click="openPlayer(item)">播放</el-button>
-              <el-button link @click="addToPlaylist(item)"><el-icon><Plus /></el-icon>加入列表</el-button>
               <el-button link @click="addFavorite(item)">收藏</el-button>
             </div>
           </div>
