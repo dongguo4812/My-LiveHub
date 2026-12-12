@@ -11,8 +11,6 @@ const error = ref('')
 const MV_PLAYER_VOLUME_KEY = 'mylivehub.mv-player.volume'
 const id = computed(() => String(route.query.id ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
-const mvTitle = computed(() => String(route.query.title ?? '').trim() || '未知 MV')
-const mvArtist = computed(() => String(route.query.artist ?? '').trim() || '未知歌手')
 type QueueItem = { id: string; title: string; artist?: string; cover_url?: string; duration_ms?: number }
 const queue = computed<QueueItem[]>(() => {
   try {
@@ -107,19 +105,6 @@ function playNext() {
   if (queueIndex.value + 1 < queue.value.length) selectQueueItem(queueIndex.value + 1)
 }
 
-async function togglePlayback() {
-  const video = videoElement.value
-  if (!video) return
-  if (video.paused) {
-    try {
-      await video.play()
-    } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason)
-    }
-  } else {
-    video.pause()
-  }
-}
 function restoreVolume() {
   const video = videoElement.value
   if (!video) return
