@@ -104,13 +104,6 @@ function playPrevious() {
   if (queueIndex.value > 0) selectQueueItem(queueIndex.value - 1)
 }
 
-function playPrevious() {
-  const previousIndex = queueIndex.value - 1
-  const previous = queue.value[previousIndex]
-  if (!previous) return
-  void router.replace({ path: '/mv/player', query: { ...route.query, id: previous.id, title: previous.title, artist: previous.artist ?? '', cover: previous.cover_url ?? '', queueIndex: String(previousIndex) } })
-}
-
 function playNext() {
   if (queueIndex.value + 1 < queue.value.length) selectQueueItem(queueIndex.value + 1)
 }
