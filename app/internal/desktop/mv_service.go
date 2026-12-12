@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -20,6 +21,7 @@ type MVService struct {
 	running   bool
 	app *application.App
 	playerWindow *application.WebviewWindow
+	playbackState MVPlaybackState
 }
 
 func NewMVService(cacheDir, secureDir string) (*MVService, error) {
@@ -261,4 +263,103 @@ type MVStatus struct {
 	LoggedIn       bool   `json:"logged_in"`
 	AccountName    string `json:"account_name,omitempty"`
 	FavoriteSource string `json:"favorite_source"`
+}
+
+
+// MVPlaybackState is the single authoritative playback queue/state shared by
+// the main window and the independent MV player window.
+type MVPlaybackState struct {
+	Queue        []mv.MVItem `json:"queue"`
+	CurrentID    string      `json:"currentId"`
+	CurrentIndex int         `json:"currentIndex"`
+	Playing      bool        `json:"playing"`
+	UpdatedAt    int64       `json:"updatedAt"`
+}
+
+const (
+	mvPlaybackStateEvent = "mv:playback-state"
+	mvPlayerCommandEvent = "mv:player-command"
+)
+
+// GetMVPlaybackState returns the current application-wide MV playback state.
+func (s *MVService) GetMVPlaybackState() MVPlaybackState {
+	if s == nil {
+		return MVPlaybackState{Queue: []mv.MVItem{}, CurrentIndex: -1}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	state := s.playbackState
+	state.Queue = append([]mv.MVItem(nil), state.Queue...)
+	if state.Queue == nil {
+		state.Queue = []mv.MVItem{}
+	}
+	if state.UpdatedAt == 0 {
+		state.CurrentIndex = -1
+	}
+	return state
+}
+
+// SetMVPlaybackState updates the authoritative state and broadcasts the same
+// snapshot to every Wails window.
+func (s *MVService) SetMVPlaybackState(queueJSON, currentID string, currentIndex int, playing bool) error {
+	if s == nil {
+		return errors.New("MV service is unavailable")
+	}
+	var queue []mv.MVItem
+	if strings.TrimSpace(queueJSON) != "" {
+		if err := json.Unmarshal([]byte(queueJSON), &queue); err != nil {
+			return errors.New("MV 播放队列格式无效: " + err.Error())
+		}
+	}
+	if queue == nil {
+		queue = []mv.MVItem{}
+	}
+	currentID = strings.TrimSpace(currentID)
+	if currentIndex < 0 || currentIndex >= len(queue) {
+		currentIndex = -1
+	}
+	if currentID != "" {
+		for index := range queue {
+			if queue[index].ID == currentID {
+				currentIndex = index
+				break
+			}
+		}
+	}
+	if currentIndex >= 0 {
+		currentID = queue[currentIndex].ID
+	}
+	state := MVPlaybackState{
+		Queue: queue, CurrentID: currentID, CurrentIndex: currentIndex,
+		Playing: playing, UpdatedAt: time.Now().UnixMilli(),
+	}
+	s.mu.Lock()
+	s.playbackState = state
+	app := s.app
+	s.mu.Unlock()
+	if app != nil {
+		app.Event.Emit(mvPlaybackStateEvent, state)
+	}
+	return nil
+}
+
+// SendMVPlayerCommand forwards a playback command through Wails' application
+// event bus so it reaches the independent player WebView.
+func (s *MVService) SendMVPlayerCommand(command string) error {
+	if s == nil {
+		return errors.New("MV service is unavailable")
+	}
+	switch strings.TrimSpace(command) {
+	case "play", "pause", "previous", "next":
+	default:
+		return errors.New("不支持的 MV 播放命令")
+	}
+	s.mu.RLock()
+	app := s.app
+	s.mu.RUnlock()
+	if app == nil {
+		return errors.New("MV 播放窗口尚未初始化")
+	}
+	app.Event.Emit(mvPlayerCommandEvent, command)
+	return nil
 }
