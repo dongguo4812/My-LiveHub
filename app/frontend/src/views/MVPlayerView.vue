@@ -9,8 +9,6 @@ const videoElement = ref<HTMLVideoElement | null>(null)
 const loading = ref(false)
 const error = ref('')
 const MV_PLAYER_VOLUME_KEY = 'mylivehub.mv-player.volume'
-const MV_PLAYLIST_KEY = 'mylivehub.mv.playlist'
-const MV_PLAYBACK_KEY = 'mylivehub.mv.playback'
 const id = computed(() => String(route.query.id ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
 type QueueItem = { id: string; title: string; artist?: string; cover_url?: string; duration_ms?: number }
@@ -83,22 +81,9 @@ async function loadPlayback() {
   }
 }
 
-function persistPlaybackState(playing: boolean) {
-  try {
-    localStorage.setItem(MV_PLAYBACK_KEY, JSON.stringify({
-      currentId: id.value, currentIndex: queueIndex.value, playing, updatedAt: Date.now(),
-    }))
-  } catch { /* Playback must not depend on storage availability. */ }
-}
-
 function selectQueueItem(index: number) {
   const next = queue.value[index]
   if (!next || index < 0 || index >= queue.value.length) return
-  try {
-    localStorage.setItem(MV_PLAYBACK_KEY, JSON.stringify({
-      currentId: next.id, currentIndex: index, playing: true, updatedAt: Date.now(),
-    }))
-  } catch { /* Continue playback even if playlist synchronization is unavailable. */ }
   void router.replace({
     path: '/mv/player',
     query: {
@@ -160,20 +145,12 @@ function handlePlayerCommand(event: StorageEvent) {
 
 onMounted(() => {
   window.addEventListener('storage', handlePlayerCommand)
-  // Publish the same queue that the player uses for previous/next navigation.
-  try { localStorage.setItem(MV_PLAYLIST_KEY, JSON.stringify(queue.value)) } catch { /* Keep playback independent of storage. */ }
   // Restore volume before assigning the media URL, avoiding a brief full-volume start.
   restoreVolume()
   void loadPlayback()
-  persistPlaybackState(true)
 })
-watch(queue, () => {
-  try { localStorage.setItem(MV_PLAYLIST_KEY, JSON.stringify(queue.value)) } catch { /* Keep playback independent of storage. */ }
-  persistPlaybackState(true)
-})
-watch([id, queueIndex], () => {
+watch(id, () => {
   void loadPlayback()
-  persistPlaybackState(true)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('storage', handlePlayerCommand)
@@ -198,8 +175,6 @@ onBeforeUnmount(() => {
         playsinline
         :poster="cover"
         @ended="playNext"
-        @play="persistPlaybackState(true)"
-        @pause="persistPlaybackState(false)"
         @volumechange="persistVolume"
       />
       <div v-if="loading" class="player-status">正在加载</div>
