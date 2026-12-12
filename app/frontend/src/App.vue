@@ -139,7 +139,7 @@ onUnmounted(() => {
             v-for="item in group.items"
             :key="item.path"
             class="nav-item"
-            :class="{ active: route.path === item.path || (item.path === '/mv' && route.path.startsWith('/mv/')) }"
+            :class="{ active: route.path === item.path || (item.path === '/mv' && route.path.startsWith('/mv/') && route.path !== '/mv/playlist') }"
             :title="collapsed ? item.title : undefined"
             @click="navigate(item.path)"
           >
