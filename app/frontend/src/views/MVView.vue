@@ -8,7 +8,7 @@ import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app
 defineOptions({ name: 'MVView' })
 
 type MVItem = Awaited<ReturnType<typeof MVService.SearchMV>>['items'][number]
-type Category = 'all' | 'exclusive' | 'personalized' | 'top'
+type Category = 'all' | 'exclusive' | 'top'
 
 const router = useRouter()
 const status = ref<Awaited<ReturnType<typeof MVService.GetMVStatus>> | null>(null)
@@ -23,14 +23,14 @@ const error = ref('')
 const pageSize = 30
 const page = ref(1)
 const total = ref(0)
-const categoryTotals = ref<Record<Category, number>>({ all: 0, exclusive: 0, personalized: 0, top: 0 })
-const categoryTotalKnown = ref<Record<Category, boolean>>({ all: false, exclusive: false, personalized: false, top: false })
+const categoryTotals = ref<Record<Category, number>>({ all: 0, exclusive: 0, top: 0 })
+const categoryTotalKnown = ref<Record<Category, boolean>>({ all: false, exclusive: false, top: false })
 const searchTotal = ref(0)
 const searchTotalKnown = ref(false)
 const totalKnown = computed(() => searching.value ? searchTotalKnown.value : categoryTotalKnown.value[activeCategory.value])
 let lastSearchKeyword = ''
 const categoryPages = ref<Record<Category, number>>({
-  all: 1, exclusive: 1, personalized: 1, top: 1,
+  all: 1, exclusive: 1, top: 1,
 })
 
 const areas = ['全部', '内地', '港台', '欧美', '日本', '韩国']
@@ -38,7 +38,6 @@ const orders = ['上升最快', '最热', '最新']
 
 const categories: { label: string; value: Category }[] = [
   { label: '全部 MV', value: 'all' },
-  { label: '推荐', value: 'personalized' },
   { label: '排行榜', value: 'top' },
   { label: '网易出品', value: 'exclusive' },
 ]
@@ -90,15 +89,6 @@ async function loadCategory(category = activeCategory.value, targetPage = catego
         items.value = result.items ?? []
         updateCategoryTotal(category, result.total, offset, items.value.length)
         break
-      case 'personalized': {
-        result = await MVService.ListPersonalizedMV()
-        const recommended = result.items ?? []
-        items.value = recommended.slice(offset, offset + pageSize)
-        total.value = recommended.length
-        categoryTotals.value[category] = recommended.length
-        categoryTotalKnown.value[category] = true
-        break
-      }
       case 'top':
         result = await MVService.ListTopMV('全部', pageSize, offset)
         items.value = result.items ?? []
@@ -246,7 +236,7 @@ onActivated(async () => {
       </div>
       <div v-else class="search-heading">
         <strong>搜索结果</strong>
-        <el-button link type="primary" @click="keyword = ''; loadCategory('all')">返回推荐</el-button>
+        <el-button link type="primary" @click="keyword = ''; loadCategory('all')">返回全部 MV</el-button>
       </div>
 
       <el-alert v-if="error" :title="error" type="error" :closable="true" show-icon @close="error = ''" />
