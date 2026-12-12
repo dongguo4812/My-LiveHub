@@ -57,25 +57,18 @@ async function refresh() {
   }
 }
 
-function openPlayer(item: Favorite, startIndex = favorites.value.findIndex(value => value.id === item.id)) {
+async function openPlayer(item: Favorite, startIndex = favorites.value.findIndex(value => value.id === item.id)) {
   const queueIndex = Math.max(0, startIndex)
-  const queue = JSON.stringify(favorites.value)
+  const queueJSON = JSON.stringify(favorites.value)
   try {
-    localStorage.setItem('mylivehub.mv.playlist', queue)
-    localStorage.setItem('mylivehub.mv.playback', JSON.stringify({
-      currentId: item.id,
-      currentIndex: queueIndex,
-      playing: true,
-      updatedAt: Date.now(),
-    }))
+    await MVService.SetMVPlaybackState(queueJSON, item.id, queueIndex, true)
+    await MVService.OpenMVPlayerWindow(
+      item.id, item.title, item.artist ?? '', item.cover_url ?? '',
+      queueJSON, queueIndex,
+    )
   } catch (reason) {
     ElMessage.error(reason instanceof Error ? reason.message : String(reason))
-    return
   }
-  void MVService.OpenMVPlayerWindow(
-    item.id, item.title, item.artist ?? '', item.cover_url ?? '',
-    queue, queueIndex,
-  ).catch((reason: unknown) => ElMessage.error(reason instanceof Error ? reason.message : String(reason)))
 }
 
 function playAllFavorites() {

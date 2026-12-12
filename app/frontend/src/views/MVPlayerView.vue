@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { Events } from '@wailsio/runtime'
 import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
 
 const route = useRoute()
@@ -28,6 +29,18 @@ const queueIndex = computed(() => {
   const value = Number(route.query.queueIndex ?? 0)
   return Number.isInteger(value) && value >= 0 ? value : 0
 })
+let unsubscribePlayerCommand: (() => void) | undefined
+
+function persistPlaybackState(playing: boolean) {
+  void MVService.SetMVPlaybackState(
+    JSON.stringify(queue.value),
+    id.value,
+    queueIndex.value,
+    playing,
+  ).catch(reason => {
+    console.error('MV playback state sync failed:', reason)
+  })
+}
 
 function findPlaybackURL(value: unknown): string {
   if (typeof value === 'string' && /^https?:\/\//i.test(value)) return value
@@ -54,6 +67,7 @@ async function loadPlayback() {
     error.value = '缺少 MV ID'
     return
   }
+  persistPlaybackState(false)
   loading.value = true
   error.value = ''
   const candidates = [1080, 720, 480, 240]
@@ -61,11 +75,13 @@ async function loadPlayback() {
   try {
     for (const candidate of candidates) {
       try {
-        const result = await MVService.GetMVPlaybackURL(id.value, candidate)
+        const requestedID = id.value
+        const result = await MVService.GetMVPlaybackURL(requestedID, candidate)
+        if (requestedID !== id.value) return
         const url = findPlaybackURL(result)
         if (!url) throw new Error('未返回播放地址')
         await nextTick()
-        if (videoElement.value) {
+        if (videoElement.value && requestedID === id.value) {
           videoElement.value.src = url
           videoElement.value.load()
           try { await videoElement.value.play() } catch { /* Browser autoplay may require a user gesture. */ }
@@ -83,24 +99,53 @@ async function loadPlayback() {
   }
 }
 
-function playNext() {
-  const nextIndex = queueIndex.value + 1
-  const next = queue.value[nextIndex]
-  if (!next) {
-    closePlayer()
-    return
-  }
+function navigateQueue(offset: -1 | 1) {
+  const targetIndex = queueIndex.value + offset
+  const target = queue.value[targetIndex]
+  if (!target) return
   void router.replace({
     path: '/mv/player',
     query: {
       ...route.query,
-      id: next.id,
-      title: next.title,
-      artist: next.artist ?? '',
-      cover: next.cover_url ?? '',
-      queueIndex: String(nextIndex),
+      id: target.id,
+      title: target.title,
+      artist: target.artist ?? '',
+      cover: target.cover_url ?? '',
+      queueIndex: String(targetIndex),
     },
   })
+}
+function playNext() {
+  if (queueIndex.value + 1 >= queue.value.length) {
+    closePlayer()
+    return
+  }
+  navigateQueue(1)
+}
+function playPrevious() {
+  navigateQueue(-1)
+}
+function handlePlayerCommand(command: string) {
+  switch (command) {
+    case 'play':
+      if (videoElement.value) void videoElement.value.play().catch(reason => {
+        error.value = reason instanceof Error ? reason.message : String(reason)
+      })
+      break
+    case 'pause':
+      videoElement.value?.pause()
+      break
+    case 'previous':
+      playPrevious()
+      break
+    case 'next':
+      playNext()
+      break
+  }
+}
+function handleVideoPlay() { persistPlaybackState(true) }
+function handleVideoPause() {
+  if (videoElement.value && !videoElement.value.ended) persistPlaybackState(false)
 }
 function restoreVolume() {
   const video = videoElement.value
@@ -128,14 +173,18 @@ function closePlayer() {
 }
 
 onMounted(() => {
-  // Restore volume before assigning the media URL, avoiding a brief full-volume start.
   restoreVolume()
+  unsubscribePlayerCommand = Events.On('mv:player-command', event => {
+    handlePlayerCommand(event.data as string)
+  })
   void loadPlayback()
 })
-watch(id, () => {
+watch([id, queueIndex], () => {
   void loadPlayback()
 })
 onBeforeUnmount(() => {
+  unsubscribePlayerCommand?.()
+  unsubscribePlayerCommand = undefined
   if (videoElement.value) {
     videoElement.value.pause()
     videoElement.value.removeAttribute('src')
@@ -160,6 +209,8 @@ onBeforeUnmount(() => {
       playsinline
       :poster="cover"
       @ended="playNext"
+      @play="handleVideoPlay"
+      @pause="handleVideoPause"
       @volumechange="persistVolume"
     />
     <div v-if="loading" class="player-status">正在加载</div>
