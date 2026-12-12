@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { Events } from '@wailsio/runtime'
 import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
 
 const route = useRoute()
@@ -9,15 +10,11 @@ const videoElement = ref<HTMLVideoElement | null>(null)
 const loading = ref(false)
 const error = ref('')
 const MV_PLAYER_VOLUME_KEY = 'mylivehub.mv-player.volume'
-const PLAYLIST_KEY = 'mylivehub.mv.playlist'
-const PLAYBACK_KEY = 'mylivehub.mv.playback'
-const COMMAND_KEY = 'mylivehub.mv.player.command'
 const id = computed(() => String(route.query.id ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
 const mvTitle = computed(() => String(route.query.title ?? '').trim() || '未知 MV')
 const mvArtist = computed(() => String(route.query.artist ?? '').trim() || '未知歌手')
 type QueueItem = { id: string; title: string; artist?: string; cover_url?: string; duration_ms?: number }
-type PlayerCommand = { command: 'play' | 'pause' | 'previous' | 'next'; at: number }
 const queue = computed<QueueItem[]>(() => {
   try {
     const raw = route.query.queue
@@ -32,20 +29,17 @@ const queueIndex = computed(() => {
   const value = Number(route.query.queueIndex ?? 0)
   return Number.isInteger(value) && value >= 0 ? value : 0
 })
-let lastCommandAt = 0
+let unsubscribePlayerCommand: (() => void) | undefined
 
 function persistPlaybackState(playing: boolean) {
-  try {
-    if (queue.value.length) localStorage.setItem(PLAYLIST_KEY, JSON.stringify(queue.value))
-    localStorage.setItem(PLAYBACK_KEY, JSON.stringify({
-      currentId: id.value,
-      currentIndex: queueIndex.value,
-      playing,
-      updatedAt: Date.now(),
-    }))
-  } catch (reason) {
-    console.warn('MV playback state sync failed:', reason)
-  }
+  void MVService.SetMVPlaybackState(
+    JSON.stringify(queue.value),
+    id.value,
+    queueIndex.value,
+    playing,
+  ).catch(reason => {
+    console.error('MV playback state sync failed:', reason)
+  })
 }
 
 function findPlaybackURL(value: unknown): string {
@@ -131,30 +125,22 @@ function playNext() {
 function playPrevious() {
   navigateQueue(-1)
 }
-function handlePlayerCommand(event: StorageEvent) {
-  if (event.key !== COMMAND_KEY || !event.newValue) return
-  try {
-    const payload = JSON.parse(event.newValue) as PlayerCommand
-    if (!payload || !Number.isFinite(payload.at) || payload.at <= lastCommandAt) return
-    lastCommandAt = payload.at
-    switch (payload.command) {
-      case 'play':
-        if (videoElement.value) void videoElement.value.play().catch(reason => {
-          error.value = reason instanceof Error ? reason.message : String(reason)
-        })
-        break
-      case 'pause':
-        videoElement.value?.pause()
-        break
-      case 'previous':
-        playPrevious()
-        break
-      case 'next':
-        playNext()
-        break
-    }
-  } catch (reason) {
-    console.warn('Invalid MV player command:', reason)
+function handlePlayerCommand(command: string) {
+  switch (command) {
+    case 'play':
+      if (videoElement.value) void videoElement.value.play().catch(reason => {
+        error.value = reason instanceof Error ? reason.message : String(reason)
+      })
+      break
+    case 'pause':
+      videoElement.value?.pause()
+      break
+    case 'previous':
+      playPrevious()
+      break
+    case 'next':
+      playNext()
+      break
   }
 }
 function handleVideoPlay() { persistPlaybackState(true) }
@@ -188,14 +174,17 @@ function closePlayer() {
 
 onMounted(() => {
   restoreVolume()
-  window.addEventListener('storage', handlePlayerCommand)
+  unsubscribePlayerCommand = Events.On('mv:player-command', event => {
+    handlePlayerCommand(event.data as string)
+  })
   void loadPlayback()
 })
 watch([id, queueIndex], () => {
   void loadPlayback()
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('storage', handlePlayerCommand)
+  unsubscribePlayerCommand?.()
+  unsubscribePlayerCommand = undefined
   if (videoElement.value) {
     videoElement.value.pause()
     videoElement.value.removeAttribute('src')
