@@ -34,15 +34,20 @@ func TestSearchUsesMVTypeAndCarriesSessionCookie(t *testing.T) {
 	if responseCode(result["code"]) != 200 { t.Fatalf("unexpected response: %#v", result) }
 }
 
-func TestListAllUsesInterfaceEndpointAndEncryptedForm(t *testing.T) {
+func TestListAllUsesWeAPIAndPassesSeparateFilterParameters(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/weapi/mv/all" { t.Errorf("unexpected path: %s", r.URL.Path) }
 		if err := r.ParseForm(); err != nil { t.Fatal(err) }
-		if r.Form.Get("params") == "" || r.Form.Get("encSecKey") == "" { t.Error("encrypted form fields are missing") }
+		if r.Form.Get("params") == "" || r.Form.Get("encSecKey") == "" {
+			t.Error("WeAPI encrypted form fields are missing")
+		}
+		if got := r.Header.Get("Cookie"); !strings.Contains(got, "os=pc") {
+			t.Errorf("expected PC cookie, got %q", got)
+		}
 		_, _ = w.Write([]byte(`{"code":200,"data":[]}`))
 	}))
 	defer server.Close()
-	if _, err := testClient(server).ListAll(context.Background(), "内地", "官方版", "最热", 10, 0, ""); err != nil { t.Fatal(err) }
+	if _, err := testClient(server).ListAll(context.Background(), "内地", "原生", "最热", 10, 20, ""); err != nil { t.Fatal(err) }
 }
 
 func TestSubscribeRequiresLoginAndUsesDistinctActionPaths(t *testing.T) {

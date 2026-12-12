@@ -23,6 +23,7 @@ const routes=[
 {path:'/music/replace',component:() => import('./views/MusicReplaceSourceView.vue'),meta:{title:'歌曲换源',section:'功能模块'}},
 {path:'/mv',name:'mv-home',component:() => import('./views/MVView.vue'),meta:{title:'MV 首页',section:'功能模块'}},
 {path:'/mv/favorites',name:'mv-favorites',component:() => import('./views/MVFavoritesView.vue'),meta:{title:'我的收藏',section:'功能模块'}},
+{path:'/mv/playlist',name:'mv-playlist',component:() => import('./views/MVPlaylistView.vue'),meta:{title:'播放列表',section:'功能模块'}},
 {path:'/mv/player',name:'mv-player',component:() => import('./views/MVPlayerView.vue'),meta:{title:'MV 播放器',standalone:true}},
 {path:'/video',component:() => import('./views/VideoView.vue'),meta:{title:'视频点播',section:'功能模块'}},
 {path:'/live2d',component:() => import('./views/Live2DView.vue'),meta:{title:'Live2D',section:'功能模块'}},

@@ -11,6 +11,24 @@ import (
 	"time"
 )
 
+func collectNestedMVTypes(value any, types *[]string) {
+	switch item := value.(type) {
+	case map[string]any:
+		if mv, ok := item["mv"].(map[string]any); ok {
+			if kind, ok := mv["type"].(string); ok {
+				*types = append(*types, kind)
+			}
+		}
+		for _, child := range item {
+			collectNestedMVTypes(child, types)
+		}
+	case []any:
+		for _, child := range item {
+			collectNestedMVTypes(child, types)
+		}
+	}
+}
+
 func TestLiveNetEaseMVEndpoints(t *testing.T) {
 	if os.Getenv("MYLIVEHUB_MV_LIVE_TEST") != "1" {
 		t.Skip("live test disabled")
@@ -59,6 +77,22 @@ func TestLiveNetEaseMVEndpoints(t *testing.T) {
 			if len(firstJSON) > 2500 { firstJSON = firstJSON[:2500] }
 			if len(secondJSON) > 2500 { secondJSON = secondJSON[:2500] }
 			t.Logf("%s raw page metadata: page1=%s page2=%s extracted_total=%d/%d", check.name, firstJSON, secondJSON, ExtractMVPage(first).Total, ExtractMVPage(second).Total)
+		}
+		if check.name == "native" {
+			var returnedTypes []string
+			collectNestedMVTypes(first, &returnedTypes)
+			collectNestedMVTypes(second, &returnedTypes)
+			if len(returnedTypes) == 0 {
+				t.Errorf("native type filter returned no MV type metadata; cannot verify filtering")
+				continue
+			}
+			for _, returnedType := range returnedTypes {
+				if returnedType != "原生" {
+					t.Errorf("native type filter leaked MV type %q; expected only 原生", returnedType)
+				}
+			}
+			t.Logf("native type filter verified: %d MV records, all type=原生", len(returnedTypes))
+			continue
 		}
 		if len(firstItems) == 0 || len(secondItems) == 0 {
 			t.Errorf("%s pagination returned empty data: page1=%d page2=%d", check.name, len(firstItems), len(secondItems))
