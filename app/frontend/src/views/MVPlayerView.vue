@@ -30,6 +30,7 @@ const queueIndex = computed(() => {
   return Number.isInteger(value) && value >= 0 ? value : 0
 })
 let unsubscribePlayerCommand: (() => void) | undefined
+let skippingTrackKey = ''
 
 function persistPlaybackState(playing: boolean) {
   void MVService.SetMVPlaybackState(
@@ -91,7 +92,7 @@ async function loadPlayback() {
         failures.push(reason instanceof Error ? reason.message : String(reason))
       }
     }
-    throw new Error('该 MV 没有可用的播放画质：' + failures.join('；'))
+    skipFailedTrack('该 MV 没有可用的播放画质：' + failures.join('；'))
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
@@ -115,6 +116,26 @@ function navigateQueue(offset: -1 | 1) {
     },
   })
 }
+function skipFailedTrack(message: string) {
+  const trackKey = `${id.value}:${queueIndex.value}`
+  if (skippingTrackKey === trackKey) return
+  skippingTrackKey = trackKey
+  if (queueIndex.value + 1 < queue.value.length) {
+    playNext()
+    return
+  }
+  if (queue.value.length) {
+    closePlayer()
+    return
+  }
+  error.value = message
+}
+
+function handleVideoError() {
+  if (loading.value || !id.value) return
+  skipFailedTrack('该 MV 无法播放，播放列表中也没有下一首。')
+}
+
 function playNext() {
   if (queueIndex.value + 1 >= queue.value.length) {
     closePlayer()
@@ -209,6 +230,7 @@ onBeforeUnmount(() => {
       playsinline
       :poster="cover"
       @ended="playNext"
+      @error="handleVideoError"
       @play="handleVideoPlay"
       @pause="handleVideoPause"
       @volumechange="persistVolume"
