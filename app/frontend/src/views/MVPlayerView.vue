@@ -11,6 +11,8 @@ const error = ref('')
 const MV_PLAYER_VOLUME_KEY = 'mylivehub.mv-player.volume'
 const id = computed(() => String(route.query.id ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
+const mvTitle = computed(() => String(route.query.title ?? '').trim() || '未知 MV')
+const mvArtist = computed(() => String(route.query.artist ?? '').trim() || '未知歌手')
 type QueueItem = { id: string; title: string; artist?: string; cover_url?: string; duration_ms?: number }
 const queue = computed<QueueItem[]>(() => {
   try {
@@ -81,9 +83,13 @@ async function loadPlayback() {
   }
 }
 
-function selectQueueItem(index: number) {
-  const next = queue.value[index]
-  if (!next || index < 0 || index >= queue.value.length) return
+function playNext() {
+  const nextIndex = queueIndex.value + 1
+  const next = queue.value[nextIndex]
+  if (!next) {
+    closePlayer()
+    return
+  }
   void router.replace({
     path: '/mv/player',
     query: {
@@ -92,19 +98,10 @@ function selectQueueItem(index: number) {
       title: next.title,
       artist: next.artist ?? '',
       cover: next.cover_url ?? '',
-      queueIndex: String(index),
+      queueIndex: String(nextIndex),
     },
   })
 }
-
-function playPrevious() {
-  if (queueIndex.value > 0) selectQueueItem(queueIndex.value - 1)
-}
-
-function playNext() {
-  if (queueIndex.value + 1 < queue.value.length) selectQueueItem(queueIndex.value + 1)
-}
-
 function restoreVolume() {
   const video = videoElement.value
   if (!video) return
@@ -130,21 +127,7 @@ function closePlayer() {
   MVService.CloseMVPlayerWindow()
 }
 
-function handlePlayerCommand(event: StorageEvent) {
-  if (event.key !== 'mylivehub.mv.player.command' || !event.newValue) return
-  try {
-    const payload = JSON.parse(event.newValue) as { command?: string }
-    const video = videoElement.value
-    if (!video) return
-    if (payload.command === 'play') void video.play()
-    else if (payload.command === 'pause') video.pause()
-    else if (payload.command === 'next') playNext()
-    else if (payload.command === 'previous') playPrevious()
-  } catch { /* Ignore malformed cross-window commands. */ }
-}
-
 onMounted(() => {
-  window.addEventListener('storage', handlePlayerCommand)
   // Restore volume before assigning the media URL, avoiding a brief full-volume start.
   restoreVolume()
   void loadPlayback()
@@ -153,7 +136,6 @@ watch(id, () => {
   void loadPlayback()
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('storage', handlePlayerCommand)
   if (videoElement.value) {
     videoElement.value.pause()
     videoElement.value.removeAttribute('src')
@@ -163,33 +145,35 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="mv-player-layout">
-    <section class="video-area">
-      <div class="drag-strip" aria-hidden="true"></div>
-      <button class="close-button" type="button" aria-label="关闭播放器" title="关闭播放器" @click="closePlayer">×</button>
-      <video
-        ref="videoElement"
-        class="mv-video"
-        controls
-        autoplay
-        playsinline
-        :poster="cover"
-        @ended="playNext"
-        @volumechange="persistVolume"
-      />
-      <div v-if="loading" class="player-status">正在加载</div>
-      <div v-if="error" class="player-error">{{ error }}</div>
-    </section>
-
+  <main class="mv-pip-player">
+    <div class="drag-strip" aria-hidden="true"></div>
+    <div class="mv-info" aria-live="polite">
+      <div class="mv-info-title">{{ mvTitle }}</div>
+      <div class="mv-info-artist">{{ mvArtist }}</div>
+    </div>
+    <button class="close-button" type="button" aria-label="关闭播放器" title="关闭播放器" @click="closePlayer">×</button>
+    <video
+      ref="videoElement"
+      class="mv-video"
+      controls
+      autoplay
+      playsinline
+      :poster="cover"
+      @ended="playNext"
+      @volumechange="persistVolume"
+    />
+    <div v-if="loading" class="player-status">正在加载</div>
+    <div v-if="error" class="player-error">{{ error }}</div>
   </main>
 </template>
 
 <style scoped>
-.mv-player-layout{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#000;color:#fff}
-.video-area{position:relative;width:100%;height:100%;min-width:0;min-height:0;background:#000}
+.mv-pip-player{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#000}
 .mv-video{display:block;width:100%;height:100%;object-fit:contain;object-position:center top;background:#000}
 .drag-strip{position:absolute;z-index:3;top:0;left:0;right:44px;height:24px;--wails-draggable:drag;opacity:0}
-.player-status,.player-error{position:absolute;z-index:6;left:50%;top:12px;transform:translateX(-50%);max-width:90%;padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;pointer-events:none}
-.player-error{top:auto;bottom:90px;color:#ffb4b4}
-
+.mv-info{position:absolute;z-index:4;top:12px;left:12px;max-width:calc(100% - 68px);color:#fff;pointer-events:none;overflow:hidden}.mv-info-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-size:21px;font-weight:800;line-height:28px;letter-spacing:.2px}.mv-info-artist{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;color:#fff;font-size:16px;font-weight:600;line-height:22px}
+.close-button{position:absolute;z-index:4;top:8px;right:8px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.58);color:#fff;font-size:22px;line-height:26px;cursor:pointer;opacity:0;transition:opacity .15s}
+.mv-pip-player:hover .close-button,.close-button:focus-visible{opacity:1}
+.player-status,.player-error{position:absolute;z-index:2;left:50%;top:12px;transform:translateX(-50%);max-width:90%;padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;pointer-events:none}
+.player-error{top:auto;bottom:48px;color:#ffb4b4}
 </style>
