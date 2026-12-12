@@ -1,70 +1,71 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import { Events } from '@wailsio/runtime'
 import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { VideoPlay, VideoPause } from '@element-plus/icons-vue'
 import * as MVService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/mvservice.js'
 
 type MVItem = Awaited<ReturnType<typeof MVService.SearchMV>>['items'][number]
-type PlaybackState = { currentId?: string; currentIndex?: number; playing?: boolean }
-const STORAGE_KEY = 'mylivehub.mv.playlist'
-const PLAYBACK_KEY = 'mylivehub.mv.playback'
+type PlaybackState = { queue: MVItem[]; currentId: string; currentIndex: number; playing: boolean; updatedAt: number }
 const router = useRouter()
 const items = ref<MVItem[]>([])
 const currentIndex = ref(-1)
 const playing = ref(false)
 
-function readPlaylist() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    const parsed = raw ? JSON.parse(raw) : []
-    items.value = Array.isArray(parsed) ? parsed.filter(item => item && typeof item.id === 'string') : []
-    const stateRaw = localStorage.getItem(PLAYBACK_KEY)
-    const state = stateRaw ? JSON.parse(stateRaw) as PlaybackState : {}
-    const byId = state.currentId ? items.value.findIndex(item => item.id === state.currentId) : -1
-    const index = state.currentIndex
-    currentIndex.value = byId >= 0 ? byId : Number.isInteger(index) && index! >= 0 && index! < items.value.length ? index! : -1
-    playing.value = state.playing === true
-  } catch {
-    items.value = []
-    currentIndex.value = -1
-    playing.value = false
-  }
+function applyPlaybackState(state: PlaybackState) {
+  items.value = Array.isArray(state.queue) ? state.queue.filter(item => item && typeof item.id === 'string') : []
+  const byId = state.currentId ? items.value.findIndex(item => item.id === state.currentId) : -1
+  const index = state.currentIndex
+  currentIndex.value = byId >= 0 ? byId : Number.isInteger(index) && index >= 0 && index < items.value.length ? index : -1
+  playing.value = state.playing === true
 }
-function syncPlaylist(event: StorageEvent) {
-  if (event.key === STORAGE_KEY || event.key === PLAYBACK_KEY) readPlaylist()
+let latestStateUpdatedAt = 0
+function syncPlaybackState(state: PlaybackState) {
+  if (!state || !Number.isFinite(state.updatedAt) || state.updatedAt < latestStateUpdatedAt) return
+  latestStateUpdatedAt = state.updatedAt
+  applyPlaybackState(state)
 }
+let unsubscribePlayback: (() => void) | undefined
 function playlistRowClassName({ row }: { row: MVItem }): string {
   return row.id === items.value[currentIndex.value]?.id ? 'is-current-track' : ''
 }
-function playAt(index: number) {
+async function playAt(index: number) {
   const item = items.value[index]
   if (!item) return
   try {
-    localStorage.setItem(PLAYBACK_KEY, JSON.stringify({ currentId: item.id, currentIndex: index, playing: true, updatedAt: Date.now() }))
-    readPlaylist()
+    const queueJSON = JSON.stringify(items.value)
+    const state = await MVService.SetMVPlaybackState(queueJSON, item.id, index, true)
+    syncPlaybackState(state)
+    await MVService.OpenMVPlayerWindow(item.id, item.title, item.artist ?? '', item.cover_url ?? '', queueJSON, index)
   } catch (reason) {
     ElMessage.error(reason instanceof Error ? reason.message : String(reason))
-    return
   }
-  void MVService.OpenMVPlayerWindow(item.id, item.title, item.artist ?? '', item.cover_url ?? '', JSON.stringify(items.value), index)
-    .catch((reason: unknown) => ElMessage.error(reason instanceof Error ? reason.message : String(reason)))
 }
-function sendPlayerCommand(command: 'play' | 'pause' | 'previous' | 'next') {
+async function sendPlayerCommand(command: 'play' | 'pause' | 'previous' | 'next') {
   if (command === 'play' && currentIndex.value < 0) {
-    if (items.value.length) playAt(0)
+    if (items.value.length) await playAt(0)
     return
   }
-  localStorage.setItem('mylivehub.mv.player.command', JSON.stringify({ command, at: Date.now() }))
+  try {
+    await MVService.SendMVPlayerCommand(command)
+  } catch (reason) {
+    ElMessage.error(reason instanceof Error ? reason.message : String(reason))
+  }
 }
-onMounted(() => {
-  readPlaylist()
-  window.addEventListener('storage', syncPlaylist)
-  window.addEventListener('focus', readPlaylist)
+onMounted(async () => {
+  unsubscribePlayback = Events.On('mv:playback-state', event => {
+    syncPlaybackState(event.data as PlaybackState)
+  })
+  try {
+    syncPlaybackState(await MVService.GetMVPlaybackState())
+  } catch (reason) {
+    ElMessage.error(reason instanceof Error ? reason.message : String(reason))
+  }
 })
 onUnmounted(() => {
-  window.removeEventListener('storage', syncPlaylist)
-  window.removeEventListener('focus', readPlaylist)
+  unsubscribePlayback?.()
+  unsubscribePlayback = undefined
 })
 </script>
 
