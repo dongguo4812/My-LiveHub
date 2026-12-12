@@ -35,7 +35,7 @@ const categoryPages = ref<Record<Category, number>>({
 })
 
 const areas = ['全部', '内地', '港台', '欧美', '日本', '韩国']
-const types = ['全部', '官方版', '原生', '现场版']
+const types = ['全部', '官方版', '现场版']
 const orders = ['上升最快', '最热', '最新']
 
 const categories: { label: string; value: Category }[] = [
