@@ -9,11 +9,15 @@ const videoElement = ref<HTMLVideoElement | null>(null)
 const loading = ref(false)
 const error = ref('')
 const MV_PLAYER_VOLUME_KEY = 'mylivehub.mv-player.volume'
+const PLAYLIST_KEY = 'mylivehub.mv.playlist'
+const PLAYBACK_KEY = 'mylivehub.mv.playback'
+const COMMAND_KEY = 'mylivehub.mv.player.command'
 const id = computed(() => String(route.query.id ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
 const mvTitle = computed(() => String(route.query.title ?? '').trim() || '未知 MV')
 const mvArtist = computed(() => String(route.query.artist ?? '').trim() || '未知歌手')
 type QueueItem = { id: string; title: string; artist?: string; cover_url?: string; duration_ms?: number }
+type PlayerCommand = { command: 'play' | 'pause' | 'previous' | 'next'; at: number }
 const queue = computed<QueueItem[]>(() => {
   try {
     const raw = route.query.queue
@@ -28,6 +32,21 @@ const queueIndex = computed(() => {
   const value = Number(route.query.queueIndex ?? 0)
   return Number.isInteger(value) && value >= 0 ? value : 0
 })
+let lastCommandAt = 0
+
+function persistPlaybackState(playing: boolean) {
+  try {
+    if (queue.value.length) localStorage.setItem(PLAYLIST_KEY, JSON.stringify(queue.value))
+    localStorage.setItem(PLAYBACK_KEY, JSON.stringify({
+      currentId: id.value,
+      currentIndex: queueIndex.value,
+      playing,
+      updatedAt: Date.now(),
+    }))
+  } catch (reason) {
+    console.warn('MV playback state sync failed:', reason)
+  }
+}
 
 function findPlaybackURL(value: unknown): string {
   if (typeof value === 'string' && /^https?:\/\//i.test(value)) return value
@@ -54,6 +73,7 @@ async function loadPlayback() {
     error.value = '缺少 MV ID'
     return
   }
+  persistPlaybackState(false)
   loading.value = true
   error.value = ''
   const candidates = [1080, 720, 480, 240]
@@ -61,11 +81,13 @@ async function loadPlayback() {
   try {
     for (const candidate of candidates) {
       try {
-        const result = await MVService.GetMVPlaybackURL(id.value, candidate)
+        const requestedID = id.value
+        const result = await MVService.GetMVPlaybackURL(requestedID, candidate)
+        if (requestedID !== id.value) return
         const url = findPlaybackURL(result)
         if (!url) throw new Error('未返回播放地址')
         await nextTick()
-        if (videoElement.value) {
+        if (videoElement.value && requestedID === id.value) {
           videoElement.value.src = url
           videoElement.value.load()
           try { await videoElement.value.play() } catch { /* Browser autoplay may require a user gesture. */ }
@@ -83,24 +105,61 @@ async function loadPlayback() {
   }
 }
 
-function playNext() {
-  const nextIndex = queueIndex.value + 1
-  const next = queue.value[nextIndex]
-  if (!next) {
-    closePlayer()
-    return
-  }
+function navigateQueue(offset: -1 | 1) {
+  const targetIndex = queueIndex.value + offset
+  const target = queue.value[targetIndex]
+  if (!target) return
   void router.replace({
     path: '/mv/player',
     query: {
       ...route.query,
-      id: next.id,
-      title: next.title,
-      artist: next.artist ?? '',
-      cover: next.cover_url ?? '',
-      queueIndex: String(nextIndex),
+      id: target.id,
+      title: target.title,
+      artist: target.artist ?? '',
+      cover: target.cover_url ?? '',
+      queueIndex: String(targetIndex),
     },
   })
+}
+function playNext() {
+  if (queueIndex.value + 1 >= queue.value.length) {
+    closePlayer()
+    return
+  }
+  navigateQueue(1)
+}
+function playPrevious() {
+  navigateQueue(-1)
+}
+function handlePlayerCommand(event: StorageEvent) {
+  if (event.key !== COMMAND_KEY || !event.newValue) return
+  try {
+    const payload = JSON.parse(event.newValue) as PlayerCommand
+    if (!payload || !Number.isFinite(payload.at) || payload.at <= lastCommandAt) return
+    lastCommandAt = payload.at
+    switch (payload.command) {
+      case 'play':
+        if (videoElement.value) void videoElement.value.play().catch(reason => {
+          error.value = reason instanceof Error ? reason.message : String(reason)
+        })
+        break
+      case 'pause':
+        videoElement.value?.pause()
+        break
+      case 'previous':
+        playPrevious()
+        break
+      case 'next':
+        playNext()
+        break
+    }
+  } catch (reason) {
+    console.warn('Invalid MV player command:', reason)
+  }
+}
+function handleVideoPlay() { persistPlaybackState(true) }
+function handleVideoPause() {
+  if (videoElement.value && !videoElement.value.ended) persistPlaybackState(false)
 }
 function restoreVolume() {
   const video = videoElement.value
@@ -128,14 +187,15 @@ function closePlayer() {
 }
 
 onMounted(() => {
-  // Restore volume before assigning the media URL, avoiding a brief full-volume start.
   restoreVolume()
+  window.addEventListener('storage', handlePlayerCommand)
   void loadPlayback()
 })
-watch(id, () => {
+watch([id, queueIndex], () => {
   void loadPlayback()
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('storage', handlePlayerCommand)
   if (videoElement.value) {
     videoElement.value.pause()
     videoElement.value.removeAttribute('src')
@@ -160,6 +220,8 @@ onBeforeUnmount(() => {
       playsinline
       :poster="cover"
       @ended="playNext"
+      @play="handleVideoPlay"
+      @pause="handleVideoPause"
       @volumechange="persistVolume"
     />
     <div v-if="loading" class="player-status">正在加载</div>
