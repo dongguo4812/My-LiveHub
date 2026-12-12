@@ -177,18 +177,16 @@ function handlePageChange(value: number) {
   else void loadCategory(activeCategory.value, value)
 }
 
-function openPlayer(item: MVItem) {
+async function openPlayer(item: MVItem) {
   const queue = items.value.length ? items.value : [item]
   const queueIndex = Math.max(0, queue.findIndex(value => value.id === item.id))
+  const queueJSON = JSON.stringify(queue)
   try {
-    localStorage.setItem('mylivehub.mv.playlist', JSON.stringify(queue))
-    localStorage.setItem('mylivehub.mv.playback', JSON.stringify({ currentId: item.id, currentIndex: queueIndex, playing: true, updatedAt: Date.now() }))
+    await MVService.SetMVPlaybackState(queueJSON, item.id, queueIndex, true)
+    await MVService.OpenMVPlayerWindow(item.id, item.title, item.artist ?? '', item.cover_url ?? '', queueJSON, queueIndex)
   } catch (reason) {
     ElMessage.error(reason instanceof Error ? reason.message : String(reason))
-    return
   }
-  void MVService.OpenMVPlayerWindow(item.id, item.title, item.artist ?? '', item.cover_url ?? '', JSON.stringify(queue), queueIndex)
-    .catch((reason: unknown) => ElMessage.error(reason instanceof Error ? reason.message : String(reason)))
 }
 
 async function addFavorite(item: MVItem) {
