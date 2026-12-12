@@ -72,14 +72,30 @@ func (c *APIClient) Search(ctx context.Context, keyword string, limit, offset in
 }
 
 func (c *APIClient) ListAll(ctx context.Context, area, kind, order string, limit, offset int, cookie string) (map[string]any, error) {
-	if limit <= 0 || limit > 100 { limit = 30 }
-	if offset < 0 { return nil, errors.New("MV 列表偏移量不能为负数") }
-	if area == "" { area = "全部" }
-	if kind == "" { kind = "全部" }
-	if order == "" { order = "上升最快" }
-	return c.requestEAPI(ctx, c.interfaceHost, "/api/mv/all", map[string]any{
-		"area": area, "type": kind, "order": order,
-		"limit": limit, "offset": offset,
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	if offset < 0 {
+		return nil, errors.New("MV 列表偏移量不能为负数")
+	}
+	if strings.TrimSpace(area) == "" {
+		area = "全部"
+	}
+	if strings.TrimSpace(kind) == "" {
+		kind = "全部"
+	}
+	if strings.TrimSpace(order) == "" {
+		order = "上升最快"
+	}
+	// The native MV-all endpoint is WeAPI /weapi/mv/all. Sending these
+	// filters to the EAPI endpoint silently returns the unfiltered list.
+	return c.requestWeAPI(ctx, c.musicHost, "/weapi/mv/all", map[string]string{
+		"area": area,
+		"type": kind,
+		"order": order,
+		"limit": strconv.Itoa(limit),
+		"offset": strconv.Itoa(offset),
+		"total": "true",
 	}, cookie)
 }
 
