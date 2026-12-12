@@ -87,15 +87,15 @@ func (c *APIClient) ListAll(ctx context.Context, area, kind, order string, limit
 	if strings.TrimSpace(order) == "" {
 		order = "上升最快"
 	}
-	// The native MV-all endpoint is WeAPI /weapi/mv/all. Sending these
-	// filters to the EAPI endpoint silently returns the unfiltered list.
-	return c.requestWeAPI(ctx, c.musicHost, "/weapi/mv/all", map[string]string{
-		"area": area,
-		"type": kind,
-		"order": order,
+	// Keep the original NetEase MV-all WeAPI contract: filters are encoded
+	// together in the localized "tags" JSON field and order=true enables
+	// server-side sorting. Separate area/type/order fields are not equivalent.
+	tags, _ := json.Marshal(map[string]string{"地区": area, "类型": kind, "排序": order})
+	return c.requestWeAPI(ctx, c.interfaceHost, "/weapi/mv/all", map[string]string{
+		"tags": string(tags),
 		"limit": strconv.Itoa(limit),
 		"offset": strconv.Itoa(offset),
-		"total": "true",
+		"order": "true",
 	}, cookie)
 }
 
