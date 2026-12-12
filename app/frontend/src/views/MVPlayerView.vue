@@ -191,5 +191,5 @@ onBeforeUnmount(() => {
 .drag-strip{position:absolute;z-index:3;top:0;left:0;right:44px;height:24px;--wails-draggable:drag;opacity:0}
 .player-status,.player-error{position:absolute;z-index:6;left:50%;top:12px;transform:translateX(-50%);max-width:90%;padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;pointer-events:none}
 .player-error{top:auto;bottom:90px;color:#ffb4b4}
-.playlist-item img,.playlist-cover-placeholder{width:42px;height:30px}}
+
 </style>
