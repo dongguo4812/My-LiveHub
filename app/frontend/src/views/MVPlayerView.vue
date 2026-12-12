@@ -167,6 +167,10 @@ onMounted(() => {
   void loadPlayback()
   persistPlaybackState(true)
 })
+watch(queue, () => {
+  try { localStorage.setItem(MV_PLAYLIST_KEY, JSON.stringify(queue.value)) } catch { /* Keep playback independent of storage. */ }
+  persistPlaybackState(true)
+})
 watch([id, queueIndex], () => {
   void loadPlayback()
   persistPlaybackState(true)
