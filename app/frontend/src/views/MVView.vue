@@ -178,7 +178,9 @@ function handlePageChange(value: number) {
 }
 
 function openPlayer(item: MVItem) {
-  void MVService.OpenMVPlayerWindow(item.id, item.title, item.artist ?? '', item.cover_url ?? '', '', 0)
+  const queue = JSON.stringify(items.value)
+  const queueIndex = Math.max(0, items.value.findIndex(value => value.id === item.id))
+  void MVService.OpenMVPlayerWindow(item.id, item.title, item.artist ?? '', item.cover_url ?? '', queue, queueIndex)
     .catch((reason: unknown) => ElMessage.error(reason instanceof Error ? reason.message : String(reason)))
 }
 
