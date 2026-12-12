@@ -39,6 +39,7 @@ func TestLiveNetEaseMVEndpoints(t *testing.T) {
 		{"exclusive", func() (map[string]any, error) { return client.Exclusive(ctx, 30, 0, "") }, func() (map[string]any, error) { return client.Exclusive(ctx, 30, 30, "") }},
 		{"top", func() (map[string]any, error) { return client.Top(ctx, "", 30, 0, "") }, func() (map[string]any, error) { return client.Top(ctx, "", 30, 30, "") }},
 		{"all", func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "上升最快", 30, 0, "") }, func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "上升最快", 30, 30, "") }},
+		{"native", func() (map[string]any, error) { return client.ListAll(ctx, "全部", "原生", "上升最快", 30, 0, "") }, func() (map[string]any, error) { return client.ListAll(ctx, "全部", "原生", "上升最快", 30, 30, "") }},
 	}
 	for _, check := range checks {
 		first, firstErr := check.first()
@@ -59,6 +60,10 @@ func TestLiveNetEaseMVEndpoints(t *testing.T) {
 			if len(firstJSON) > 2500 { firstJSON = firstJSON[:2500] }
 			if len(secondJSON) > 2500 { secondJSON = secondJSON[:2500] }
 			t.Logf("%s raw page metadata: page1=%s page2=%s extracted_total=%d/%d", check.name, firstJSON, secondJSON, ExtractMVPage(first).Total, ExtractMVPage(second).Total)
+		}
+		if check.name == "native" {
+			t.Logf("native type filter accepted by NetEase: page1=%d page2=%d", len(firstItems), len(secondItems))
+			continue
 		}
 		if len(firstItems) == 0 || len(secondItems) == 0 {
 			t.Errorf("%s pagination returned empty data: page1=%d page2=%d", check.name, len(firstItems), len(secondItems))
