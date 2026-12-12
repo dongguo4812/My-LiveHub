@@ -301,14 +301,14 @@ func (s *MVService) GetMVPlaybackState() MVPlaybackState {
 
 // SetMVPlaybackState updates the authoritative state and broadcasts the same
 // snapshot to every Wails window.
-func (s *MVService) SetMVPlaybackState(queueJSON, currentID string, currentIndex int, playing bool) error {
+func (s *MVService) SetMVPlaybackState(queueJSON, currentID string, currentIndex int, playing bool) (MVPlaybackState, error) {
 	if s == nil {
-		return errors.New("MV service is unavailable")
+		return MVPlaybackState{}, errors.New("MV service is unavailable")
 	}
 	var queue []mv.MVItem
 	if strings.TrimSpace(queueJSON) != "" {
 		if err := json.Unmarshal([]byte(queueJSON), &queue); err != nil {
-			return errors.New("MV 播放队列格式无效: " + err.Error())
+			return MVPlaybackState{}, errors.New("MV 播放队列格式无效: " + err.Error())
 		}
 	}
 	if queue == nil {
@@ -340,7 +340,7 @@ func (s *MVService) SetMVPlaybackState(queueJSON, currentID string, currentIndex
 	if app != nil {
 		app.Event.Emit(mvPlaybackStateEvent, state)
 	}
-	return nil
+	return state, nil
 }
 
 // SendMVPlayerCommand forwards a playback command through Wails' application
