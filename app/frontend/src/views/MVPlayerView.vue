@@ -8,6 +8,7 @@ const router = useRouter()
 const videoElement = ref<HTMLVideoElement | null>(null)
 const loading = ref(false)
 const error = ref('')
+const isPlaying = ref(false)
 const MV_PLAYER_VOLUME_KEY = 'mylivehub.mv-player.volume'
 const id = computed(() => String(route.query.id ?? ''))
 const cover = computed(() => String(route.query.cover ?? ''))
@@ -83,13 +84,9 @@ async function loadPlayback() {
   }
 }
 
-function playNext() {
-  const nextIndex = queueIndex.value + 1
-  const next = queue.value[nextIndex]
-  if (!next) {
-    closePlayer()
-    return
-  }
+function selectQueueItem(index: number) {
+  const next = queue.value[index]
+  if (!next || index < 0 || index >= queue.value.length) return
   void router.replace({
     path: '/mv/player',
     query: {
@@ -98,9 +95,31 @@ function playNext() {
       title: next.title,
       artist: next.artist ?? '',
       cover: next.cover_url ?? '',
-      queueIndex: String(nextIndex),
+      queueIndex: String(index),
     },
   })
+}
+
+function playPrevious() {
+  if (queueIndex.value > 0) selectQueueItem(queueIndex.value - 1)
+}
+
+function playNext() {
+  if (queueIndex.value + 1 < queue.value.length) selectQueueItem(queueIndex.value + 1)
+}
+
+async function togglePlayback() {
+  const video = videoElement.value
+  if (!video) return
+  if (video.paused) {
+    try {
+      await video.play()
+    } catch (reason) {
+      error.value = reason instanceof Error ? reason.message : String(reason)
+    }
+  } else {
+    video.pause()
+  }
 }
 function restoreVolume() {
   const video = videoElement.value
@@ -145,35 +164,84 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="mv-pip-player">
-    <div class="drag-strip" aria-hidden="true"></div>
-    <div class="mv-info" aria-live="polite">
-      <div class="mv-info-title">{{ mvTitle }}</div>
-      <div class="mv-info-artist">{{ mvArtist }}</div>
-    </div>
-    <button class="close-button" type="button" aria-label="关闭播放器" title="关闭播放器" @click="closePlayer">×</button>
-    <video
-      ref="videoElement"
-      class="mv-video"
-      controls
-      autoplay
-      playsinline
-      :poster="cover"
-      @ended="playNext"
-      @volumechange="persistVolume"
-    />
-    <div v-if="loading" class="player-status">正在加载</div>
-    <div v-if="error" class="player-error">{{ error }}</div>
+  <main class="mv-player-layout">
+    <section class="video-area">
+      <div class="drag-strip" aria-hidden="true"></div>
+      <div class="mv-info" aria-live="polite">
+        <div class="mv-info-title">{{ mvTitle }}</div>
+        <div class="mv-info-artist">{{ mvArtist }}</div>
+      </div>
+      <button class="close-button" type="button" aria-label="关闭播放器" title="关闭播放器" @click="closePlayer">×</button>
+      <video
+        ref="videoElement"
+        class="mv-video"
+        controls
+        autoplay
+        playsinline
+        :poster="cover"
+        @ended="playNext"
+        @play="isPlaying = true"
+        @pause="isPlaying = false"
+        @volumechange="persistVolume"
+      />
+      <div class="transport-controls">
+        <button type="button" :disabled="queueIndex <= 0" title="上一个" aria-label="上一个" @click="playPrevious">|◀</button>
+        <button type="button" class="play-toggle" :title="isPlaying ? '暂停' : '播放'" :aria-label="isPlaying ? '暂停' : '播放'" @click="togglePlayback">{{ isPlaying ? '暂停' : '播放' }}</button>
+        <button type="button" :disabled="queueIndex + 1 >= queue.length" title="下一个" aria-label="下一个" @click="playNext">▶|</button>
+      </div>
+      <div v-if="loading" class="player-status">正在加载</div>
+      <div v-if="error" class="player-error">{{ error }}</div>
+    </section>
+    <aside class="playlist-panel">
+      <header class="playlist-heading">
+        <strong>播放列表</strong>
+        <span>{{ queue.length }} 首</span>
+      </header>
+      <div v-if="queue.length" class="playlist-items">
+        <button
+          v-for="(item, index) in queue"
+          :key="item.id + '-' + index"
+          type="button"
+          class="playlist-item"
+          :class="{ active: index === queueIndex }"
+          @click="selectQueueItem(index)"
+        >
+          <img v-if="item.cover_url" :src="item.cover_url" alt="" />
+          <span v-else class="playlist-cover-placeholder">MV</span>
+          <span class="playlist-copy">
+            <strong>{{ item.title }}</strong>
+            <small>{{ item.artist || '未知歌手' }}</small>
+          </span>
+          <span v-if="index === queueIndex" class="playing-mark">{{ isPlaying ? '正在播放' : '当前' }}</span>
+        </button>
+      </div>
+      <div v-else class="playlist-empty">当前没有可切换的播放列表</div>
+    </aside>
   </main>
 </template>
 
 <style scoped>
-.mv-pip-player{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#000}
+.mv-player-layout{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) 280px;width:100%;height:100%;overflow:hidden;background:#000;color:#fff}
+.video-area{position:relative;min-width:0;min-height:0;background:#000}
 .mv-video{display:block;width:100%;height:100%;object-fit:contain;object-position:center top;background:#000}
 .drag-strip{position:absolute;z-index:3;top:0;left:0;right:44px;height:24px;--wails-draggable:drag;opacity:0}
 .mv-info{position:absolute;z-index:4;top:12px;left:12px;max-width:calc(100% - 68px);color:#fff;pointer-events:none;overflow:hidden}.mv-info-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-size:21px;font-weight:800;line-height:28px;letter-spacing:.2px}.mv-info-artist{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;color:#fff;font-size:16px;font-weight:600;line-height:22px}
-.close-button{position:absolute;z-index:4;top:8px;right:8px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.58);color:#fff;font-size:22px;line-height:26px;cursor:pointer;opacity:0;transition:opacity .15s}
-.mv-pip-player:hover .close-button,.close-button:focus-visible{opacity:1}
-.player-status,.player-error{position:absolute;z-index:2;left:50%;top:12px;transform:translateX(-50%);max-width:90%;padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;pointer-events:none}
-.player-error{top:auto;bottom:48px;color:#ffb4b4}
+.close-button{position:absolute;z-index:5;top:8px;right:8px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.58);color:#fff;font-size:22px;line-height:26px;cursor:pointer;opacity:0;transition:opacity .15s}
+.video-area:hover .close-button,.close-button:focus-visible{opacity:1}
+.transport-controls{position:absolute;z-index:4;left:50%;bottom:42px;display:flex;align-items:center;gap:12px;transform:translateX(-50%);padding:7px 12px;border-radius:22px;background:rgba(0,0,0,.72)}
+.transport-controls button{min-width:42px;height:32px;padding:0 10px;border:0;border-radius:16px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer}
+.transport-controls button:disabled{opacity:.35;cursor:not-allowed}.transport-controls .play-toggle{min-width:58px;background:var(--el-color-primary,#409eff)}
+.playlist-panel{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid #303030;background:#151515}
+.playlist-heading{display:flex;align-items:center;justify-content:space-between;flex:none;padding:17px 14px;border-bottom:1px solid #303030}.playlist-heading strong{font-size:15px}.playlist-heading span{color:#aaa;font-size:12px}
+.playlist-items{flex:1;min-height:0;overflow-y:auto;padding:6px}
+.playlist-item{display:flex;align-items:center;gap:9px;width:100%;padding:8px;border:0;border-radius:6px;background:transparent;color:#eee;text-align:left;cursor:pointer}
+.playlist-item:hover{background:#292929}.playlist-item.active{background:#26394b;color:#fff}
+.playlist-item img,.playlist-cover-placeholder{flex:none;width:54px;height:36px;border-radius:4px;object-fit:cover;background:#333}
+.playlist-cover-placeholder{display:grid;place-items:center;color:#aaa;font-size:11px}
+.playlist-copy{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0}.playlist-copy strong,.playlist-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.playlist-copy strong{font-size:12px;font-weight:600}.playlist-copy small{color:#aaa;font-size:11px}
+.playing-mark{flex:none;color:#68b5ff;font-size:10px}
+.playlist-empty{padding:24px 12px;color:#999;font-size:12px;text-align:center}
+.player-status,.player-error{position:absolute;z-index:6;left:50%;top:12px;transform:translateX(-50%);max-width:90%;padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;pointer-events:none}
+.player-error{top:auto;bottom:90px;color:#ffb4b4}
+@media(max-width:620px){.mv-player-layout{grid-template-columns:minmax(0,1fr) 210px}.playlist-item img,.playlist-cover-placeholder{width:42px;height:30px}}
 </style>
