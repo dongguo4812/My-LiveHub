@@ -216,11 +216,13 @@ onActivated(async () => {
         <h2>MV</h2>
         <p class="description">搜索、发现和播放网易云音乐 MV。</p>
       </div>
-      <el-button @click="router.push('/mv/playlist')">播放列表</el-button>
-      <el-button @click="router.push('/mv/favorites')">
-        <el-icon><Star /></el-icon>
-        我的收藏
-      </el-button>
+      <div class="page-actions">
+        <el-button @click="router.push('/mv/playlist')">播放列表</el-button>
+        <el-button @click="router.push('/mv/favorites')">
+          <el-icon><Star /></el-icon>
+          我的收藏
+        </el-button>
+      </div>
     </header>
 
     <el-alert v-if="!status?.running" title="MV 模块尚未启动" description="请先在功能模块中启动 MV 服务。" type="warning" :closable="false" show-icon>
@@ -291,5 +293,5 @@ onActivated(async () => {
 </template>
 
 <style scoped>
-.mv-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.page-heading h2{margin:0;font-size:26px}.eyebrow{margin:0 0 6px;color:var(--el-color-primary);font-size:11px;letter-spacing:1.4px}.description{margin:8px 0 0;color:var(--el-text-color-secondary)}.mv-search{display:flex;gap:10px;max-width:760px}.mv-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.mv-filters>span{color:var(--el-text-color-secondary);font-size:13px}.mv-filters :deep(.el-select){width:150px}.mv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;min-height:180px}.mv-card{min-width:0;overflow:hidden}.mv-cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--el-fill-color-light);cursor:pointer;aspect-ratio:16/9}.mv-cover :deep(.el-image){width:100%;height:100%}.cover-placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--el-text-color-secondary);font-size:28px}.cover-duration{position:absolute;right:8px;bottom:8px;padding:2px 6px;border-radius:4px;background:#000a;color:#fff;font-size:11px}.cover-play{position:absolute;inset:0;display:grid;place-items:center;background:#0005;color:white;font-size:34px;opacity:0;transition:opacity .15s}.mv-cover:hover .cover-play{opacity:1}.mv-card-content{display:flex;flex-direction:column;gap:6px;padding:12px}.mv-card-content strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mv-card-content>span{overflow:hidden;color:var(--el-text-color-secondary);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.mv-card-actions{display:flex;justify-content:space-between;margin-top:2px}.search-heading{display:flex;align-items:center;justify-content:space-between}.mv-pagination{display:flex;justify-content:center;padding:8px 0}
+.mv-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.page-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}.page-heading h2{margin:0;font-size:26px}.eyebrow{margin:0 0 6px;color:var(--el-color-primary);font-size:11px;letter-spacing:1.4px}.description{margin:8px 0 0;color:var(--el-text-color-secondary)}.mv-search{display:flex;gap:10px;max-width:760px}.mv-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.mv-filters>span{color:var(--el-text-color-secondary);font-size:13px}.mv-filters :deep(.el-select){width:150px}.mv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;min-height:180px}.mv-card{min-width:0;overflow:hidden}.mv-cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--el-fill-color-light);cursor:pointer;aspect-ratio:16/9}.mv-cover :deep(.el-image){width:100%;height:100%}.cover-placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--el-text-color-secondary);font-size:28px}.cover-duration{position:absolute;right:8px;bottom:8px;padding:2px 6px;border-radius:4px;background:#000a;color:#fff;font-size:11px}.cover-play{position:absolute;inset:0;display:grid;place-items:center;background:#0005;color:white;font-size:34px;opacity:0;transition:opacity .15s}.mv-cover:hover .cover-play{opacity:1}.mv-card-content{display:flex;flex-direction:column;gap:6px;padding:12px}.mv-card-content strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mv-card-content>span{overflow:hidden;color:var(--el-text-color-secondary);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.mv-card-actions{display:flex;justify-content:space-between;margin-top:2px}.search-heading{display:flex;align-items:center;justify-content:space-between}.mv-pagination{display:flex;justify-content:center;padding:8px 0}
 </style>
