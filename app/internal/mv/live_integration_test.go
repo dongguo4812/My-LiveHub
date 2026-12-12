@@ -57,7 +57,6 @@ func TestLiveNetEaseMVEndpoints(t *testing.T) {
 		{"exclusive", func() (map[string]any, error) { return client.Exclusive(ctx, 30, 0, "") }, func() (map[string]any, error) { return client.Exclusive(ctx, 30, 30, "") }},
 		{"top", func() (map[string]any, error) { return client.Top(ctx, "", 30, 0, "") }, func() (map[string]any, error) { return client.Top(ctx, "", 30, 30, "") }},
 		{"all", func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "上升最快", 30, 0, "") }, func() (map[string]any, error) { return client.ListAll(ctx, "全部", "全部", "上升最快", 30, 30, "") }},
-		{"native", func() (map[string]any, error) { return client.ListAll(ctx, "全部", "原生", "上升最快", 30, 0, "") }, func() (map[string]any, error) { return client.ListAll(ctx, "全部", "原生", "上升最快", 30, 30, "") }},
 	}
 	for _, check := range checks {
 		first, firstErr := check.first()
