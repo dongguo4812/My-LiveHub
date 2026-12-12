@@ -34,6 +34,9 @@ function readPlaylist() {
 function syncPlaylist(event: StorageEvent) {
   if (event.key === STORAGE_KEY || event.key === PLAYBACK_KEY) readPlaylist()
 }
+function playlistRowClassName({ row }: { row: MVItem }): string {
+  return row.id === items.value[currentIndex.value]?.id ? 'is-current-track' : ''
+}
 function playAt(index: number) {
   const item = items.value[index]
   if (!item) return
@@ -74,7 +77,7 @@ onUnmounted(() => window.removeEventListener('storage', syncPlaylist))
       <span>{{ items.length }} 首 MV</span>
     </div>
     <el-empty v-if="!items.length" description="当前没有播放队列，请先在 MV 首页点击播放。" />
-    <el-table v-else :data="items" row-key="id" class="playlist-table" :row-class-name="({ row }) => row.id === items[currentIndex]?.id ? 'is-current-track' : ''">
+    <el-table v-else :data="items" row-key="id" class="playlist-table" :row-class-name="playlistRowClassName">
       <el-table-column label="#" width="64">
         <template #default="{ $index }"><span>{{ $index + 1 }}</span></template>
       </el-table-column>
