@@ -77,9 +77,9 @@ func (c *APIClient) ListAll(ctx context.Context, area, kind, order string, limit
 	if area == "" { area = "全部" }
 	if kind == "" { kind = "全部" }
 	if order == "" { order = "上升最快" }
-	tags, _ := json.Marshal(map[string]string{"地区": area, "类型": kind, "排序": order})
-	return c.requestWeAPI(ctx, c.interfaceHost, "/weapi/mv/all", map[string]string{
-		"tags": string(tags), "limit": strconv.Itoa(limit), "offset": strconv.Itoa(offset), "order": "true",
+	return c.requestEAPI(ctx, c.interfaceHost, "/api/mv/all", map[string]any{
+		"area": area, "type": kind, "order": order,
+		"limit": limit, "offset": offset,
 	}, cookie)
 }
 
@@ -156,6 +156,72 @@ func (c *APIClient) ListSubscribed(ctx context.Context, limit, offset int, cooki
 	return c.requestWeAPI(ctx, c.musicHost, "/weapi/cloudvideo/allvideo/sublist", map[string]string{
 		"limit": strconv.Itoa(limit), "offset": strconv.Itoa(offset), "total": "true",
 	}, cookie)
+}
+
+func (c *APIClient) requestEAPI(ctx context.Context, host, apiPath string, payload map[string]any, cookie string) (map[string]any, error) {
+	if c == nil || c.httpClient == nil {
+		return nil, errors.New("网易云 MV API 客户端不可用")
+	}
+	if ctx == nil {
+		return nil, errors.New("MV API 请求上下文不能为空")
+	}
+	encrypted, err := encryptEAPI(apiPath, payload)
+	if err != nil {
+		return nil, err
+	}
+	form := url.Values{}
+	form.Set("params", encrypted)
+	endpointPath := strings.Replace(apiPath, "/api/", "/eapi/", 1)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(host, "/")+endpointPath, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("create NetEase MV EAPI request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/132.0.0.0 Safari/537.36")
+	req.Header.Set("Referer", "https://music.163.com/")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	if cookie != "" {
+		if !strings.Contains(cookie, "os=") {
+			cookie += "; os=pc"
+		}
+		req.Header.Set("Cookie", cookie)
+	} else {
+		req.Header.Set("Cookie", "os=pc")
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request NetEase MV EAPI: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("NetEase MV EAPI returned HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, apiResponseLimit+1))
+	if err != nil {
+		return nil, fmt.Errorf("read NetEase MV EAPI response: %w", err)
+	}
+	if len(body) > apiResponseLimit {
+		return nil, errors.New("NetEase MV EAPI response exceeded size limit")
+	}
+	body, err = decompressNetEaseResponse(body)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if err := decoder.Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode NetEase MV EAPI response: %w", err)
+	}
+	if code := responseCode(result["code"]); code != 0 && code != 200 {
+		message, _ := result["msg"].(string)
+		if message == "" {
+			message, _ = result["message"].(string)
+		}
+		return nil, &APIError{Code: code, Message: safeAPIMessage(message)}
+	}
+	return result, nil
 }
 
 func (c *APIClient) requestWeAPI(ctx context.Context, host, path string, payload map[string]string, cookie string) (map[string]any, error) {
