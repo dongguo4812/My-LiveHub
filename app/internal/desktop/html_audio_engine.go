@@ -269,8 +269,9 @@ func (e *htmlAudioPlaybackEngine) ReportWithDisposition(sessionID uint64, event 
 				return "applied", nil
 			}
 			e.resource = refreshed
-			e.snapshot = music.PlaybackSnapshot{State:music.PlaybackLoading, Track:&track}
-			emitErr := e.commandLoadLocked(e.snapshot.PositionMS, true)
+			resumePosition := e.snapshot.PositionMS
+			e.snapshot = music.PlaybackSnapshot{State:music.PlaybackLoading, Track:&track, PositionMS:resumePosition}
+			emitErr := e.commandLoadLocked(resumePosition, true)
 			if emitErr != nil {
 				e.snapshot.State = music.PlaybackError
 				e.snapshot.Error = emitErr.Error()
