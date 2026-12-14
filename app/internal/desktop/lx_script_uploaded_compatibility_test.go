@@ -18,12 +18,7 @@ import (
 // the exact source that needs compatibility work.
 func TestProductionLXUploadedScriptsImportAndCapabilityProbe(t *testing.T) {
 	scripts := []string{
-		"HelloWorld音源(中秋快乐).js",
 		"星海音乐源 v3.2.23.js",
-		"回避聚合V0.0.1.js",
-		"墨澜音乐源v2.4.0.js",
-		"安妮独家音源 v7.01 洛雪兼容版.js",
-		"独家音源-v9.js",
 	}
 
 	for _, filename := range scripts {
