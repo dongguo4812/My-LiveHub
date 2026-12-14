@@ -15,13 +15,24 @@ import (
 // playback pipeline. If the current provider cannot start, it searches the
 // remaining enabled providers in configured priority order and verifies each candidate.
 const (
-	playbackResolutionTimeout = 120 * time.Second
+	playbackResolutionTimeout = 60 * time.Second
 	fallbackSourceSearchTimeout = 5 * time.Second
-	// Aggregate LX sources may intentionally wait up to 8 seconds for a high-quality
-	// backend before falling back. A 5-second host deadline cut that script off
-	// before its own timeout and made first-click playlist playback fail.
-	fallbackSourceResolveTimeout = 90 * time.Second
+	fallbackSourceResolveTimeout = 10 * time.Second
 )
+
+// playbackResolutionContextError distinguishes cancellation of the caller's
+// playback request from expiration of this track's aggregate resolution budget.
+// Caller cancellation preserves the queue item; the aggregate deadline must be
+// returned as DeadlineExceeded so playNext retires this track and advances.
+func playbackResolutionContextError(parentCtx, totalCtx context.Context) error {
+	if parentCtx != nil && parentCtx.Err() != nil {
+		return context.Canceled
+	}
+	if totalCtx != nil {
+		return totalCtx.Err()
+	}
+	return nil
+}
 
 func (s *MusicService) resolvePlaybackResource(ctx context.Context, track music.Track) (music.PlaybackResource, error) {
 	s.mu.RLock()
@@ -59,7 +70,7 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 	var failures []string
 	seen := make(map[string]bool)
 	for _, source := range ordered {
-		if err := ctx.Err(); err != nil { return music.Track{}, err }
+		if err := playbackResolutionContextError(resolutionCtx, ctx); err != nil { return music.Track{}, err }
 		if source == "" || seen[source] { continue }
 		seen[source] = true
 		candidates := []music.Track{}
@@ -74,7 +85,8 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 			page, searchErr := music.NewUnifiedSourceService(scriptAwareSourceSearcher{service: s}, resolver).SearchSource(searchCtx, source, query, 1)
 			searchCancel()
 			if searchErr != nil {
-				if errors.Is(searchErr, context.Canceled) || ctx.Err() != nil { return music.Track{}, context.Canceled }
+				if err := playbackResolutionContextError(resolutionCtx, ctx); err != nil { return music.Track{}, err }
+				if errors.Is(searchErr, context.Canceled) { return music.Track{}, context.Canceled }
 				failures = append(failures, source+": 搜索失败："+searchErr.Error())
 				continue
 			}
@@ -90,12 +102,12 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 		for _, candidate := range candidates {
 			s.logOperation("播放资源解析开始：generation=%d track_id=%s track=%q artist=%q source=%s skip_current=%t", resolutionGeneration, candidate.ID, candidate.Title, candidate.Artist, source, skipCurrent)
 			candidate.ResolvedQuality = ""
-			if err := ctx.Err(); err != nil { return music.Track{}, err }
+			if err := playbackResolutionContextError(resolutionCtx, ctx); err != nil { return music.Track{}, err }
 			resolveCtx, resolveCancel := context.WithTimeout(ctx, fallbackSourceResolveTimeout)
 			resource, resolveErr := s.resolvePlaybackResource(resolveCtx, candidate)
 			resolveCancel()
 			if resolveErr != nil {
-				if ctx.Err() != nil { return music.Track{}, context.Canceled }
+				if err := playbackResolutionContextError(resolutionCtx, ctx); err != nil { return music.Track{}, err }
 				if errors.Is(resolveErr, context.DeadlineExceeded) {
 					failures = append(failures, fmt.Sprintf("%s: 播放资源解析超时（单音源上限 %s）", source, fallbackSourceResolveTimeout))
 				} else {
@@ -117,8 +129,11 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 				LoadResource(context.Context, music.Track, music.PlaybackResource) error
 			})
 			s.mu.RUnlock()
-			if !generationCurrent || ctx.Err() != nil {
+			if !generationCurrent {
 				return music.Track{}, context.Canceled
+			}
+			if err := playbackResolutionContextError(resolutionCtx, ctx); err != nil {
+				return music.Track{}, err
 			}
 			// Do not hold MusicService.mu while calling the engine. Stop must be
 			// able to acquire the lock and cancel this in-flight Load operation.
@@ -142,8 +157,11 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 				cache := s.playbackResourceCache
 				resolver := s.scriptRuntime
 				s.mu.RUnlock()
-				if !generationCurrent || ctx.Err() != nil {
+				if !generationCurrent {
 					return music.Track{}, context.Canceled
+				}
+				if err := playbackResolutionContextError(resolutionCtx, ctx); err != nil {
+					return music.Track{}, err
 				}
 				fresh, refreshErr := music.NewUnifiedSourceService(scriptAwareSourceSearcher{service: s}, resolver).RefreshPlaybackResource(ctx, candidate, resource, cache)
 				if refreshErr == nil {
@@ -153,8 +171,11 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 					s.mu.RLock()
 					generationCurrent = s.playResolveGeneration == resolutionGeneration
 					s.mu.RUnlock()
-					if !generationCurrent || ctx.Err() != nil {
+					if !generationCurrent {
 						return music.Track{}, context.Canceled
+					}
+					if err := playbackResolutionContextError(resolutionCtx, ctx); err != nil {
+						return music.Track{}, err
 					}
 					s.logOperation("播放资源刷新成功，重试引擎加载：generation=%d track_id=%s source=%s quality=%s", resolutionGeneration, candidate.ID, source, fresh.Quality)
 					loadErr = resourceEngine.LoadResource(ctx, candidate, fresh)
@@ -171,7 +192,8 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 				// Cancellation is control flow, not a provider failure. Do not
 				// flatten it into the per-provider failure list: playNext must
 				// be able to recognize it and preserve the current queue item.
-				if errors.Is(loadErr, context.Canceled) || ctx.Err() != nil { return music.Track{}, context.Canceled }
+				if errors.Is(loadErr, context.Canceled) { return music.Track{}, context.Canceled }
+				if err := playbackResolutionContextError(resolutionCtx, ctx); err != nil { return music.Track{}, err }
 				s.mu.RLock()
 				cache := s.playbackResourceCache
 				s.mu.RUnlock()
