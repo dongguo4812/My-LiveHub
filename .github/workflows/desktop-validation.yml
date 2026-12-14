@@ -355,7 +355,6 @@ jobs:
         shell: pwsh
         env:
           MYLIVEHUB_LX_UPLOADED_PLAYBACK_INTEGRATION: '1'
-          MYLIVEHUB_PLAYBACK_PROVIDER: 'mg'
           MYLIVEHUB_PLAYBACK_URL_FILE: ${{ runner.temp }}\my-livehub-playback-url.txt
           CGO_ENABLED: '0'
           MYLIVEHUB_QUICKJS_LIB: ${{ github.workspace }}\app\bin\lxqjs.dll
@@ -375,7 +374,7 @@ jobs:
             node ../../.github/scripts/music-htmlaudio-browser-smoke.mjs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
-            Write-Host "SKIP real HTMLAudio playback: uploaded source media endpoint was unreachable; see the preceding QQ integration test for the explicit skip reason."
+            Write-Host "SKIP real HTMLAudio playback: uploaded source media endpoint was unreachable; see the preceding uploaded-source playback integration test for the explicit skip reason."
           }
           node ../../.github/scripts/music-loudness-worklet-smoke.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
