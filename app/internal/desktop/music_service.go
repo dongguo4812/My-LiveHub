@@ -89,6 +89,7 @@ type MusicService struct {
 	requestDropped atomic.Uint64
 	requestCooldowns map[string]time.Time
 	lastError string
+	consecutivePlaybackStartFailures int
 
 	watchCancel context.CancelFunc
 	playbackSnapshot music.PlaybackSnapshot
@@ -1277,6 +1278,8 @@ func (s *MusicService) MoveQueueItem(id string, targetIndex int) error {
 	return s.queue.Move(id, targetIndex)
 }
 
+const maxConsecutivePlaybackStartFailures = 5
+
 func (s *MusicService) PlayNext() error { return s.playNext(context.Background()) }
 
 func (s *MusicService) playNext(parent context.Context) error {
@@ -1348,7 +1351,33 @@ func (s *MusicService) playNext(parent context.Context) error {
 			lastStartErr = fmt.Errorf("歌曲《%s》启动失败：%w", current.Track.Title, err)
 			s.logOperation("下一首启动失败：queue_item_id=%s track_id=%s track=%q source=%s stage=resolve_or_engine_load error=%v", current.ID, current.Track.ID, current.Track.Title, current.Track.SourceID, err)
 			s.setLastError(lastStartErr)
+			s.mu.Lock()
+			s.consecutivePlaybackStartFailures++
+			consecutiveFailures := s.consecutivePlaybackStartFailures
+			s.mu.Unlock()
 			s.queue.FinishCurrent()
+			if consecutiveFailures > maxConsecutivePlaybackStartFailures {
+				stopErr := s.engine.Stop(context.Background())
+				s.mu.Lock()
+				s.consecutivePlaybackStartFailures = 0
+				s.playbackStartedItemID = ""
+				s.playlistPlaybackActive = false
+				s.playlistPlaybackTracks = nil
+				s.playlistPlaybackID = ""
+				s.playlistPlaybackName = ""
+				s.playlistPlaybackResumeTrack = nil
+				s.mu.Unlock()
+				if snapshot, snapshotErr := s.engine.Snapshot(context.Background()); snapshotErr == nil {
+					s.setPlaybackSnapshot(snapshot)
+				}
+				stopMessage := fmt.Errorf("%w；已停止自动播放：连续 %d 首歌曲均无法解析或启动", lastStartErr, consecutiveFailures)
+				if stopErr != nil { stopMessage = errors.Join(stopMessage, fmt.Errorf("停止播放器失败：%w", stopErr)) }
+				s.setLastError(stopMessage)
+				s.logOperation("连续歌曲启动失败达到停止阈值：count=%d threshold=%d pending=%d stop_error=%v", consecutiveFailures, maxConsecutivePlaybackStartFailures+1, len(s.queue.Snapshot().Items), stopErr)
+				s.emitPlaybackSnapshot()
+				s.pushMusicViewSnapshot()
+				return stopMessage
+			}
 			continue
 		}
 		current.Track = resolvedTrack
@@ -1371,6 +1400,7 @@ func (s *MusicService) playNext(parent context.Context) error {
 			return context.Canceled
 		}
 		s.playbackStartedItemID = current.ID
+		s.consecutivePlaybackStartFailures = 0
 		s.mu.Unlock()
 		snapshot, snapshotErr := s.engine.Snapshot(context.Background())
 		state := music.PlaybackIdle
