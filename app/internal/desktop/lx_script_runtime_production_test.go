@@ -631,9 +631,9 @@ func TestProductionLXXinghaiDaoxiangPlaybackURL(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	scriptPath := filepath.Join("..", "..", "..", "lx-js", "xinghai-music-sourcev2.3.20.js")
+	scriptPath := filepath.Join("..", "..", "..", "lx-js", "星海音乐源 v3.2.23.js")
 	source, err := os.ReadFile(scriptPath)
-	if err != nil { t.Fatalf("read the uploaded lx-js/xinghai-music-sourcev2.3.20.js: %v", err) }
+	if err != nil { t.Fatalf("read the uploaded lx-js/星海音乐源 v3.2.23.js: %v", err) }
 	if len(source) == 0 || len(source) > 2<<20 { t.Fatalf("Xinghai source size is invalid: %d", len(source)) }
 	digest := sha256.Sum256(source)
 	t.Logf("using exact Xinghai source bytes: size=%d sha256=%s", len(source), hex.EncodeToString(digest[:]))

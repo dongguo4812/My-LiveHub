@@ -578,6 +578,57 @@ func TestPlayNextSkipsFailedPlaylistTrackAndStartsNextPlaylistTrack(t *testing.T
 	}
 }
 
+type alwaysFailPlaybackTestEngine struct {
+	loadCalls atomic.Int32
+	stopCalls atomic.Int32
+}
+func (e *alwaysFailPlaybackTestEngine) Load(context.Context, music.Track) error {
+	e.loadCalls.Add(1)
+	return errors.New("模拟所有音源解析/启动失败")
+}
+func (*alwaysFailPlaybackTestEngine) Pause(context.Context) error { return nil }
+func (*alwaysFailPlaybackTestEngine) Resume(context.Context) error { return nil }
+func (e *alwaysFailPlaybackTestEngine) Stop(context.Context) error {
+	e.stopCalls.Add(1)
+	return nil
+}
+func (*alwaysFailPlaybackTestEngine) Snapshot(context.Context) (music.PlaybackSnapshot, error) {
+	return music.PlaybackSnapshot{State: music.PlaybackStopped}, nil
+}
+
+func TestPlayNextStopsAfterSixConsecutiveTrackFailures(t *testing.T) {
+	value := config.DefaultMusicConfig()
+	value.Enabled = true
+	value.EnabledSearchSources = []string{"tx"}
+	engine := &alwaysFailPlaybackTestEngine{}
+	service := NewMusicServiceWithDependencies(nil, value, engine)
+	service.scriptRuntime = nil
+
+	for i := 1; i <= 7; i++ {
+		track := music.Track{
+			ID: fmt.Sprintf("tx_consecutive_failure_%d", i),
+			SourceID: "tx", LXSourceKey: "tx",
+			Title: fmt.Sprintf("连续失败歌曲%d", i), Artist: "测试歌手",
+		}
+		if _, err := service.queue.Enqueue(track, "viewer"); err != nil { t.Fatal(err) }
+	}
+
+	err := service.PlayNext()
+	if err == nil || !strings.Contains(err.Error(), "连续 6 首歌曲") {
+		t.Fatalf("PlayNext error = %v, want stop reason after six consecutive failures", err)
+	}
+	snapshot := service.queue.Snapshot()
+	if snapshot.Current != nil { t.Fatalf("current queue item after stop = %#v, want nil", snapshot.Current) }
+	if len(snapshot.Items) != 1 || snapshot.Items[0].Track.ID != "tx_consecutive_failure_7" {
+		t.Fatalf("pending queue after stop = %#v, want only the seventh track retained", snapshot.Items)
+	}
+	if got := engine.loadCalls.Load(); got != 6 { t.Fatalf("engine Load calls = %d, want 6", got) }
+	if got := engine.stopCalls.Load(); got != 1 { t.Fatalf("engine Stop calls = %d, want 1", got) }
+	if got := service.GetStatus().LastError; !strings.Contains(got, "连续 6 首歌曲") {
+		t.Fatalf("LastError = %q, want consecutive-failure stop reason", got)
+	}
+}
+
 func TestPlayNextSkipsFailedTrackAndStartsNextQueuedTrack(t *testing.T) {
 	value := config.DefaultMusicConfig()
 	value.Enabled = true
