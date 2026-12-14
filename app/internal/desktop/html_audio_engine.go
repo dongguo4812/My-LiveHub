@@ -242,6 +242,9 @@ func (e *htmlAudioPlaybackEngine) ReportWithDisposition(sessionID uint64, event 
 		e.snapshot.PositionMS, e.snapshot.DurationMS = durationMS, durationMS
 	case "error":
 		track, failed, refresh := e.track, e.resource, e.refresh
+		// Preserve the last browser-reported playback position so an expired
+		// signed URL can be refreshed without restarting the song from zero.
+		e.snapshot.PositionMS, e.snapshot.DurationMS = positionMS, durationMS
 		e.snapshot.Error = strings.TrimSpace(message)
 		if !e.retried && refresh != nil {
 			e.retried, e.refreshing = true, true
@@ -267,7 +270,7 @@ func (e *htmlAudioPlaybackEngine) ReportWithDisposition(sessionID uint64, event 
 			}
 			e.resource = refreshed
 			e.snapshot = music.PlaybackSnapshot{State:music.PlaybackLoading, Track:&track}
-			emitErr := e.commandLoadLocked(0, true)
+			emitErr := e.commandLoadLocked(e.snapshot.PositionMS, true)
 			if emitErr != nil {
 				e.snapshot.State = music.PlaybackError
 				e.snapshot.Error = emitErr.Error()
