@@ -61,8 +61,9 @@ func TestHTMLAudioPlaybackEngineRefreshesFailedMediaAtMostOnce(t *testing.T) {
 	resource := music.PlaybackResource{URL:"https://media.example/expired.mp3", SourceID:"tx", TrackID:"track-1", Quality:"128k"}
 	if err := engine.LoadResource(context.Background(), track, resource); err != nil { t.Fatal(err) }
 	session := commands[0].SessionID
-	if err := engine.Report(session, "error", 0, 10000, "network error"); err != nil { t.Fatal(err) }
+	if err := engine.Report(session, "error", 42000, 100000, "network error"); err != nil { t.Fatal(err) }
 	if refreshCalls != 1 || len(commands) != 2 || commands[1].Resource.URL != "https://media.example/refreshed.mp3" { t.Fatalf("refresh was not bridged once: calls=%d commands=%#v", refreshCalls, commands) }
+	if commands[1].PositionMS != 42000 { t.Fatalf("refreshed playback position = %d, want 42000ms", commands[1].PositionMS) }
 	if err := engine.Report(session, "error", 0, 10000, "retry failed"); err != nil { t.Fatal(err) }
 	if refreshCalls != 1 { t.Fatalf("refresh repeated after retry: %d", refreshCalls) }
 }
