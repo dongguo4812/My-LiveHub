@@ -681,8 +681,8 @@ export async function prepareHTMLAudioForLoudnessNormalization() {
   await switchAudioMode(true)
 }
 
-function startAudioPlayback(sessionID: number, failureMode: 'error' | 'autoplayblocked') {
-  logPlaybackTrace('HTMLAudio play()调用开始', { session_id: sessionID, failure_mode: failureMode, ready_state: audio.readyState, network_state: audio.networkState })
+function startAudioPlayback(sessionID: number) {
+  logPlaybackTrace('HTMLAudio play()调用开始', { session_id: sessionID, ready_state: audio.readyState, network_state: audio.networkState })
   void audio.play().then(() => {
     if (!disposed && activeSession === sessionID) {
       logPlaybackTrace('HTMLAudio play() Promise已兑现', { session_id: sessionID, paused: audio.paused, ended: audio.ended, ready_state: audio.readyState })
@@ -691,7 +691,9 @@ function startAudioPlayback(sessionID: number, failureMode: 'error' | 'autoplayb
     if (disposed || activeSession !== sessionID) return
     if (reason instanceof DOMException && reason.name === 'AbortError') return
     const message = reason instanceof Error ? reason.message : String(reason)
-    if (failureMode === 'autoplayblocked' || (reason instanceof DOMException && reason.name === 'NotAllowedError')) {
+    // Only a genuine browser autoplay-policy rejection is an autoplay block.
+    // Network/HTTP/media failures must reach Go's signed-URL refresh path.
+    if (reason instanceof DOMException && reason.name === 'NotAllowedError') {
       report('autoplayblocked', message)
     } else {
       report('error', message)
@@ -745,7 +747,7 @@ async function execute(command: Command) {
       network_state: audio.networkState,
       src_present: Boolean(audio.getAttribute('src')),
     })
-    if (command.autoplay !== false) startAudioPlayback(command.session_id, 'error')
+    if (command.autoplay !== false) startAudioPlayback(command.session_id)
     return
   }
   if (command.command === 'volume' && command.session_id === 0) {
@@ -770,7 +772,7 @@ async function execute(command: Command) {
         }
         console.warn('music normalization is unavailable; continuing with native HTMLAudio', error)
       }
-      startAudioPlayback(activeSession, 'autoplayblocked')
+      startAudioPlayback(activeSession)
       break
     }
     case 'pause':
