@@ -2,7 +2,9 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
@@ -70,4 +72,35 @@ func TestQueuePlaybackPassesStructuredResourceToResourceAwareEngine(t *testing.T
 		t.Fatalf("structured resource was not passed through queue playback: loaded=%#v resource=%#v", engine.loadedTrack, engine.resource)
 	}
 	if runtime.calls != 1 { t.Fatalf("URL resolver calls=%d, want 1", runtime.calls) }
+}
+
+
+func TestPlaybackResolutionTimeoutBudgets(t *testing.T) {
+	if playbackResolutionTimeout != 60*time.Second {
+		t.Fatalf("aggregate resolution timeout = %s, want 60s", playbackResolutionTimeout)
+	}
+	if fallbackSourceResolveTimeout != 10*time.Second {
+		t.Fatalf("per-source resolve timeout = %s, want 10s", fallbackSourceResolveTimeout)
+	}
+}
+
+func TestPlaybackResolutionContextErrorSeparatesCancellationFromTrackDeadline(t *testing.T) {
+	t.Run("caller cancellation remains cancellation", func(t *testing.T) {
+		parent, cancel := context.WithCancel(context.Background())
+		total, totalCancel := context.WithTimeout(parent, time.Minute)
+		defer totalCancel()
+		cancel()
+		if err := playbackResolutionContextError(parent, total); !errors.Is(err, context.Canceled) {
+			t.Fatalf("caller cancellation error = %v, want context.Canceled", err)
+		}
+	})
+
+	t.Run("aggregate track deadline remains deadline exceeded", func(t *testing.T) {
+		parent := context.Background()
+		total, cancel := context.WithDeadline(parent, time.Now().Add(-time.Second))
+		defer cancel()
+		if err := playbackResolutionContextError(parent, total); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("aggregate timeout error = %v, want context.DeadlineExceeded", err)
+		}
+	})
 }
