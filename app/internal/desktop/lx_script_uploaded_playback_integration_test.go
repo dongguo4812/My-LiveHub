@@ -446,8 +446,8 @@ func TestProductionLXPlaylistFirstAndRepeatedClickTiming(t *testing.T) {
 		enabled = filtered
 		t.Logf("playlist timing isolated to selected HelloWorld provider=%s", requestedProvider)
 	}
-	// Search only the selected provider for both tracks. A fallback to other
-	// providers would measure network retry policy instead of first-click latency.
+	// Search providers in a deterministic preference order and use the first
+	// one that can supply both tracks, unless diagnostics explicitly pin a provider.
 	searchOrder:=make([]string,0,len(enabled))
 	for _,preferred:=range []string{"kw","mg","tx","wy","kg","local"} {
 		for _,id:=range enabled { if id==preferred { searchOrder=append(searchOrder,id); break } }
