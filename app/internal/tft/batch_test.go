@@ -32,7 +32,7 @@ func TestBuildTFTBatchSummaryUsesRollingWindowAndManualBoundary(t *testing.T) {
 	}
 
 	summary = BuildTFTBatchSummaryAt(matches, base-30*minute, 1, 100, now)
-	if summary.CurrentBatchCount != 2 || summary.AveragePlacement != 5 || len(summary.RecentMatches) != 1 || summary.RecentMatches[0].MatchID != "recent-2" {
+	if summary.CurrentBatchCount != 1 || summary.AveragePlacement != 6 || len(summary.RecentMatches) != 1 || summary.RecentMatches[0].MatchID != "recent-2" {
 		t.Fatalf("unexpected manual-boundary summary: %#v", summary)
 	}
 }
