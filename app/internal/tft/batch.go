@@ -12,14 +12,14 @@ import (
 )
 
 type TFTBatchSummary struct {
-	AveragePlacement float64          `json:"average_placement"`
-	CurrentBatchCount int             `json:"current_batch_count"`
-	TotalMatchCount int               `json:"total_match_count"`
-	CurrentBatchStartedAt int64       `json:"current_batch_started_at"`
-	ManualBoundaryMS int64            `json:"manual_boundary_ms"`
-	RecentMatches []TFTMatchRecord    `json:"recent_matches"`
-	MaxGames int                      `json:"max_games"`
-	BatchGapMin int                   `json:"batch_gap_min"`
+	AveragePlacement float64       `json:"average_placement"`
+	CurrentBatchCount int           `json:"current_batch_count"`
+	TotalMatchCount int             `json:"total_match_count"`
+	CurrentBatchStartedAt int64     `json:"current_batch_started_at"`
+	ManualBoundaryMS int64          `json:"manual_boundary_ms"`
+	RecentMatches []TFTMatchRecord  `json:"recent_matches"`
+	MaxGames int                    `json:"max_games"`
+	BatchGapMin int                 `json:"batch_gap_min"`
 }
 
 type tftManualBatchBoundary struct {
@@ -93,30 +93,43 @@ func (s *TFTHistoryService) StartNewBatch(puuid, mode string, at time.Time) (int
 	return boundary, nil
 }
 
+// BuildTFTBatchSummary uses the current time as the end of the rolling window.
 func BuildTFTBatchSummary(matches []TFTMatchRecord, manualBoundaryMS int64, maxGames, batchGapMin int) TFTBatchSummary {
-	if maxGames < 1 { maxGames = 5 }
-	if batchGapMin < 1 { batchGapMin = 100000 }
-	eligible := make([]TFTMatchRecord, 0, len(matches))
+	return BuildTFTBatchSummaryAt(matches, manualBoundaryMS, maxGames, batchGapMin, time.Now())
+}
+
+// BuildTFTBatchSummaryAt keeps only matches started within the configured number
+// of minutes before now. The manual boundary remains an additional lower bound.
+func BuildTFTBatchSummaryAt(matches []TFTMatchRecord, manualBoundaryMS int64, maxGames, batchGapMin int, now time.Time) TFTBatchSummary {
+	if maxGames < 1 {
+		maxGames = 5
+	}
+	if batchGapMin < 1 {
+		batchGapMin = 100000
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	windowStartMS := now.Add(-time.Duration(batchGapMin) * time.Minute).UnixMilli()
+	nowMS := now.UnixMilli()
+
+	current := make([]TFTMatchRecord, 0, len(matches))
 	for _, match := range matches {
 		if match.Placement < 1 || match.Placement > 8 || match.GameStartMS <= 0 {
+			continue
+		}
+		if match.GameStartMS < windowStartMS || match.GameStartMS > nowMS {
 			continue
 		}
 		if manualBoundaryMS > 0 && match.GameStartMS < manualBoundaryMS {
 			continue
 		}
-		eligible = append(eligible, match)
+		current = append(current, match)
 	}
-	sort.Slice(eligible, func(i, j int) bool { return eligible[i].GameStartMS < eligible[j].GameStartMS })
-	currentStart := 0
-	gapMS := int64(batchGapMin) * int64(time.Minute/time.Millisecond)
-	for i := 1; i < len(eligible); i++ {
-		previousEnd := eligible[i-1].GameStartMS + eligible[i-1].DurationMS
-		if eligible[i].GameStartMS-previousEnd > gapMS {
-			currentStart = i
-		}
-	}
-	current := append([]TFTMatchRecord(nil), eligible[currentStart:]...)
-	sort.Slice(current, func(i, j int) bool { return current[i].GameStartMS > current[j].GameStartMS })
+	sort.Slice(current, func(i, j int) bool {
+		return current[i].GameStartMS > current[j].GameStartMS
+	})
+
 	summary := TFTBatchSummary{
 		CurrentBatchCount: len(current),
 		TotalMatchCount: len(matches),
@@ -128,15 +141,21 @@ func BuildTFTBatchSummary(matches []TFTMatchRecord, manualBoundaryMS int64, maxG
 	if len(current) > 0 {
 		summary.CurrentBatchStartedAt = current[len(current)-1].GameStartMS
 		sum := 0
-		for _, match := range current { sum += match.Placement }
+		for _, match := range current {
+			sum += match.Placement
+		}
 		summary.AveragePlacement = float64(sum) / float64(len(current))
 	}
-	if len(current) > maxGames { current = current[:maxGames] }
+	if len(current) > maxGames {
+		current = current[:maxGames]
+	}
 	summary.RecentMatches = current
 	return summary
 }
 
 func minIntTFT(a, b int) int {
-	if a < b { return a }
+	if a < b {
+		return a
+	}
 	return b
 }
