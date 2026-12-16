@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/tft"
@@ -323,8 +324,9 @@ func TestSceneTFTStatusHandler(t *testing.T) {
 
 func TestSceneTFTOverlayHandlers(t *testing.T) {
 	matches := make([]tft.TFTMatchRecord, 20)
+	baseMatchTime := time.Now().Add(-20 * time.Minute).UnixMilli()
 	for i := range matches {
-		matches[i] = tft.TFTMatchRecord{MatchID: fmt.Sprintf("match-%02d", i), Placement: i%8 + 1, GameStartMS: int64(i+1) * 60_000}
+		matches[i] = tft.TFTMatchRecord{MatchID: fmt.Sprintf("match-%02d", i), Placement: i%8 + 1, GameStartMS: baseMatchTime + int64(i+1)*60_000}
 	}
 	provider := &testSceneTFTProvider{
 		cfg: config.TFTConfig{RankedMode: config.TFTModeNormal, MaxGames: 7, BatchGapMin: 100000},
