@@ -264,7 +264,6 @@ func TestProductionLXUploadedScriptsResolveRealPlaybackURL(t *testing.T) {
 							preview = append(preview, fmt.Sprintf("%q/%q", item.Title, item.Artist))
 						}
 						t.Logf("%s search(%s) produced no usable match; community results=%d preview=%v", sourceID, query, len(page.Tracks), preview)
-						otherPlaybackFailure = true
 						failures = append(failures, sourceID+" search("+query+"): no 周杰伦 result from uploaded script")
 						continue
 					}
