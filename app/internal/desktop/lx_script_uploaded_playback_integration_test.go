@@ -219,6 +219,7 @@ func TestProductionLXUploadedScriptsResolveRealPlaybackURL(t *testing.T) {
 
 			var success bool
 			var upstreamIPBlocked bool
+			var providerUnavailable bool
 			var otherPlaybackFailure bool
 			var mediaEndpointUnavailable bool
 			var failures []string
