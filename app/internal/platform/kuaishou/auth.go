@@ -149,15 +149,19 @@ func (m *AuthManager) PollLogin(ctx context.Context, sessionID string) (LoginSta
 	if qrToken == "" { return LoginStatus{}, errors.New("快手确认接口未返回 qrToken") }
 	cookie, uid, err := m.exchangeQRToken(ctx, qrToken)
 	if err != nil { return LoginStatus{}, err }
-	profile := m.fetchAccountProfile(ctx, cookie, uid)
+	profile, profileErr := m.fetchAccountProfile(ctx, cookie, uid)
 	name := profile.Name
 	if name == "" { name = "快手用户" }
+	message := "快手账号登录成功"
+	if profileErr != nil {
+		message = "快手账号已登录，但资料获取失败：" + profileErr.Error()
+	}
 	account := &Account{UID:uid, Name:name, Avatar:profile.Avatar, IsLogin:true}
 	encoded, err := json.Marshal(Credentials{Cookie:cookie, UID:uid, Name:profile.Name, Avatar:profile.Avatar})
 	if err != nil { return LoginStatus{}, err }
 	if err := m.store.Save(encoded); err != nil { return LoginStatus{}, fmt.Errorf("加密保存快手登录凭据失败：%w", err) }
 	m.deletePending(sessionID)
-	return LoginStatus{Status:"success", Message:"快手账号登录成功", Account:account}, nil
+	return LoginStatus{Status:"success", Message:message, Account:account}, nil
 }
 
 func (m *AuthManager) exchangeQRToken(ctx context.Context, qrToken string) (string, string, error) {
@@ -242,7 +246,7 @@ const (
 	kuaishouVisionProfileReducedQuery = "query visionProfileReduced($userId: String) { visionProfileReduced(userId: $userId) { result hostName userProfile { profile { gender user_name user_id headurl user_text user_profile_bg_url __typename } isFollowing isUserIsolated livingInfo __typename } __typename } }"
 )
 
-func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid string) Account {
+func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid string) (Account, error) {
 	account := Account{UID: uid}
 
 	// Follow Catbus' verified web-client flow: userInfoQuery resolves the
@@ -253,7 +257,7 @@ func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid strin
 		account.Name = firstString(userInfo, "name")
 		account.Avatar = firstString(userInfo, "avatar")
 		if account.Name != "" && account.Avatar != "" {
-			return account
+			return account, nil
 		}
 	}
 
@@ -271,7 +275,13 @@ func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid strin
 		}
 	}
 
-	return account
+	if account.Name == "" && account.Avatar == "" {
+		return account, fmt.Errorf("userInfoQuery 与 visionProfileReduced 均未返回昵称和头像（userInfoQuery: %v；visionProfileReduced: %v）", err, reducedErr)
+	}
+	if account.Name == "" || account.Avatar == "" {
+		return account, fmt.Errorf("快手资料不完整（昵称=%t，头像=%t；userInfoQuery: %v；visionProfileReduced: %v）", account.Name != "", account.Avatar != "", err, reducedErr)
+	}
+	return account, nil
 }
 
 func (m *AuthManager) kuaishouGraphQL(ctx context.Context, cookie, operation, query string) (map[string]any, error) {
@@ -293,7 +303,13 @@ func (m *AuthManager) kuaishouGraphQL(ctx context.Context, cookie, operation, qu
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", "https://www.kuaishou.com")
 	req.Header.Set("Referer", kuaishouProfileReferer)
-	req.Header.Set("Kww", resolveKww(cookie))
+	// Catbus' Ks.s.kww() returns the page's kwfv1 snapshot unchanged.
+	// Do not use the WebSocket-specific ###ssrc/###ssrd suffixes here.
+	profileKww := cookieValue(cookie, "kwfv1")
+	if profileKww == "" {
+		return nil, errors.New("登录 Cookie 缺少 kwfv1；尚未完成 Catbus WebWeapon 会话初始化")
+	}
+	req.Header.Set("Kww", profileKww)
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)
 	}
@@ -348,7 +364,10 @@ func (m *AuthManager) CurrentAccount(ctx context.Context) (*Account,error) {
 	if errors.Is(err,ErrCredentialNotFound){return nil,nil}
 	if err!=nil{return nil,fmt.Errorf("读取快手加密登录凭据失败：%w",err)}
 	if credentials.Name=="" || credentials.Avatar=="" {
-		profile:=m.fetchAccountProfile(ctx,credentials.Cookie,credentials.UID)
+		profile,profileErr:=m.fetchAccountProfile(ctx,credentials.Cookie,credentials.UID)
+		if profileErr != nil {
+			return &Account{UID:credentials.UID,Name:credentials.Name,Avatar:credentials.Avatar,IsLogin:true}, fmt.Errorf("快手账号已登录，但资料刷新失败：%w", profileErr)
+		}
 		changed:=false
 		if credentials.Name=="" && profile.Name!="" { credentials.Name=profile.Name;changed=true }
 		if credentials.Avatar=="" && profile.Avatar!="" { credentials.Avatar=profile.Avatar;changed=true }
@@ -398,6 +417,16 @@ func apiError(data map[string]any,fallback string) error {
 
 func stringValue(value any) string { if value==nil{return ""}; return strings.TrimSpace(fmt.Sprint(value)) }
 func firstString(values map[string]any, key string) string { if values == nil { return "" }; return stringValue(values[key]) }
+
+func cookieValue(cookie, name string) string {
+	for _, part := range strings.Split(cookie, ";") {
+		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if ok && key == name {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
 func number(value any) float64 { switch v:=value.(type){case float64:return v;case json.Number:n,_:=v.Float64();return n;case int:return float64(v);case string:n,_:=strconv.ParseFloat(v,64);return n}; return 0 }
 
 func randomSessionID()(string,error){var b [16]byte;if _,err:=io.ReadFull(rand.Reader,b[:]);err!=nil{return "",err};return fmt.Sprintf("%x",b[:]),nil}
