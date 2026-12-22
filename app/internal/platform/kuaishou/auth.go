@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -45,7 +44,6 @@ type Account struct {
 	IsLogin bool `json:"is_login"`
 }
 
-var accountInitialStatePattern = regexp.MustCompile(`(?s)window\.__INITIAL_STATE__\s*=\s*(.*?);`)
 
 type LoginSession struct {
 	ID string `json:"id"`
@@ -237,81 +235,103 @@ func (m *AuthManager) postForm(ctx context.Context, endpoint string, form url.Va
 }
 
 
+const (
+	kuaishouGraphQLURL = "https://www.kuaishou.com/graphql"
+	kuaishouProfileReferer = "https://www.kuaishou.com/myFollow"
+	kuaishouUserInfoQuery = "query userInfoQuery { userInfo { id name avatar eid userId __typename } }"
+	kuaishouVisionProfileReducedQuery = "query visionProfileReduced($userId: String) { visionProfileReduced(userId: $userId) { result hostName userProfile { profile { gender user_name user_id headurl user_text user_profile_bg_url __typename } isFollowing isUserIsolated livingInfo __typename } __typename } }"
+)
+
 func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid string) Account {
-	account:=Account{UID:uid}
-	// This endpoint is used by the Kuaishou Live web client for the currently
-	// authenticated account; unlike /userinfo/byid it does not require a
-	// creator principalId and therefore fits the QR-login flow.
-	profileReq,profileErr:=http.NewRequestWithContext(ctx,http.MethodGet,liveHost+"/live_api/baseuser/userinfo",nil)
-	if profileErr==nil {
-		setHeaders(profileReq)
-		profileReq.Header.Set("Accept","application/json, text/plain, */*")
-		profileReq.Header.Set("Referer",liveHost+"/")
-		if cookie!="" { profileReq.Header.Set("Cookie",cookie) }
-		profileReq.Header.Set("Kww",resolveKww(cookie))
-		profileClient:=*m.client
-		profileClient.Timeout=10*time.Second
-		if profileResp,requestErr:=profileClient.Do(profileReq);requestErr==nil {
-			var payload map[string]any
-			decodeErr:=json.NewDecoder(io.LimitReader(profileResp.Body,2<<20)).Decode(&payload)
-			_ = profileResp.Body.Close()
-			if decodeErr==nil {
-				data,_:=payload["data"].(map[string]any)
-				userInfo,_:=data["userInfo"].(map[string]any)
-				if userInfo!=nil {
-					account.Name=firstString(userInfo,"name","userName","nickName","nickname")
-					account.Avatar=firstString(userInfo,"avatar","headUrl","head","avatarUrl","bigHead")
-					if account.Name!="" || account.Avatar!="" { return account }
-				}
-			}
+	account := Account{UID: uid}
+
+	// Follow Catbus' verified web-client flow: userInfoQuery resolves the
+	// currently authenticated account from its Cookie session. It does not
+	// require a creator ID and must not be confused with /userinfo/byid.
+	userInfo, err := m.kuaishouGraphQL(ctx, cookie, "userInfoQuery", kuaishouUserInfoQuery)
+	if err == nil {
+		account.Name = firstString(userInfo, "name")
+		account.Avatar = firstString(userInfo, "avatar")
+		if account.Name != "" && account.Avatar != "" {
+			return account
 		}
 	}
-	req,err:=http.NewRequestWithContext(ctx,http.MethodGet,liveHost+"/",nil)
-	if err!=nil{return account}
-	setHeaders(req)
-	if cookie!=""{req.Header.Set("Cookie",cookie)}
-	client:=*m.client
-	client.Timeout=10*time.Second
-	resp,err:=client.Do(req)
-	if err!=nil{return account}
-	defer resp.Body.Close()
-	if resp.StatusCode<200||resp.StatusCode>=300{return account}
-	body,err:=io.ReadAll(io.LimitReader(resp.Body,4<<20))
-	if err!=nil{return account}
-	match:=accountInitialStatePattern.FindSubmatch(body)
-	if len(match)<2{return account}
-	stateText:=bytes.ReplaceAll(match[1],[]byte("undefined"),[]byte("null"))
-	var state any
-	if json.Unmarshal(stateText,&state)!=nil{return account}
-	findAccountProfile(state,uid,false,&account)
+
+	// The web client's visionProfileReduced query also resolves the current
+	// account when userId is omitted. Use it to fill any missing profile field.
+	reduced, reducedErr := m.kuaishouGraphQL(ctx, cookie, "visionProfileReduced", kuaishouVisionProfileReducedQuery)
+	if reducedErr == nil {
+		userProfile, _ := reduced["userProfile"].(map[string]any)
+		profile, _ := userProfile["profile"].(map[string]any)
+		if account.Name == "" {
+			account.Name = firstString(profile, "user_name")
+		}
+		if account.Avatar == "" {
+			account.Avatar = firstString(profile, "headurl")
+		}
+	}
+
 	return account
 }
 
-// Only accept profile data explicitly associated with the authenticated UID,
-// or data nested under a current-user/account/userInfo node. This avoids
-// accidentally displaying a recommended creator's avatar as the signed-in user.
-func findAccountProfile(value any, uid string, trusted bool, result *Account) {
-	switch node:=value.(type) {
-	case map[string]any:
-		id:=firstString(node,"userId","user_id","uid","id")
-		isCurrent:=trusted || id==uid
-		if isCurrent {
-			if result.Name=="" { result.Name=firstString(node,"name","nickName","nickname","userName","user_name") }
-			if result.Avatar=="" { result.Avatar=firstString(node,"avatar","avatarUrl","head","headUrl","profileImage","profileImageUrl","bigHead") }
-		}
-		for key,child:=range node {
-			lower:=strings.ToLower(key)
-			childTrusted:=isCurrent || lower=="userinfo" || lower=="currentuser" || lower=="accountinfo" || lower=="loginuser"
-			findAccountProfile(child,uid,childTrusted,result)
-		}
-	case []any:
-		for _,child:=range node { findAccountProfile(child,uid,trusted,result) }
+func (m *AuthManager) kuaishouGraphQL(ctx context.Context, cookie, operation, query string) (map[string]any, error) {
+	body, err := json.Marshal(map[string]any{
+		"operationName": operation,
+		"variables":     map[string]any{},
+		"query":         query,
+	})
+	if err != nil {
+		return nil, err
 	}
-}
 
-func firstString(values map[string]any, keys ...string) string {
-	for _,key:=range keys { if value:=stringValue(values[key]);value!="" { return value } }
-	return ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, kuaishouGraphQLURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://www.kuaishou.com")
+	req.Header.Set("Referer", kuaishouProfileReferer)
+	req.Header.Set("Kww", resolveKww(cookie))
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
+
+	client := *m.client
+	client.Timeout = 10 * time.Second
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("快手用户资料 GraphQL 接口返回 HTTP %d", resp.StatusCode)
+	}
+
+	var payload struct {
+		Data   map[string]any `json:"data"`
+		Errors []any          `json:"errors"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("解析快手用户资料响应失败：%w", err)
+	}
+	if len(payload.Errors) > 0 {
+		return nil, errors.New("快手用户资料 GraphQL 查询失败")
+	}
+
+	if operation == "userInfoQuery" {
+		userInfo, _ := payload.Data["userInfo"].(map[string]any)
+		if userInfo == nil {
+			return nil, errors.New("快手用户资料响应缺少 userInfo")
+		}
+		return userInfo, nil
+	}
+	reduced, _ := payload.Data["visionProfileReduced"].(map[string]any)
+	if reduced == nil {
+		return nil, errors.New("快手用户资料响应缺少 visionProfileReduced")
+	}
+	return reduced, nil
 }
 
 func (m *AuthManager) LoadCredentials() (Credentials,error) {
