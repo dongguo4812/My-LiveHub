@@ -397,6 +397,7 @@ func apiError(data map[string]any,fallback string) error {
 }
 
 func stringValue(value any) string { if value==nil{return ""}; return strings.TrimSpace(fmt.Sprint(value)) }
+func firstString(values map[string]any, key string) string { if values == nil { return "" }; return stringValue(values[key]) }
 func number(value any) float64 { switch v:=value.(type){case float64:return v;case json.Number:n,_:=v.Float64();return n;case int:return float64(v);case string:n,_:=strconv.ParseFloat(v,64);return n}; return 0 }
 
 func randomSessionID()(string,error){var b [16]byte;if _,err:=io.ReadFull(rand.Reader,b[:]);err!=nil{return "",err};return fmt.Sprintf("%x",b[:]),nil}
