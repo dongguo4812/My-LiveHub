@@ -154,7 +154,9 @@ func (s *KuaishouAuthService) isSystemLive() bool {
 func (s *KuaishouAuthService) runAutoCaptureMonitor(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	lastLive := s.isSystemLive()
+	// Treat the first one-second sample as a possible live edge so enabling
+	// auto capture while already live starts the memory watcher immediately.
+	lastLive := false
 	var watchCancel context.CancelFunc
 	var watchDone chan struct{}
 	stopWatch := func() {
