@@ -7,6 +7,7 @@ import (
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou/streamcapture"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -74,4 +75,29 @@ func(s *KuaishouAuthService)Logout()error{
 		}
 	}
 	return s.auth.Logout()
+}
+
+
+// KuaishouStreamInfo contains the RTMP server and stream key extracted from
+// the local Kuaishou Live Companion process.
+type KuaishouStreamInfo struct {
+	Server  string `json:"server"`
+	Key     string `json:"key"`
+	Process string `json:"process"`
+}
+
+// CaptureStreamInfo listens for up to 90 seconds while Kuaishou Live Companion
+// is starting a broadcast, then returns the extracted RTMP server and key.
+func (s *KuaishouAuthService) CaptureStreamInfo() (KuaishouStreamInfo, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	info, err := streamcapture.Capture(ctx)
+	if err != nil {
+		return KuaishouStreamInfo{}, err
+	}
+	return KuaishouStreamInfo{
+		Server: info.Server,
+		Key: info.Key,
+		Process: info.Process,
+	}, nil
 }

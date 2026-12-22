@@ -1,0 +1,45 @@
+package streamcapture
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestExtractRTMPURLs(t *testing.T) {
+	input := []byte(`noise rtmp://ali.push.yximgs.com/live/stream-abc123?sign=xyz\x00 tail`)
+	got := ExtractRTMPURLs(input)
+	want := []string{"rtmp://ali.push.yximgs.com/live/stream-abc123?sign=xyz"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ExtractRTMPURLs() = %#v, want %#v", got, want)
+	}
+}
+
+func TestParseRTMPURL(t *testing.T) {
+	got, ok := ParseRTMPURL("rtmp://ali.push.yximgs.com/live/stream-abc123?sign=xyz&expire=123")
+	if !ok {
+		t.Fatal("expected valid Kuaishou-style RTMP URL")
+	}
+	if got.Server != "rtmp://ali.push.yximgs.com/live" {
+		t.Fatalf("server = %q", got.Server)
+	}
+	if got.Key != "stream-abc123?sign=xyz&expire=123" {
+		t.Fatalf("key = %q", got.Key)
+	}
+	if !hasAuthParameters(got.Key) {
+		t.Fatal("expected signed stream key to be recognized")
+	}
+}
+
+func TestParseRTMPURLRejectsInvalidTargets(t *testing.T) {
+	for _, raw := range []string{
+		"https://ali.push.yximgs.com/live/stream-abc123?sign=xyz",
+		"rtmp://localhost/live/stream-abc123",
+		"rtmp://127.0.0.1/live/stream-abc123",
+		"rtmp://ali.push.yximgs.com/stream-x",
+		"rtmp://user:pass@ali.push.yximgs.com/live/stream-abc123",
+	} {
+		if _, ok := ParseRTMPURL(raw); ok {
+			t.Errorf("ParseRTMPURL(%q) unexpectedly succeeded", raw)
+		}
+	}
+}

@@ -67,3 +67,24 @@ export async function logoutKuaishou() {
     kuaishouAuthBusy.value = false
   }
 }
+
+
+export type KuaishouStreamInfo = Awaited<ReturnType<typeof KuaishouAuthService.CaptureStreamInfo>>
+export const kuaishouStreamInfo = ref<KuaishouStreamInfo | null>(null)
+export const kuaishouStreamCaptureBusy = ref(false)
+export const kuaishouStreamCaptureError = ref('')
+
+export async function captureKuaishouStreamInfo() {
+  kuaishouStreamCaptureBusy.value = true
+  kuaishouStreamCaptureError.value = ''
+  kuaishouStreamInfo.value = null
+  try {
+    kuaishouStreamInfo.value = await KuaishouAuthService.CaptureStreamInfo()
+    return true
+  } catch (error) {
+    kuaishouStreamCaptureError.value = error instanceof Error ? error.message : String(error)
+    return false
+  } finally {
+    kuaishouStreamCaptureBusy.value = false
+  }
+}
