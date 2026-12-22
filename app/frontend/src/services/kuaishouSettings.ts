@@ -3,7 +3,7 @@ import * as KuaishouSettingsService from '../../bindings/github.com/dongguo4812/
 
 export type KuaishouSettings = Awaited<ReturnType<typeof KuaishouSettingsService.GetSettings>>
 
-export const kuaishouSettings = ref<KuaishouSettings>({ room_id: '' })
+export const kuaishouSettings = ref<KuaishouSettings>({ room_id: '', auto_capture_enabled: false })
 export const kuaishouSettingsBusy = ref(false)
 export const kuaishouSettingsError = ref('')
 
