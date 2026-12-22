@@ -227,13 +227,19 @@ func (m *AuthManager) postForm(ctx context.Context, endpoint string, form url.Va
 	return nil
 }
 
-func (m *AuthManager) CurrentAccount(ctx context.Context) (*Account,error) {
+func (m *AuthManager) LoadCredentials() (Credentials,error) {
 	data,err:=m.store.Load()
+	if err!=nil{return Credentials{},err}
+	var credentials Credentials
+	if err:=json.Unmarshal(data,&credentials);err!=nil{return Credentials{},fmt.Errorf("解析快手登录凭据失败：%w",err)}
+	if credentials.Cookie=="" || credentials.UID=="" { return Credentials{},errors.New("快手登录凭据不完整，请重新登录") }
+	return credentials,nil
+}
+
+func (m *AuthManager) CurrentAccount(ctx context.Context) (*Account,error) {
+	credentials,err:=m.LoadCredentials()
 	if errors.Is(err,ErrCredentialNotFound){return nil,nil}
 	if err!=nil{return nil,fmt.Errorf("读取快手加密登录凭据失败：%w",err)}
-	var credentials Credentials
-	if err:=json.Unmarshal(data,&credentials);err!=nil{return nil,fmt.Errorf("解析快手登录凭据失败：%w",err)}
-	if credentials.Cookie=="" || credentials.UID=="" { return nil,errors.New("快手登录凭据不完整，请重新登录") }
 	return &Account{UID:credentials.UID,Name:"快手用户",IsLogin:true},nil
 }
 
