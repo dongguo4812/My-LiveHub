@@ -490,8 +490,7 @@ func (a *Adapter) fetchRoomConnectionInfo(ctx context.Context,roomID,cookie stri
 		}
 	}
 	if token==""||len(urls)==0{return roomConnectionInfo{},errors.New("快手直播间未提供有效的 WebSocket 连接凭据")}
-	author, _ := selected["author"].(map[string]any)
-	ownerPlatformID := kuaishouAuthorID(author)
+	ownerPlatformID := kuaishouRoomOwnerID(selected, liveRoom)
 	return roomConnectionInfo{
 		roomID:roomID,ownerPlatformID:ownerPlatformID,liveStreamID:streamID,token:token,websocketURLs:urls,
 		expTag:stringValue(stream["expTag"]),attach:stringValue(selected["expTag"]),
@@ -508,6 +507,17 @@ func decodeKuaishouRoomState(data []byte) (map[string]any, error) {
 	decoder.UseNumber()
 	if err := decoder.Decode(&state); err != nil { return nil, err }
 	return state, nil
+}
+
+func kuaishouRoomOwnerID(selected, liveRoom map[string]any) string {
+	for _, source := range []map[string]any{selected, liveRoom} {
+		for _, key := range []string{"author", "authorInfo", "author_info", "owner", "user", "userInfo", "user_info"} {
+			if identity, ok := source[key].(map[string]any); ok {
+				if id := kuaishouAuthorID(identity); id != "" { return id }
+			}
+		}
+	}
+	return ""
 }
 
 func kuaishouAuthorID(author map[string]any) string {
