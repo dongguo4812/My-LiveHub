@@ -12,6 +12,13 @@ func TestExtractRTMPURLs(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ExtractRTMPURLs() = %#v, want %#v", got, want)
 	}
+
+	escaped := []byte(`payload rtmp:\/\/ali.push.yximgs.com\/live\/stream-escaped?sign=abc" tail`)
+	got = ExtractRTMPURLs(escaped)
+	want = []string{"rtmp://ali.push.yximgs.com/live/stream-escaped?sign=abc"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ExtractRTMPURLs() escaped = %#v, want %#v", got, want)
+	}
 }
 
 func TestParseRTMPURL(t *testing.T) {
