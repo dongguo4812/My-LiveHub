@@ -1,10 +1,12 @@
 package desktop
 
 import (
+	"context"
 	"testing"
 
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
 func TestSimulateBilibiliInteractionEventsUseSharedSimulationPipeline(t *testing.T) {
@@ -120,4 +122,20 @@ func TestSimulatePlatformEventUsesOneResourceForSameNameAcrossScopes(t *testing.
 	if len(event.Emoticons) != 1 || event.Emoticons[0].URL != "https://img.test/common-dog.png" || event.Emoticons[0].ResourceID != "common:same-id" {
 		t.Fatalf("same-name emoticon token resolved to multiple resources: %+v", event.Emoticons)
 	}
+}
+
+
+type simulatorCapabilityAdapter struct { id string; capabilities platform.PlatformCapabilities }
+func (a *simulatorCapabilityAdapter) ID() string { return a.id }
+func (a *simulatorCapabilityAdapter) Connect(context.Context) error { return nil }
+func (a *simulatorCapabilityAdapter) Disconnect(context.Context) error { return nil }
+func (a *simulatorCapabilityAdapter) Capabilities() platform.PlatformCapabilities { return a.capabilities }
+
+func TestSimulatorRejectsEventsNotDeclaredByPlatform(t *testing.T) {
+	manager := platform.NewManager()
+	adapter := &simulatorCapabilityAdapter{id: "kuaishou", capabilities: platform.PlatformCapabilities{SimulatorEvents: []platform.SimulatorEventCapability{{Type: "danmaku", Label: "弹幕"}}}}
+	if err := manager.Register(adapter); err != nil { t.Fatal(err) }
+	service := NewPlatformService(manager, eventstream.NewBuffer())
+	if _, err := service.SimulatePlatformEvent("kuaishou", "super_chat", 1, "viewer", "", "", 0, 0, 0, 0, 0, 0); err == nil { t.Fatal("unsupported platform event should be rejected") }
+	if event, err := service.SimulatePlatformEvent("kuaishou", "danmaku", 1, "viewer", "hello", "", 0, 0, 0, 0, 0, 0); err != nil || event.Type != "danmaku" { t.Fatalf("declared event was rejected: event=%+v err=%v", event, err) }
 }

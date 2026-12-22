@@ -150,7 +150,7 @@ function formatTime(timestamp: number) {
 
 watch([platformID, eventType], ([nextPlatform]) => {
   const supportedTypes = eventTypes.value
-  if (!supportedTypes.some(item => item.value === eventType.value)) eventType.value = 'danmaku'
+  if (!supportedTypes.some(item => item.value === eventType.value)) eventType.value = supportedTypes[0]?.value ?? 'danmaku'
   resourceKeyword.value = ''
   selectedGiftID.value = ''
   selectedEmoticonIDs.value = []
