@@ -149,11 +149,16 @@ func NewMusicService(manager *config.Manager, value config.MusicConfig, buffers 
 	return NewMusicServiceWithDependencies(manager, value, newHTMLAudioPlaybackEngine(nil), buffers...)
 }
 
-// NewMusicServiceWithFanMedalChecker wires the medal checker as an internal dependency.
+// NewMusicServiceWithFanMedalChecker preserves the legacy Bilibili-only constructor.
 func NewMusicServiceWithFanMedalChecker(manager *config.Manager, value config.MusicConfig, checker interface { Check(context.Context, int, int) (bool, int, error) }, buffers ...*events.Buffer) *MusicService {
+	return NewMusicServiceWithPlatformFanMedalCheckers(manager, value, map[string]interface { Check(context.Context, int, int) (bool, int, error) }{"bilibili": checker}, buffers...)
+}
+
+// NewMusicServiceWithPlatformFanMedalCheckers injects independent checkers by platform ID.
+func NewMusicServiceWithPlatformFanMedalCheckers(manager *config.Manager, value config.MusicConfig, checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }, buffers ...*events.Buffer) *MusicService {
 	service := NewMusicService(manager, value, buffers...)
-	service.fanMedalChecker = checker
-	service.fanMedalCheckers = map[string]interface { Check(context.Context, int, int) (bool, int, error) }{"bilibili": checker}
+	service.setPlatformFanMedalCheckers(checkers)
+	service.fanMedalChecker = checkers["bilibili"]
 	return service
 }
 
@@ -722,7 +727,7 @@ func (s *MusicService) setFanMedalChecker(checker interface { Check(context.Cont
 
 // SetPlatformFanMedalCheckers replaces the checker registry. Keys are stable
 // platform IDs; a checker is never shared implicitly across platforms.
-func (s *MusicService) SetPlatformFanMedalCheckers(checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }) {
+func (s *MusicService) setPlatformFanMedalCheckers(checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }) {
 	if s == nil { return }
 	s.mu.Lock()
 	s.fanMedalCheckers = make(map[string]interface { Check(context.Context, int, int) (bool, int, error) }, len(checkers))
