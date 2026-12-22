@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou/streamcapture"
@@ -15,6 +16,7 @@ import (
 type KuaishouAuthService struct {
 	auth *kuaishou.AuthManager
 	platforms *platform.Manager
+	configManager *config.Manager
 	adapter *kuaishou.Adapter
 	autoMu sync.RWMutex
 	autoCancel context.CancelFunc
@@ -22,9 +24,13 @@ type KuaishouAuthService struct {
 }
 
 func NewKuaishouAuthService(auth *kuaishou.AuthManager, managers ...*platform.Manager) *KuaishouAuthService {
-	service:=&KuaishouAuthService{auth:auth}
-	if len(managers)>0{service.platforms=managers[0]}
+	service := &KuaishouAuthService{auth: auth}
+	if len(managers) > 0 { service.platforms = managers[0] }
 	return service
+}
+
+func (s *KuaishouAuthService) SetConfigManager(manager *config.Manager) {
+	if s != nil { s.configManager = manager }
 }
 
 func(s *KuaishouAuthService)SetAdapter(adapter *kuaishou.Adapter){if s!=nil{s.adapter=adapter}}
@@ -32,11 +38,19 @@ func(s *KuaishouAuthService)SetAdapter(adapter *kuaishou.Adapter){if s!=nil{s.ad
 // ServiceStartup restores the saved Kuaishou room connection when both account
 // credentials and a room ID are present. Failures are retained by the manager
 // and never prevent the desktop UI from starting.
-func(s *KuaishouAuthService)ServiceStartup(ctx context.Context,_ application.ServiceOptions)error{
-	if s==nil||s.auth==nil||s.platforms==nil||s.adapter==nil||s.adapter.RoomID()==""{return nil}
-	account,err:=s.auth.CurrentAccount(ctx)
-	if err!=nil||account==nil||!account.IsLogin{return nil}
-	_ = s.platforms.Connect(ctx,"kuaishou")
+func (s *KuaishouAuthService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	if s == nil { return nil }
+	// Restore the persisted preference independently from login/room setup.
+	// The monitor remains idle until the Kuaishou adapter is connected.
+	if s.configManager != nil {
+		saved, err := config.LoadTyped[config.KuaishouConfig](s.configManager, "kuaishou.json", func(v config.KuaishouConfig) error { return v.Validate() })
+		if err != nil { return err }
+		if saved.AutoCaptureEnabled { s.setAutoCaptureRuntimeEnabled(true) }
+	}
+	if s.auth == nil || s.platforms == nil || s.adapter == nil || s.adapter.RoomID() == "" { return nil }
+	account, err := s.auth.CurrentAccount(ctx)
+	if err != nil || account == nil || !account.IsLogin { return nil }
+	_ = s.platforms.Connect(ctx, "kuaishou")
 	return nil
 }
 
@@ -102,25 +116,34 @@ func (s *KuaishouAuthService) CaptureStreamInfo() (KuaishouStreamInfo, error) {
 	return result, nil
 }
 
-// SetAutoCaptureEnabled starts or stops the app-scoped one-second observer.
-// It only reads the already-maintained platform snapshot; the five-second
-// Kuaishou WebSocket/live-status mechanism remains owned by the adapter.
+// SetAutoCaptureEnabled persists the preference before changing the runtime observer.
 func (s *KuaishouAuthService) SetAutoCaptureEnabled(enabled bool) error {
-	if s == nil || s.platforms == nil { return errors.New("快手平台状态服务不可用") }
+	if s == nil || s.configManager == nil { return errors.New("快手配置服务不可用") }
+	saved, err := config.LoadTyped[config.KuaishouConfig](s.configManager, "kuaishou.json", func(v config.KuaishouConfig) error { return v.Validate() })
+	if err != nil { return err }
+	saved.AutoCaptureEnabled = enabled
+	if err := config.SaveTyped(s.configManager, "kuaishou.json", saved, func(v config.KuaishouConfig) error { return v.Validate() }); err != nil {
+		return errors.New("保存快手自动获取推流码设置失败：" + err.Error())
+	}
+	s.setAutoCaptureRuntimeEnabled(enabled)
+	return nil
+}
+
+func (s *KuaishouAuthService) setAutoCaptureRuntimeEnabled(enabled bool) {
+	if s == nil { return }
 	s.autoMu.Lock()
 	if enabled {
-		if s.autoCancel != nil { s.autoMu.Unlock(); return nil }
+		if s.autoCancel != nil { s.autoMu.Unlock(); return }
 		ctx, cancel := context.WithCancel(context.Background())
 		s.autoCancel = cancel
 		s.autoMu.Unlock()
 		go s.runAutoCaptureMonitor(ctx)
-		return nil
+		return
 	}
 	cancel := s.autoCancel
 	s.autoCancel = nil
 	s.autoMu.Unlock()
 	if cancel != nil { cancel() }
-	return nil
 }
 
 // IsAutoCaptureEnabled reports whether the app-scoped automatic observer is running.
@@ -149,11 +172,11 @@ func (s *KuaishouAuthService) storeStreamInfo(info KuaishouStreamInfo) {
 	s.autoMu.Unlock()
 }
 
-func (s *KuaishouAuthService) isSystemLive() bool {
+func (s *KuaishouAuthService) isConnectedAndLive() bool {
 	if s == nil || s.platforms == nil { return false }
 	for _, snapshot := range s.platforms.Snapshot() {
 		if snapshot.PlatformID == "kuaishou" {
-			return snapshot.LiveStatus == "live"
+			return snapshot.Status == platform.StatusConnected && snapshot.LiveStatus == "live"
 		}
 	}
 	return false
@@ -176,7 +199,7 @@ func (s *KuaishouAuthService) runAutoCaptureMonitor(ctx context.Context) {
 		select {
 		case <-ctx.Done(): return
 		case <-ticker.C:
-			live := s.isSystemLive()
+			live := s.isConnectedAndLive()
 			if live && !lastLive {
 				watchCtx, cancel := context.WithCancel(ctx)
 				watchCancel = cancel
