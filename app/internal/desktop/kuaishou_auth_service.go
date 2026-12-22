@@ -100,7 +100,8 @@ type KuaishouStreamInfo struct {
 
 // CaptureStreamInfo scans Kuaishou Live Companion for at most ten seconds.
 func (s *KuaishouAuthService) CaptureStreamInfo() (KuaishouStreamInfo, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// The elevated helper scans for ten seconds; allow additional time for the UAC consent interaction.
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	info, err := streamcapture.CaptureElevated(ctx)
 	if err != nil { return KuaishouStreamInfo{}, err }
