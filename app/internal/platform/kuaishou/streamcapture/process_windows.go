@@ -84,6 +84,13 @@ func Capture(ctx context.Context) (StreamInfo, error) {
 			return StreamInfo{}, err
 		}
 		info, found, err := scanProcesses(ctx)
+		// A scan that finishes after the deadline must not report a late success.
+		if deadlineErr := ctx.Err(); deadlineErr != nil {
+			if errors.Is(deadlineErr, context.DeadlineExceeded) {
+				return StreamInfo{}, errors.New("获取推流码超时（10秒）：未在快手直播伴侣进程中发现有效 RTMP 地址")
+			}
+			return StreamInfo{}, deadlineErr
+		}
 		if found {
 			return info, nil
 		}
