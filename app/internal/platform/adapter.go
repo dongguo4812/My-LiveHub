@@ -3,7 +3,7 @@ package platform
 import "context"
 
 // FanMedalChecker validates a user using only the source platform context.
-type FanMedalChecker = interface {
+type FanMedalChecker interface {
 	Check(context.Context, int, int) (bool, int, error)
 }
 
