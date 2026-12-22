@@ -23,14 +23,8 @@ type KuaishouAuthService struct {
 	autoStreamInfo *KuaishouStreamInfo
 }
 
-func NewKuaishouAuthService(auth *kuaishou.AuthManager, managers ...*platform.Manager) *KuaishouAuthService {
-	service := &KuaishouAuthService{auth: auth}
-	if len(managers) > 0 { service.platforms = managers[0] }
-	return service
-}
-
-func (s *KuaishouAuthService) SetConfigManager(manager *config.Manager) {
-	if s != nil { s.configManager = manager }
+func NewKuaishouAuthService(auth *kuaishou.AuthManager, manager *platform.Manager, configManager *config.Manager) *KuaishouAuthService {
+	return &KuaishouAuthService{auth: auth, platforms: manager, configManager: configManager}
 }
 
 func(s *KuaishouAuthService)SetAdapter(adapter *kuaishou.Adapter){if s!=nil{s.adapter=adapter}}
