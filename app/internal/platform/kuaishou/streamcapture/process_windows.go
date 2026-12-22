@@ -97,6 +97,31 @@ func Capture(ctx context.Context) (StreamInfo, error) {
 	}
 }
 
+// Watch continuously scans Kuaishou Live Companion memory and reports each
+// distinct RTMP server/key pair. It exits when ctx is cancelled.
+func Watch(ctx context.Context, onChange func(StreamInfo)) error {
+	if onChange == nil { return errors.New("推流信息变化回调不能为空") }
+	ticker := time.NewTicker(800 * time.Millisecond)
+	defer ticker.Stop()
+	lastIdentity := ""
+	for {
+		if err := ctx.Err(); err != nil { return err }
+		info, found, err := scanProcesses(ctx)
+		if found {
+			identity := info.Server + "|" + info.Key
+			if identity != lastIdentity {
+				lastIdentity = identity
+				onChange(info)
+			}
+		}
+		select {
+		case <-ctx.Done(): return ctx.Err()
+		case <-ticker.C:
+		}
+		_ = err // A transient scan failure is retried on the next interval.
+	}
+}
+
 func scanProcesses(ctx context.Context) (StreamInfo, bool, error) {
 	snapshot, _, callErr := procCreateToolhelp32Snapshot.Call(snapshotProcess, 0)
 	if snapshot == ^uintptr(0) {
