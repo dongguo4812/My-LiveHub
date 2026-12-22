@@ -572,14 +572,14 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	if !privileged && requireMedal {
 		if minLevel < 1 { minLevel = 1 }
 		allowed, level, err := false, event.FanMedalLevel, error(nil)
-		if event.PlatformID == "kuaishou" {
-			allowed = event.FanMedalLevel >= minLevel && event.FanMedalLevel > 0
-		} else if checker != nil {
+		if checker != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 			allowed, level, err = checker.Check(ctx, event.UserID, minLevel)
 			cancel()
+		} else if event.FanMedalLevel > 0 {
+			allowed = event.FanMedalLevel >= minLevel
 		} else {
-			err = fmt.Errorf("%s 粉丝牌校验服务不可用", event.PlatformID)
+			err = fmt.Errorf("%s 粉丝牌等级数据不可用", event.PlatformID)
 		}
 		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); s.errorf("校验视频点播用户 %d 的主播粉丝勋章失败，已拒绝：%v", event.UserID, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); s.warnf("拒绝视频点播用户 %d：主播粉丝勋章等级 %d，要求 %d", event.UserID, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
