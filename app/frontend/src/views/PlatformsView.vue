@@ -7,10 +7,12 @@ import { connectPlatform, disconnectPlatform, platformActionError, platforms, pl
 import { bilibiliAccount, bilibiliAuthBusy, bilibiliAuthError, bilibiliCookieBusy, bilibiliLoginSession, bilibiliLoginStatus, logoutBilibili, pollBilibiliLogin, refreshBilibiliAccount, startBilibiliLogin, loginBilibiliWithCookie } from '../services/bilibiliAuth'
 import { bilibiliSettings, bilibiliSettingsBusy, bilibiliSettingsError, loadBilibiliSettings, saveBilibiliRoomID } from '../services/bilibiliSettings'
 import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin } from '../services/kuaishouAuth'
+import { kuaishouSettings, kuaishouSettingsBusy, kuaishouSettingsError, loadKuaishouSettings, saveKuaishouRoomID as saveKuaishouRoomIDValue } from '../services/kuaishouSettings'
 
 const busyPlatformID = ref('')
 const browserCookie = ref('')
 const roomID = ref(0)
+const kuaishouRoomID = ref('')
 const avatarLoadFailed = ref(false)
 const avatarSrc = computed(() => {
   const value = String(bilibiliAccount.value?.avatar ?? '').trim()
@@ -27,6 +29,7 @@ const liveStatusTypes: Record<string, 'info'|'success'> = { live: 'success', off
 let pollTimer: ReturnType<typeof setInterval> | undefined
 let unsubscribePlatformStatus: (() => void) | undefined
 const bilibiliConnected = computed(() => platforms.value.some(item => item.platform_id === 'bilibili' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
+const kuaishouConnected = computed(() => platforms.value.some(item => item.platform_id === 'kuaishou' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 
 async function submitBrowserCookie() {
   const ok = await loginBilibiliWithCookie(browserCookie.value)
@@ -34,6 +37,12 @@ async function submitBrowserCookie() {
 }
 async function saveRoomID() {
   if (await saveBilibiliRoomID(roomID.value)) await loadBilibiliSettings()
+}
+async function saveKuaishouRoomID() {
+  if (await saveKuaishouRoomIDValue(kuaishouRoomID.value)) {
+    await loadKuaishouSettings()
+    kuaishouRoomID.value = kuaishouSettings.value.room_id
+  }
 }
 async function runAction(platformID: string, action: 'connect' | 'disconnect') {
   busyPlatformID.value = platformID
@@ -49,6 +58,7 @@ onMounted(() => {
   void refreshPlatforms()
   void refreshBilibiliAccount()
   void refreshKuaishouAccount()
+  void loadKuaishouSettings().then(() => { kuaishouRoomID.value = kuaishouSettings.value.room_id })
   void loadBilibiliSettings().then(() => { roomID.value = bilibiliSettings.value.room_id })
   pollTimer = setInterval(() => { if (bilibiliLoginSession.value) void pollBilibiliLogin(); if (kuaishouLoginSession.value) void pollKuaishouLogin() }, 2000)
   unsubscribePlatformStatus = Events.On('platform:status', event => { platforms.value = event.data as typeof platforms.value })
@@ -67,6 +77,7 @@ onUnmounted(() => {
     <el-alert v-if="bilibiliAuthError" :title="'B站登录操作失败：' + bilibiliAuthError" type="error" :closable="false" show-icon />
     <el-alert v-if="bilibiliSettingsError" :title="'B站设置保存失败：' + bilibiliSettingsError" type="error" :closable="false" show-icon />
     <el-alert v-if="kuaishouAuthError" :title="'快手登录操作失败：' + kuaishouAuthError" type="error" :closable="false" show-icon />
+    <el-alert v-if="kuaishouSettingsError" :title="'快手设置保存失败：' + kuaishouSettingsError" type="error" :closable="false" show-icon />
     <el-card shadow="never">
       <template #header><div class="card-heading"><div class="card-title"><svg class="bilibili-logo" viewBox="0 0 48 48" role="img" aria-label="哔哩哔哩"><path d="M17 10 12 4M31 10l5-6" /><path d="M11 13h26a4 4 0 0 1 4 4v17a5 5 0 0 1-5 5H12a5 5 0 0 1-5-5V17a4 4 0 0 1 4-4Z" /><path d="M18 22v7m12-7v7" /></svg><span>B 站账号</span></div><el-tag v-if="bilibiliAccount?.is_login" type="success">已登录</el-tag><el-tag v-else type="info">未登录</el-tag></div></template>
       <div v-if="bilibiliAccount?.is_login" class="account-row"><img v-if="avatarSrc && !avatarLoadFailed" class="account-avatar" :src="avatarSrc" alt="B站用户头像" referrerpolicy="no-referrer" @error="avatarLoadFailed = true" /><div v-else class="account-avatar account-avatar-fallback" aria-label="头像暂不可用">B</div><div class="account-info"><strong>{{ bilibiliAccount.name }}</strong><span>UID：{{ bilibiliAccount.uid }}</span></div><el-button type="danger" plain :loading="bilibiliAuthBusy" :disabled="bilibiliConnected" @click="logoutBilibili">退出登录</el-button></div>
@@ -81,11 +92,13 @@ onUnmounted(() => {
     </el-card>
     <el-card shadow="never" class="kuaishou-account-card">
       <template #header><div class="card-heading"><div class="card-title"><span class="kuaishou-logo" aria-hidden="true">快</span><span>快手账号</span></div><el-tag v-if="kuaishouAccount?.is_login" type="success">已登录</el-tag><el-tag v-else type="info">未登录</el-tag></div></template>
-      <div v-if="kuaishouAccount?.is_login" class="account-row"><div class="account-avatar account-avatar-fallback kuaishou-avatar">快</div><div class="account-info"><strong>{{ kuaishouAccount.name || '快手用户' }}</strong><span>用户 ID：{{ kuaishouAccount.uid }}</span></div><el-button type="danger" plain :loading="kuaishouAuthBusy" @click="logoutKuaishou">退出登录</el-button></div>
+      <div v-if="kuaishouAccount?.is_login" class="account-row"><div class="account-avatar account-avatar-fallback kuaishou-avatar">快</div><div class="account-info"><strong>{{ kuaishouAccount.name || '快手用户' }}</strong><span>用户 ID：{{ kuaishouAccount.uid }}</span></div><el-button type="danger" plain :loading="kuaishouAuthBusy" :disabled="kuaishouConnected" @click="logoutKuaishou">退出登录</el-button></div>
       <div v-else class="login-area">
         <div v-if="kuaishouLoginSession" class="qr-panel"><img :src="kuaishouLoginSession.qr_code_data_url" alt="快手登录二维码" /><div><strong>{{ kuaishouLoginStatus?.message || '请使用快手手机客户端扫码' }}</strong><p>请在快手 APP 中扫码并确认登录；二维码过期后可重新生成。</p><el-button v-if="kuaishouLoginStatus?.status === 'expired'" type="primary" @click="startKuaishouLogin">重新生成二维码</el-button></div></div>
         <div v-else class="login-prompt"><p>使用快手 APP 扫码登录，登录凭据将通过 Windows DPAPI 加密保存在本机。</p><el-button type="primary" :loading="kuaishouAuthBusy" @click="startKuaishouLogin">扫码登录快手</el-button></div>
       </div>
+      <el-divider />
+      <div class="room-settings"><div><div class="room-label-row"><strong>快手直播间</strong><span v-if="kuaishouConnected" class="hint">连接中或已连接时，不能修改直播间。</span></div><p>填写快手用户 ID，或 https://live.kuaishou.com/u/用户ID 链接。</p></div><div class="room-controls"><el-input v-model="kuaishouRoomID" clearable placeholder="快手用户 ID 或直播间链接" :disabled="kuaishouConnected" style="width: 260px" /><el-button type="primary" :loading="kuaishouSettingsBusy" :disabled="kuaishouConnected || kuaishouRoomID.trim() === kuaishouSettings.room_id" @click="saveKuaishouRoomID">保存</el-button></div></div>
     </el-card>
     <el-card shadow="never" class="planned-platform-card">
       <template #header><div class="card-heading"><div class="card-title"><svg class="douyin-logo" viewBox="0 0 48 48" role="img" aria-label="抖音"><path class="douyin-cyan" d="M29 7v22.5a8 8 0 1 1-7-7.95V14.5c4.2 4.2 8.5 6.3 13 6.5V13c-2.7-.5-4.8-2.5-6-6Z" /><path class="douyin-red" d="M32 7v22.5a8 8 0 1 1-7-7.95V14.5c4.2 4.2 8.5 6.3 13 6.5V13c-2.7-.5-4.8-2.5-6-6Z" /><path class="douyin-main" d="M30.5 7v22.5a8 8 0 1 1-7-7.95V14.5c4.2 4.2 8.5 6.3 13 6.5V13c-2.7-.5-4.8-2.5-6-6Z" /></svg><span>抖音账号</span></div><el-tag type="info" effect="plain">暂未接入</el-tag></div></template>
@@ -95,8 +108,8 @@ onUnmounted(() => {
       <template #header><div class="card-heading"><span>直播间连接状态</span><el-tag size="small" effect="plain">{{ platforms.length }} 个适配器</el-tag></div></template>
       <el-empty v-if="platforms.length === 0" description="尚未接入直播平台适配器" :image-size="100"><template #default><p class="empty-note">平台连接管理服务已就绪。</p></template></el-empty>
       <el-table v-else :data="platforms" row-key="platform_id">
-        <el-table-column label="直播平台" min-width="110"><template #default="{ row }">{{ row.platform_id === 'bilibili' ? '哔哩哔哩' : row.platform_id }}</template></el-table-column>
-        <el-table-column label="直播间房间号" width="140"><template #default="{ row }">{{ row.platform_id === 'bilibili' ? (bilibiliSettings?.room_id || '-') : '-' }}</template></el-table-column>
+        <el-table-column label="直播平台" min-width="110"><template #default="{ row }">{{ row.platform_id === 'bilibili' ? '哔哩哔哩' : row.platform_id === 'kuaishou' ? '快手' : row.platform_id }}</template></el-table-column>
+        <el-table-column label="直播间房间号" width="140"><template #default="{ row }">{{ row.platform_id === 'bilibili' ? (bilibiliSettings?.room_id || '-') : row.platform_id === 'kuaishou' ? (kuaishouSettings?.room_id || '-') : '-' }}</template></el-table-column>
         <el-table-column label="连接状态" width="150"><template #default="{ row }"><el-tag :type="statusTypes[row.status] ?? 'info'" effect="light">{{ statusLabels[row.status] ?? row.status }}</el-tag></template></el-table-column>
         <el-table-column label="直播状态" width="150"><template #default="{ row }"><el-tag v-if="row.platform_id === 'bilibili'" :type="liveStatusTypes[row.live_status] ?? 'info'" effect="light">{{ liveStatusLabels[row.live_status] ?? '等待状态同步' }}</el-tag><span v-else>-</span></template></el-table-column>
         <el-table-column prop="error" label="错误信息" min-width="220" show-overflow-tooltip />
