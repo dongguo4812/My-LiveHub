@@ -344,10 +344,15 @@ func generateKww() string {
 }
 
 func generatePageID() string {
-	var raw [16]byte
-	if _,err:=io.ReadFull(rand.Reader,raw[:]);err!=nil{return fmt.Sprintf("%d",time.Now().UnixNano())}
-	raw[6]=(raw[6]&0x0f)|0x40;raw[8]=(raw[8]&0x3f)|0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x",raw[0:4],raw[4:6],raw[6:8],raw[8:10],raw[10:16])
+	const alphabet = "useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict"
+	var result strings.Builder
+	result.Grow(16)
+	for i:=0;i<16;i++ {
+		index,err:=rand.Int(rand.Reader,big.NewInt(int64(len(alphabet))))
+		if err!=nil{return fmt.Sprintf("%016x",time.Now().UnixNano())}
+		result.WriteByte(alphabet[index.Int64()])
+	}
+	return result.String()
 }
 
 func encodeVarintField(dst []byte,field int,value uint64) []byte {
