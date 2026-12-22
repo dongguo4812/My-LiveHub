@@ -90,6 +90,17 @@ func TestKuaishouAuthorIDSupportsPlatformIdentityFields(t *testing.T) {
 	}
 }
 
+func TestKuaishouAuthorIDPrefersPrincipalIDOverDisplayID(t *testing.T) {
+	author := map[string]any{
+		"id": "display-id",
+		"userId": "95808594583654944",
+		"principalId": "95808594583654944",
+	}
+	if got := kuaishouAuthorID(author); got != "95808594583654944" {
+		t.Fatalf("author identity = %q, want principal ID", got)
+	}
+}
+
 func TestKuaishouAuthorIDFindsNestedProfileIdentity(t *testing.T) {
 	author := map[string]any{
 		"profile": map[string]any{
