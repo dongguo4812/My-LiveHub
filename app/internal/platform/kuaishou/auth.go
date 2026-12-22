@@ -2,6 +2,8 @@ package kuaishou
 
 import (
 	"bytes"
+	"crypto/rand"
+	"strconv"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -203,12 +205,11 @@ func (m *AuthManager) doForm(ctx context.Context, endpoint string, form url.Valu
 	client.Timeout = timeout
 	resp, err := client.Do(req)
 	if err != nil { return nil,err }
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 { _ = resp.Body.Close(); return nil,fmt.Errorf("HTTP %d",resp.StatusCode) }
 	if target != nil {
-		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 { return nil,fmt.Errorf("HTTP %d",resp.StatusCode) }
-		if err := json.NewDecoder(io.LimitReader(resp.Body,2<<20)).Decode(target); err != nil { return nil,err }
-		// Cookies are copied by the caller before body close; retain response headers.
-	}
+		if err := json.NewDecoder(io.LimitReader(resp.Body,2<<20)).Decode(target); err != nil { _ = resp.Body.Close(); return nil,err }
+	} else { _, _ = io.Copy(io.Discard,io.LimitReader(resp.Body,1<<20)) }
+	_ = resp.Body.Close()
 	return resp,nil
 }
 
@@ -265,9 +266,6 @@ func apiError(data map[string]any,fallback string) error {
 }
 
 func stringValue(value any) string { if value==nil{return ""}; return strings.TrimSpace(fmt.Sprint(value)) }
-func number(value any) float64 { switch v:=value.(type){case float64:return v;case json.Number:n,_:=v.Float64();return n;case int:return float64(v);case string:n,_:=fmt.Sscanf(v,"%f",new(float64));_ = n}; return 0 }
+func number(value any) float64 { switch v:=value.(type){case float64:return v;case json.Number:n,_:=v.Float64();return n;case int:return float64(v);case string:n,_:=strconv.ParseFloat(v,64);return n}; return 0 }
 
-func randomSessionID()(string,error){var b [16]byte;if _,err:=io.ReadFull(randReader{},b[:]);err!=nil{return "",err};return fmt.Sprintf("%x",b[:]),nil}
-
-type randReader struct{}
-func (randReader) Read(p []byte)(int,error){return cryptoRead(p)}
+func randomSessionID()(string,error){var b [16]byte;if _,err:=io.ReadFull(rand.Reader,b[:]);err!=nil{return "",err};return fmt.Sprintf("%x",b[:]),nil}
