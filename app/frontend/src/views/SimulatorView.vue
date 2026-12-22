@@ -9,29 +9,17 @@ type MediaResource = Awaited<ReturnType<typeof PlatformService.GetMediaResources
 type PlatformItem = Awaited<ReturnType<typeof PlatformService.GetPlatforms>>[number]
 type EventType = 'danmaku' | 'gift' | 'super_chat' | 'guard' | 'follow' | 'like' | 'welcome' | 'share'
 
-const bilibiliEventTypes: { label: string; value: EventType }[] = [
-  { label: '弹幕', value: 'danmaku' },
-  { label: '礼物', value: 'gift' },
-  { label: 'SC 醒目留言', value: 'super_chat' },
-  { label: '上舰', value: 'guard' },
-  { label: '关注', value: 'follow' },
-  { label: '点赞', value: 'like' },
-  { label: '欢迎进场', value: 'welcome' },
-  { label: '分享直播间', value: 'share' },
-]
-const kuaishouEventTypes: { label: string; value: EventType }[] = [
-  { label: '弹幕', value: 'danmaku' },
-  { label: '礼物', value: 'gift' },
-  { label: '点赞', value: 'like' },
-  { label: '关注', value: 'follow' },
-  { label: '欢迎进场', value: 'welcome' },
-  { label: '分享直播间', value: 'share' },
-]
-const eventTypes = computed(() => platformID.value === 'kuaishou' ? kuaishouEventTypes : bilibiliEventTypes)
-const eventLabels = Object.fromEntries([...bilibiliEventTypes, ...kuaishouEventTypes].map(item => [item.value, item.label])) as Record<EventType, string>
+const eventLabels: Record<EventType, string> = {
+  danmaku: '弹幕', gift: '礼物', super_chat: 'SC 醒目留言', guard: '上舰',
+  follow: '关注', like: '点赞', welcome: '欢迎进场', share: '分享直播间',
+}
 const route = useRoute()
 const eventType = ref<EventType>('danmaku')
 const platforms = ref<PlatformItem[]>([])
+const eventTypes = computed(() => {
+  const selected = platforms.value.find(item => item.platform_id === platformID.value)
+  return (selected?.capabilities?.simulator_events ?? []).map(item => ({ label: item.label, value: item.type as EventType }))
+})
 const platformID = ref(String(route.params.platformID || 'bilibili'))
 const mediaResources = ref<MediaResource[]>([])
 const resourceKeyword = ref('')
@@ -161,7 +149,7 @@ function formatTime(timestamp: number) {
 }
 
 watch([platformID, eventType], ([nextPlatform]) => {
-  const supportedTypes = nextPlatform === 'kuaishou' ? kuaishouEventTypes : bilibiliEventTypes
+  const supportedTypes = eventTypes.value
   if (!supportedTypes.some(item => item.value === eventType.value)) eventType.value = 'danmaku'
   resourceKeyword.value = ''
   selectedGiftID.value = ''
@@ -213,7 +201,7 @@ onUnmounted(() => {
           </template>
 
           <el-form label-position="top" @submit.prevent="sendEvent">
-            <el-form-item label="直播平台"><el-select v-model="platformID" class="full-width"><el-option v-for="item in platforms" :key="item.platform_id" :label="item.platform_id" :value="item.platform_id" /></el-select></el-form-item>
+            <el-form-item label="直播平台"><el-select v-model="platformID" class="full-width"><el-option v-for="item in platforms" :key="item.platform_id" :label="item.display_name || item.platform_id" :value="item.platform_id" /></el-select></el-form-item>
             <el-form-item label="事件类型">
               <el-select v-model="eventType" class="full-width">
                 <el-option v-for="item in eventTypes" :key="item.value" :label="item.label" :value="item.value" />

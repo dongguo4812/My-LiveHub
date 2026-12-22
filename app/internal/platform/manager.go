@@ -20,10 +20,13 @@ const (
 )
 
 type ConnectionSnapshot struct {
-	PlatformID string           `json:"platform_id"`
-	Status     ConnectionStatus `json:"status"`
-	Error      string           `json:"error,omitempty"`
-	LiveStatus string           `json:"live_status,omitempty"`
+	PlatformID string `json:"platform_id"`
+	DisplayName string `json:"display_name"`
+	RoomID string `json:"room_id,omitempty"`
+	Status ConnectionStatus `json:"status"`
+	Error string `json:"error,omitempty"`
+	LiveStatus string `json:"live_status,omitempty"`
+	Capabilities PlatformCapabilities `json:"capabilities"`
 }
 
 type connectionEntry struct {
@@ -286,7 +289,15 @@ func (m *Manager) Snapshot() []ConnectionSnapshot {
 	defer m.mu.RUnlock()
 	result := make([]ConnectionSnapshot, 0, len(m.adapters))
 	for _, entry := range m.adapters {
-		snapshot := ConnectionSnapshot{PlatformID: entry.adapter.ID(), Status: entry.status}
+		snapshot := ConnectionSnapshot{PlatformID: entry.adapter.ID(), DisplayName: entry.adapter.ID(), Status: entry.status, Capabilities: PlatformCapabilities{SimulatorEvents: []SimulatorEventCapability{}}}
+		if provider, ok := entry.adapter.(PlatformInfoProvider); ok {
+			if name := provider.DisplayName(); name != "" { snapshot.DisplayName = name }
+			snapshot.RoomID = provider.RoomIdentifier()
+		}
+		if provider, ok := entry.adapter.(CapabilitiesProvider); ok {
+			snapshot.Capabilities = provider.Capabilities()
+			if snapshot.Capabilities.SimulatorEvents == nil { snapshot.Capabilities.SimulatorEvents = []SimulatorEventCapability{} }
+		}
 		if provider, ok := entry.adapter.(LiveStatusProvider); ok {
 			snapshot.LiveStatus = provider.LiveStatus()
 		}

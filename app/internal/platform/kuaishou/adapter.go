@@ -24,6 +24,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 )
 
@@ -81,6 +82,21 @@ func NewAdapter(auth *AuthManager, roomID string, events *eventstream.Buffer, ca
 }
 
 func (a *Adapter) ID() string { return "kuaishou" }
+
+func (a *Adapter) DisplayName() string { return "快手" }
+
+func (a *Adapter) RoomIdentifier() string { return a.RoomID() }
+
+func (a *Adapter) Capabilities() platform.PlatformCapabilities {
+	return platform.PlatformCapabilities{SimulatorEvents: []platform.SimulatorEventCapability{
+		{Type: "danmaku", Label: "弹幕"},
+		{Type: "gift", Label: "礼物"},
+		{Type: "like", Label: "点赞"},
+		{Type: "follow", Label: "关注"},
+		{Type: "welcome", Label: "欢迎进场"},
+		{Type: "share", Label: "分享直播间"},
+	}}
+}
 
 func (a *Adapter) SetConnectionFailureHandler(handler func(error)) {
 	if a==nil{return}

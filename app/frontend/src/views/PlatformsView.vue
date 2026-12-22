@@ -117,8 +117,8 @@ onUnmounted(() => {
       <template #header><div class="card-heading"><span>直播间连接状态</span><el-tag size="small" effect="plain">{{ platforms.length }} 个适配器</el-tag></div></template>
       <el-empty v-if="platforms.length === 0" description="尚未接入直播平台适配器" :image-size="100"><template #default><p class="empty-note">平台连接管理服务已就绪。</p></template></el-empty>
       <el-table v-else :data="platforms" row-key="platform_id">
-        <el-table-column label="直播平台" min-width="110"><template #default="{ row }">{{ row.platform_id === 'bilibili' ? '哔哩哔哩' : row.platform_id === 'kuaishou' ? '快手' : row.platform_id }}</template></el-table-column>
-        <el-table-column label="直播间房间号" width="140"><template #default="{ row }">{{ row.platform_id === 'bilibili' ? (bilibiliSettings?.room_id || '-') : row.platform_id === 'kuaishou' ? (kuaishouSettings?.room_id || '-') : '-' }}</template></el-table-column>
+        <el-table-column label="直播平台" min-width="110"><template #default="{ row }">{{ row.display_name || row.platform_id }}</template></el-table-column>
+        <el-table-column label="直播间房间号" width="140"><template #default="{ row }">{{ row.room_id || '-' }}</template></el-table-column>
         <el-table-column label="连接状态" width="150"><template #default="{ row }"><el-tag :type="statusTypes[row.status] ?? 'info'" effect="light">{{ statusLabels[row.status] ?? row.status }}</el-tag></template></el-table-column>
         <el-table-column label="直播状态" width="150"><template #default="{ row }"><el-tag :type="liveStatusTypes[row.live_status] ?? 'info'" effect="light">{{ liveStatusLabels[row.live_status] ?? '等待状态同步' }}</el-tag></template></el-table-column>
         <el-table-column prop="error" label="错误信息" min-width="220" show-overflow-tooltip />
