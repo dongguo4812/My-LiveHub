@@ -15,12 +15,14 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 )
 
 const (
@@ -34,9 +36,12 @@ var initialStatePattern = regexp.MustCompile(`(?s)window\.__INITIAL_STATE__\s*=\
 type Adapter struct {
 	auth *AuthManager
 	client *http.Client
+	events *eventstream.Buffer
 
 	mu sync.Mutex
 	writeMu sync.Mutex
+	giftMu sync.RWMutex
+	giftCatalog map[int]kuaishouGiftInfo
 	roomID string
 	conn *websocket.Conn
 	runCancel context.CancelFunc
@@ -55,11 +60,12 @@ type roomConnectionInfo struct {
 	cookie string
 }
 
-func NewAdapter(auth *AuthManager, roomID string) (*Adapter,error) {
+func NewAdapter(auth *AuthManager, roomID string, events *eventstream.Buffer) (*Adapter,error) {
 	if auth==nil { return nil,errors.New("快手登录管理器不能为空") }
+	if events==nil { return nil,errors.New("共享直播事件队列不能为空") }
 	normalized,err:=config.NormalizeKuaishouRoomID(roomID)
 	if err!=nil{return nil,err}
-	return &Adapter{auth:auth,roomID:normalized,client:&http.Client{Timeout:roomPageTimeout}},nil
+	return &Adapter{auth:auth,roomID:normalized,client:&http.Client{Timeout:roomPageTimeout},events:events,giftCatalog:make(map[int]kuaishouGiftInfo)},nil
 }
 
 func (a *Adapter) ID() string { return "kuaishou" }
@@ -103,6 +109,7 @@ func (a *Adapter) Connect(ctx context.Context) error {
 	}
 	a.conn=conn;a.runCancel=cancel;a.runDone=done
 	a.mu.Unlock()
+	go a.refreshGiftCatalog(runCtx, credentials.Cookie, roomID)
 	go a.run(runCtx,roomID,conn,done)
 	return nil
 }
@@ -133,7 +140,7 @@ func (a *Adapter) run(ctx context.Context,roomID string,initial *websocket.Conn,
 	}()
 	conn:=initial
 	for {
-		err:=a.readUntilClosed(ctx,conn)
+		err:=a.readUntilClosed(ctx,conn,roomID)
 		if ctx.Err()!=nil { _=conn.Close(websocket.StatusNormalClosure,"connection stopped");return }
 		_ = conn.Close(websocket.StatusGoingAway,"reconnecting")
 		a.mu.Lock();if a.conn==conn{a.conn=nil};a.mu.Unlock()
@@ -165,7 +172,7 @@ func (a *Adapter) run(ctx context.Context,roomID string,initial *websocket.Conn,
 	}
 }
 
-func (a *Adapter) readUntilClosed(ctx context.Context,conn *websocket.Conn) error {
+func (a *Adapter) readUntilClosed(ctx context.Context,conn *websocket.Conn,roomID string) error {
 	heartbeatCtx,cancel:=context.WithCancel(ctx)
 	heartbeatDone:=make(chan struct{})
 	go func(){
@@ -182,10 +189,10 @@ func (a *Adapter) readUntilClosed(ctx context.Context,conn *websocket.Conn) erro
 		}
 	}()
 	for {
-		_,_,err:=conn.Read(ctx)
+		messageType,data,err:=conn.Read(ctx)
 		if err!=nil{cancel();<-heartbeatDone;return err}
-		// The socket is intentionally only maintained here. Event frames are
-		// not decoded or published until the separate event integration stage.
+		if messageType!=websocket.MessageBinary || len(data)==0 { continue }
+		a.processSocketFrame(data,roomID)
 	}
 }
 
@@ -232,6 +239,77 @@ func (a *Adapter) connectOnce(ctx context.Context,roomID,cookie string)(*websock
 	} else if lastErr==nil { lastErr=freshErr }
 	if lastErr==nil{lastErr=errors.New("快手未返回可用的 WebSocket 地址")}
 	return nil,fmt.Errorf("连接快手直播 WebSocket 失败：%w",lastErr)
+}
+
+
+type kuaishouGiftInfo struct {
+	name string
+	imageURL string
+}
+
+func (a *Adapter) processSocketFrame(frame []byte,roomID string) {
+	if a==nil || a.events==nil { return }
+	events,err:=decodeKuaishouSocketFrame(frame,roomID)
+	if err!=nil { return }
+	for _,event:=range events {
+		if event.Type=="gift" {
+			a.giftMu.RLock()
+			info,ok:=a.giftCatalog[event.GiftID]
+			a.giftMu.RUnlock()
+			if ok {
+				event.GiftName=info.name
+				event.GiftImageURL=info.imageURL
+				event.Content=fmt.Sprintf("赠送了 %s × %d",info.name,event.GiftCount)
+			}
+		}
+		a.events.Add(event)
+	}
+}
+
+func (a *Adapter) refreshGiftCatalog(ctx context.Context,cookie,roomID string) {
+	if a==nil { return }
+	requestCtx,cancel:=context.WithTimeout(ctx,4*time.Second)
+	defer cancel()
+	req,err:=http.NewRequestWithContext(requestCtx,http.MethodGet,"https://live.kuaishou.com/live_api/emoji/allgifts",nil)
+	if err!=nil { return }
+	setHeaders(req)
+	req.Header.Set("Accept","application/json, text/plain, */*")
+	req.Header.Set("Referer","https://live.kuaishou.com/u/"+url.PathEscape(roomID))
+	if cookie!="" { req.Header.Set("Cookie",cookie) }
+	client:=*a.client
+	client.Timeout=4*time.Second
+	resp,err:=client.Do(req)
+	if err!=nil { return }
+	defer resp.Body.Close()
+	if resp.StatusCode<200||resp.StatusCode>=300 { return }
+	var payload struct {
+		Data map[string]struct {
+			GiftName string `json:"giftName"`
+			GiftURL string `json:"giftUrl"`
+		} `json:"data"`
+	}
+	if err:=json.NewDecoder(io.LimitReader(resp.Body,2<<20)).Decode(&payload);err!=nil { return }
+	items:=make(map[int]kuaishouGiftInfo,len(payload.Data))
+	for rawID,item:=range payload.Data {
+		id,parseErr:=strconv.Atoi(rawID)
+		name:=strings.TrimSpace(item.GiftName)
+		image:=normalizeKuaishouGiftURL(item.GiftURL)
+		if parseErr!=nil||id<=0||name=="" { continue }
+		items[id]=kuaishouGiftInfo{name:name,imageURL:image}
+	}
+	if len(items)==0 { return }
+	a.giftMu.Lock()
+	a.giftCatalog=items
+	a.giftMu.Unlock()
+}
+
+func normalizeKuaishouGiftURL(raw string) string {
+	raw=strings.TrimSpace(raw)
+	if strings.HasPrefix(raw,"//") { raw="https:"+raw }
+	parsed,err:=url.Parse(raw)
+	if err!=nil||parsed.Host==""||(parsed.Scheme!="http"&&parsed.Scheme!="https") { return "" }
+	if parsed.Scheme=="http" { parsed.Scheme="https" }
+	return parsed.String()
 }
 
 func (a *Adapter) writeSocketMessage(ctx context.Context,conn *websocket.Conn,payloadType int,payload []byte) error {
