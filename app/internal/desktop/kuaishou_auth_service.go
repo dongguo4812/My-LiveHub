@@ -117,6 +117,7 @@ func (s *KuaishouAuthService) CaptureStreamInfo() (KuaishouStreamInfo, error) {
 }
 
 // SetAutoCaptureEnabled persists the preference before changing the runtime observer.
+// The observer checks system live status only while the Kuaishou platform is connected.
 func (s *KuaishouAuthService) SetAutoCaptureEnabled(enabled bool) error {
 	if s == nil || s.configManager == nil { return errors.New("快手配置服务不可用") }
 	saved, err := config.LoadTyped[config.KuaishouConfig](s.configManager, "kuaishou.json", func(v config.KuaishouConfig) error { return v.Validate() })
