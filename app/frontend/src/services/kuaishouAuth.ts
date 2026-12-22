@@ -74,7 +74,7 @@ export const kuaishouStreamInfo = ref<KuaishouStreamInfo | null>(null)
 export const kuaishouStreamCaptureBusy = ref(false)
 export const kuaishouStreamCaptureError = ref('')
 
-export async function captureKuaishouStreamInfo() {
+export async function setKuaishouAutoCaptureEnabled(enabled: boolean) {\n  await KuaishouAuthService.SetAutoCaptureEnabled(enabled)\n}\n\nexport async function refreshKuaishouAutoCaptureStreamInfo() {\n  try {\n    const info = await KuaishouAuthService.GetAutoCaptureStreamInfo()\n    if (info) kuaishouStreamInfo.value = info\n  } catch (error) {\n    kuaishouStreamCaptureError.value = error instanceof Error ? error.message : String(error)\n  }\n}\n\nexport async function captureKuaishouStreamInfo() {
   kuaishouStreamCaptureBusy.value = true
   kuaishouStreamCaptureError.value = ''
   kuaishouStreamInfo.value = null
