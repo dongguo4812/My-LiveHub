@@ -91,10 +91,7 @@ func decodeKuaishouFeedPush(payload []byte, roomID string) ([]eventstream.Event,
 				continue
 			}
 			event, ok, err := decodeKuaishouComment(field.bytes, roomNumber)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
+			if err == nil && ok {
 				result = append(result, event)
 			}
 		case 8: // likeFeeds
@@ -251,8 +248,11 @@ func decodeKuaishouGift(payload []byte, roomID int) (eventstream.Event, bool, er
 			}
 		}
 	}
-	if strings.TrimSpace(user.name) == "" || giftID == 0 {
+	if strings.TrimSpace(user.name) == "" || giftID == 0 || giftID > uint64(^uint(0)>>1) {
 		return eventstream.Event{}, false, nil
+	}
+	if count > uint64(^uint(0)>>1) {
+		count = uint64(^uint(0) >> 1)
 	}
 	if count == 0 {
 		count = 1
@@ -463,6 +463,9 @@ func readProtoVarint(data []byte, offset int) (uint64, int, error) {
 		}
 		b := data[offset]
 		offset++
+		if shift == 63 && b > 1 {
+			return 0, offset, errors.New("protobuf varint exceeds 64 bits")
+		}
 		value |= uint64(b&0x7f) << shift
 		if b < 0x80 {
 			return value, offset, nil
@@ -483,6 +486,9 @@ func normalizeKuaishouTimestamp(value uint64) int64 {
 		return time.Now().UnixMilli()
 	}
 	if value < 1_000_000_000_000 {
+		if value > uint64(^uint64(0)>>1)/1000 {
+			return time.Now().UnixMilli()
+		}
 		value *= 1000
 	}
 	if value > uint64(^uint64(0)>>1) {
