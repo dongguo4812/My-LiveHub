@@ -1,6 +1,9 @@
 package desktop
 
-import "testing"
+import (
+	"testing"
+	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+)
 
 func TestVideoQueueHasVideoChecksCurrentAndPendingBV(t *testing.T) {
 	service := &VideoQueueService{
