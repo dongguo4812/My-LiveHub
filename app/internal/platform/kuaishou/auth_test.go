@@ -51,23 +51,17 @@ func TestQRCodeLoginExchangesAndStoresLiveSession(t *testing.T) {
 		case "/":
 			http.SetCookie(w,&http.Cookie{Name:"clientid",Value:"client-id",Path:"/"})
 			_,_=w.Write([]byte("ok"))
-		case "/graphql":
-			if r.Method != http.MethodPost { t.Errorf("GraphQL method = %s, want POST", r.Method) }
+		case "/rest/v/profile/get":
+			if r.Method != http.MethodGet { t.Errorf("profile method = %s, want GET", r.Method) }
 			if !strings.Contains(r.Header.Get("Cookie"), "userId=user-123") { t.Errorf("current-user profile request missing login cookie") }
-			if r.Header.Get("Origin") != "https://www.kuaishou.com" || r.Header.Get("Referer") != kuaishouProfileReferer {
-				t.Errorf("unexpected GraphQL origin/referer: %q / %q", r.Header.Get("Origin"), r.Header.Get("Referer"))
+			if r.Header.Get("Referer") != kuaishouProfileReferer {
+				t.Errorf("unexpected profile referer: %q", r.Header.Get("Referer"))
 			}
-			if got := r.Header.Get("Kww"); got != "valid-webweapon-snapshot" { t.Errorf("GraphQL Kww = %q, want the unchanged kwfv1 snapshot", got) }
-			var request map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Errorf("decode GraphQL request: %v", err) }
-			if request["operationName"] != "userInfoQuery" || request["query"] != kuaishouUserInfoQuery {
-				t.Errorf("unexpected Catbus userInfoQuery contract: %#v", request)
-			}
-			variables, _ := request["variables"].(map[string]any)
-			if len(variables) != 0 { t.Errorf("userInfoQuery variables = %#v, want empty", variables) }
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"userInfo": map[string]any{
-				"id": "user-123", "name": "测试快手账号", "avatar": "https://static.example/avatar.jpg", "eid": "creator-eid", "userId": "user-123",
-			}}})
+			if got := r.Header.Get("Kww"); got != "valid-webweapon-snapshot" { t.Errorf("profile Kww = %q, want the unchanged kwfv1 snapshot", got) }
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"result": 1, "eid": "creator-eid", "userId": "user-123",
+				"userName": "测试快手账号", "userHead": "https://static.example/avatar.jpg",
+			})
 		case "/pass/kuaishou/login/passToken":
 			if !strings.Contains(r.Header.Get("Cookie"),"passToken=pass-secret"){t.Errorf("passToken cookie missing: %q",r.Header.Get("Cookie"))}
 			_ = json.NewEncoder(w).Encode(map[string]any{"result":1,"authToken":"auth-secret"})
