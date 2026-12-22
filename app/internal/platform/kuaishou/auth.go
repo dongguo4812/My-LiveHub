@@ -239,6 +239,33 @@ func (m *AuthManager) postForm(ctx context.Context, endpoint string, form url.Va
 
 func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid string) Account {
 	account:=Account{UID:uid}
+	// This endpoint is used by the Kuaishou Live web client for the currently
+	// authenticated account; unlike /userinfo/byid it does not require a
+	// creator principalId and therefore fits the QR-login flow.
+	profileReq,profileErr:=http.NewRequestWithContext(ctx,http.MethodGet,liveHost+"/live_api/baseuser/userinfo",nil)
+	if profileErr==nil {
+		setHeaders(profileReq)
+		profileReq.Header.Set("Accept","application/json, text/plain, */*")
+		profileReq.Header.Set("Referer",liveHost+"/")
+		if cookie!="" { profileReq.Header.Set("Cookie",cookie) }
+		profileReq.Header.Set("Kww",resolveKww(cookie))
+		profileClient:=*m.client
+		profileClient.Timeout=10*time.Second
+		if profileResp,requestErr:=profileClient.Do(profileReq);requestErr==nil {
+			var payload map[string]any
+			decodeErr:=json.NewDecoder(io.LimitReader(profileResp.Body,2<<20)).Decode(&payload)
+			_ = profileResp.Body.Close()
+			if decodeErr==nil {
+				data,_:=payload["data"].(map[string]any)
+				userInfo,_:=data["userInfo"].(map[string]any)
+				if userInfo!=nil {
+					account.Name=firstString(userInfo,"name","userName","nickName","nickname")
+					account.Avatar=firstString(userInfo,"avatar","headUrl","head","avatarUrl","bigHead")
+					if account.Name!="" || account.Avatar!="" { return account }
+				}
+			}
+		}
+	}
 	req,err:=http.NewRequestWithContext(ctx,http.MethodGet,liveHost+"/",nil)
 	if err!=nil{return account}
 	setHeaders(req)
