@@ -462,8 +462,8 @@ func (a *Adapter) fetchRoomConnectionInfo(ctx context.Context,roomID,cookie stri
 	match:=initialStatePattern.FindSubmatch(body)
 	if len(match)<2{return roomConnectionInfo{},errors.New("快手直播间页面没有返回直播状态数据")}
 	stateText:=bytes.ReplaceAll(match[1],[]byte("undefined"),[]byte("null"))
-	var state map[string]any
-	if err:=json.Unmarshal(stateText,&state);err!=nil{return roomConnectionInfo{},fmt.Errorf("解析快手直播间状态失败：%w",err)}
+	state, decodeErr := decodeKuaishouRoomState(stateText)
+	if decodeErr != nil { return roomConnectionInfo{}, fmt.Errorf("解析快手直播间状态失败：%w", decodeErr) }
 	liveRoom,_:=state["liveroom"].(map[string]any)
 	if liveRoom==nil{return roomConnectionInfo{},errors.New("快手直播间状态结构不完整")}
 	playList,_:=liveRoom["playList"].([]any)
@@ -497,6 +497,17 @@ func (a *Adapter) fetchRoomConnectionInfo(ctx context.Context,roomID,cookie stri
 		expTag:stringValue(stream["expTag"]),attach:stringValue(selected["expTag"]),
 		pageID:generatePageID(),cookie:cookie,
 	},nil
+}
+
+// decodeKuaishouRoomState preserves large numeric IDs exactly. The default
+// encoding/json float64 representation rounds 17-19 digit user IDs, which can
+// prevent the room owner from matching the corresponding live chat event.
+func decodeKuaishouRoomState(data []byte) (map[string]any, error) {
+	var state map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&state); err != nil { return nil, err }
+	return state, nil
 }
 
 func liveStreamID(room map[string]any) string {
