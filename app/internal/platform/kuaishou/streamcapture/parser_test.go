@@ -37,6 +37,28 @@ func TestParseRTMPURL(t *testing.T) {
 	}
 }
 
+func TestParseRTMPURLAcceptsShortNonEmptyKeys(t *testing.T) {
+	got, ok := ParseRTMPURL("rtmp://ali.push.yximgs.com/live/key1")
+	if !ok {
+		t.Fatal("expected a non-empty short stream key to be accepted")
+	}
+	if got.Key != "key1" {
+		t.Fatalf("key = %q, want %q", got.Key, "key1")
+	}
+}
+
+func TestParseRTMPURLRejectsPlaybackURLs(t *testing.T) {
+	for _, raw := range []string{
+		"rtmp://ali.push.yximgs.com/live/stream-test.m3u8",
+		"rtmp://ali.push.yximgs.com/live/stream-test.flv",
+		"rtmp://ali.push.yximgs.com/live/playlist",
+	} {
+		if _, ok := ParseRTMPURL(raw); ok {
+			t.Errorf("ParseRTMPURL(%q) unexpectedly succeeded", raw)
+		}
+	}
+}
+
 func TestParseRTMPURLRejectsInvalidTargets(t *testing.T) {
 	for _, raw := range []string{
 		"https://ali.push.yximgs.com/live/stream-abc123?sign=xyz",
