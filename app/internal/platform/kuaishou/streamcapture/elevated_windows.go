@@ -4,11 +4,11 @@ package streamcapture
 
 import (
 	"context"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -92,7 +92,7 @@ func WatchElevated(ctx context.Context, onChange func(StreamInfo)) error {
 		if readErr == nil && int64(len(data)) > offset {
 			pending := data[offset:]
 			for {
-				newline := strings.IndexByte(string(pending), '\n')
+				newline := bytes.IndexByte(pending, '\n')
 				if newline < 0 { break }
 				var info StreamInfo
 				if json.Unmarshal(pending[:newline], &info) == nil && info.Server != "" && info.Key != "" { onChange(info) }
