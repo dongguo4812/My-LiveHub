@@ -197,7 +197,7 @@ func decodeKuaishouAudienceState(payload []byte) (kuaishouAudienceState, error) 
 		case 3: // AssistantType: SUPER=1, JUNIOR=2
 			if field.wireType == 0 { state.assistantType = int(field.value) }
 		case 4: // fansGroupIntimacyLevel
-			if field.wireType == 0 { state.fanGroupLevel = int(field.value) }
+			if field.wireType == 0 && field.value <= uint64(^uint(0)>>1) { state.fanGroupLevel = int(field.value) }
 		case 6: // LiveFansGroupState.intimacyLevel
 			if field.wireType != 2 { continue }
 			nested, nestedErr := parseProtoFields(field.bytes)
