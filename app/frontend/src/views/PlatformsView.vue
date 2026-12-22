@@ -6,7 +6,7 @@ import { ElMessage } from 'element-plus'
 import { connectPlatform, disconnectPlatform, platformActionError, platforms, platformsError, refreshPlatforms } from '../services/platforms'
 import { bilibiliAccount, bilibiliAuthBusy, bilibiliAuthError, bilibiliCookieBusy, bilibiliLoginSession, bilibiliLoginStatus, logoutBilibili, pollBilibiliLogin, refreshBilibiliAccount, startBilibiliLogin, loginBilibiliWithCookie } from '../services/bilibiliAuth'
 import { bilibiliSettings, bilibiliSettingsBusy, bilibiliSettingsError, loadBilibiliSettings, saveBilibiliRoomID } from '../services/bilibiliSettings'
-import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin, captureKuaishouStreamInfo, kuaishouStreamInfo, kuaishouStreamCaptureBusy, kuaishouStreamCaptureError, setKuaishouAutoCaptureEnabled, refreshKuaishouAutoCaptureStreamInfo, kuaishouAutoCaptureEnabled } from '../services/kuaishouAuth'
+import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin, captureKuaishouStreamInfo, kuaishouStreamInfo, kuaishouStreamCaptureBusy, kuaishouStreamCaptureError, setKuaishouAutoCaptureEnabled, refreshKuaishouAutoCaptureStreamInfo, refreshKuaishouAutoCaptureEnabled, kuaishouAutoCaptureEnabled } from '../services/kuaishouAuth'
 import { kuaishouSettings, kuaishouSettingsBusy, kuaishouSettingsError, loadKuaishouSettings, saveKuaishouRoomID as saveKuaishouRoomIDValue } from '../services/kuaishouSettings'
 
 const busyPlatformID = ref('')
@@ -99,10 +99,11 @@ onMounted(() => {
   void loadBilibiliSettings().then(() => { roomID.value = bilibiliSettings.value.room_id })
   pollTimer = setInterval(() => { if (bilibiliLoginSession.value) void pollBilibiliLogin(); if (kuaishouLoginSession.value) void pollKuaishouLogin() }, 2000)
   unsubscribePlatformStatus = Events.On('platform:status', event => { platforms.value = event.data as typeof platforms.value })
-  if (kuaishouAutoCaptureEnabled.value) {
+  void refreshKuaishouAutoCaptureEnabled().then(enabled => {
+    if (!enabled || autoCaptureResultTimer) return
     void refreshKuaishouAutoCaptureStreamInfo()
     autoCaptureResultTimer = setInterval(() => { void refreshKuaishouAutoCaptureStreamInfo() }, 1000)
-  }
+  })
 })
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer)
