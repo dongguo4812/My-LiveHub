@@ -2,7 +2,7 @@ package config
 
 import "testing"
 
-func TestNormalizeKuaishouRoomID(t *testing.T) {
+func TestNormalizeKuaishouRoomNumberAndLiveLink(t *testing.T) {
 	tests:=[]struct{input,want string}{
 		{" 123456 ","123456"},
 		{"https://live.kuaishou.com/u/abc_123","abc_123"},
