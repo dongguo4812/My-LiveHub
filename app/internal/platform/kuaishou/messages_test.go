@@ -108,7 +108,7 @@ func TestDecodeKuaishouFeedPushMapsSharedEventTypes(t *testing.T) {
 	if events[0].Content != "你好，My-LiveHub" || events[0].Color != 0xff8800 {
 		t.Fatalf("unexpected danmaku payload: %#v", events[0])
 	}
-	if events[2].GiftID != 88 || events[2].GiftCount != 3 || events[2].GiftName != "礼物" {
+	if events[2].GiftID != 88 || events[2].GiftCount != 3 || events[2].GiftName != "礼物 #88" {
 		t.Fatalf("unexpected gift payload: %#v", events[2])
 	}
 }
