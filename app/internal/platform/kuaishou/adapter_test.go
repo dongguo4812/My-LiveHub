@@ -60,6 +60,18 @@ func TestGeneratePageIDMatchesKuaishouWebClientFormat(t *testing.T) {
 }
 
 
+func TestKuaishouRoomOwnerIDReadsRoomAuthorMetadata(t *testing.T) {
+	const ownerID = "95808594583654944"
+	selected := map[string]any{
+		"authorInfo": map[string]any{
+			"profile": map[string]any{"userId": json.Number(ownerID)},
+		},
+	}
+	if got := kuaishouRoomOwnerID(selected, nil); got != ownerID {
+		t.Fatalf("room owner ID = %q, want %q", got, ownerID)
+	}
+}
+
 func TestKuaishouAuthorIDSupportsPlatformIdentityFields(t *testing.T) {
 	for _, test := range []struct {
 		name string
