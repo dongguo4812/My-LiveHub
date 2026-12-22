@@ -42,6 +42,7 @@ func DefaultMusicConfig() MusicConfig {
 		QueueDisplayCount: 5,
 		PlaylistPlaybackMode: "sequential",
 		FanMedalLevel: 1,
+		PlatformPermissions: map[string]PlatformRequestPermission{"kuaishou": {RequireFanMedal: false, FanMedalLevel: 1}},
 		EnabledSearchSources: []string{"tx", "kw", "kg", "wy", "mg"},
 	}
 }
