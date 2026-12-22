@@ -12,3 +12,21 @@ func TestVideoQueueHasVideoChecksCurrentAndPendingBV(t *testing.T) {
 	if service.hasVideoLocked("BV3abcdefghij") { t.Fatal("unrelated BV was marked duplicate") }
 	if !service.hasVideoLocked("bv1ABCDEFGHIJ") { t.Fatal("BV comparison should ignore letter case") }
 }
+
+func TestVideoPermissionIsPlatformScoped(t *testing.T) {
+	settings := config.DefaultBilibiliConfig()
+	settings.VideoRequireFanMedal = true
+	settings.VideoFanMedalLevel = 5
+	settings.VideoPlatformPermissions = map[string]config.PlatformRequestPermission{
+		"kuaishou": {RequireFanMedal: true, FanMedalLevel: 2},
+	}
+	if got := videoPermissionForPlatform(settings, "bilibili"); !got.RequireFanMedal || got.FanMedalLevel != 5 {
+		t.Fatalf("Bilibili video permission = %+v", got)
+	}
+	if got := videoPermissionForPlatform(settings, "kuaishou"); !got.RequireFanMedal || got.FanMedalLevel != 2 {
+		t.Fatalf("Kuaishou video permission = %+v", got)
+	}
+	if got := videoPermissionForPlatform(settings, "unknown"); got.RequireFanMedal || got.FanMedalLevel != 0 {
+		t.Fatalf("unknown platform inherited video permission: %+v", got)
+	}
+}
