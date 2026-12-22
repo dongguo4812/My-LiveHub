@@ -483,7 +483,7 @@ func (s *VideoQueueService) ClearQueue() {
 }
 
 func (s *VideoQueueService) handleEvent(event eventstream.Event) {
-	if (event.PlatformID != "bilibili" && event.PlatformID != "kuaishou") || event.Source != "live" || event.Type != "danmaku" { return }
+	if event.Source != "live" || event.Type != "danmaku" { return }
 	text := strings.TrimSpace(event.Content)
 	s.mu.Lock()
 	active := s.active
