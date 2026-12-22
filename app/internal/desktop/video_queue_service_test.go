@@ -17,21 +17,15 @@ func TestVideoQueueHasVideoChecksCurrentAndPendingBV(t *testing.T) {
 	if !service.hasVideoLocked("bv1ABCDEFGHIJ") { t.Fatal("BV comparison should ignore letter case") }
 }
 
-func TestVideoPermissionIsPlatformScoped(t *testing.T) {
+func TestVideoPermissionIsSharedAcrossPlatforms(t *testing.T) {
 	settings := config.DefaultBilibiliConfig()
 	settings.VideoRequireFanMedal = true
 	settings.VideoFanMedalLevel = 5
-	settings.VideoPlatformPermissions = map[string]config.PlatformRequestPermission{
-		"kuaishou": {RequireFanMedal: true, FanMedalLevel: 2},
-	}
-	if got, ok := videoPermissionForPlatform(settings, "bilibili"); !ok || !got.RequireFanMedal || got.FanMedalLevel != 5 {
-		t.Fatalf("Bilibili video permission = %+v", got)
-	}
-	if got, ok := videoPermissionForPlatform(settings, "kuaishou"); !ok || !got.RequireFanMedal || got.FanMedalLevel != 2 {
-		t.Fatalf("Kuaishou video permission = %+v", got)
-	}
-	if got, ok := videoPermissionForPlatform(settings, "unknown"); ok || got.RequireFanMedal || got.FanMedalLevel != 0 {
-		t.Fatalf("unknown platform inherited video permission: %+v", got)
+	for _, platform := range []string{"bilibili", "kuaishou", "future-platform"} {
+		got := videoPermissionForPlatform(settings, platform)
+		if !got.RequireFanMedal || got.FanMedalLevel != 5 {
+			t.Fatalf("%s video permission = %+v, want the shared setting", platform, got)
+		}
 	}
 }
 
