@@ -71,7 +71,14 @@ type AuthManager struct {
 func NewAuthManager(store CredentialStore, client *http.Client) (*AuthManager, error) {
 	if store == nil { return nil, errors.New("Kuaishou credential store is required") }
 	if client == nil { client = &http.Client{Timeout: longPollTimeout} }
-	return &AuthManager{store:store, client:client, now:time.Now, pending:make(map[string]pendingLogin)}, nil
+	clientCopy := *client
+	clientCopy.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 { return errors.New("快手登录重定向次数过多") }
+		host := strings.ToLower(req.URL.Hostname())
+		if host != "id.kuaishou.com" && host != "live.kuaishou.com" { return errors.New("快手登录重定向到非官方域名，已拒绝") }
+		return nil
+	}
+	return &AuthManager{store:store, client:&clientCopy, now:time.Now, pending:make(map[string]pendingLogin)}, nil
 }
 
 func (m *AuthManager) BeginLogin(ctx context.Context) (LoginSession, error) {
@@ -153,7 +160,7 @@ func (m *AuthManager) exchangeQRToken(ctx context.Context, qrToken string) (stri
 	resp, err := m.doForm(ctx, passportHost+"/pass/kuaishou/login/qr/callback", form, shortTimeout, nil, &callback)
 	if err != nil { return "", "", fmt.Errorf("快手登录回调失败：%w", err) }
 	mergeCookies(jar, resp.Cookies())
-	if number(callback["result"]) != 0 && callback["result"] != nil && number(callback["result"]) != 1 {
+	if callback["result"] != nil && number(callback["result"]) != 1 {
 		return "", "", apiError(callback, "快手扫码确认失败")
 	}
 	if jar["passToken"] == "" { if token := stringValue(callback["passToken"]); token != "" { jar["passToken"] = token } }
