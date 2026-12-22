@@ -14,6 +14,15 @@ const browserCookie = ref('')
 const roomID = ref(0)
 const kuaishouRoomID = ref('')
 const avatarLoadFailed = ref(false)
+const kuaishouAvatarLoadFailed = ref(false)
+const kuaishouAvatarSrc = computed(() => {
+  const value = String(kuaishouAccount.value?.avatar ?? '').trim()
+  if (!value) return ''
+  if (value.startsWith('//')) return `https:${value}`
+  if (value.startsWith('http://')) return value.replace(/^http:/, 'https:')
+  return value
+})
+watch(kuaishouAvatarSrc, () => { kuaishouAvatarLoadFailed.value = false })
 const avatarSrc = computed(() => {
   const value = String(bilibiliAccount.value?.avatar ?? '').trim()
   if (!value) return ''
@@ -92,7 +101,7 @@ onUnmounted(() => {
     </el-card>
     <el-card shadow="never" class="kuaishou-account-card">
       <template #header><div class="card-heading"><div class="card-title"><span class="kuaishou-logo" aria-hidden="true">快</span><span>快手账号</span></div><el-tag v-if="kuaishouAccount?.is_login" type="success">已登录</el-tag><el-tag v-else type="info">未登录</el-tag></div></template>
-      <div v-if="kuaishouAccount?.is_login" class="account-row"><div class="account-avatar account-avatar-fallback kuaishou-avatar">快</div><div class="account-info"><strong>{{ kuaishouAccount.name || '快手用户' }}</strong><span>用户 ID：{{ kuaishouAccount.uid }}</span></div><el-button type="danger" plain :loading="kuaishouAuthBusy" :disabled="kuaishouConnected" @click="logoutKuaishou">退出登录</el-button></div>
+      <div v-if="kuaishouAccount?.is_login" class="account-row"><img v-if="kuaishouAvatarSrc && !kuaishouAvatarLoadFailed" class="account-avatar" :src="kuaishouAvatarSrc" alt="快手用户头像" referrerpolicy="no-referrer" @error="kuaishouAvatarLoadFailed = true" /><div v-else class="account-avatar account-avatar-fallback kuaishou-avatar">快</div><div class="account-info"><strong>{{ kuaishouAccount.name || '快手用户' }}</strong><span>用户 ID：{{ kuaishouAccount.uid }}</span></div><el-button type="danger" plain :loading="kuaishouAuthBusy" :disabled="kuaishouConnected" @click="logoutKuaishou">退出登录</el-button></div>
       <div v-else class="login-area">
         <div v-if="kuaishouLoginSession" class="qr-panel"><img :src="kuaishouLoginSession.qr_code_data_url" alt="快手登录二维码" /><div><strong>{{ kuaishouLoginStatus?.message || '请使用快手手机客户端扫码' }}</strong><p>请在快手 APP 中扫码并确认登录；二维码过期后可重新生成。</p><el-button v-if="kuaishouLoginStatus?.status === 'expired'" type="primary" @click="startKuaishouLogin">重新生成二维码</el-button></div></div>
         <div v-else class="login-prompt"><p>使用快手 APP 扫码登录，登录凭据将通过 Windows DPAPI 加密保存在本机。</p><el-button type="primary" :loading="kuaishouAuthBusy" @click="startKuaishouLogin">扫码登录快手</el-button></div>
