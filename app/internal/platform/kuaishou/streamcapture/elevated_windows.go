@@ -65,10 +65,14 @@ func CaptureElevated(ctx context.Context) (StreamInfo, error) {
 	if err := waitElevatedProcess(ctx, process); err != nil { return StreamInfo{}, err }
 	data, err := os.ReadFile(path)
 	if err != nil { return StreamInfo{}, fmt.Errorf("读取管理员推流捕获结果失败：%w", err) }
-	var info StreamInfo
-	if err := json.Unmarshal(data, &info); err != nil { return StreamInfo{}, fmt.Errorf("解析管理员推流捕获结果失败：%w", err) }
-	if info.Server == "" || info.Key == "" { return StreamInfo{}, errors.New("管理员推流捕获未返回有效推流信息") }
-	return info, nil
+	var result struct {
+		Info StreamInfo `json:"info"`
+		Error string `json:"error,omitempty"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil { return StreamInfo{}, fmt.Errorf("解析管理员推流捕获结果失败：%w", err) }
+	if result.Error != "" { return StreamInfo{}, errors.New(result.Error) }
+	if result.Info.Server == "" || result.Info.Key == "" { return StreamInfo{}, errors.New("管理员推流捕获未返回有效推流信息") }
+	return result.Info, nil
 }
 
 func WatchElevated(ctx context.Context, onChange func(StreamInfo)) error {
@@ -118,9 +122,13 @@ func RunElevatedHelper(args []string) int {
 	case "capture":
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		info, err := Capture(ctx)
-		if err != nil { return 4 }
-		data, err := json.Marshal(info)
+		info, captureErr := Capture(ctx)
+		result := struct {
+			Info StreamInfo `json:"info"`
+			Error string `json:"error,omitempty"`
+		}{Info: info}
+		if captureErr != nil { result.Error = captureErr.Error() }
+		data, err := json.Marshal(result)
 		if err != nil { return 5 }
 		if err := os.WriteFile(args[3], data, 0o600); err != nil { return 6 }
 		return 0
@@ -146,7 +154,6 @@ func newResultPath() (string, func(), error) {
 	if err != nil { return "", nil, fmt.Errorf("创建推流捕获临时文件失败：%w", err) }
 	path := file.Name()
 	if err := file.Close(); err != nil { _ = os.Remove(path); return "", nil, err }
-	if err := os.Remove(path); err != nil { return "", nil, err }
 	return path, func() { _ = os.Remove(path) }, nil
 }
 
