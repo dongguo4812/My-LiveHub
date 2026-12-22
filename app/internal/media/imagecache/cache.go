@@ -44,6 +44,22 @@ type Manager struct {
 }
 
 func BilibiliURLPolicy(u *url.URL) bool { if u==nil||u.Scheme!="https"||u.User!=nil||u.Port()!=""{return false};h:=strings.ToLower(u.Hostname());return h=="bilibili.com"||strings.HasSuffix(h,".bilibili.com")||h=="hdslb.com"||strings.HasSuffix(h,".hdslb.com") }
+
+// KuaishouURLPolicy permits HTTPS images served from Kuaishou-owned web and
+// image CDN domains. Exact suffix boundaries prevent lookalike domains from
+// being accepted (for example, yximgs.com.attacker.test).
+func KuaishouURLPolicy(u *url.URL) bool {
+	if u == nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, domain := range []string{"kuaishou.com", "yximgs.com"} {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
 func New(root string,fallback http.Handler)(*Manager,error){return NewWithPolicies(root,fallback,map[string]URLPolicy{"bilibili":BilibiliURLPolicy})}
 func NewWithPolicies(root string,fallback http.Handler,policies map[string]URLPolicy)(*Manager,error){if strings.TrimSpace(root)==""{return nil,errors.New("图片缓存目录不能为空")};if err:=os.MkdirAll(root,0o755);err!=nil{return nil,fmt.Errorf("创建图片缓存目录: %w",err)};m:=&Manager{root:root,fallback:fallback,policies:make(map[string]URLPolicy),client:&http.Client{Timeout:8*time.Second},queue:make(chan downloadTask,64),inflight:make(map[string]bool),failedUntil:make(map[string]time.Time),ready:make(map[string]string)};for id,p:=range policies{if strings.TrimSpace(id)!=""&&p!=nil{m.policies[id]=p}};for i:=0;i<3;i++{go m.worker()};return m,nil}
 var cacheExtensions = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".img"}
