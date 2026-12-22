@@ -91,7 +91,7 @@ func (m *AuthManager) BeginLogin(ctx context.Context) (LoginSession, error) {
 	did, err := randomSessionID()
 	if err != nil { return LoginSession{}, err }
 	cookies := map[string]string{
-		"did": did,
+		"did": "web_" + did,
 		"didv": strconv.FormatInt(m.now().UnixMilli(), 10),
 		"kwpsecproductname": "PCLive",
 	}
