@@ -49,7 +49,7 @@ func TestQRCodeLoginExchangesAndStoresLiveSession(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"result":1})
 		case "/":
 			http.SetCookie(w,&http.Cookie{Name:"clientid",Value:"client-id",Path:"/"})
-			_,_=w.Write([]byte("ok"))
+			_,_=w.Write([]byte(`<script>window.__INITIAL_STATE__ = {"userInfo":{"userId":"user-123","name":"测试快手账号","avatarUrl":"https://static.example/avatar.jpg"}};</script>`))
 		case "/pass/kuaishou/login/passToken":
 			if !strings.Contains(r.Header.Get("Cookie"),"passToken=pass-secret"){t.Errorf("passToken cookie missing: %q",r.Header.Get("Cookie"))}
 			_ = json.NewEncoder(w).Encode(map[string]any{"result":1,"authToken":"auth-secret"})
@@ -76,13 +76,14 @@ func TestQRCodeLoginExchangesAndStoresLiveSession(t *testing.T) {
 	if err!=nil || status.Status!="scanned"{t.Fatalf("scan poll: %#v, %v",status,err)}
 	status,err=manager.PollLogin(context.Background(),session.ID)
 	if err!=nil || status.Status!="success"{t.Fatalf("accept poll: %#v, %v",status,err)}
-	if status.Account==nil || status.Account.UID!="user-123" || !status.Account.IsLogin{t.Fatalf("unexpected account: %#v",status.Account)}
+	if status.Account==nil || status.Account.UID!="user-123" || status.Account.Name!="测试快手账号" || status.Account.Avatar!="https://static.example/avatar.jpg" || !status.Account.IsLogin{t.Fatalf("unexpected account: %#v",status.Account)}
 
 	var credentials Credentials
 	if err:=json.Unmarshal(store.data,&credentials);err!=nil{t.Fatal(err)}
+	if credentials.Name!="测试快手账号" || credentials.Avatar!="https://static.example/avatar.jpg"{t.Fatalf("profile was not persisted: %#v",credentials)}
 	if credentials.UID!="user-123" || !strings.Contains(credentials.Cookie,"kuaishou.live.web_st=web-st-secret") || !strings.Contains(credentials.Cookie,"passToken=pass-secret"){t.Fatalf("incomplete credentials stored: %#v",credentials)}
 	account,err:=manager.CurrentAccount(context.Background())
-	if err!=nil || account==nil || account.UID!="user-123"{t.Fatalf("stored account read failed: %#v, %v",account,err)}
+	if err!=nil || account==nil || account.UID!="user-123" || account.Name!="测试快手账号" || account.Avatar!="https://static.example/avatar.jpg"{t.Fatalf("stored account read failed: %#v, %v",account,err)}
 }
 
 func TestExpiredQRCodeClearsPendingSession(t *testing.T) {
