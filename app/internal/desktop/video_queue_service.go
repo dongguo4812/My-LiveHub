@@ -542,6 +542,10 @@ func parseVideoRequest(content, prefix string) string {
 	return videoRequestBVPattern.FindString(remainder)
 }
 
+func videoRequestCooldownKey(event eventstream.Event) string {
+	return fmt.Sprintf("%s:%d", event.PlatformID, event.UserID)
+}
+
 func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid string, generation uint64) {
 	privileged := event.IsModerator || event.IsRoomOwner
 	s.mu.Lock()
@@ -576,7 +580,7 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
 	if !privileged {
 		cooldown := time.Duration(s.settings.VideoRequestCooldownSeconds) * time.Second
-		cooldownKey := fmt.Sprintf("%s:%d", event.PlatformID, event.UserID)
+		cooldownKey := videoRequestCooldownKey(event)
 		if previous, ok := s.lastRequest[cooldownKey]; ok && cooldown > 0 && time.Since(previous) < cooldown {
 			s.mu.Unlock()
 			s.publishRequestNotice("video_request_failed", event.UserName, "", "点播冷却中，请稍后再试")
