@@ -102,7 +102,7 @@ type KuaishouStreamInfo struct {
 func (s *KuaishouAuthService) CaptureStreamInfo() (KuaishouStreamInfo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	info, err := streamcapture.Capture(ctx)
+	info, err := streamcapture.CaptureElevated(ctx)
 	if err != nil { return KuaishouStreamInfo{}, err }
 	result := KuaishouStreamInfo{Server: info.Server, Key: info.Key, Process: info.Process}
 	s.storeStreamInfo(result)
@@ -206,7 +206,7 @@ func (s *KuaishouAuthService) runAutoCaptureMonitor(ctx context.Context) {
 				watchDone = make(chan struct{})
 				go func(done chan struct{}) {
 					defer close(done)
-					_ = streamcapture.Watch(watchCtx, func(info streamcapture.StreamInfo) {
+					_ = streamcapture.WatchElevated(watchCtx, func(info streamcapture.StreamInfo) {
 						s.storeStreamInfo(KuaishouStreamInfo{Server: info.Server, Key: info.Key, Process: info.Process})
 					})
 				}(watchDone)
