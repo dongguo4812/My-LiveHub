@@ -2014,24 +2014,14 @@ func TestCancelledPlaybackWatcherCannotOverwriteNewSessionSnapshot(t *testing.T)
 	}
 }
 
-func TestMusicPermissionIsPlatformScoped(t *testing.T) {
+func TestMusicPermissionIsSharedAcrossPlatforms(t *testing.T) {
 	value := config.DefaultMusicConfig()
 	value.RequireFanMedal = true
 	value.FanMedalLevel = 6
-	value.PlatformPermissions = map[string]config.PlatformRequestPermission{
-		"kuaishou": {RequireFanMedal: true, FanMedalLevel: 3},
-		"future-platform": {RequireFanMedal: true, FanMedalLevel: 9},
-	}
-	if got, ok := musicPermissionForPlatform(value, "bilibili"); !ok || !got.RequireFanMedal || got.FanMedalLevel != 6 {
-		t.Fatalf("Bilibili permission = %+v, want legacy Bilibili setting", got)
-	}
-	if got, ok := musicPermissionForPlatform(value, "kuaishou"); !ok || !got.RequireFanMedal || got.FanMedalLevel != 3 {
-		t.Fatalf("Kuaishou permission = %+v, want its own setting", got)
-	}
-	if got, ok := musicPermissionForPlatform(value, "future-platform"); !ok || got.FanMedalLevel != 9 {
-		t.Fatalf("future platform permission = %+v", got)
-	}
-	if got, ok := musicPermissionForPlatform(value, "unknown"); ok || got.RequireFanMedal || got.FanMedalLevel != 0 {
-		t.Fatalf("unknown platform inherited permissions: %+v", got)
+	for _, platform := range []string{"bilibili", "kuaishou", "future-platform"} {
+		got := musicPermissionForPlatform(value, platform)
+		if !got.RequireFanMedal || got.FanMedalLevel != 6 {
+			t.Fatalf("%s music permission = %+v, want the shared setting", platform, got)
+		}
 	}
 }
