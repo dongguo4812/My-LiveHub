@@ -49,7 +49,7 @@ type Adapter struct {
 	giftMu sync.RWMutex
 	giftCatalog map[int]kuaishouGiftInfo
 	roomID string
-	ownerUID int
+	ownerPlatformID string
 	conn *websocket.Conn
 	runCancel context.CancelFunc
 	runDone chan struct{}
@@ -60,7 +60,7 @@ type Adapter struct {
 
 type roomConnectionInfo struct {
 	roomID string
-	ownerUID int
+	ownerPlatformID string
 	liveStreamID string
 	token string
 	websocketURLs []string
@@ -116,7 +116,7 @@ func (a *Adapter) SetRoomID(roomID string) error {
 	a.mu.Lock();defer a.mu.Unlock()
 	if a.runCancel!=nil{return errors.New("快手直播间连接期间不能修改房间号")}
 	a.roomID=normalized
-	a.ownerUID=0
+	a.ownerPlatformID=""
 	return nil
 }
 
@@ -252,7 +252,7 @@ func (a *Adapter) readUntilClosed(ctx context.Context,conn *websocket.Conn,roomI
 func (a *Adapter) connectOnce(ctx context.Context,roomID,cookie string)(*websocket.Conn,error) {
 	info,err:=a.fetchRoomConnectionInfo(ctx,roomID,cookie)
 	if err!=nil{return nil,err}
-	a.mu.Lock(); a.ownerUID = info.ownerUID; a.mu.Unlock()
+	a.mu.Lock(); a.ownerPlatformID = info.ownerPlatformID; a.mu.Unlock()
 	headers:=http.Header{}
 	headers.Set("User-Agent",kuaishouUserAgent)
 	headers.Set("Origin","https://live.kuaishou.com")
@@ -305,9 +305,9 @@ func (a *Adapter) processSocketFrame(frame []byte,roomID string) {
 	if a==nil || a.events==nil { return }
 	events,err:=decodeKuaishouSocketFrame(frame,roomID)
 	if err!=nil { return }
-	a.mu.Lock(); ownerUID := a.ownerUID; a.mu.Unlock()
+	a.mu.Lock(); ownerPlatformID := a.ownerPlatformID; a.mu.Unlock()
 	for _,event:=range events {
-		if ownerUID > 0 && event.UserID == ownerUID { event.IsRoomOwner = true }
+		if isKuaishouRoomOwner(event.PlatformUserID, ownerPlatformID) { event.IsRoomOwner = true }
 		if event.Type=="gift" {
 			a.giftMu.RLock()
 			info,ok:=a.giftCatalog[event.GiftID]
@@ -491,9 +491,9 @@ func (a *Adapter) fetchRoomConnectionInfo(ctx context.Context,roomID,cookie stri
 	}
 	if token==""||len(urls)==0{return roomConnectionInfo{},errors.New("快手直播间未提供有效的 WebSocket 连接凭据")}
 	author, _ := selected["author"].(map[string]any)
-	ownerUID, _ := strconv.Atoi(stringValue(author["id"]))
+	ownerPlatformID := kuaishouAuthorID(author)
 	return roomConnectionInfo{
-		roomID:roomID,ownerUID:ownerUID,liveStreamID:streamID,token:token,websocketURLs:urls,
+		roomID:roomID,ownerPlatformID:ownerPlatformID,liveStreamID:streamID,token:token,websocketURLs:urls,
 		expTag:stringValue(stream["expTag"]),attach:stringValue(selected["expTag"]),
 		pageID:generatePageID(),cookie:cookie,
 	},nil
@@ -508,6 +508,27 @@ func decodeKuaishouRoomState(data []byte) (map[string]any, error) {
 	decoder.UseNumber()
 	if err := decoder.Decode(&state); err != nil { return nil, err }
 	return state, nil
+}
+
+func kuaishouAuthorID(author map[string]any) string {
+	if author == nil { return "" }
+	for _, key := range []string{"id", "userId", "user_id", "principalId", "principal_id", "uid"} {
+		if value := stringValue(author[key]); value != "" { return value }
+	}
+	return ""
+}
+
+// isKuaishouRoomOwner compares the original platform IDs. Numeric conversion
+// remains a fallback for older event fixtures, but the raw principalId is the
+// authoritative identity and must not be hashed or rounded.
+func isKuaishouRoomOwner(eventPlatformID, ownerPlatformID string) bool {
+	eventPlatformID = strings.TrimSpace(eventPlatformID)
+	ownerPlatformID = strings.TrimSpace(ownerPlatformID)
+	if eventPlatformID == "" || ownerPlatformID == "" { return false }
+	if eventPlatformID == ownerPlatformID { return true }
+	eventID, eventErr := strconv.ParseUint(eventPlatformID, 10, 64)
+	ownerID, ownerErr := strconv.ParseUint(ownerPlatformID, 10, 64)
+	return eventErr == nil && ownerErr == nil && eventID == ownerID
 }
 
 func liveStreamID(room map[string]any) string {
