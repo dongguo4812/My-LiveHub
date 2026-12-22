@@ -46,6 +46,12 @@ func testKuaishouFeedFrame(t *testing.T, compression uint64) []byte {
 	comment = append(comment, testBytesField(2, user)...)
 	comment = append(comment, testStringField(3, "你好，My-LiveHub")...)
 	comment = append(comment, testStringField(6, "#ff8800")...)
+	// WebCommentFeed.senderState: junior assistant and fan-group intimacy level.
+	audienceState := testVarintField(3, 2)
+	audienceState = append(audienceState, testVarintField(4, 7)...)
+	liveFansGroupState := testVarintField(1, 8)
+	audienceState = append(audienceState, testBytesField(6, liveFansGroupState)...)
+	comment = append(comment, testBytesField(8, audienceState)...)
 	comment = append(comment, testVarintField(9, 1_700_000_000_000)...)
 
 	like := testStringField(1, "like-1")
@@ -111,6 +117,9 @@ func TestDecodeKuaishouFeedPushMapsSharedEventTypes(t *testing.T) {
 	}
 	if events[0].Content != "你好，My-LiveHub" || events[0].Color != 0xff8800 {
 		t.Fatalf("unexpected danmaku payload: %#v", events[0])
+	}
+	if !events[0].IsModerator || events[0].FanMedalLevel != 8 {
+		t.Fatalf("Kuaishou audience role/fan-group level not decoded: moderator=%t level=%d", events[0].IsModerator, events[0].FanMedalLevel)
 	}
 	if events[2].GiftID != 88 || events[2].GiftCount != 3 || events[2].GiftName != "礼物 #88" {
 		t.Fatalf("unexpected gift payload: %#v", events[2])
