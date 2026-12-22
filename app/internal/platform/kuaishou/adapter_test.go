@@ -83,8 +83,8 @@ func TestIsKuaishouRoomOwnerComparesRawPlatformIDs(t *testing.T) {
 	if !isKuaishouRoomOwner(ownerID, ownerID) {
 		t.Fatal("matching 17-digit platform IDs were not recognized as the room owner")
 	}
-	if !isKuaishouRoomOwner("095808594583654944", ownerID) && isKuaishouRoomOwner("095808594583654944", ownerID) {
-		t.Fatal("unreachable")
+	if !isKuaishouRoomOwner("095808594583654944", ownerID) {
+		t.Fatal("numerically equivalent platform IDs were not recognized")
 	}
 	if isKuaishouRoomOwner("95808594583654945", ownerID) {
 		t.Fatal("a different platform user ID was incorrectly recognized as the room owner")
