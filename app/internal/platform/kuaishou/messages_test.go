@@ -136,6 +136,33 @@ func TestDecodeKuaishouGzipFeedPush(t *testing.T) {
 	}
 }
 
+func TestKuaishouOwnerIdentitySurvivesEventDecoding(t *testing.T) {
+	const ownerID = "95808594583654944"
+	user := testStringField(1, ownerID)
+	user = append(user, testStringField(2, "东郭老贼来了")...)
+	comment := testStringField(1, "owner-comment")
+	comment = append(comment, testBytesField(2, user)...)
+	comment = append(comment, testStringField(3, "点播 BV1aumozJE9Q")...)
+	feed := testBytesField(5, comment)
+	frame := testVarintField(1, kuaishouPayloadTypeFeedPush)
+	frame = append(frame, testVarintField(2, kuaishouCompressionNone)...)
+	frame = append(frame, testBytesField(3, feed)...)
+
+	buffer := eventstream.NewBuffer()
+	adapter := &Adapter{events: buffer, ownerPlatformID: ownerID}
+	adapter.processSocketFrame(frame, "7654321")
+	items := buffer.Snapshot()
+	if len(items) != 1 {
+		t.Fatalf("received %d events, want one", len(items))
+	}
+	if items[0].PlatformUserID != ownerID {
+		t.Fatalf("raw platform user ID = %q, want %q", items[0].PlatformUserID, ownerID)
+	}
+	if !items[0].IsRoomOwner {
+		t.Fatal("room owner was not recognized from the exact 17-digit platform ID")
+	}
+}
+
 func TestKuaishouAdapterPublishesToSharedEventBuffer(t *testing.T) {
 	bus := eventstream.NewBus()
 	buffer := eventstream.NewBuffer(bus)
