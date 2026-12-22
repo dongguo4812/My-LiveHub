@@ -240,114 +240,54 @@ func (m *AuthManager) postForm(ctx context.Context, endpoint string, form url.Va
 
 
 const (
-	kuaishouGraphQLURL = "https://www.kuaishou.com/graphql"
-	kuaishouProfileReferer = "https://www.kuaishou.com/myFollow"
-	kuaishouUserInfoQuery = "query userInfoQuery { userInfo { id name avatar eid userId __typename } }"
-	kuaishouVisionProfileReducedQuery = "query visionProfileReduced($userId: String) { visionProfileReduced(userId: $userId) { result hostName userProfile { profile { gender user_name user_id headurl user_text user_profile_bg_url __typename } isFollowing isUserIsolated livingInfo __typename } __typename } }"
+	kuaishouProfileURL = "https://www.kuaishou.com/rest/v/profile/get"
+	kuaishouProfileReferer = "https://www.kuaishou.com/new-reco"
 )
 
 func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid string) (Account, error) {
 	account := Account{UID: uid}
-
-	// Follow Catbus' verified web-client flow: userInfoQuery resolves the
-	// currently authenticated account from its Cookie session. It does not
-	// require a creator ID and must not be confused with /userinfo/byid.
-	userInfo, err := m.kuaishouGraphQL(ctx, cookie, "userInfoQuery", kuaishouUserInfoQuery)
-	if err == nil {
-		account.Name = firstString(userInfo, "name")
-		account.Avatar = firstString(userInfo, "avatar")
-		if account.Name != "" && account.Avatar != "" {
-			return account, nil
-		}
-	}
-
-	// The web client's visionProfileReduced query also resolves the current
-	// account when userId is omitted. Use it to fill any missing profile field.
-	reduced, reducedErr := m.kuaishouGraphQL(ctx, cookie, "visionProfileReduced", kuaishouVisionProfileReducedQuery)
-	if reducedErr == nil {
-		userProfile, _ := reduced["userProfile"].(map[string]any)
-		profile, _ := userProfile["profile"].(map[string]any)
-		if account.Name == "" {
-			account.Name = firstString(profile, "user_name")
-		}
-		if account.Avatar == "" {
-			account.Avatar = firstString(profile, "headurl")
-		}
-	}
-
-	if account.Name == "" && account.Avatar == "" {
-		return account, fmt.Errorf("userInfoQuery 与 visionProfileReduced 均未返回昵称和头像（userInfoQuery: %v；visionProfileReduced: %v）", err, reducedErr)
-	}
-	if account.Name == "" || account.Avatar == "" {
-		return account, fmt.Errorf("快手资料不完整（昵称=%t，头像=%t；userInfoQuery: %v；visionProfileReduced: %v）", account.Name != "", account.Avatar != "", err, reducedErr)
-	}
-	return account, nil
-}
-
-func (m *AuthManager) kuaishouGraphQL(ctx context.Context, cookie, operation, query string) (map[string]any, error) {
-	body, err := json.Marshal(map[string]any{
-		"operationName": operation,
-		"variables":     map[string]any{},
-		"query":         query,
-	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, kuaishouProfileURL, nil)
 	if err != nil {
-		return nil, err
+		return account, err
 	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, kuaishouGraphQLURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "application/json, text/plain, */*")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", "https://www.kuaishou.com")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
 	req.Header.Set("Referer", kuaishouProfileReferer)
-	// Catbus' Ks.s.kww() returns the page's kwfv1 snapshot unchanged.
-	// Do not use the WebSocket-specific ###ssrc/###ssrd suffixes here.
-	profileKww := cookieValue(cookie, "kwfv1")
-	if profileKww == "" {
-		return nil, errors.New("登录 Cookie 缺少 kwfv1；尚未完成 Catbus WebWeapon 会话初始化")
-	}
-	req.Header.Set("Kww", profileKww)
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)
+	}
+	// Catbus' wwwGet sends the page-level Kww snapshot unchanged.
+	if kww := cookieValue(cookie, "kwfv1"); kww != "" {
+		req.Header.Set("Kww", kww)
 	}
 
 	client := *m.client
 	client.Timeout = 10 * time.Second
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return account, fmt.Errorf("请求快手当前用户资料接口失败：%w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("快手用户资料 GraphQL 接口返回 HTTP %d", resp.StatusCode)
+		return account, fmt.Errorf("快手当前用户资料接口返回 HTTP %d", resp.StatusCode)
 	}
 
-	var payload struct {
-		Data   map[string]any `json:"data"`
-		Errors []any          `json:"errors"`
-	}
+	var payload map[string]any
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("解析快手用户资料响应失败：%w", err)
+		return account, fmt.Errorf("解析快手当前用户资料响应失败：%w", err)
 	}
-	if len(payload.Errors) > 0 {
-		return nil, errors.New("快手用户资料 GraphQL 查询失败")
+	if number(payload["result"]) != 1 {
+		return account, apiError(payload, "快手当前用户资料接口返回异常")
 	}
 
-	if operation == "userInfoQuery" {
-		userInfo, _ := payload.Data["userInfo"].(map[string]any)
-		if userInfo == nil {
-			return nil, errors.New("快手用户资料响应缺少 userInfo")
-		}
-		return userInfo, nil
+	// Catbus normalize.selfUser: /rest/v/profile/get returns a flat object.
+	account.Name = firstString(payload, "userName", "user_name", "name")
+	account.Avatar = firstString(payload, "userHead", "headurl", "avatar")
+	if account.Name == "" || account.Avatar == "" {
+		return account, fmt.Errorf("快手资料响应不完整（昵称=%t，头像=%t）", account.Name != "", account.Avatar != "")
 	}
-	reduced, _ := payload.Data["visionProfileReduced"].(map[string]any)
-	if reduced == nil {
-		return nil, errors.New("快手用户资料响应缺少 visionProfileReduced")
-	}
-	return reduced, nil
+	return account, nil
 }
 
 func (m *AuthManager) LoadCredentials() (Credentials,error) {
@@ -416,7 +356,7 @@ func apiError(data map[string]any,fallback string) error {
 }
 
 func stringValue(value any) string { if value==nil{return ""}; return strings.TrimSpace(fmt.Sprint(value)) }
-func firstString(values map[string]any, key string) string { if values == nil { return "" }; return stringValue(values[key]) }
+func firstString(values map[string]any, keys ...string) string { for _, key := range keys { if values != nil { if value := stringValue(values[key]); value != "" { return value } } }; return "" }
 
 func cookieValue(cookie, name string) string {
 	for _, part := range strings.Split(cookie, ";") {
