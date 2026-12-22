@@ -73,9 +73,11 @@ export type KuaishouStreamInfo = Awaited<ReturnType<typeof KuaishouAuthService.C
 export const kuaishouStreamInfo = ref<KuaishouStreamInfo | null>(null)
 export const kuaishouStreamCaptureBusy = ref(false)
 export const kuaishouStreamCaptureError = ref('')
+export const kuaishouAutoCaptureEnabled = ref(false)
 
 export async function setKuaishouAutoCaptureEnabled(enabled: boolean) {
   await KuaishouAuthService.SetAutoCaptureEnabled(enabled)
+  kuaishouAutoCaptureEnabled.value = enabled
 }
 
 export async function refreshKuaishouAutoCaptureStreamInfo() {
