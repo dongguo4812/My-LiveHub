@@ -799,12 +799,12 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 	if requireFanMedal && !event.IsRoomOwner && !event.IsModerator {
 		if fanMedalLevel < 1 { fanMedalLevel = 1 }
 		allowed, level, checkErr := false, event.FanMedalLevel, error(nil)
-		if event.PlatformID == "kuaishou" {
-			allowed = event.FanMedalLevel >= fanMedalLevel && event.FanMedalLevel > 0
-		} else if checker != nil {
+		if checker != nil {
 			allowed, level, checkErr = checker.Check(ctx, event.UserID, fanMedalLevel)
+		} else if event.FanMedalLevel > 0 {
+			allowed = event.FanMedalLevel >= fanMedalLevel
 		} else {
-			checkErr = fmt.Errorf("%s 粉丝牌校验服务不可用", event.PlatformID)
+			checkErr = fmt.Errorf("%s 粉丝牌等级数据不可用", event.PlatformID)
 		}
 		if checkErr != nil { reason := "粉丝勋章校验失败：" + checkErr.Error(); s.setLastError(fmt.Errorf("校验观众 %s 的主播粉丝勋章失败，已拒绝本次点播：%w", event.UserName, checkErr)); s.publishRequestNotice("music_request_failed", event.UserName, "", reason); return }
 		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, fanMedalLevel); s.setLastError(fmt.Errorf("观众 %s 的主播粉丝勋章等级不足（当前 %d，要求 %d）", event.UserName, level, fanMedalLevel)); s.publishRequestNotice("music_request_failed", event.UserName, "", reason); return }
