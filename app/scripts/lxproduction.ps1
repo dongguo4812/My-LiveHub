@@ -105,7 +105,7 @@ function Ensure-WindowsApplicationManifest {
         Pop-Location
     }
 
-    Write-Host 'Embedded the requireAdministrator Windows application manifest. My-LiveHub will request elevation on launch.' -ForegroundColor Green
+    Write-Host 'Embedded the shared asInvoker Windows application manifest.' -ForegroundColor Green
 }
 
 $sharedPythonRoot = Join-Path $PSScriptRoot '..\internal\shared\python'
