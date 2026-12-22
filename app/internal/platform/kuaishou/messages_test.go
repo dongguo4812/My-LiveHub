@@ -147,6 +147,7 @@ func TestKuaishouAdapterPublishesToSharedEventBuffer(t *testing.T) {
 
 	adapter := &Adapter{
 		events: buffer,
+		ownerUID: 123456,
 		giftCatalog: map[int]kuaishouGiftInfo{
 			88: {name: "小星星", imageURL: "https://static.example/gift.png"},
 		},
@@ -160,6 +161,7 @@ func TestKuaishouAdapterPublishesToSharedEventBuffer(t *testing.T) {
 	if snapshot[0].PlatformID != "kuaishou" || snapshot[0].Type != "danmaku" {
 		t.Fatalf("unexpected shared history event: %#v", snapshot[0])
 	}
+	if !snapshot[0].IsRoomOwner { t.Fatal("room owner identity was not attached to the event") }
 	if snapshot[2].GiftName != "小星星" || snapshot[2].GiftImageURL != "https://static.example/gift.png" {
 		t.Fatalf("gift catalog metadata was not applied: %#v", snapshot[2])
 	}
