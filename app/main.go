@@ -408,6 +408,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	bilibiliAuthService := desktop.NewBilibiliAuthService(bilibiliAuth, platformManager)
 	desktop.ConfigureBilibiliAuthServiceLogger(bilibiliAuthService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	kuaishouAuthService := desktop.NewKuaishouAuthService(kuaishouAuth, platformManager)
+	kuaishouAuthService.SetConfigManager(configManager)
 	kuaishouAuthService.SetAdapter(kuaishouAdapter)
 	kuaishouSettingsService := desktop.NewKuaishouSettingsService(configManager, kuaishouConfig, kuaishouAdapter)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
