@@ -22,6 +22,58 @@ func TestCacheKeyRestrictsHostsAndSchemes(t *testing.T) {
 	if err != nil || len(key) != 64 || ext != ".png" { t.Fatalf("unexpected cache key: %q %q %v", key, ext, err) }
 }
 
+
+func TestKuaishouURLPolicyAllowsOfficialImageCDNs(t *testing.T) {
+	for _, raw := range []string{
+		"https://yximgs.com/gift.png",
+		"https://p1.a.yximgs.com/live/gift.webp",
+		"https://static.yximgs.com/emoticon/icon.png",
+		"https://www.kuaishou.com/assets/icon.png",
+		"https://live.kuaishou.com/assets/gift.png",
+	} {
+		u, err := url.Parse(raw)
+		if err != nil || !KuaishouURLPolicy(u) {
+			t.Errorf("expected official Kuaishou image URL to be accepted: %s (%v)", raw, err)
+		}
+	}
+}
+
+func TestKuaishouURLPolicyRejectsUntrustedURLs(t *testing.T) {
+	for _, raw := range []string{
+		"http://p1.a.yximgs.com/gift.png",
+		"https://example.com/gift.png",
+		"https://yximgs.com.attacker.test/gift.png",
+		"https://notyximgs.com/gift.png",
+		"https://kuaishou.com.attacker.test/icon.png",
+		"https://user@p1.a.yximgs.com/gift.png",
+		"https://p1.a.yximgs.com:8443/gift.png",
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatalf("invalid test URL %s: %v", raw, err)
+		}
+		if KuaishouURLPolicy(u) {
+			t.Errorf("expected untrusted URL to be rejected: %s", raw)
+		}
+	}
+}
+
+func TestKuaishouCachePolicyIsRegisteredByPlatform(t *testing.T) {
+	manager, err := NewWithPolicies(t.TempDir(), nil, map[string]URLPolicy{
+		"bilibili": BilibiliURLPolicy,
+		"kuaishou": KuaishouURLPolicy,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cacheKey("https://p1.a.yximgs.com/gift.png", manager.policies["kuaishou"]); err != nil {
+		t.Fatalf("Kuaishou image URL was rejected by its registered cache policy: %v", err)
+	}
+	if _, _, err := cacheKey("https://p1.a.yximgs.com/gift.png", manager.policies["bilibili"]); err == nil {
+		t.Fatal("Bilibili policy unexpectedly accepted a Kuaishou CDN URL")
+	}
+}
+
 func TestPlatformPoliciesAreSeparated(t *testing.T){m,err:=NewWithPolicies(t.TempDir(),nil,map[string]URLPolicy{"bilibili":BilibiliURLPolicy,"other":func(u *url.URL)bool{return u.Scheme=="https"&&u.Hostname()=="cdn.other.test"}});if err!=nil{t.Fatal(err)};if m.CachedURLFor("bilibili","https://cdn.other.test/a.png")!=""{t.Fatal("Bilibili accepted other CDN")};if m.CachedURLFor("other","https://i0.hdslb.com/a.png")!=""{t.Fatal("other accepted Bilibili CDN")}}
 func TestServeHTTPOnlyServesCacheFilesAndFallsBack(t *testing.T) {
 	root := t.TempDir()
