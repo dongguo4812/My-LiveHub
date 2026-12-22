@@ -144,7 +144,7 @@ onUnmounted(() => {
       <el-divider />
       <div class="stream-capture">
         <div class="stream-capture-heading">
-          <div><strong>第三方直播流（RTMP）</strong><p>手动获取会立即扫描；自动获取仅在快手连接已建立且系统直播状态由未开播变为开播时启动，并持续监控推流地址变化。</p></div>
+          <div><strong>第三方直播流（RTMP）</strong><p>手动获取会立即扫描；自动获取每秒读取系统内部直播状态，检测到开播后启动捕获，并持续监控推流地址变化。</p></div>
           <div class="stream-capture-actions"><el-switch :model-value="kuaishouAutoCaptureEnabled" active-text="自动获取推流码" @change="setAutoCaptureEnabled" /><el-button type="primary" :loading="kuaishouStreamCaptureBusy" :disabled="kuaishouStreamCaptureBusy" @click="captureKuaishouStreamInfo">手动获取</el-button></div>
         </div>
         <el-alert v-if="kuaishouStreamCaptureError" :title="kuaishouStreamCaptureError" type="error" :closable="false" show-icon />
