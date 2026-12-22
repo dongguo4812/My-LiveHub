@@ -3,8 +3,8 @@
 package streamcapture
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,7 +102,7 @@ func WatchElevated(ctx context.Context, onChange func(StreamInfo)) error {
 			}
 		}
 		if err := ctx.Err(); err != nil {
-			_ = elevatedTerminateProcess.Call(uintptr(process), 0)
+			_, _, _ = elevatedTerminateProcess.Call(uintptr(process), 0)
 			return err
 		}
 		wait, _, _ := elevatedWaitForSingleObject.Call(uintptr(process), 0)
@@ -208,4 +208,3 @@ func processIsElevated() bool {
 	ok, _, _ = elevatedGetTokenInformation.Call(uintptr(token), tokenElevation, uintptr(unsafe.Pointer(&elevation)), unsafe.Sizeof(elevation), uintptr(unsafe.Pointer(&returned)))
 	return ok != 0 && elevation != 0
 }
-
