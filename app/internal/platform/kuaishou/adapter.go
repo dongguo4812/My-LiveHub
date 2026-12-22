@@ -266,6 +266,15 @@ func (a *Adapter) processSocketFrame(frame []byte,roomID string) {
 				event.Content=fmt.Sprintf("赠送了 %s × %d",info.name,event.GiftCount)
 			}
 		}
+		if event.Type=="danmaku" && a.mediaCatalog!=nil && event.Content!="" {
+			for _,item:=range a.mediaCatalog.List("kuaishou","common",resource.TypeEmoticon) {
+				if item.Name=="" || item.ImageURL=="" || !strings.Contains(event.Content,item.Name) { continue }
+				event.Emoticons=append(event.Emoticons,eventstream.EmoticonToken{
+					Text:item.Name, ResourceID:item.SourceID+":"+item.ID, URL:item.ImageURL,
+					Width:item.Width, Height:item.Height,
+				})
+			}
+		}
 		a.events.Add(event)
 	}
 }
@@ -302,27 +311,57 @@ func (a *Adapter) refreshGiftDirectory(ctx context.Context,cookie,roomID string)
 }
 
 func (a *Adapter) refreshEmoticonDirectory(ctx context.Context,cookie,roomID string) {
-	if a.mediaCatalog==nil { return }
-	requestCtx,cancel:=context.WithTimeout(ctx,8*time.Second); defer cancel()
-	req,err:=http.NewRequestWithContext(requestCtx,http.MethodGet,"https://live.kuaishou.com/live_api/emoji/icon",nil); if err!=nil { return }
-	setHeaders(req); req.Header.Set("Accept","application/json, text/plain, */*"); req.Header.Set("Referer","https://live.kuaishou.com/u/"+url.PathEscape(roomID))
+	if a==nil || a.mediaCatalog==nil { return }
+	requestCtx,cancel:=context.WithTimeout(ctx,8*time.Second)
+	defer cancel()
+	const endpoint="https://www.kuaishou.com/graphql"
+	const query="query visionBaseEmoticons { visionBaseEmoticons { iconUrls } }"
+	body,err:=json.Marshal(map[string]any{
+		"operationName":"visionBaseEmoticons",
+		"variables":map[string]any{},
+		"query":query,
+	})
+	if err!=nil { return }
+	req,err:=http.NewRequestWithContext(requestCtx,http.MethodPost,endpoint,bytes.NewReader(body))
+	if err!=nil { return }
+	req.Header.Set("Content-Type","application/json")
+	req.Header.Set("Accept","application/json, text/plain, */*")
+	req.Header.Set("User-Agent",kuaishouUserAgent)
+	req.Header.Set("Origin","https://www.kuaishou.com")
+	req.Header.Set("Referer","https://www.kuaishou.com/new-reco")
 	if cookie!="" { req.Header.Set("Cookie",cookie) }
-	client:=*a.client; client.Timeout=8*time.Second
-	resp,err:=client.Do(req); if err!=nil { return }; defer resp.Body.Close()
-	if resp.StatusCode<200||resp.StatusCode>=300 { return }
-	var payload json.RawMessage; if err:=json.NewDecoder(io.LimitReader(resp.Body,4<<20)).Decode(&payload);err!=nil { return }
-	count:=0
-	var walk func(json.RawMessage)
-	walk=func(raw json.RawMessage) {
-		var list []json.RawMessage; if json.Unmarshal(raw,&list)==nil { for _,v:=range list { walk(v) }; return }
-		var obj map[string]json.RawMessage; if json.Unmarshal(raw,&obj)!=nil { return }
-		getString:=func(keys ...string) string { for _,k:=range keys { var s string; if len(obj[k])>0 { _=json.Unmarshal(obj[k],&s); if strings.TrimSpace(s)!="" { return strings.TrimSpace(s) } } }; return "" }
-		name:=getString("image_name","imageName","name","emojiName","title"); image:=normalizeKuaishouGiftURL(getString("image","image_url","imageUrl","url","src"))
-		if name!="" && image!="" { if a.mediaCatalog.Register(resource.Resource{PlatformID:"kuaishou",SourceID:"common",Type:resource.TypeEmoticon,ID:image,Name:name,ImageURL:image}) { count++ } }
-		for _,value:=range obj { walk(value) }
+	client:=*a.client
+	client.Timeout=8*time.Second
+	resp,err:=client.Do(req)
+	if err!=nil { return }
+	defer resp.Body.Close()
+	if resp.StatusCode<200 || resp.StatusCode>=300 { return }
+	var payload struct {
+		Data struct {
+			VisionBaseEmoticons struct {
+				IconURLs map[string]string `json:"iconUrls"`
+			} `json:"visionBaseEmoticons"`
+		} `json:"data"`
 	}
-	walk(payload); if count>0 { a.mediaCatalog.MarkRefreshed("kuaishou","common",resource.TypeEmoticon,time.Now()) }
+	if err:=json.NewDecoder(io.LimitReader(resp.Body,4<<20)).Decode(&payload);err!=nil { return }
+	if len(payload.Data.VisionBaseEmoticons.IconURLs)==0 { return }
+	count:=0
+	sortOrder:=0
+	for token,rawURL:=range payload.Data.VisionBaseEmoticons.IconURLs {
+		token=strings.TrimSpace(token)
+		imageURL:=normalizeKuaishouGiftURL(rawURL)
+		if token=="" || imageURL=="" { continue }
+		sortOrder++
+		if a.mediaCatalog.Register(resource.Resource{
+			PlatformID:"kuaishou", SourceID:"common", Type:resource.TypeEmoticon,
+			ID:token, Name:token, ImageURL:imageURL, SortOrder:sortOrder,
+		}) { count++ }
+	}
+	if count>0 {
+		a.mediaCatalog.MarkRefreshed("kuaishou","common",resource.TypeEmoticon,time.Now())
+	}
 }
+
 func firstNonEmptyKuaishou(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" { return strings.TrimSpace(value) }
