@@ -471,7 +471,7 @@ func (a *Adapter) fetchRoomConnectionInfo(ctx context.Context,roomID,cookie stri
 	for _,item:=range playList {
 		room,_:=item.(map[string]any);if room==nil{continue}
 		author,_:=room["author"].(map[string]any)
-		if stringValue(author["id"])==roomID && liveStreamID(room)!="" { selected=room;break }
+		if kuaishouAuthorID(author)==roomID && liveStreamID(room)!="" { selected=room;break }
 		if selected==nil && liveStreamID(room)!="" { selected=room }
 	}
 	if selected==nil{return roomConnectionInfo{},errKuaishouRoomOffline}
