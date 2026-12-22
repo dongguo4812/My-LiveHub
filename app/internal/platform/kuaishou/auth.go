@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -33,13 +34,18 @@ var ErrCredentialNotFound = errors.New("Kuaishou credentials not found")
 type Credentials struct {
 	Cookie string `json:"cookie"`
 	UID string `json:"uid"`
+	Name string `json:"name,omitempty"`
+	Avatar string `json:"avatar,omitempty"`
 }
 
 type Account struct {
 	UID string `json:"uid"`
 	Name string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
 	IsLogin bool `json:"is_login"`
 }
+
+var accountInitialStatePattern = regexp.MustCompile(`(?s)window\\.__INITIAL_STATE__\\s*=\\s*(.*?);`)
 
 type LoginSession struct {
 	ID string `json:"id"`
@@ -145,8 +151,11 @@ func (m *AuthManager) PollLogin(ctx context.Context, sessionID string) (LoginSta
 	if qrToken == "" { return LoginStatus{}, errors.New("快手确认接口未返回 qrToken") }
 	cookie, uid, err := m.exchangeQRToken(ctx, qrToken)
 	if err != nil { return LoginStatus{}, err }
-	account := &Account{UID:uid, Name:"快手用户", IsLogin:true}
-	encoded, err := json.Marshal(Credentials{Cookie:cookie, UID:uid})
+	profile := m.fetchAccountProfile(ctx, cookie, uid)
+	name := profile.Name
+	if name == "" { name = "快手用户" }
+	account := &Account{UID:uid, Name:name, Avatar:profile.Avatar, IsLogin:true}
+	encoded, err := json.Marshal(Credentials{Cookie:cookie, UID:uid, Name:profile.Name, Avatar:profile.Avatar})
 	if err != nil { return LoginStatus{}, err }
 	if err := m.store.Save(encoded); err != nil { return LoginStatus{}, fmt.Errorf("加密保存快手登录凭据失败：%w", err) }
 	m.deletePending(sessionID)
@@ -227,6 +236,57 @@ func (m *AuthManager) postForm(ctx context.Context, endpoint string, form url.Va
 	return nil
 }
 
+
+func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid string) Account {
+	account:=Account{UID:uid}
+	req,err:=http.NewRequestWithContext(ctx,http.MethodGet,liveHost+"/",nil)
+	if err!=nil{return account}
+	setHeaders(req)
+	if cookie!=""{req.Header.Set("Cookie",cookie)}
+	client:=*m.client
+	client.Timeout=10*time.Second
+	resp,err:=client.Do(req)
+	if err!=nil{return account}
+	defer resp.Body.Close()
+	if resp.StatusCode<200||resp.StatusCode>=300{return account}
+	body,err:=io.ReadAll(io.LimitReader(resp.Body,4<<20))
+	if err!=nil{return account}
+	match:=accountInitialStatePattern.FindSubmatch(body)
+	if len(match)<2{return account}
+	stateText:=bytes.ReplaceAll(match[1],[]byte("undefined"),[]byte("null"))
+	var state any
+	if json.Unmarshal(stateText,&state)!=nil{return account}
+	findAccountProfile(state,uid,false,&account)
+	return account
+}
+
+// Only accept profile data explicitly associated with the authenticated UID,
+// or data nested under a current-user/account/userInfo node. This avoids
+// accidentally displaying a recommended creator's avatar as the signed-in user.
+func findAccountProfile(value any, uid string, trusted bool, result *Account) {
+	switch node:=value.(type) {
+	case map[string]any:
+		id:=firstString(node,"userId","user_id","uid","id")
+		isCurrent:=trusted || id==uid
+		if isCurrent {
+			if result.Name=="" { result.Name=firstString(node,"name","nickName","nickname","userName","user_name") }
+			if result.Avatar=="" { result.Avatar=firstString(node,"avatar","avatarUrl","head","headUrl","profileImage","profileImageUrl","bigHead") }
+		}
+		for key,child:=range node {
+			lower:=strings.ToLower(key)
+			childTrusted:=isCurrent || lower=="userinfo" || lower=="currentuser" || lower=="accountinfo" || lower=="loginuser"
+			findAccountProfile(child,uid,childTrusted,result)
+		}
+	case []any:
+		for _,child:=range node { findAccountProfile(child,uid,trusted,result) }
+	}
+}
+
+func firstString(values map[string]any, keys ...string) string {
+	for _,key:=range keys { if value:=stringValue(values[key]);value!="" { return value } }
+	return ""
+}
+
 func (m *AuthManager) LoadCredentials() (Credentials,error) {
 	data,err:=m.store.Load()
 	if err!=nil{return Credentials{},err}
@@ -240,7 +300,9 @@ func (m *AuthManager) CurrentAccount(ctx context.Context) (*Account,error) {
 	credentials,err:=m.LoadCredentials()
 	if errors.Is(err,ErrCredentialNotFound){return nil,nil}
 	if err!=nil{return nil,fmt.Errorf("读取快手加密登录凭据失败：%w",err)}
-	return &Account{UID:credentials.UID,Name:"快手用户",IsLogin:true},nil
+	name:=credentials.Name
+	if name=="" { name="快手用户" }
+	return &Account{UID:credentials.UID,Name:name,Avatar:credentials.Avatar,IsLogin:true},nil
 }
 
 func (m *AuthManager) Logout() error {
