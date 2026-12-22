@@ -62,6 +62,8 @@ type pendingLogin struct {
 	signature string
 	expiresAt time.Time
 	scanned bool
+	cookies map[string]string
+	scanAccount Account
 }
 
 type AuthManager struct {
@@ -86,9 +88,18 @@ func NewAuthManager(store CredentialStore, client *http.Client) (*AuthManager, e
 }
 
 func (m *AuthManager) BeginLogin(ctx context.Context) (LoginSession, error) {
-	form := url.Values{"sid": {loginSID}}
+	did, err := randomSessionID()
+	if err != nil { return LoginSession{}, err }
+	cookies := map[string]string{
+		"did": did,
+		"didv": strconv.FormatInt(m.now().UnixMilli(), 10),
+		"kwpsecproductname": "PCLive",
+	}
+	form := url.Values{"sid": {loginSID}, "channelType": {"UNKNOWN"}, "encryptHeaders": {""}}
 	var result map[string]any
-	if err := m.postForm(ctx, passportHost+"/rest/c/infra/ks/qr/start", form, shortTimeout, "", &result); err != nil { return LoginSession{}, fmt.Errorf("生成快手登录二维码失败：%w", err) }
+	resp, err := m.doForm(ctx, passportHost+"/rest/c/infra/ks/qr/start", form, shortTimeout, cookieHeader(cookies, nil), &result)
+	if err != nil { return LoginSession{}, fmt.Errorf("生成快手登录二维码失败：%w", err) }
+	mergeCookies(cookies, resp.Cookies())
 	if number(result["result"]) != 1 { return LoginSession{}, apiError(result, "快手二维码接口返回异常") }
 	token, signature := stringValue(result["qrLoginToken"]), stringValue(result["qrLoginSignature"])
 	imageData := stringValue(result["imageData"])
@@ -113,7 +124,7 @@ func (m *AuthManager) BeginLogin(ctx context.Context) (LoginSession, error) {
 	}
 	m.mu.Lock()
 	for key, value := range m.pending { if !m.now().Before(value.expiresAt) { delete(m.pending,key) } }
-	m.pending[id] = pendingLogin{token:token, signature:signature, expiresAt:expires}
+	m.pending[id] = pendingLogin{token:token, signature:signature, expiresAt:expires, cookies:cloneCookies(cookies)}
 	m.mu.Unlock()
 	return LoginSession{ID:id, QRCodeDataURL:"data:image/png;base64,"+base64.StdEncoding.EncodeToString(png), ExpiresAt:expires}, nil
 }
@@ -129,9 +140,16 @@ func (m *AuthManager) PollLogin(ctx context.Context, sessionID string) (LoginSta
 
 	path := "/rest/c/infra/ks/qr/scanResult"
 	if session.scanned { path = "/rest/c/infra/ks/qr/acceptResult" }
-	form := url.Values{"qrLoginToken":{session.token}, "qrLoginSignature":{session.signature}, "sid":{loginSID}}
+	form := url.Values{"qrLoginToken":{session.token}, "qrLoginSignature":{session.signature}, "sid":{loginSID}, "channelType":{"UNKNOWN"}, "encryptHeaders":{""}}
 	var result map[string]any
-	if err := m.postForm(ctx, passportHost+path, form, longPollTimeout, "", &result); err != nil { return LoginStatus{}, fmt.Errorf("查询快手扫码状态失败：%w", err) }
+	resp, err := m.doForm(ctx, passportHost+path, form, longPollTimeout, cookieHeader(session.cookies, nil), &result)
+	if err != nil { return LoginStatus{}, fmt.Errorf("查询快手扫码状态失败：%w", err) }
+	mergeCookies(session.cookies, resp.Cookies())
+	if !session.scanned {
+		if scanned := extractQRScanAccount(result); scanned.UID != "" || scanned.Name != "" || scanned.Avatar != "" {
+			session.scanAccount = scanned
+		}
+	}
 	code := number(result["result"])
 	if code == 707 {
 		m.deletePending(sessionID)
@@ -147,9 +165,12 @@ func (m *AuthManager) PollLogin(ctx context.Context, sessionID string) (LoginSta
 	}
 	qrToken := stringValue(result["qrToken"])
 	if qrToken == "" { return LoginStatus{}, errors.New("快手确认接口未返回 qrToken") }
-	cookie, uid, err := m.exchangeQRToken(ctx, qrToken)
+	cookie, uid, err := m.exchangeQRToken(ctx, qrToken, session.cookies)
 	if err != nil { return LoginStatus{}, err }
 	profile, profileErr := m.fetchAccountProfile(ctx, cookie, uid)
+	if session.scanAccount.UID != "" { profile.UID = session.scanAccount.UID }
+	if profile.Name == "" { profile.Name = session.scanAccount.Name }
+	if profile.Avatar == "" { profile.Avatar = session.scanAccount.Avatar }
 	name := profile.Name
 	if name == "" { name = "快手用户" }
 	message := "快手账号登录成功"
@@ -164,11 +185,11 @@ func (m *AuthManager) PollLogin(ctx context.Context, sessionID string) (LoginSta
 	return LoginStatus{Status:"success", Message:message, Account:account}, nil
 }
 
-func (m *AuthManager) exchangeQRToken(ctx context.Context, qrToken string) (string, string, error) {
-	jar := make(map[string]string)
+func (m *AuthManager) exchangeQRToken(ctx context.Context, qrToken string, initialCookies map[string]string) (string, string, error) {
+	jar := cloneCookies(initialCookies)
 	form := url.Values{"qrToken":{qrToken}, "sid":{loginSID}}
 	var callback map[string]any
-	resp, err := m.doForm(ctx, passportHost+"/pass/kuaishou/login/qr/callback", form, shortTimeout, "", &callback)
+	resp, err := m.doForm(ctx, passportHost+"/pass/kuaishou/login/qr/callback", form, shortTimeout, cookieHeader(jar, nil), &callback)
 	if err != nil { return "", "", fmt.Errorf("快手登录回调失败：%w", err) }
 	mergeCookies(jar, resp.Cookies())
 	if callback["result"] != nil && number(callback["result"]) != 1 {
@@ -239,55 +260,141 @@ func (m *AuthManager) postForm(ctx context.Context, endpoint string, form url.Va
 }
 
 
-const (
-	kuaishouProfileURL = "https://www.kuaishou.com/rest/v/profile/get"
-	kuaishouProfileReferer = "https://www.kuaishou.com/new-reco"
-)
+const kuaishouProfileURL = "https://live.kuaishou.com/live_api/baseuser/userinfo"
 
 func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid string) (Account, error) {
 	account := Account{UID: uid}
+	var lastErr error
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, kuaishouProfileURL, nil)
-	if err != nil {
-		return account, err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "application/json")
+	if err != nil { return account, err }
+	setHeaders(req)
+	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-	req.Header.Set("Referer", kuaishouProfileReferer)
-	if cookie != "" {
-		req.Header.Set("Cookie", cookie)
-	}
-	// Catbus' wwwGet sends the page-level Kww snapshot unchanged.
-	if kww := cookieValue(cookie, "kwfv1"); kww != "" {
+	req.Header.Set("Origin", liveHost)
+	req.Header.Set("Referer", liveHost+"/")
+	if cookie != "" { req.Header.Set("Cookie", cookie) }
+	if raw := firstNonEmpty(cookieValue(cookie, "kww"), cookieValue(cookie, "kwfv1")); raw != "" {
+		kww := strings.TrimSpace(raw)
+		if !strings.Contains(kww, "###ssr") { kww += "###ssrc" }
 		req.Header.Set("Kww", kww)
 	}
-
 	client := *m.client
 	client.Timeout = 10 * time.Second
 	resp, err := client.Do(req)
-	if err != nil {
-		return account, fmt.Errorf("请求快手当前用户资料接口失败：%w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return account, fmt.Errorf("快手当前用户资料接口返回 HTTP %d", resp.StatusCode)
-	}
+	if err == nil {
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			var payload any
+			decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload)
+			_ = resp.Body.Close()
+			if decodeErr == nil {
+				if found := findProfile(payload); found.Name != "" {
+					if found.UID == "" { found.UID = uid }
+					return found, nil
+				}
+				lastErr = errors.New("快手 baseuser/userinfo 响应中未找到完整用户资料")
+			} else { lastErr = fmt.Errorf("解析快手 baseuser/userinfo 响应失败：%w", decodeErr) }
+		} else {
+			lastErr = fmt.Errorf("快手 baseuser/userinfo 接口返回 HTTP %d", resp.StatusCode)
+			_ = resp.Body.Close()
+		}
+	} else { lastErr = fmt.Errorf("请求快手 baseuser/userinfo 接口失败：%w", err) }
 
-	var payload map[string]any
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload); err != nil {
-		return account, fmt.Errorf("解析快手当前用户资料响应失败：%w", err)
+	// LIVE fallback: inspect __INITIAL_STATE__ on the authenticated live homepage
+	// and the current user's profile page when the API does not expose a profile.
+	candidates := []string{liveHost+"/"}
+	if uid != "" { candidates = append(candidates, liveHost+"/u/"+url.PathEscape(uid)) }
+	for _, target := range candidates {
+		pageReq, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if reqErr != nil { continue }
+		setHeaders(pageReq)
+		if cookie != "" { pageReq.Header.Set("Cookie", cookie) }
+		pageClient := *m.client
+		pageClient.Timeout = 10 * time.Second
+		pageResp, pageErr := pageClient.Do(pageReq)
+		if pageErr != nil { continue }
+		if pageResp.StatusCode < 200 || pageResp.StatusCode >= 300 { _ = pageResp.Body.Close(); continue }
+		body, readErr := io.ReadAll(io.LimitReader(pageResp.Body, 4<<20))
+		_ = pageResp.Body.Close()
+		if readErr != nil { continue }
+		if state := extractInitialState(string(body)); state != nil {
+			if found := findProfile(state); found.Name != "" {
+				if found.UID == "" { found.UID = uid }
+				return found, nil
+			}
+		}
 	}
-	if number(payload["result"]) != 1 {
-		return account, apiError(payload, "快手当前用户资料接口返回异常")
-	}
+	if lastErr == nil { lastErr = errors.New("快手页面中未找到 __INITIAL_STATE__ 用户资料") }
+	return account, lastErr
+}
 
-	// Catbus normalize.selfUser: /rest/v/profile/get returns a flat object.
-	account.Name = firstString(payload, "userName", "user_name", "name")
-	account.Avatar = firstString(payload, "userHead", "headurl", "avatar")
-	if account.Name == "" || account.Avatar == "" {
-		return account, fmt.Errorf("快手资料响应不完整（昵称=%t，头像=%t）", account.Name != "", account.Avatar != "")
+func extractQRScanAccount(payload map[string]any) Account {
+	user, _ := payload["user"].(map[string]any)
+	return Account{
+		UID: firstString(user, "user_id", "userId", "uid"),
+		Name: firstString(user, "user_name", "userName", "name"),
+		Avatar: firstString(user, "headurl", "headUrl", "avatar", "avatarUrl"),
 	}
-	return account, nil
+}
+
+func findProfile(value any) Account {
+	switch v := value.(type) {
+	case map[string]any:
+		account := Account{
+			UID: firstString(v, "user_id", "userId", "userIdStr", "uid", "id"),
+			Name: firstString(v, "user_name", "userName", "nickname", "nickName", "name"),
+			Avatar: firstString(v, "headurl", "headUrl", "avatar", "avatarUrl", "portrait", "profilePic"),
+		}
+		if account.UID != "" && account.Name != "" && account.UID != "1" {
+			return account
+		}
+		for _, child := range v {
+			if found := findProfile(child); found.Name != "" { return found }
+		}
+	case []any:
+		for _, child := range v {
+			if found := findProfile(child); found.Name != "" { return found }
+		}
+	case string:
+		var decoded any
+		if json.Unmarshal([]byte(v), &decoded) == nil { return findProfile(decoded) }
+	}
+	return Account{}
+}
+
+func extractInitialState(html string) any {
+	const marker = "__INITIAL_STATE__"
+	index := strings.Index(html, marker)
+	if index < 0 { return nil }
+	start := strings.IndexByte(html[index+len(marker):], '{')
+	if start < 0 { return nil }
+	start += index + len(marker)
+	depth, inString, escaped := 0, false, false
+	for i := start; i < len(html); i++ {
+		ch := html[i]
+		if inString {
+			if escaped { escaped = false; continue }
+			if ch == '\\' { escaped = true; continue }
+			if ch == '"' { inString = false }
+			continue
+		}
+		switch ch {
+		case '"': inString = true
+		case '{': depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				var value any
+				if json.Unmarshal([]byte(html[start:i+1]), &value) == nil { return value }
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values { if strings.TrimSpace(value) != "" { return strings.TrimSpace(value) } }
+	return ""
 }
 
 func (m *AuthManager) LoadCredentials() (Credentials,error) {
@@ -361,11 +468,15 @@ func firstString(values map[string]any, keys ...string) string { for _, key := r
 func cookieValue(cookie, name string) string {
 	for _, part := range strings.Split(cookie, ";") {
 		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if ok && key == name {
-			return strings.TrimSpace(value)
-		}
+		if ok && strings.EqualFold(key, name) { return strings.TrimSpace(value) }
 	}
 	return ""
+}
+
+func cloneCookies(source map[string]string) map[string]string {
+	result := make(map[string]string, len(source))
+	for key, value := range source { result[key] = value }
+	return result
 }
 func number(value any) float64 { switch v:=value.(type){case float64:return v;case json.Number:n,_:=v.Float64();return n;case int:return float64(v);case string:n,_:=strconv.ParseFloat(v,64);return n}; return 0 }
 
