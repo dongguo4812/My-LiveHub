@@ -257,7 +257,7 @@ func decodeKuaishouGift(payload []byte, roomID int) (eventstream.Event, bool, er
 	if count == 0 {
 		count = 1
 	}
-	giftName := "礼物"
+	giftName := fmt.Sprintf("礼物 #%d", giftID)
 	return eventstream.Event{
 		PlatformID: "kuaishou",
 		Source: "live",
@@ -345,8 +345,6 @@ func decodeKuaishouSystemNotice(payload []byte, roomID int) (eventstream.Event, 
 		eventType = "follow"
 	case strings.Contains(content, "进入") && strings.Contains(content, "直播间"):
 		eventType = "welcome"
-	case strings.Contains(content, "分享"):
-		eventType = "share"
 	default:
 		return eventstream.Event{}, false, nil
 	}
