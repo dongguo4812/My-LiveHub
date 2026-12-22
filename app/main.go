@@ -405,7 +405,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	kuaishouSettingsService := desktop.NewKuaishouSettingsService(configManager, kuaishouConfig, kuaishouAdapter)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
-	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
+	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili": imagecache.BilibiliURLPolicy, "kuaishou": imagecache.KuaishouURLPolicy})
 	if cacheErr != nil { coreLogger.Warn("initialize local media image cache", "error", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
 	assetHandler = desktop.WrapLive2DAssetHandler(live2dService, assetHandler)
 	danmakuDisplayService := desktop.NewDanmakuDisplayService(configManager, danmakuDisplayConfig, danmakuWindowConfig, bilibiliEvents, imageCache)
