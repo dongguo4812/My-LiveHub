@@ -49,7 +49,10 @@ func TestQRCodeLoginExchangesAndStoresLiveSession(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"result":1})
 		case "/":
 			http.SetCookie(w,&http.Cookie{Name:"clientid",Value:"client-id",Path:"/"})
-			_,_=w.Write([]byte(`<script>window.__INITIAL_STATE__ = {"userInfo":{"userId":"user-123","name":"测试快手账号","avatarUrl":"https://static.example/avatar.jpg"}};</script>`))
+			_,_=w.Write([]byte("ok"))
+		case "/live_api/baseuser/userinfo":
+			if !strings.Contains(r.Header.Get("Cookie"),"userId=user-123"){t.Errorf("current-user profile request missing login cookie")}
+			_ = json.NewEncoder(w).Encode(map[string]any{"result":1,"data":map[string]any{"userInfo":map[string]any{"originUserId":"user-123","name":"测试快手账号","avatar":"https://static.example/avatar.jpg"}}}})
 		case "/pass/kuaishou/login/passToken":
 			if !strings.Contains(r.Header.Get("Cookie"),"passToken=pass-secret"){t.Errorf("passToken cookie missing: %q",r.Header.Get("Cookie"))}
 			_ = json.NewEncoder(w).Encode(map[string]any{"result":1,"authToken":"auth-secret"})
