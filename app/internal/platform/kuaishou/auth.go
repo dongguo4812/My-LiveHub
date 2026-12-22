@@ -300,6 +300,15 @@ func (m *AuthManager) CurrentAccount(ctx context.Context) (*Account,error) {
 	credentials,err:=m.LoadCredentials()
 	if errors.Is(err,ErrCredentialNotFound){return nil,nil}
 	if err!=nil{return nil,fmt.Errorf("读取快手加密登录凭据失败：%w",err)}
+	if credentials.Name=="" || credentials.Avatar=="" {
+		profile:=m.fetchAccountProfile(ctx,credentials.Cookie,credentials.UID)
+		changed:=false
+		if credentials.Name=="" && profile.Name!="" { credentials.Name=profile.Name;changed=true }
+		if credentials.Avatar=="" && profile.Avatar!="" { credentials.Avatar=profile.Avatar;changed=true }
+		if changed {
+			if data,marshalErr:=json.Marshal(credentials);marshalErr==nil { _=m.store.Save(data) }
+		}
+	}
 	name:=credentials.Name
 	if name=="" { name="快手用户" }
 	return &Account{UID:credentials.UID,Name:name,Avatar:credentials.Avatar,IsLogin:true},nil
