@@ -167,10 +167,16 @@ func (m *AuthManager) PollLogin(ctx context.Context, sessionID string) (LoginSta
 	if qrToken == "" { return LoginStatus{}, errors.New("快手确认接口未返回 qrToken") }
 	cookie, uid, err := m.exchangeQRToken(ctx, qrToken, session.cookies)
 	if err != nil { return LoginStatus{}, err }
-	profile, profileErr := m.fetchAccountProfile(ctx, cookie, uid)
-	if session.scanAccount.UID != "" { profile.UID = session.scanAccount.UID }
-	if profile.Name == "" { profile.Name = session.scanAccount.Name }
-	if profile.Avatar == "" { profile.Avatar = session.scanAccount.Avatar }
+	profile := session.scanAccount
+	var profileErr error
+	if profile.Name == "" || profile.Avatar == "" {
+		fetched, fetchErr := m.fetchAccountProfile(ctx, cookie, uid)
+		profileErr = fetchErr
+		if profile.Name == "" { profile.Name = fetched.Name }
+		if profile.Avatar == "" { profile.Avatar = fetched.Avatar }
+	}
+	profile.UID = uid
+	if profile.Name != "" && profile.Avatar != "" { profileErr = nil }
 	name := profile.Name
 	if name == "" { name = "快手用户" }
 	message := "快手账号登录成功"
@@ -301,8 +307,12 @@ func (m *AuthManager) fetchAccountProfile(ctx context.Context, cookie, uid strin
 
 	// LIVE fallback: inspect __INITIAL_STATE__ on the authenticated live homepage
 	// and the current user's profile page when the API does not expose a profile.
-	candidates := []string{liveHost+"/"}
-	if uid != "" { candidates = append(candidates, liveHost+"/u/"+url.PathEscape(uid)) }
+	candidates := []string{liveHost+"/", "https://www.kuaishou.com/"}
+	if uid != "" {
+		candidates = append(candidates, liveHost+"/u/"+url.PathEscape(uid))
+		candidates = append(candidates, "https://www.kuaishou.com/u/"+url.PathEscape(uid))
+		candidates = append(candidates, "https://www.kuaishou.com/profile/"+url.PathEscape(uid))
+	}
 	for _, target := range candidates {
 		pageReq, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 		if reqErr != nil { continue }
