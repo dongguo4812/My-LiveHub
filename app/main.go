@@ -192,7 +192,7 @@ func main() {
 	// each event is dispatched only to the checker matching its PlatformID.
 	// Kuaishou currently supplies its medal level on the event itself; it must
 	// never fall back to Bilibili credentials or medal data.
-	fanMedalCheckers := map[string]interface { Check(context.Context, int, int) (bool, int, error) }{
+	fanMedalCheckers := map[string]platform.FanMedalChecker{
 		"bilibili": fanMedalChecker,
 	}
 	musicConfig, err := config.LoadMusicConfig(configManager)

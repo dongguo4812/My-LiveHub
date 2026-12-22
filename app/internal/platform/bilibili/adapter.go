@@ -535,7 +535,9 @@ func (a *Adapter) DisplayName() string { return "哔哩哔哩" }
 
 func (a *Adapter) RoomIdentifier() string {
 	if a == nil { return "" }
-	return strconv.Itoa(a.RoomID())
+	roomID := a.RoomID()
+	if roomID <= 0 { return "" }
+	return strconv.Itoa(roomID)
 }
 
 func (a *Adapter) Capabilities() platform.PlatformCapabilities {
