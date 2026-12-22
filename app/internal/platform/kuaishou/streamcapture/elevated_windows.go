@@ -3,7 +3,6 @@
 package streamcapture
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,15 +86,15 @@ func WatchElevated(ctx context.Context, onChange func(StreamInfo)) error {
 	for {
 		data, readErr := os.ReadFile(path)
 		if readErr == nil && int64(len(data)) > offset {
-			reader := bufio.NewReader(strings.NewReader(string(data[offset:])))
+			pending := data[offset:]
 			for {
-				line, lineErr := reader.ReadBytes('\n')
-				if len(line) > 0 {
-					var info StreamInfo
-					if json.Unmarshal(line, &info) == nil && info.Server != "" && info.Key != "" { onChange(info) }
-					offset += int64(len(line))
-				}
-				if lineErr != nil { break }
+				newline := strings.IndexByte(string(pending), '\n')
+				if newline < 0 { break }
+				var info StreamInfo
+				if json.Unmarshal(pending[:newline], &info) == nil && info.Server != "" && info.Key != "" { onChange(info) }
+				consumed := newline + 1
+				offset += int64(consumed)
+				pending = pending[consumed:]
 			}
 		}
 		if err := ctx.Err(); err != nil {
