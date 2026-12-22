@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sort"
 	"syscall"
 	"time"
 	"unsafe"
@@ -16,18 +17,16 @@ const (
 	snapshotProcess       = 0x00000002
 	processQueryInformation = 0x0400
 	processVMRead         = 0x0010
+	processQueryLimitedInformation = 0x1000
 	memCommit             = 0x1000
 	pageNoAccess          = 0x01
-	pageReadOnly          = 0x02
 	pageReadWrite         = 0x04
 	pageWriteCopy         = 0x08
-	pageExecuteRead       = 0x20
 	pageExecuteReadWrite  = 0x40
 	pageExecuteWriteCopy  = 0x80
 	pageGuard             = 0x100
 	maxProcesses          = 8
 	maxRegionBytes        = 16 << 20
-	maxProcessScanBytes   = 256 << 20
 	readChunkSize         = 1 << 20
 	overlapSize           = 1024
 )
@@ -41,7 +40,12 @@ var (
 	procVirtualQueryEx = kernel32.NewProc("VirtualQueryEx")
 	procReadProcessMemory = kernel32.NewProc("ReadProcessMemory")
 	procCloseHandle = kernel32.NewProc("CloseHandle")
+	procGetProcessTimes = kernel32.NewProc("GetProcessTimes")
 )
+
+type fileTime struct { Low uint32; High uint32 }
+
+type processCandidate struct { pid uint32; name string; created uint64 }
 
 type processEntry32W struct {
 	Size              uint32
@@ -144,24 +148,40 @@ func scanAllProcesses(ctx context.Context) ([]StreamInfo, error) {
 	entry := processEntry32W{Size: uint32(unsafe.Sizeof(processEntry32W{}))}
 	ok, _, _ := procProcess32FirstW.Call(snapshot, uintptr(unsafe.Pointer(&entry)))
 	if ok == 0 { return nil, errors.New("读取 Windows 进程列表失败") }
-	checked := 0
-	var candidates []StreamInfo
-	var lastErr error
+	var processes []processCandidate
 	for {
-		if err := ctx.Err(); err != nil { return candidates, err }
+		if err := ctx.Err(); err != nil { return nil, err }
 		name := syscall.UTF16ToString(entry.ExeFile[:])
 		if isKuaishouProcess(name) {
-			checked++
-			items, err := scanProcess(ctx, entry.ProcessID, name)
-			candidates = append(candidates, items...)
-			if err != nil { lastErr = err }
-			if checked >= maxProcesses || len(candidates) >= maxProcesses*32 { break }
+			processes = append(processes, processCandidate{pid: entry.ProcessID, name: name, created: processCreationTime(entry.ProcessID)})
 		}
 		entry = processEntry32W{Size: uint32(unsafe.Sizeof(processEntry32W{}))}
 		ok, _, _ = procProcess32NextW.Call(snapshot, uintptr(unsafe.Pointer(&entry)))
 		if ok == 0 { break }
 	}
+	// Match the reference extractor: scan the eight newest matching processes first.
+	sort.SliceStable(processes, func(i, j int) bool { return processes[i].created > processes[j].created })
+	if len(processes) > maxProcesses { processes = processes[:maxProcesses] }
+	var candidates []StreamInfo
+	var lastErr error
+	for _, process := range processes {
+		if err := ctx.Err(); err != nil { return candidates, err }
+		items, err := scanProcess(ctx, process.pid, process.name)
+		candidates = append(candidates, items...)
+		if err != nil { lastErr = err }
+		if len(candidates) >= maxProcesses*32 { break }
+	}
 	return candidates, lastErr
+}
+
+func processCreationTime(pid uint32) uint64 {
+	handle, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
+	if handle == 0 { return 0 }
+	defer procCloseHandle.Call(handle)
+	var creation, exit, kernel, user fileTime
+	ok, _, _ := procGetProcessTimes.Call(handle, uintptr(unsafe.Pointer(&creation)), uintptr(unsafe.Pointer(&exit)), uintptr(unsafe.Pointer(&kernel)), uintptr(unsafe.Pointer(&user)))
+	if ok == 0 { return 0 }
+	return uint64(creation.High)<<32 | uint64(creation.Low)
 }
 
 func isKuaishouProcess(name string) bool {
@@ -179,9 +199,9 @@ func scanProcess(ctx context.Context, pid uint32, processName string) ([]StreamI
 	if handle == 0 { return nil, fmt.Errorf("无法读取进程 %s（PID %d）：%v", processName, pid, callErr) }
 	defer procCloseHandle.Call(handle)
 	var address uintptr
-	var scanned uintptr
 	var candidates []StreamInfo
-	for scanned < maxProcessScanBytes {
+	seen := make(map[string]struct{})
+	for {
 		if err := ctx.Err(); err != nil { return candidates, err }
 		var mbi memoryBasicInformation
 		result, _, _ := procVirtualQueryEx.Call(handle, address, uintptr(unsafe.Pointer(&mbi)), unsafe.Sizeof(mbi))
@@ -189,32 +209,29 @@ func scanProcess(ctx context.Context, pid uint32, processName string) ([]StreamI
 		next := mbi.BaseAddress + mbi.RegionSize
 		if next <= address { break }
 		address = next
-		if mbi.State != memCommit || mbi.RegionSize == 0 || mbi.Protect&pageGuard != 0 || !isReadableProtection(mbi.Protect) { continue }
+		if mbi.State != memCommit || mbi.RegionSize == 0 || mbi.Protect&pageGuard != 0 || !isWritableProtection(mbi.Protect) { continue }
 		regionSize := mbi.RegionSize
 		if regionSize > maxRegionBytes { regionSize = maxRegionBytes }
-		if regionSize > maxProcessScanBytes-scanned { regionSize = maxProcessScanBytes-scanned }
 		if regionSize == 0 { break }
-		_, stop := scanRegion(ctx, handle, mbi.BaseAddress, regionSize, processName, &candidates)
-		scanned += regionSize
+		_, stop := scanRegion(ctx, handle, mbi.BaseAddress, regionSize, processName, &candidates, seen)
 		if stop { break }
 	}
 	return candidates, nil
 }
 
-func isReadableProtection(protect uint32) bool {
+func isWritableProtection(protect uint32) bool {
 	switch protect & 0xff {
-	case pageReadOnly, pageReadWrite, pageWriteCopy, pageExecuteRead, pageExecuteReadWrite, pageExecuteWriteCopy:
+	case pageReadWrite, pageWriteCopy, pageExecuteReadWrite, pageExecuteWriteCopy:
 		return true
 	default:
 		return false
 	}
 }
 
-func scanRegion(ctx context.Context, handle, base, size uintptr, processName string, candidates *[]StreamInfo) (StreamInfo, bool) {
+func scanRegion(ctx context.Context, handle, base, size uintptr, processName string, candidates *[]StreamInfo, seen map[string]struct{}) (StreamInfo, bool) {
 	buffer := make([]byte, readChunkSize+overlapSize)
 	var offset uintptr
 	overlap := 0
-	seen := make(map[string]struct{})
 	for offset < size {
 		if ctx.Err() != nil {
 			return StreamInfo{}, false
