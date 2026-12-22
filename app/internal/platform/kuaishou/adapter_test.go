@@ -30,3 +30,12 @@ func TestGenerateKwwProducesEncryptedServerSignature(t *testing.T) {
 	if err!=nil{t.Fatal(err)}
 	if len(raw)==0||len(raw)%16!=0{t.Fatalf("AES-CBC payload length is invalid: %d",len(raw))}
 }
+
+func TestGeneratePageIDMatchesKuaishouWebClientFormat(t *testing.T) {
+	const alphabet = "useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict"
+	id := generatePageID()
+	if len(id) != 16 { t.Fatalf("page ID length = %d, want 16", len(id)) }
+	for _, value := range id {
+		if !strings.ContainsRune(alphabet, value) { t.Fatalf("page ID contains unexpected character %q", value) }
+	}
+}
