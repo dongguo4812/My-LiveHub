@@ -1,6 +1,7 @@
 package kuaishou
 
 import (
+	"sort"
 	"bytes"
 	"context"
 	"crypto/aes"
@@ -336,30 +337,37 @@ func (a *Adapter) refreshEmoticonDirectory(ctx context.Context,cookie,roomID str
 	if err!=nil { return }
 	defer resp.Body.Close()
 	if resp.StatusCode<200 || resp.StatusCode>=300 { return }
+	if err:=registerKuaishouEmoticonDirectory(io.LimitReader(resp.Body,4<<20),a.mediaCatalog);err!=nil { return }
+}
+
+func registerKuaishouEmoticonDirectory(reader io.Reader,catalog *resource.Catalog) error {
+	if catalog==nil { return errors.New("Kuaishou media catalog is unavailable") }
 	var payload struct {
 		Data struct {
-			VisionBaseEmoticons struct {
-				IconURLs map[string]string `json:"iconUrls"`
-			} `json:"visionBaseEmoticons"`
+			VisionBaseEmoticons struct { IconURLs map[string]string `json:"iconUrls"` } `json:"visionBaseEmoticons"`
+			Data struct {
+				VisionBaseEmoticons struct { IconURLs map[string]string `json:"iconUrls"` } `json:"visionBaseEmoticons"`
+			} `json:"data"`
 		} `json:"data"`
 	}
-	if err:=json.NewDecoder(io.LimitReader(resp.Body,4<<20)).Decode(&payload);err!=nil { return }
-	if len(payload.Data.VisionBaseEmoticons.IconURLs)==0 { return }
-	count:=0
-	sortOrder:=0
-	for token,rawURL:=range payload.Data.VisionBaseEmoticons.IconURLs {
+	if err:=json.NewDecoder(reader).Decode(&payload);err!=nil { return err }
+	iconURLs:=payload.Data.VisionBaseEmoticons.IconURLs
+	if len(iconURLs)==0 { iconURLs=payload.Data.Data.VisionBaseEmoticons.IconURLs }
+	if len(iconURLs)==0 { return errors.New("Kuaishou GraphQL response contains no visionBaseEmoticons.iconUrls") }
+	tokens:=make([]string,0,len(iconURLs))
+	for token:=range iconURLs { tokens=append(tokens,token) }
+	sort.Strings(tokens)
+	for index,token:=range tokens {
 		token=strings.TrimSpace(token)
-		imageURL:=normalizeKuaishouGiftURL(rawURL)
+		imageURL:=normalizeKuaishouGiftURL(iconURLs[token])
 		if token=="" || imageURL=="" { continue }
-		sortOrder++
-		if a.mediaCatalog.Register(resource.Resource{
+		catalog.Register(resource.Resource{
 			PlatformID:"kuaishou", SourceID:"common", Type:resource.TypeEmoticon,
-			ID:token, Name:token, ImageURL:imageURL, SortOrder:sortOrder,
-		}) { count++ }
+			ID:token, Name:token, ImageURL:imageURL, SortOrder:index+1,
+		})
 	}
-	if count>0 {
-		a.mediaCatalog.MarkRefreshed("kuaishou","common",resource.TypeEmoticon,time.Now())
-	}
+	catalog.MarkRefreshed("kuaishou","common",resource.TypeEmoticon,time.Now())
+	return nil
 }
 
 func firstNonEmptyKuaishou(values ...string) string {
