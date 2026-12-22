@@ -77,9 +77,9 @@ func Capture(ctx context.Context) (StreamInfo, error) {
 		if err := ctx.Err(); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
 				if lastErr != nil {
-					return StreamInfo{}, fmt.Errorf("等待期间未捕获到快手推流信息：%w", lastErr)
+					return StreamInfo{}, fmt.Errorf("获取推流码超时（10秒）：%w", lastErr)
 				}
-				return StreamInfo{}, errors.New("等待期间未捕获到快手推流信息，请确认快手直播伴侣已开播并已生成推流地址")
+				return StreamInfo{}, errors.New("获取推流码超时（10秒）：未发现有效 RTMP 地址，请确认直播伴侣已开播")
 			}
 			return StreamInfo{}, err
 		}
