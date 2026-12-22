@@ -188,7 +188,7 @@ func (a *Adapter) run(ctx context.Context,roomID string,initial *websocket.Conn,
 				return
 			}
 		}
-		err:=a.readUntilClosed(ctx,conn,roomID)
+		_ = a.readUntilClosed(ctx,conn,roomID)
 		if ctx.Err()!=nil { _=conn.Close(websocket.StatusNormalClosure,"connection stopped");return }
 		_ = conn.Close(websocket.StatusGoingAway,"reconnecting")
 		a.mu.Lock();if a.conn==conn{a.conn=nil};a.mu.Unlock()
