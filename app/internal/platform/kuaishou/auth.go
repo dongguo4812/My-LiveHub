@@ -79,7 +79,7 @@ func NewAuthManager(store CredentialStore, client *http.Client) (*AuthManager, e
 	clientCopy.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 { return errors.New("快手登录重定向次数过多") }
 		host := strings.ToLower(req.URL.Hostname())
-		if host != "id.kuaishou.com" && host != "live.kuaishou.com" { return errors.New("快手登录重定向到非官方域名，已拒绝") }
+		if host != "id.kuaishou.com" && host != "live.kuaishou.com" && host != "www.kuaishou.com" { return errors.New("快手请求重定向到非官方域名，已拒绝") }
 		return nil
 	}
 	return &AuthManager{store:store, client:&clientCopy, now:time.Now, pending:make(map[string]pendingLogin)}, nil
