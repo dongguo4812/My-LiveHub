@@ -84,7 +84,7 @@ func NewAuthManager(store CredentialStore, client *http.Client) (*AuthManager, e
 func (m *AuthManager) BeginLogin(ctx context.Context) (LoginSession, error) {
 	form := url.Values{"sid": {loginSID}}
 	var result map[string]any
-	if err := m.postForm(ctx, passportHost+"/rest/c/infra/ks/qr/start", form, shortTimeout, nil, &result); err != nil { return LoginSession{}, fmt.Errorf("生成快手登录二维码失败：%w", err) }
+	if err := m.postForm(ctx, passportHost+"/rest/c/infra/ks/qr/start", form, shortTimeout, "", &result); err != nil { return LoginSession{}, fmt.Errorf("生成快手登录二维码失败：%w", err) }
 	if number(result["result"]) != 1 { return LoginSession{}, apiError(result, "快手二维码接口返回异常") }
 	token, signature := stringValue(result["qrLoginToken"]), stringValue(result["qrLoginSignature"])
 	imageData := stringValue(result["imageData"])
@@ -127,7 +127,7 @@ func (m *AuthManager) PollLogin(ctx context.Context, sessionID string) (LoginSta
 	if session.scanned { path = "/rest/c/infra/ks/qr/acceptResult" }
 	form := url.Values{"qrLoginToken":{session.token}, "qrLoginSignature":{session.signature}, "sid":{loginSID}}
 	var result map[string]any
-	if err := m.postForm(ctx, passportHost+path, form, longPollTimeout, nil, &result); err != nil { return LoginStatus{}, fmt.Errorf("查询快手扫码状态失败：%w", err) }
+	if err := m.postForm(ctx, passportHost+path, form, longPollTimeout, "", &result); err != nil { return LoginStatus{}, fmt.Errorf("查询快手扫码状态失败：%w", err) }
 	code := number(result["result"])
 	if code == 707 {
 		m.deletePending(sessionID)
@@ -157,7 +157,7 @@ func (m *AuthManager) exchangeQRToken(ctx context.Context, qrToken string) (stri
 	jar := make(map[string]string)
 	form := url.Values{"qrToken":{qrToken}, "sid":{loginSID}}
 	var callback map[string]any
-	resp, err := m.doForm(ctx, passportHost+"/pass/kuaishou/login/qr/callback", form, shortTimeout, nil, &callback)
+	resp, err := m.doForm(ctx, passportHost+"/pass/kuaishou/login/qr/callback", form, shortTimeout, "", &callback)
 	if err != nil { return "", "", fmt.Errorf("快手登录回调失败：%w", err) }
 	mergeCookies(jar, resp.Cookies())
 	if callback["result"] != nil && number(callback["result"]) != 1 {
