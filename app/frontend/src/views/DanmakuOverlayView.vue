@@ -20,7 +20,7 @@ let styleElement: HTMLStyleElement | undefined
 let refreshing = false
 let expiryTimer: ReturnType<typeof setTimeout> | undefined
 
-const platformNames: Record<string, string> = { bilibili: 'B站', douyin: '抖音' }
+const platformNames: Record<string, string> = { bilibili: 'B站', kuaishou: '快手', douyin: '抖音' }
 const eventNames: Record<string, string> = {
   danmaku: '弹幕', gift: '礼物', super_chat: '醒目留言',
   guard: '上舰', follow: '关注', like: '点赞', welcome: '进场', entry: '进场', share: '分享',
