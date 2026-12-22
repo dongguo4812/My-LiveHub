@@ -32,7 +32,7 @@ const (
 	kuaishouUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
 	roomPageTimeout = 20 * time.Second
 	socketHeartbeat = 20 * time.Second
-	kuaishouLiveStatusPollInterval = time.Second
+	kuaishouLiveStatusPollInterval = 5 * time.Second
 )
 
 var errKuaishouRoomOffline = errors.New("快手直播间当前未开播")
