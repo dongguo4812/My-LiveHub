@@ -111,7 +111,7 @@ func TestDecodeKuaishouFeedPushMapsSharedEventTypes(t *testing.T) {
 		if events[index].PlatformID != "kuaishou" || events[index].RoomID != 7654321 {
 			t.Errorf("event[%d] platform/room = %q/%d", index, events[index].PlatformID, events[index].RoomID)
 		}
-		if events[index].UserName != "快手观众" || events[index].UserID != 123456 {
+		if events[index].UserName != "快手观众" || events[index].UserID != 123456 || events[index].PlatformUserID != "123456" {
 			t.Errorf("event[%d] user = %q/%d", index, events[index].UserName, events[index].UserID)
 		}
 	}
@@ -147,7 +147,7 @@ func TestKuaishouAdapterPublishesToSharedEventBuffer(t *testing.T) {
 
 	adapter := &Adapter{
 		events: buffer,
-		ownerUID: 123456,
+		ownerPlatformID: "123456",
 		giftCatalog: map[int]kuaishouGiftInfo{
 			88: {name: "小星星", imageURL: "https://static.example/gift.png"},
 		},
