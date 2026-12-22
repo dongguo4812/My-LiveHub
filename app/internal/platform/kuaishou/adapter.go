@@ -22,6 +22,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 )
 
@@ -37,6 +38,7 @@ type Adapter struct {
 	auth *AuthManager
 	client *http.Client
 	events *eventstream.Buffer
+	mediaCatalog *resource.Catalog
 
 	mu sync.Mutex
 	writeMu sync.Mutex
@@ -60,12 +62,14 @@ type roomConnectionInfo struct {
 	cookie string
 }
 
-func NewAdapter(auth *AuthManager, roomID string, events *eventstream.Buffer) (*Adapter,error) {
+func NewAdapter(auth *AuthManager, roomID string, events *eventstream.Buffer, catalogs ...*resource.Catalog) (*Adapter,error) {
 	if auth==nil { return nil,errors.New("快手登录管理器不能为空") }
 	if events==nil { return nil,errors.New("共享直播事件队列不能为空") }
 	normalized,err:=config.NormalizeKuaishouRoomID(roomID)
 	if err!=nil{return nil,err}
-	return &Adapter{auth:auth,roomID:normalized,client:&http.Client{Timeout:roomPageTimeout},events:events,giftCatalog:make(map[int]kuaishouGiftInfo)},nil
+	adapter := &Adapter{auth:auth,roomID:normalized,client:&http.Client{Timeout:roomPageTimeout},events:events,giftCatalog:make(map[int]kuaishouGiftInfo)}
+	if len(catalogs) > 0 { adapter.mediaCatalog = catalogs[0] }
+	return adapter,nil
 }
 
 func (a *Adapter) ID() string { return "kuaishou" }
@@ -268,41 +272,57 @@ func (a *Adapter) processSocketFrame(frame []byte,roomID string) {
 
 func (a *Adapter) refreshGiftCatalog(ctx context.Context,cookie,roomID string) {
 	if a==nil { return }
-	requestCtx,cancel:=context.WithTimeout(ctx,4*time.Second)
-	defer cancel()
-	req,err:=http.NewRequestWithContext(requestCtx,http.MethodGet,"https://live.kuaishou.com/live_api/emoji/allgifts",nil)
-	if err!=nil { return }
-	setHeaders(req)
-	req.Header.Set("Accept","application/json, text/plain, */*")
-	req.Header.Set("Referer","https://live.kuaishou.com/u/"+url.PathEscape(roomID))
-	if cookie!="" { req.Header.Set("Cookie",cookie) }
-	client:=*a.client
-	client.Timeout=4*time.Second
-	resp,err:=client.Do(req)
-	if err!=nil { return }
-	defer resp.Body.Close()
-	if resp.StatusCode<200||resp.StatusCode>=300 { return }
-	var payload struct {
-		Data map[string]struct {
-			GiftName string `json:"giftName"`
-			GiftURL string `json:"giftUrl"`
-		} `json:"data"`
-	}
-	if err:=json.NewDecoder(io.LimitReader(resp.Body,2<<20)).Decode(&payload);err!=nil { return }
-	items:=make(map[int]kuaishouGiftInfo,len(payload.Data))
-	for rawID,item:=range payload.Data {
-		id,parseErr:=strconv.Atoi(rawID)
-		name:=strings.TrimSpace(item.GiftName)
-		image:=normalizeKuaishouGiftURL(item.GiftURL)
-		if parseErr!=nil||id<=0||name=="" { continue }
-		items[id]=kuaishouGiftInfo{name:name,imageURL:image}
-	}
-	if len(items)==0 { return }
-	a.giftMu.Lock()
-	a.giftCatalog=items
-	a.giftMu.Unlock()
+	a.refreshGiftDirectory(ctx,cookie,roomID)
+	a.refreshEmoticonDirectory(ctx,cookie,roomID)
 }
 
+func (a *Adapter) refreshGiftDirectory(ctx context.Context,cookie,roomID string) {
+	requestCtx,cancel:=context.WithTimeout(ctx,8*time.Second); defer cancel()
+	req,err:=http.NewRequestWithContext(requestCtx,http.MethodGet,"https://live.kuaishou.com/live_api/emoji/allgifts",nil); if err!=nil { return }
+	setHeaders(req); req.Header.Set("Accept","application/json, text/plain, */*"); req.Header.Set("Referer","https://live.kuaishou.com/u/"+url.PathEscape(roomID))
+	if cookie!="" { req.Header.Set("Cookie",cookie) }
+	client:=*a.client; client.Timeout=8*time.Second
+	resp,err:=client.Do(req); if err!=nil { return }; defer resp.Body.Close()
+	if resp.StatusCode<200||resp.StatusCode>=300 { return }
+	var payload json.RawMessage; if err:=json.NewDecoder(io.LimitReader(resp.Body,4<<20)).Decode(&payload);err!=nil { return }
+	items:=make(map[int]kuaishouGiftInfo)
+	var walk func(json.RawMessage)
+	walk=func(raw json.RawMessage) {
+		var list []json.RawMessage; if json.Unmarshal(raw,&list)==nil { for _,v:=range list { walk(v) }; return }
+		var obj map[string]json.RawMessage; if json.Unmarshal(raw,&obj)!=nil { return }
+		getString:=func(keys ...string) string { for _,k:=range keys { var s string; if len(obj[k])>0 { _=json.Unmarshal(obj[k],&s); if strings.TrimSpace(s)!="" { return strings.TrimSpace(s) } } }; return "" }
+		getInt:=func(keys ...string) int { for _,k:=range keys { var n int; if len(obj[k])>0 { _=json.Unmarshal(obj[k],&n); if n>0 { return n } }; var s string; if len(obj[k])>0 { _=json.Unmarshal(obj[k],&s); if n,err:=strconv.Atoi(s);err==nil&&n>0{return n} } }; return 0 }
+		id:=getInt("id","giftId","gift_id"); name:=getString("name","giftName","gift_name"); image:=normalizeKuaishouGiftURL(getString("giftUrl","imageUrl","image_url","image","img"))
+		if id>0 && name!="" { items[id]=kuaishouGiftInfo{name:name,imageURL:image} }
+		for key,value:=range obj { if key=="data"||key=="giftList"||key=="gift_list"||key=="list"||key=="gifts"||key=="result" { walk(value) } }
+	}
+	walk(payload); if len(items)==0 { return }
+	a.giftMu.Lock(); a.giftCatalog=items; a.giftMu.Unlock()
+	if a.mediaCatalog!=nil { for id,item:=range items { if item.imageURL=="" { continue }; a.mediaCatalog.Register(resource.Resource{PlatformID:"kuaishou",SourceID:roomID,Type:resource.TypeGift,ID:strconv.Itoa(id),Name:item.name,ImageURL:item.imageURL}) }; a.mediaCatalog.MarkRefreshed("kuaishou",roomID,resource.TypeGift,time.Now()) }
+}
+
+func (a *Adapter) refreshEmoticonDirectory(ctx context.Context,cookie,roomID string) {
+	if a.mediaCatalog==nil { return }
+	requestCtx,cancel:=context.WithTimeout(ctx,8*time.Second); defer cancel()
+	req,err:=http.NewRequestWithContext(requestCtx,http.MethodGet,"https://live.kuaishou.com/live_api/emoji/icon",nil); if err!=nil { return }
+	setHeaders(req); req.Header.Set("Accept","application/json, text/plain, */*"); req.Header.Set("Referer","https://live.kuaishou.com/u/"+url.PathEscape(roomID))
+	if cookie!="" { req.Header.Set("Cookie",cookie) }
+	client:=*a.client; client.Timeout=8*time.Second
+	resp,err:=client.Do(req); if err!=nil { return }; defer resp.Body.Close()
+	if resp.StatusCode<200||resp.StatusCode>=300 { return }
+	var payload json.RawMessage; if err:=json.NewDecoder(io.LimitReader(resp.Body,4<<20)).Decode(&payload);err!=nil { return }
+	count:=0
+	var walk func(json.RawMessage)
+	walk=func(raw json.RawMessage) {
+		var list []json.RawMessage; if json.Unmarshal(raw,&list)==nil { for _,v:=range list { walk(v) }; return }
+		var obj map[string]json.RawMessage; if json.Unmarshal(raw,&obj)!=nil { return }
+		getString:=func(keys ...string) string { for _,k:=range keys { var s string; if len(obj[k])>0 { _=json.Unmarshal(obj[k],&s); if strings.TrimSpace(s)!="" { return strings.TrimSpace(s) } } }; return "" }
+		name:=getString("image_name","imageName","name","emojiName","title"); image:=normalizeKuaishouGiftURL(getString("image","image_url","imageUrl","url","src"))
+		if name!="" && image!="" { if a.mediaCatalog.Register(resource.Resource{PlatformID:"kuaishou",SourceID:"common",Type:resource.TypeEmoticon,ID:image,Name:name,ImageURL:image}) { count++ } }
+		for _,value:=range obj { walk(value) }
+	}
+	walk(payload); if count>0 { a.mediaCatalog.MarkRefreshed("kuaishou","common",resource.TypeEmoticon,time.Now()) }
+}
 func normalizeKuaishouGiftURL(raw string) string {
 	raw=strings.TrimSpace(raw)
 	if strings.HasPrefix(raw,"//") { raw="https:"+raw }
