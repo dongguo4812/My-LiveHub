@@ -486,6 +486,12 @@ func (s *VideoQueueService) ClearQueue() {
 }
 
 func (s *VideoQueueService) handleEvent(event eventstream.Event) {
+	// Keep command diagnostics platform-aware. Logging every chat message would
+	// be noisy, so only log Kuaishou messages that look like video commands.
+	if event.PlatformID == "kuaishou" && strings.Contains(event.Content, "点播") {
+		s.logf("[视频点播] 收到快手事件 platform=%s source=%s type=%s user_id=%d user=%q content=%q",
+			event.PlatformID, event.Source, event.Type, event.UserID, event.UserName, event.Content)
+	}
 	if event.Source != "live" || event.Type != "danmaku" { return }
 	text := strings.TrimSpace(event.Content)
 	s.mu.Lock()
@@ -549,6 +555,8 @@ func videoRequestCooldownKey(event eventstream.Event) string {
 }
 
 func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid string, generation uint64) {
+	s.logf("[视频点播] 开始处理请求 platform=%s user_id=%d user=%q bvid=%s moderator=%t room_owner=%t fan_medal_level=%d",
+		event.PlatformID, event.UserID, event.UserName, bvid, event.IsModerator, event.IsRoomOwner, event.FanMedalLevel)
 	privileged := event.IsModerator || event.IsRoomOwner
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
@@ -592,8 +600,10 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	}
 	s.mu.Unlock()
 	if err := s.addVideoForGeneration(bvid, event.UserName, event.UserID, privileged, generation); err != nil {
+		s.warnf("[视频点播] 请求处理失败 platform=%s user_id=%d bvid=%s error=%v", event.PlatformID, event.UserID, bvid, err)
 		s.publishRequestNotice("video_request_failed", event.UserName, "", err.Error())
 	} else {
+		s.logf("[视频点播] 请求已加入队列 platform=%s user_id=%d bvid=%s", event.PlatformID, event.UserID, bvid)
 		s.mu.Lock()
 		var title string
 		for _, item := range s.queue { if item.BVID == bvid { title = item.Title; break } }
