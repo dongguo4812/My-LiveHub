@@ -28,6 +28,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/bilibili"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou/streamcapture"
 	"github.com/dongguo4812/My-LiveHub/app/internal/singleinstance"
 	"github.com/dongguo4812/My-LiveHub/app/internal/voice"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -50,6 +51,9 @@ func main() {
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "--lcu-query-helper" {
 		os.Exit(lcu.RunElevatedQueryHelper(os.Args))
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "--kuaishou-stream-capture-helper" {
+		os.Exit(streamcapture.RunElevatedHelper(os.Args))
 	}
 	if len(os.Args) == 3 && os.Args[1] == "--apply-update" {
 		if err := desktop.RunUpdateHelper(os.Args[2]); err != nil {
