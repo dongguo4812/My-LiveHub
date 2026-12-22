@@ -80,6 +80,16 @@ export async function setKuaishouAutoCaptureEnabled(enabled: boolean) {
   kuaishouAutoCaptureEnabled.value = enabled
 }
 
+export async function refreshKuaishouAutoCaptureEnabled() {
+  try {
+    kuaishouAutoCaptureEnabled.value = await KuaishouAuthService.IsAutoCaptureEnabled()
+    return kuaishouAutoCaptureEnabled.value
+  } catch (error) {
+    kuaishouStreamCaptureError.value = error instanceof Error ? error.message : String(error)
+    return false
+  }
+}
+
 export async function refreshKuaishouAutoCaptureStreamInfo() {
   try {
     const info = await KuaishouAuthService.GetAutoCaptureStreamInfo()
