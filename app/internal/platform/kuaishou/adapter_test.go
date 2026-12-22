@@ -7,7 +7,13 @@ import (
 )
 
 func TestValidateWebsocketURL(t *testing.T) {
-	if err:=validateWebsocketURL("wss://live-ws-pg-group3.kuaishou.com/websocket");err!=nil{t.Fatal(err)}
+	for _,value:=range []string{
+		"wss://live-ws-pg-group3.kuaishou.com/websocket",
+		"wss://livejs-ws-group8.gifshow.com/websocket",
+		"wss://livejs-ws.kuaishou.cn/websocket",
+	}{
+		if err:=validateWebsocketURL(value);err!=nil{t.Errorf("expected official endpoint %q to be accepted: %v",value,err)}
+	}
 	for _,value:=range []string{
 		"ws://live-ws-pg-group3.kuaishou.com/websocket",
 		"wss://kuaishou.com.evil.example/websocket",
@@ -16,6 +22,18 @@ func TestValidateWebsocketURL(t *testing.T) {
 	}{
 		if err:=validateWebsocketURL(value);err==nil{t.Errorf("expected invalid WebSocket URL %q to be rejected",value)}
 	}
+}
+
+
+func TestExpandWebsocketEndpointsFromLegacyGroupAddress(t *testing.T) {
+	got:=expandWebsocketEndpoints([]string{"https://livejs.kuaishou.com/group8"})
+	want:=[]string{
+		"wss://livejs.kuaishou.com/group8",
+		"wss://livejs-ws-group8.gifshow.com/websocket",
+		"wss://livejs-ws.kuaishou.cn/websocket",
+	}
+	if len(got)!=len(want){t.Fatalf("got %#v, want %#v",got,want)}
+	for i:=range want{if got[i]!=want[i]{t.Fatalf("endpoint[%d]=%q, want %q",i,got[i],want[i])}}
 }
 
 func TestResolveKwwUsesCookieFingerprint(t *testing.T) {
