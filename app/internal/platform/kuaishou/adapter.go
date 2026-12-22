@@ -1,8 +1,8 @@
 package kuaishou
 
 import (
-	"sort"
 	"bytes"
+	"sort"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -357,6 +357,7 @@ func registerKuaishouEmoticonDirectory(reader io.Reader,catalog *resource.Catalo
 	tokens:=make([]string,0,len(iconURLs))
 	for token:=range iconURLs { tokens=append(tokens,token) }
 	sort.Strings(tokens)
+	registered:=0
 	for index,token:=range tokens {
 		token=strings.TrimSpace(token)
 		imageURL:=normalizeKuaishouGiftURL(iconURLs[token])
@@ -365,7 +366,9 @@ func registerKuaishouEmoticonDirectory(reader io.Reader,catalog *resource.Catalo
 			PlatformID:"kuaishou", SourceID:"common", Type:resource.TypeEmoticon,
 			ID:token, Name:token, ImageURL:imageURL, SortOrder:index+1,
 		})
+		registered++
 	}
+	if registered==0 { return errors.New("Kuaishou GraphQL emoticon directory contains no usable image URLs") }
 	catalog.MarkRefreshed("kuaishou","common",resource.TypeEmoticon,time.Now())
 	return nil
 }
