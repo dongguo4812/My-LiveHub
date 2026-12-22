@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"testing"
+	"strings"
+	"time"
+
+	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
 
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 )
@@ -169,5 +173,46 @@ func TestDecodeKuaishouIgnoresOtherSocketPayloadTypes(t *testing.T) {
 	}
 	if len(events) != 0 {
 		t.Fatalf("non-feed payload generated events: %#v", events)
+	}
+}
+
+
+func TestRegisterKuaishouEmoticonDirectoryFromGraphQL(t *testing.T) {
+	catalog:=resource.NewCatalog()
+	payload:=`{"data":{"visionBaseEmoticons":{"iconUrls":{"[微笑]":"//static.example/smile.png","[爱心]":"https://static.example/heart.png"}}}}`
+	if err:=registerKuaishouEmoticonDirectory(strings.NewReader(payload),catalog);err!=nil { t.Fatal(err) }
+	items:=catalog.List("kuaishou","common",resource.TypeEmoticon)
+	if len(items)!=2 { t.Fatalf("registered %d emoticons, want 2: %#v",len(items),items) }
+	smile,ok:=catalog.Find("kuaishou","common",resource.TypeEmoticon,"[微笑]")
+	if !ok || smile.Name!="[微笑]" || smile.ImageURL!="https://static.example/smile.png" {
+		t.Fatalf("unexpected normalized smile resource: %#v, found=%t",smile,ok)
+	}
+	if !catalog.IsFresh("kuaishou","common",resource.TypeEmoticon,time.Hour) {
+		t.Fatal("successful GraphQL directory registration did not mark the catalog fresh")
+	}
+}
+
+func TestKuaishouLiveDanmakuResolvesEmoticonTokens(t *testing.T) {
+	catalog:=resource.NewCatalog()
+	catalog.Register(resource.Resource{PlatformID:"kuaishou",SourceID:"common",Type:resource.TypeEmoticon,ID:"[微笑]",Name:"[微笑]",ImageURL:"https://static.example/smile.png"})
+	buffer:=eventstream.NewBuffer()
+	adapter:=&Adapter{events:buffer,mediaCatalog:catalog,giftCatalog:map[int]kuaishouGiftInfo{}}
+	user:=testStringField(1,"123456")
+	user=append(user,testStringField(2,"快手观众")...)
+	comment:=testStringField(1,"comment-emoticon")
+	comment=append(comment,testBytesField(2,user)...)
+	comment=append(comment,testStringField(3,"你好[微笑]")...)
+	feed:=testBytesField(5,comment)
+	frame:=testVarintField(1,kuaishouPayloadTypeFeedPush)
+	frame=append(frame,testVarintField(2,kuaishouCompressionNone)...)
+	frame=append(frame,testBytesField(3,feed)...)
+	adapter.processSocketFrame(frame,"7654321")
+	items:=buffer.Snapshot()
+	if len(items)!=1 { t.Fatalf("received %d events, want 1",len(items)) }
+	if items[0].Content!="你好[微笑]" || len(items[0].Emoticons)!=1 {
+		t.Fatalf("live danmaku did not resolve its emoticon: %#v",items[0])
+	}
+	if items[0].Emoticons[0].Text!="[微笑]" || items[0].Emoticons[0].URL!="https://static.example/smile.png" {
+		t.Fatalf("unexpected live emoticon token: %#v",items[0].Emoticons[0])
 	}
 }
