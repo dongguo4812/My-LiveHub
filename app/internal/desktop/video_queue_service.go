@@ -181,7 +181,7 @@ func (s *VideoQueueService) setFanMedalChecker(checker interface { Check(context
 
 // SetPlatformFanMedalCheckers replaces the checker registry. Missing platform
 // entries are treated as unavailable and never fall back to another checker.
-func (s *VideoQueueService) SetPlatformFanMedalCheckers(checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }) {
+func (s *VideoQueueService) setPlatformFanMedalCheckers(checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }) {
 	if s == nil { return }
 	s.mu.Lock()
 	s.fanMedalCheckers = make(map[string]interface { Check(context.Context, int, int) (bool, int, error) }, len(checkers))
@@ -195,12 +195,17 @@ func videoPermissionForPlatform(settings config.BilibiliConfig, platform string)
 	return permission, ok
 }
 
-// NewVideoQueueServiceWithFanMedalChecker wires the checker without exposing it as a Wails method.
+// NewVideoQueueServiceWithFanMedalChecker preserves the legacy Bilibili-only constructor.
 func NewVideoQueueServiceWithFanMedalChecker(manager *config.Manager, settings config.BilibiliConfig, resolver bilibiliVideoInfoResolver, webview *BilibiliWebViewService, eventBuffer *eventstream.Buffer, checker interface { Check(context.Context, int, int) (bool, int, error) }) (*VideoQueueService, error) {
+	return NewVideoQueueServiceWithPlatformFanMedalCheckers(manager, settings, resolver, webview, eventBuffer, map[string]interface { Check(context.Context, int, int) (bool, int, error) }{"bilibili": checker})
+}
+
+// NewVideoQueueServiceWithPlatformFanMedalCheckers injects independent checkers by platform ID.
+func NewVideoQueueServiceWithPlatformFanMedalCheckers(manager *config.Manager, settings config.BilibiliConfig, resolver bilibiliVideoInfoResolver, webview *BilibiliWebViewService, eventBuffer *eventstream.Buffer, checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }) (*VideoQueueService, error) {
 	service, err := NewVideoQueueService(manager, settings, resolver, webview, eventBuffer)
 	if err != nil { return nil, err }
-	service.fanMedalChecker = checker
-	service.fanMedalCheckers = map[string]interface { Check(context.Context, int, int) (bool, int, error) }{"bilibili": checker}
+	service.setPlatformFanMedalCheckers(checkers)
+	service.fanMedalChecker = checkers["bilibili"]
 	return service, nil
 }
 
