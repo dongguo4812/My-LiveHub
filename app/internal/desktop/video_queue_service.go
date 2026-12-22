@@ -54,6 +54,7 @@ type VideoQueueService struct {
 	active bool
 	generation uint64
 	fanMedalChecker interface { Check(context.Context, int, int) (bool, int, error) }
+	fanMedalCheckers map[string]interface { Check(context.Context, int, int) (bool, int, error) }
 	notices *RequestNoticeBroker
 	snapshotEmitter func(VideoQueueSnapshot)
 	logger logging.Logger
@@ -173,7 +174,26 @@ func (s *VideoQueueService) setFanMedalChecker(checker interface { Check(context
 	if s == nil { return }
 	s.mu.Lock()
 	s.fanMedalChecker = checker
+	if s.fanMedalCheckers == nil { s.fanMedalCheckers = make(map[string]interface { Check(context.Context, int, int) (bool, int, error) }) }
+	s.fanMedalCheckers["bilibili"] = checker
 	s.mu.Unlock()
+}
+
+// SetPlatformFanMedalCheckers replaces the checker registry. Missing platform
+// entries are treated as unavailable and never fall back to another checker.
+func (s *VideoQueueService) SetPlatformFanMedalCheckers(checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.fanMedalCheckers = make(map[string]interface { Check(context.Context, int, int) (bool, int, error) }, len(checkers))
+	for platform, checker := range checkers { if checker != nil { s.fanMedalCheckers[platform] = checker } }
+	s.mu.Unlock()
+}
+
+func videoPermissionForPlatform(settings config.BilibiliConfig, platform string) config.PlatformRequestPermission {
+	if platform == "bilibili" { return config.PlatformRequestPermission{RequireFanMedal: settings.VideoRequireFanMedal, FanMedalLevel: settings.VideoFanMedalLevel} }
+	permission, ok := settings.VideoPlatformPermissions[platform]
+	if !ok { return config.PlatformRequestPermission{} }
+	return permission
 }
 
 // NewVideoQueueServiceWithFanMedalChecker wires the checker without exposing it as a Wails method.
@@ -181,6 +201,7 @@ func NewVideoQueueServiceWithFanMedalChecker(manager *config.Manager, settings c
 	service, err := NewVideoQueueService(manager, settings, resolver, webview, eventBuffer)
 	if err != nil { return nil, err }
 	service.fanMedalChecker = checker
+	service.fanMedalCheckers = map[string]interface { Check(context.Context, int, int) (bool, int, error) }{"bilibili": checker}
 	return service, nil
 }
 
@@ -526,9 +547,11 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
 	requestsEnabled := s.settings.VideoRequestsEnabled
-	requireMedal := s.settings.VideoRequireFanMedal
-	minLevel := s.settings.VideoFanMedalLevel
-	checker := s.fanMedalChecker
+	permission := videoPermissionForPlatform(s.settings, event.PlatformID)
+	requireMedal := permission.RequireFanMedal
+	minLevel := permission.FanMedalLevel
+	checker := s.fanMedalCheckers[event.PlatformID]
+	if checker == nil && event.PlatformID == "bilibili" { checker = s.fanMedalChecker }
 	s.mu.Unlock()
 	if !requestsEnabled {
 		s.publishRequestNotice("video_request_failed", event.UserName, "", "视频点播功能未开启")
@@ -536,10 +559,16 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	}
 	if !privileged && requireMedal {
 		if minLevel < 1 { minLevel = 1 }
-		if checker == nil { reason := "视频点播粉丝勋章校验服务不可用"; s.warnf("%s，拒绝用户 %d 的点播", reason, event.UserID); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
-		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
-		allowed, level, err := checker.Check(ctx, event.UserID, minLevel)
-		cancel()
+		allowed, level, err := false, event.FanMedalLevel, error(nil)
+		if event.PlatformID == "kuaishou" {
+			allowed = event.FanMedalLevel >= minLevel && event.FanMedalLevel > 0
+		} else if checker != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+			allowed, level, err = checker.Check(ctx, event.UserID, minLevel)
+			cancel()
+		} else {
+			err = fmt.Errorf("%s 粉丝牌校验服务不可用", event.PlatformID)
+		}
 		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); s.errorf("校验视频点播用户 %d 的主播粉丝勋章失败，已拒绝：%v", event.UserID, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); s.warnf("拒绝视频点播用户 %d：主播粉丝勋章等级 %d，要求 %d", event.UserID, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 	}
