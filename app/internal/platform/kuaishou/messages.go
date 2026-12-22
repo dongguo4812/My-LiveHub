@@ -139,6 +139,7 @@ func decodeKuaishouComment(payload []byte, roomID int) (eventstream.Event, bool,
 	var user kuaishouUser
 	var content, color string
 	var timestamp uint64
+	var audienceState kuaishouAudienceState
 	for _, field := range fields {
 		switch field.number {
 		case 2:
@@ -152,6 +153,8 @@ func decodeKuaishouComment(payload []byte, roomID int) (eventstream.Event, bool,
 			content = protoString(field)
 		case 6:
 			color = protoString(field)
+		case 8:
+			if field.wireType == 2 { audienceState, err = decodeKuaishouAudienceState(field.bytes); if err != nil { return eventstream.Event{}, false, err } }
 		case 9:
 			timestamp = field.value
 		}
@@ -168,10 +171,45 @@ func decodeKuaishouComment(payload []byte, roomID int) (eventstream.Event, bool,
 		UserID: user.numericID(),
 		UserName: user.name,
 		Avatar: user.avatar,
+		IsModerator: audienceState.assistantType > 0,
+		FanMedalLevel: audienceState.fanGroupLevel,
 		Content: content,
 		Color: parseKuaishouColor(color),
 		Timestamp: normalizeKuaishouTimestamp(timestamp),
 	}, true, nil
+}
+
+
+type kuaishouAudienceState struct {
+	assistantType int
+	fanGroupLevel int
+}
+
+// LiveAudienceState is WebCommentFeed.senderState (field 8). Its schema is
+// documented by the platform's protobuf definition: assistantType=3,
+// fansGroupIntimacyLevel=4, liveFansGroupState=6.
+func decodeKuaishouAudienceState(payload []byte) (kuaishouAudienceState, error) {
+	fields, err := parseProtoFields(payload)
+	if err != nil { return kuaishouAudienceState{}, err }
+	var state kuaishouAudienceState
+	for _, field := range fields {
+		switch field.number {
+		case 3: // AssistantType: SUPER=1, JUNIOR=2
+			if field.wireType == 0 { state.assistantType = int(field.value) }
+		case 4: // fansGroupIntimacyLevel
+			if field.wireType == 0 { state.fanGroupLevel = int(field.value) }
+		case 6: // LiveFansGroupState.intimacyLevel
+			if field.wireType != 2 { continue }
+			nested, nestedErr := parseProtoFields(field.bytes)
+			if nestedErr != nil { return kuaishouAudienceState{}, nestedErr }
+			for _, value := range nested {
+				if value.number == 1 && value.wireType == 0 && value.value > uint64(state.fanGroupLevel) {
+					state.fanGroupLevel = int(value.value)
+				}
+			}
+		}
+	}
+	return state, nil
 }
 
 func decodeKuaishouLike(payload []byte, roomID int) (eventstream.Event, bool, error) {
