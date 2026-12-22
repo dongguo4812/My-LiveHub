@@ -46,6 +46,7 @@ func TestQRCodeLoginExchangesAndStoresLiveSession(t *testing.T) {
 			http.SetCookie(w,&http.Cookie{Name:"passToken",Value:"pass-secret",Path:"/"})
 			http.SetCookie(w,&http.Cookie{Name:"did",Value:"device-id",Path:"/"})
 			http.SetCookie(w,&http.Cookie{Name:"userId",Value:"user-123",Path:"/"})
+			http.SetCookie(w,&http.Cookie{Name:"kwfv1",Value:"valid-webweapon-snapshot",Path:"/"})
 			_ = json.NewEncoder(w).Encode(map[string]any{"result":1})
 		case "/":
 			http.SetCookie(w,&http.Cookie{Name:"clientid",Value:"client-id",Path:"/"})
@@ -56,7 +57,7 @@ func TestQRCodeLoginExchangesAndStoresLiveSession(t *testing.T) {
 			if r.Header.Get("Origin") != "https://www.kuaishou.com" || r.Header.Get("Referer") != kuaishouProfileReferer {
 				t.Errorf("unexpected GraphQL origin/referer: %q / %q", r.Header.Get("Origin"), r.Header.Get("Referer"))
 			}
-			if r.Header.Get("Kww") == "" { t.Error("GraphQL request missing Kww header") }
+			if got := r.Header.Get("Kww"); got != "valid-webweapon-snapshot" { t.Errorf("GraphQL Kww = %q, want the unchanged kwfv1 snapshot", got) }
 			var request map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Errorf("decode GraphQL request: %v", err) }
 			if request["operationName"] != "userInfoQuery" || request["query"] != kuaishouUserInfoQuery {
