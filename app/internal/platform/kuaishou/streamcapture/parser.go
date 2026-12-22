@@ -112,7 +112,11 @@ func ParseRTMPURL(raw string) (StreamInfo, bool) {
 		key = segments[len(segments)-1] + querySuffix
 		serverPath = "/" + strings.Join(segments[:len(segments)-1], "/")
 	}
-	if len(key) < 8 || strings.ContainsAny(key, " \t\r\n") {
+	if key == "" || strings.TrimPrefix(strings.ToLower(key), "stream-") == "" ||
+		strings.ContainsAny(key, " \t\r\n") ||
+		strings.Contains(strings.ToLower(key), ".m3u8") ||
+		strings.Contains(strings.ToLower(key), ".flv") ||
+		strings.Contains(strings.ToLower(key), "playlist") {
 		return StreamInfo{}, false
 	}
 	server := "rtmp://" + parsed.Host + serverPath
