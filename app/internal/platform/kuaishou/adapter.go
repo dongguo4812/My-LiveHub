@@ -197,24 +197,37 @@ func (a *Adapter) connectOnce(ctx context.Context,roomID,cookie string)(*websock
 	headers.Set("Origin","https://live.kuaishou.com")
 	headers.Set("Referer","https://live.kuaishou.com/u/"+roomID)
 	if cookie!=""{headers.Set("Cookie",cookie)}
+	// 首选直播页面动态返回的节点；旧版页面可能返回 https://livejs.kuaishou.com/groupN，
+	// 将其转换为当前公开实现使用的 WSS 节点格式，并保留服务端原始候选作为最后回退。
+	endpoints:=expandWebsocketEndpoints(info.websocketURLs)
 	var lastErr error
-	for _,endpoint:=range info.websocketURLs {
-		if err:=validateWebsocketURL(endpoint);err!=nil{lastErr=err;continue}
-		conn,_,dialErr:=websocket.Dial(ctx,endpoint,&websocket.DialOptions{HTTPHeader:headers})
-		if dialErr!=nil{lastErr=dialErr;continue}
-		payload:=[]byte{}
-		payload=encodeStringField(payload,1,info.token)
-		payload=encodeStringField(payload,2,info.liveStreamID)
-		payload=encodeVarintField(payload,3,0)
-		payload=encodeVarintField(payload,4,0)
-		payload=encodeStringField(payload,5,info.expTag)
-		payload=encodeStringField(payload,6,info.attach)
-		payload=encodeStringField(payload,7,info.pageID)
-		if writeErr:=a.writeSocketMessage(ctx,conn,200,payload);writeErr!=nil{
-			_ = conn.Close(websocket.StatusGoingAway,"join failed");lastErr=writeErr;continue
+	tryEndpoints:=func(candidates []string) *websocket.Conn {
+		for _,endpoint:=range candidates {
+			if err:=validateWebsocketURL(endpoint);err!=nil{lastErr=err;continue}
+			conn,_,dialErr:=websocket.Dial(ctx,endpoint,&websocket.DialOptions{HTTPHeader:headers})
+			if dialErr!=nil{lastErr=fmt.Errorf("%s: %w",endpoint,dialErr);continue}
+			payload:=[]byte{}
+			payload=encodeStringField(payload,1,info.token)
+			payload=encodeStringField(payload,2,info.liveStreamID)
+			payload=encodeVarintField(payload,3,0)
+			payload=encodeVarintField(payload,4,0)
+			payload=encodeStringField(payload,5,info.expTag)
+			payload=encodeStringField(payload,6,info.attach)
+			payload=encodeStringField(payload,7,info.pageID)
+			if writeErr:=a.writeSocketMessage(ctx,conn,200,payload);writeErr!=nil{
+				_ = conn.Close(websocket.StatusGoingAway,"join failed");lastErr=writeErr;continue
+			}
+			return conn
 		}
-		return conn,nil
+		return nil
 	}
+	if conn:=tryEndpoints(endpoints);conn!=nil{return conn,nil}
+	// 页面缓存的地址可能已经失效；重新请求官方 websocketinfo 获取最新节点后再试一次。
+	fresh,freshErr:=a.fetchWebsocketInfo(ctx,roomID,info.liveStreamID,cookie)
+	if freshErr==nil {
+		if fresh.token!=""{info.token=fresh.token}
+		if conn:=tryEndpoints(expandWebsocketEndpoints(fresh.urls));conn!=nil{return conn,nil}
+	} else if lastErr==nil { lastErr=freshErr }
 	if lastErr==nil{lastErr=errors.New("快手未返回可用的 WebSocket 地址")}
 	return nil,fmt.Errorf("连接快手直播 WebSocket 失败：%w",lastErr)
 }
@@ -306,11 +319,49 @@ func (a *Adapter) fetchWebsocketInfo(ctx context.Context,roomID,streamID,cookie 
 	return result,nil
 }
 
+func expandWebsocketEndpoints(rawURLs []string) []string {
+	seen:=make(map[string]struct{})
+	result:=make([]string,0,len(rawURLs)*3)
+	add:=func(value string) {
+		value=strings.TrimSpace(value)
+		if value==""{return}
+		if _,ok:=seen[value];ok{return}
+		seen[value]=struct{}{}
+		result=append(result,value)
+	}
+	for _,raw:=range rawURLs {
+		u,err:=url.Parse(strings.TrimSpace(raw))
+		if err!=nil||u.Hostname()==""{continue}
+		host:=strings.ToLower(u.Hostname())
+		path:=u.EscapedPath()
+		if host=="livejs.kuaishou.com" {
+			// 旧地址形如 /group8；节点编号仍由官方返回值决定，不固定写死某个组。
+			group:=strings.Trim(strings.TrimSpace(path),"/")
+			if group!="" {
+				add("wss://"+host+"/" + group)
+				add("wss://livejs-ws-"+group+".gifshow.com/websocket")
+			}
+			add("wss://livejs-ws.kuaishou.cn/websocket")
+			continue
+		}
+		if u.Scheme=="https" { u.Scheme="wss" }
+		if u.Scheme=="http" { u.Scheme="ws" }
+		if u.Scheme=="wss" && (strings.HasSuffix(host,".gifshow.com")||host=="livejs-ws.kuaishou.cn") && (path==""||path=="/") {
+			u.Path="/websocket"
+		}
+		add(u.String())
+	}
+	return result
+}
+
 func validateWebsocketURL(raw string) error {
 	u,err:=url.Parse(raw)
 	if err!=nil||u.Scheme!="wss"||u.User!=nil{return errors.New("快手 WebSocket 地址无效")}
 	host:=strings.ToLower(u.Hostname())
-	if host!="kuaishou.com"&&!strings.HasSuffix(host,".kuaishou.com"){return errors.New("快手 WebSocket 地址不是官方域名")}
+	allowed:=host=="kuaishou.com"||strings.HasSuffix(host,".kuaishou.com")||
+		host=="kuaishou.cn"||strings.HasSuffix(host,".kuaishou.cn")||
+		host=="gifshow.com"||strings.HasSuffix(host,".gifshow.com")
+	if !allowed{return errors.New("快手 WebSocket 地址不是官方域名")}
 	return nil
 }
 
