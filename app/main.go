@@ -175,6 +175,12 @@ func main() {
 	if err != nil {
 		fatalStartup("initialize Kuaishou authentication", err)
 	}
+	kuaishouConfig, err := config.LoadTyped[config.KuaishouConfig](configManager, "kuaishou.json", func(value config.KuaishouConfig) error {
+		return value.Validate()
+	})
+	if err != nil {
+		fatalStartup("load Kuaishou configuration", err)
+	}
 	bilibiliConfig, err := config.LoadTyped[config.BilibiliConfig](configManager, "bilibili.json", func(value config.BilibiliConfig) error {
 		return value.Validate()
 	})
@@ -241,10 +247,17 @@ mvPaths, pathErr := paths.ForModule("mv")
 	}
 	bilibiliAdapter.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	bilibiliAdapter.SetMediaCatalog(mediaCatalog)
+	kuaishouAdapter, err := kuaishou.NewAdapter(kuaishouAuth, kuaishouConfig.RoomID)
+	if err != nil {
+		fatalStartup("initialize Kuaishou adapter", err)
+	}
 
 	platformManager := platform.NewManager()
 	if err := platformManager.Register(bilibiliAdapter); err != nil {
 		fatalStartup("register Bilibili adapter", err)
+	}
+	if err := platformManager.Register(kuaishouAdapter); err != nil {
+		fatalStartup("register Kuaishou adapter", err)
 	}
 	if err := coreApp.Modules().Register("platform-connections", platformManager); err != nil {
 		fatalStartup("register platform connection module", err)
@@ -387,7 +400,9 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	desktop.ConfigureBilibiliSettingsServiceLogger(bilibiliSettingsService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	bilibiliAuthService := desktop.NewBilibiliAuthService(bilibiliAuth, platformManager)
 	desktop.ConfigureBilibiliAuthServiceLogger(bilibiliAuthService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
-	kuaishouAuthService := desktop.NewKuaishouAuthService(kuaishouAuth)
+	kuaishouAuthService := desktop.NewKuaishouAuthService(kuaishouAuth, platformManager)
+	kuaishouAuthService.SetAdapter(kuaishouAdapter)
+	kuaishouSettingsService := desktop.NewKuaishouSettingsService(configManager, kuaishouConfig, kuaishouAdapter)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
@@ -455,6 +470,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 			application.NewService(platformService),
 			application.NewService(bilibiliAuthService),
 			application.NewService(kuaishouAuthService),
+			application.NewService(kuaishouSettingsService),
 			application.NewService(bilibiliSettingsService),
 			application.NewService(appearanceService),
 			application.NewService(danmakuDisplayService),
