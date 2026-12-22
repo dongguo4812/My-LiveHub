@@ -46,6 +46,7 @@ type Adapter struct {
 	giftMu sync.RWMutex
 	giftCatalog map[int]kuaishouGiftInfo
 	roomID string
+	ownerUID int
 	conn *websocket.Conn
 	runCancel context.CancelFunc
 	runDone chan struct{}
@@ -54,6 +55,7 @@ type Adapter struct {
 
 type roomConnectionInfo struct {
 	roomID string
+	ownerUID int
 	liveStreamID string
 	token string
 	websocketURLs []string
@@ -204,6 +206,7 @@ func (a *Adapter) readUntilClosed(ctx context.Context,conn *websocket.Conn,roomI
 func (a *Adapter) connectOnce(ctx context.Context,roomID,cookie string)(*websocket.Conn,error) {
 	info,err:=a.fetchRoomConnectionInfo(ctx,roomID,cookie)
 	if err!=nil{return nil,err}
+	a.mu.Lock(); a.ownerUID = info.ownerUID; a.mu.Unlock()
 	headers:=http.Header{}
 	headers.Set("User-Agent",kuaishouUserAgent)
 	headers.Set("Origin","https://live.kuaishou.com")
@@ -256,7 +259,9 @@ func (a *Adapter) processSocketFrame(frame []byte,roomID string) {
 	if a==nil || a.events==nil { return }
 	events,err:=decodeKuaishouSocketFrame(frame,roomID)
 	if err!=nil { return }
+	a.mu.Lock(); ownerUID := a.ownerUID; a.mu.Unlock()
 	for _,event:=range events {
+		if ownerUID > 0 && event.UserID == ownerUID { event.IsRoomOwner = true }
 		if event.Type=="gift" {
 			a.giftMu.RLock()
 			info,ok:=a.giftCatalog[event.GiftID]
@@ -439,8 +444,10 @@ func (a *Adapter) fetchRoomConnectionInfo(ctx context.Context,roomID,cookie stri
 		}
 	}
 	if token==""||len(urls)==0{return roomConnectionInfo{},errors.New("快手直播间未提供有效的 WebSocket 连接凭据")}
+	author, _ := selected["author"].(map[string]any)
+	ownerUID, _ := strconv.Atoi(stringValue(author["id"]))
 	return roomConnectionInfo{
-		roomID:roomID,liveStreamID:streamID,token:token,websocketURLs:urls,
+		roomID:roomID,ownerUID:ownerUID,liveStreamID:streamID,token:token,websocketURLs:urls,
 		expTag:stringValue(stream["expTag"]),attach:stringValue(selected["expTag"]),
 		pageID:generatePageID(),cookie:cookie,
 	},nil
