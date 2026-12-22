@@ -31,7 +31,10 @@ const (
 	kuaishouUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
 	roomPageTimeout = 20 * time.Second
 	socketHeartbeat = 20 * time.Second
+	kuaishouLiveStatusPollInterval = 15 * time.Second
 )
+
+var errKuaishouRoomOffline = errors.New("快手直播间当前未开播")
 
 var initialStatePattern = regexp.MustCompile(`(?s)window\.__INITIAL_STATE__\s*=\s*(.*?);`)
 
@@ -51,6 +54,8 @@ type Adapter struct {
 	runCancel context.CancelFunc
 	runDone chan struct{}
 	failureHandler func(error)
+	liveStatus string
+	liveStatusHandler func()
 }
 
 type roomConnectionInfo struct {
@@ -82,6 +87,28 @@ func (a *Adapter) SetConnectionFailureHandler(handler func(error)) {
 	a.mu.Lock();a.failureHandler=handler;a.mu.Unlock()
 }
 
+func (a *Adapter) SetLiveStatusChangeHandler(handler func()) {
+	if a==nil{return}
+	a.mu.Lock();a.liveStatusHandler=handler;a.mu.Unlock()
+}
+
+func (a *Adapter) LiveStatus() string {
+	if a==nil{return "unknown"}
+	a.mu.Lock();defer a.mu.Unlock()
+	if a.liveStatus=="" { return "unknown" }
+	return a.liveStatus
+}
+
+func (a *Adapter) setLiveStatus(status string) {
+	if a==nil{return}
+	a.mu.Lock()
+	changed:=a.liveStatus!=status
+	a.liveStatus=status
+	handler:=a.liveStatusHandler
+	a.mu.Unlock()
+	if changed && handler!=nil { handler() }
+}
+
 func (a *Adapter) SetRoomID(roomID string) error {
 	if a==nil{return errors.New("快手连接适配器不可用")}
 	normalized,err:=config.NormalizeKuaishouRoomID(roomID)
@@ -108,7 +135,8 @@ func (a *Adapter) Connect(ctx context.Context) error {
 	credentials,err:=a.auth.LoadCredentials()
 	if err!=nil{return fmt.Errorf("读取快手登录凭据失败：%w",err)}
 	conn,err:=a.connectOnce(ctx,roomID,credentials.Cookie)
-	if err!=nil{return err}
+	if err!=nil && !errors.Is(err,errKuaishouRoomOffline) { return err }
+	if errors.Is(err,errKuaishouRoomOffline) { conn=nil; a.setLiveStatus("offline") } else { a.setLiveStatus("live") }
 	runCtx,cancel:=context.WithCancel(context.Background())
 	done:=make(chan struct{})
 	a.mu.Lock()
@@ -132,6 +160,7 @@ func (a *Adapter) Disconnect(ctx context.Context) error {
 	a.mu.Unlock()
 	if cancel==nil{return nil}
 	cancel()
+	a.setLiveStatus("unknown")
 	if conn!=nil{_ = conn.Close(websocket.StatusNormalClosure,"user disconnected")}
 	if done!=nil {
 		select { case <-done: case <-ctx.Done(): return ctx.Err() }
@@ -148,35 +177,51 @@ func (a *Adapter) run(ctx context.Context,roomID string,initial *websocket.Conn,
 	}()
 	conn:=initial
 	for {
+		if conn==nil {
+			var waitErr error
+			conn,waitErr=a.waitForLive(ctx,roomID,true)
+			if waitErr!=nil {
+				if ctx.Err()==nil {
+					a.mu.Lock();handler:=a.failureHandler;a.mu.Unlock()
+					if handler!=nil { handler(fmt.Errorf("快手直播状态监测失败：%w",waitErr)) }
+				}
+				return
+			}
+		}
 		err:=a.readUntilClosed(ctx,conn,roomID)
 		if ctx.Err()!=nil { _=conn.Close(websocket.StatusNormalClosure,"connection stopped");return }
 		_ = conn.Close(websocket.StatusGoingAway,"reconnecting")
 		a.mu.Lock();if a.conn==conn{a.conn=nil};a.mu.Unlock()
+		a.setLiveStatus("unknown")
+		conn=nil
+		// The stream may have ended normally. Keep the platform connection
+		// alive and wait for the next broadcast instead of failing the account.
+	}
+}
 
-		var lastErr error
-		reconnected:=false
-		for attempt:=0;attempt<5;attempt++ {
-			delay:=[]time.Duration{2*time.Second,5*time.Second,10*time.Second,20*time.Second,30*time.Second}[attempt]
-			timer:=time.NewTimer(delay)
-			select { case <-ctx.Done(): timer.Stop();return;case <-timer.C: }
-			credentials,loadErr:=a.auth.LoadCredentials()
-			if loadErr!=nil { lastErr=loadErr;continue }
-			next,dialErr:=a.connectOnce(ctx,roomID,credentials.Cookie)
-			if dialErr!=nil { lastErr=dialErr;continue }
-			conn=next
+// waitForLive retries the room page until a live stream is available. The
+// WebSocket credentials are only issued while the room is broadcasting.
+func (a *Adapter) waitForLive(ctx context.Context,roomID string,waitBeforeFirstAttempt bool)(*websocket.Conn,error) {
+	if waitBeforeFirstAttempt {
+		timer:=time.NewTimer(kuaishouLiveStatusPollInterval)
+		select { case <-ctx.Done(): timer.Stop();return nil,ctx.Err();case <-timer.C: }
+	}
+	for {
+		if err:=ctx.Err();err!=nil{return nil,err}
+		credentials,err:=a.auth.LoadCredentials()
+		if err!=nil{return nil,err}
+		conn,err:=a.connectOnce(ctx,roomID,credentials.Cookie)
+		if err==nil {
 			a.mu.Lock()
-			if ctx.Err()==nil { a.conn=conn;reconnected=true }
+			if ctx.Err()==nil { a.conn=conn }
 			a.mu.Unlock()
-			if reconnected{break}
-			_ = conn.Close(websocket.StatusNormalClosure,"connection stopped")
-			return
+			if ctx.Err()!=nil { _=conn.Close(websocket.StatusNormalClosure,"connection stopped");return nil,ctx.Err() }
+			a.setLiveStatus("live")
+			return conn,nil
 		}
-		if !reconnected {
-			if lastErr==nil{lastErr=err}
-			a.mu.Lock();handler:=a.failureHandler;a.mu.Unlock()
-			if handler!=nil && ctx.Err()==nil{handler(fmt.Errorf("快手直播连接重试失败：%w",lastErr))}
-			return
-		}
+		if errors.Is(err,errKuaishouRoomOffline) { a.setLiveStatus("offline") } else { a.setLiveStatus("unknown") }
+		timer:=time.NewTimer(kuaishouLiveStatusPollInterval)
+		select { case <-ctx.Done(): timer.Stop();return nil,ctx.Err();case <-timer.C: }
 	}
 }
 
@@ -429,7 +474,7 @@ func (a *Adapter) fetchRoomConnectionInfo(ctx context.Context,roomID,cookie stri
 		if stringValue(author["id"])==roomID && liveStreamID(room)!="" { selected=room;break }
 		if selected==nil && liveStreamID(room)!="" { selected=room }
 	}
-	if selected==nil{return roomConnectionInfo{},errors.New("快手直播间当前未开播，无法建立直播连接")}
+	if selected==nil{return roomConnectionInfo{},errKuaishouRoomOffline}
 	stream,_:=selected["liveStream"].(map[string]any)
 	streamID:=stringValue(stream["id"])
 	token:=stringValue(liveRoom["token"])
