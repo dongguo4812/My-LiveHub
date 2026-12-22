@@ -98,10 +98,9 @@ type KuaishouStreamInfo struct {
 	Process string `json:"process"`
 }
 
-// CaptureStreamInfo listens for up to 90 seconds while Kuaishou Live Companion
-// is starting a broadcast, then returns the extracted RTMP server and key.
+// CaptureStreamInfo scans Kuaishou Live Companion for at most ten seconds.
 func (s *KuaishouAuthService) CaptureStreamInfo() (KuaishouStreamInfo, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	info, err := streamcapture.Capture(ctx)
 	if err != nil { return KuaishouStreamInfo{}, err }
