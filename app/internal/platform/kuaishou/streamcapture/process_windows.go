@@ -108,7 +108,7 @@ func Capture(ctx context.Context) (StreamInfo, error) {
 // distinct RTMP server/key pair. It exits when ctx is cancelled.
 func Watch(ctx context.Context, onChange func(StreamInfo)) error {
 	if onChange == nil { return errors.New("推流信息变化回调不能为空") }
-	ticker := time.NewTicker(800 * time.Millisecond)
+	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	seen := make(map[string]struct{})
 	for {
