@@ -99,10 +99,7 @@ func decodeKuaishouFeedPush(payload []byte, roomID string) ([]eventstream.Event,
 				continue
 			}
 			event, ok, err := decodeKuaishouLike(field.bytes, roomNumber)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
+			if err == nil && ok {
 				result = append(result, event)
 			}
 		case 9: // giftFeeds
@@ -110,10 +107,7 @@ func decodeKuaishouFeedPush(payload []byte, roomID string) ([]eventstream.Event,
 				continue
 			}
 			event, ok, err := decodeKuaishouGift(field.bytes, roomNumber)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
+			if err == nil && ok {
 				result = append(result, event)
 			}
 		case 11: // systemNoticeFeeds
@@ -121,10 +115,7 @@ func decodeKuaishouFeedPush(payload []byte, roomID string) ([]eventstream.Event,
 				continue
 			}
 			event, ok, err := decodeKuaishouSystemNotice(field.bytes, roomNumber)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
+			if err == nil && ok {
 				result = append(result, event)
 			}
 		case 12: // shareFeeds
@@ -132,10 +123,7 @@ func decodeKuaishouFeedPush(payload []byte, roomID string) ([]eventstream.Event,
 				continue
 			}
 			event, ok, err := decodeKuaishouShare(field.bytes, roomNumber)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
+			if err == nil && ok {
 				result = append(result, event)
 			}
 		}
