@@ -123,6 +123,14 @@ func (s *KuaishouAuthService) SetAutoCaptureEnabled(enabled bool) error {
 	return nil
 }
 
+// IsAutoCaptureEnabled reports whether the app-scoped automatic observer is running.
+func (s *KuaishouAuthService) IsAutoCaptureEnabled() bool {
+	if s == nil { return false }
+	s.autoMu.RLock()
+	defer s.autoMu.RUnlock()
+	return s.autoCancel != nil
+}
+
 // GetAutoCaptureStreamInfo returns the latest shared manual/automatic result.
 func (s *KuaishouAuthService) GetAutoCaptureStreamInfo() *KuaishouStreamInfo {
 	if s == nil { return nil }
