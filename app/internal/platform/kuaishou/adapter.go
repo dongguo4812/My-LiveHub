@@ -286,17 +286,17 @@ func (a *Adapter) refreshGiftDirectory(ctx context.Context,cookie,roomID string)
 	if resp.StatusCode<200||resp.StatusCode>=300 { return }
 	var payload json.RawMessage; if err:=json.NewDecoder(io.LimitReader(resp.Body,4<<20)).Decode(&payload);err!=nil { return }
 	items:=make(map[int]kuaishouGiftInfo)
-	var walk func(json.RawMessage)
-	walk=func(raw json.RawMessage) {
-		var list []json.RawMessage; if json.Unmarshal(raw,&list)==nil { for _,v:=range list { walk(v) }; return }
+	var walk func(json.RawMessage,string)
+	walk=func(raw json.RawMessage,inheritedID string) {
+		var list []json.RawMessage; if json.Unmarshal(raw,&list)==nil { for _,v:=range list { walk(v,"") }; return }
 		var obj map[string]json.RawMessage; if json.Unmarshal(raw,&obj)!=nil { return }
 		getString:=func(keys ...string) string { for _,k:=range keys { var s string; if len(obj[k])>0 { _=json.Unmarshal(obj[k],&s); if strings.TrimSpace(s)!="" { return strings.TrimSpace(s) } } }; return "" }
 		getInt:=func(keys ...string) int { for _,k:=range keys { var n int; if len(obj[k])>0 { _=json.Unmarshal(obj[k],&n); if n>0 { return n } }; var s string; if len(obj[k])>0 { _=json.Unmarshal(obj[k],&s); if n,err:=strconv.Atoi(s);err==nil&&n>0{return n} } }; return 0 }
-		id:=getInt("id","giftId","gift_id"); name:=getString("name","giftName","gift_name"); image:=normalizeKuaishouGiftURL(getString("giftUrl","imageUrl","image_url","image","img"))
+		id:=getInt("id","giftId","gift_id"); if id==0 { id,_=strconv.Atoi(inheritedID) }; name:=getString("name","giftName","gift_name"); image:=normalizeKuaishouGiftURL(getString("giftUrl","imageUrl","image_url","image","img"))
 		if id>0 && name!="" { items[id]=kuaishouGiftInfo{name:name,imageURL:image} }
-		for key,value:=range obj { if key=="data"||key=="giftList"||key=="gift_list"||key=="list"||key=="gifts"||key=="result" { walk(value) } }
+		for key,value:=range obj { walk(value,key) }
 	}
-	walk(payload); if len(items)==0 { return }
+	walk(payload,""); if len(items)==0 { return }
 	a.giftMu.Lock(); a.giftCatalog=items; a.giftMu.Unlock()
 	if a.mediaCatalog!=nil { for id,item:=range items { if item.imageURL=="" { continue }; a.mediaCatalog.Register(resource.Resource{PlatformID:"kuaishou",SourceID:roomID,Type:resource.TypeGift,ID:strconv.Itoa(id),Name:item.name,ImageURL:item.imageURL}) }; a.mediaCatalog.MarkRefreshed("kuaishou",roomID,resource.TypeGift,time.Now()) }
 }
