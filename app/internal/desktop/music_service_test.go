@@ -2022,16 +2022,16 @@ func TestMusicPermissionIsPlatformScoped(t *testing.T) {
 		"kuaishou": {RequireFanMedal: true, FanMedalLevel: 3},
 		"future-platform": {RequireFanMedal: true, FanMedalLevel: 9},
 	}
-	if got := musicPermissionForPlatform(value, "bilibili"); !got.RequireFanMedal || got.FanMedalLevel != 6 {
+	if got, ok := musicPermissionForPlatform(value, "bilibili"); !ok || !got.RequireFanMedal || got.FanMedalLevel != 6 {
 		t.Fatalf("Bilibili permission = %+v, want legacy Bilibili setting", got)
 	}
-	if got := musicPermissionForPlatform(value, "kuaishou"); !got.RequireFanMedal || got.FanMedalLevel != 3 {
+	if got, ok := musicPermissionForPlatform(value, "kuaishou"); !ok || !got.RequireFanMedal || got.FanMedalLevel != 3 {
 		t.Fatalf("Kuaishou permission = %+v, want its own setting", got)
 	}
-	if got := musicPermissionForPlatform(value, "future-platform"); got.FanMedalLevel != 9 {
+	if got, ok := musicPermissionForPlatform(value, "future-platform"); !ok || got.FanMedalLevel != 9 {
 		t.Fatalf("future platform permission = %+v", got)
 	}
-	if got := musicPermissionForPlatform(value, "unknown"); got.RequireFanMedal || got.FanMedalLevel != 0 {
+	if got, ok := musicPermissionForPlatform(value, "unknown"); ok || got.RequireFanMedal || got.FanMedalLevel != 0 {
 		t.Fatalf("unknown platform inherited permissions: %+v", got)
 	}
 }
