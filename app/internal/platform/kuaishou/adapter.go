@@ -204,7 +204,9 @@ func (a *Adapter) connectOnce(ctx context.Context,roomID,cookie string)(*websock
 	tryEndpoints:=func(candidates []string) *websocket.Conn {
 		for _,endpoint:=range candidates {
 			if err:=validateWebsocketURL(endpoint);err!=nil{lastErr=err;continue}
-			conn,_,dialErr:=websocket.Dial(ctx,endpoint,&websocket.DialOptions{HTTPHeader:headers})
+			dialCtx,cancel:=context.WithTimeout(ctx,8*time.Second)
+			conn,_,dialErr:=websocket.Dial(dialCtx,endpoint,&websocket.DialOptions{HTTPHeader:headers})
+			cancel()
 			if dialErr!=nil{lastErr=fmt.Errorf("%s: %w",endpoint,dialErr);continue}
 			payload:=[]byte{}
 			payload=encodeStringField(payload,1,info.token)
