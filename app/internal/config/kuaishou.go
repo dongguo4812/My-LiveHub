@@ -8,6 +8,7 @@ import (
 
 type KuaishouConfig struct {
 	RoomID string `json:"room_id"`
+	AutoCaptureEnabled bool `json:"auto_capture_enabled"`
 }
 
 func DefaultKuaishouConfig() KuaishouConfig { return KuaishouConfig{} }
