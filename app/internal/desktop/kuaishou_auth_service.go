@@ -141,11 +141,11 @@ func (s *KuaishouAuthService) storeStreamInfo(info KuaishouStreamInfo) {
 	s.autoMu.Unlock()
 }
 
-func (s *KuaishouAuthService) isConnectedAndLive() bool {
+func (s *KuaishouAuthService) isSystemLive() bool {
 	if s == nil || s.platforms == nil { return false }
 	for _, snapshot := range s.platforms.Snapshot() {
 		if snapshot.PlatformID == "kuaishou" {
-			return snapshot.Status == platform.StatusConnected && snapshot.LiveStatus == "live"
+			return snapshot.LiveStatus == "live"
 		}
 	}
 	return false
@@ -154,7 +154,7 @@ func (s *KuaishouAuthService) isConnectedAndLive() bool {
 func (s *KuaishouAuthService) runAutoCaptureMonitor(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	lastLive := s.isConnectedAndLive()
+	lastLive := s.isSystemLive()
 	var watchCancel context.CancelFunc
 	var watchDone chan struct{}
 	stopWatch := func() {
@@ -166,7 +166,7 @@ func (s *KuaishouAuthService) runAutoCaptureMonitor(ctx context.Context) {
 		select {
 		case <-ctx.Done(): return
 		case <-ticker.C:
-			live := s.isConnectedAndLive()
+			live := s.isSystemLive()
 			if live && !lastLive {
 				watchCtx, cancel := context.WithCancel(ctx)
 				watchCancel = cancel
