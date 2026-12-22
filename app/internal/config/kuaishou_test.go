@@ -32,3 +32,9 @@ func TestNormalizeKuaishouRoomIDRejectsUntrustedOrMalformedValues(t *testing.T) 
 func TestKuaishouConfigAllowsEmptyRoomID(t *testing.T) {
 	if err:= (KuaishouConfig{}).Validate();err!=nil{t.Fatal(err)}
 }
+
+func TestKuaishouConfigDefaultsAutomaticCaptureToDisabled(t *testing.T) {
+	cfg := DefaultKuaishouConfig()
+	if cfg.AutoCaptureEnabled { t.Fatal("automatic stream capture must be disabled by default") }
+	if err := cfg.Validate(); err != nil { t.Fatalf("default config should be valid: %v", err) }
+}
