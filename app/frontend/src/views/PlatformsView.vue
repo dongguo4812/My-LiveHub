@@ -36,7 +36,8 @@ const statusTypes: Record<string, 'info'|'warning'|'success'|'danger'> = { disco
 const liveStatusLabels: Record<string, string> = { live: '直播中', offline: '未开播', loop: '轮播中', unknown: '等待状态同步' }
 const liveStatusTypes: Record<string, 'info'|'success'> = { live: 'success', offline: 'info', loop: 'info', unknown: 'info' }
 let pollTimer: ReturnType<typeof setInterval> | undefined
-let autoCaptureResultTimer: ReturnType<typeof setInterval> | undefined\nlet unsubscribePlatformStatus: (() => void) | undefined
+let autoCaptureResultTimer: ReturnType<typeof setInterval> | undefined
+let unsubscribePlatformStatus: (() => void) | undefined
 const bilibiliConnected = computed(() => platforms.value.some(item => item.platform_id === 'bilibili' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 const kuaishouConnected = computed(() => platforms.value.some(item => item.platform_id === 'kuaishou' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 
