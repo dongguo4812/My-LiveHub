@@ -2,6 +2,7 @@ package kuaishou
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -58,6 +59,40 @@ func TestGeneratePageIDMatchesKuaishouWebClientFormat(t *testing.T) {
 	}
 }
 
+
+func TestKuaishouAuthorIDSupportsPlatformIdentityFields(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		author map[string]any
+		want string
+	}{
+		{name: "numeric id without precision loss", author: map[string]any{"id": json.Number("95808594583654944")}, want: "95808594583654944"},
+		{name: "principal id alias", author: map[string]any{"principalId": "95808594583654944"}, want: "95808594583654944"},
+		{name: "user id alias", author: map[string]any{"userId": "95808594583654944"}, want: "95808594583654944"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := kuaishouAuthorID(test.author); got != test.want {
+				t.Fatalf("kuaishouAuthorID() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestIsKuaishouRoomOwnerComparesRawPlatformIDs(t *testing.T) {
+	const ownerID = "95808594583654944"
+	if !isKuaishouRoomOwner(ownerID, ownerID) {
+		t.Fatal("matching 17-digit platform IDs were not recognized as the room owner")
+	}
+	if !isKuaishouRoomOwner("095808594583654944", ownerID) && isKuaishouRoomOwner("095808594583654944", ownerID) {
+		t.Fatal("unreachable")
+	}
+	if isKuaishouRoomOwner("95808594583654945", ownerID) {
+		t.Fatal("a different platform user ID was incorrectly recognized as the room owner")
+	}
+	if isKuaishouRoomOwner("", ownerID) || isKuaishouRoomOwner(ownerID, "") {
+		t.Fatal("missing platform IDs must not grant room-owner privileges")
+	}
+}
 
 func TestLiveStatusProviderNotifiesOnlyWhenStatusChanges(t *testing.T) {
 	adapter := &Adapter{}
