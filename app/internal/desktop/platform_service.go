@@ -109,11 +109,6 @@ func (s *PlatformService) GetEvents() []eventstream.Event {
 	return s.events.Snapshot()
 }
 
-// GetBilibiliEvents is retained for compatibility with the current simulator UI.
-func (s *PlatformService) GetBilibiliEvents() []eventstream.Event {
-	return s.GetEvents()
-}
-
 func (s *PlatformService) ConnectPlatform(platformID string) error {
 	s.logf("[平台连接] 用户操作：ConnectPlatform")
 	if s == nil || s.manager == nil {
@@ -232,13 +227,6 @@ func (s *PlatformService) SimulatePlatformEventWithMediaResources(platformID, ev
 		Emoticons: emoticons,
 	})
 }
-
-// SimulateBilibiliEvent is retained for compatibility with the current simulator UI.
-func (s *PlatformService) SimulateBilibiliEvent(eventType string, userID int, userName, content, giftName string, giftCount int, unitPrice, amount float64, duration, guardLevel, months int) (eventstream.Event, error) {
-	s.logf("[平台连接] 用户操作：SimulateBilibiliEvent")
-	return s.SimulatePlatformEvent("bilibili", eventType, userID, userName, content, giftName, giftCount, unitPrice, amount, duration, guardLevel, months)
-}
-
 
 // SetMediaImageCache attaches the local image cache statistics provider.
 func (s *PlatformService) SetMediaImageCache(cache *imagecache.Manager) {
