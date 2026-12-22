@@ -162,6 +162,8 @@ async function loadConfig() {
   try {
     config.value = await MusicService.GetConfig()
     config.value.enabled_search_sources ??= []
+    config.value.platform_permissions ??= {}
+    config.value.platform_permissions.kuaishou ??= { require_fan_medal: false, fan_medal_level: 1 }
     selectedSource.value = config.value.enabled_search_sources.find(id => musicSourceOptions.some(item => item.id === id)) ?? 'all'
     const savedVolume = Math.min(100, Math.max(0, Number(config.value.volume ?? 1) * 100))
     playbackVolume.value = savedVolume
@@ -736,9 +738,13 @@ onUnmounted(() => {
         <el-divider />
         <div class="setting-row"><div><strong>允许弹幕点歌</strong><p>收到点歌指令后搜索已启用的音源并加入统一队列。</p></div><el-switch v-model="config.command_enabled" /></div>
         <el-divider />
-        <div class="setting-row"><div><strong>粉丝勋章等级限制</strong><p>只检查用户是否拥有当前主播的粉丝勋章，不要求佩戴；主播和房管免检。</p></div><el-switch v-model="config.require_fan_medal" /></div>
+        <div class="setting-row"><div><strong>B站粉丝勋章等级限制</strong><p>仅验证 B 站直播间的粉丝勋章；B站主播和房管免检。</p></div><el-switch v-model="config.require_fan_medal" /></div>
         <el-divider />
-        <div class="setting-row"><div><strong>最低粉丝勋章等级</strong><p>未拥有当前主播粉丝勋章或等级不足时，拒绝本次点歌。</p></div><el-input-number v-model="config.fan_medal_level" :min="1" :max="120" /></div>
+        <div class="setting-row"><div><strong>B站最低粉丝勋章等级</strong><p>未拥有 B 站主播粉丝勋章或等级不足时，拒绝本次点歌。</p></div><el-input-number v-model="config.fan_medal_level" :min="1" :max="120" /></div>
+        <el-divider />
+        <div class="setting-row"><div><strong>快手粉丝团等级限制</strong><p>仅验证快手直播间弹幕携带的粉丝团等级；不会使用 B 站粉丝勋章数据。快手主播和管理员免检。</p></div><el-switch v-model="config.platform_permissions.kuaishou.require_fan_medal" /></div>
+        <el-divider />
+        <div class="setting-row"><div><strong>快手最低粉丝团等级</strong><p>快手弹幕未携带粉丝团等级或等级不足时，拒绝本次点歌。</p></div><el-input-number v-model="config.platform_permissions.kuaishou.fan_medal_level" :min="1" :max="120" /></div>
         <el-divider />
         <div class="setting-row"><div><strong>点歌指令前缀</strong><p>例如：点歌 稻香 周杰伦。</p></div><el-input v-model="config.command_prefix" maxlength="16" style="width:220px" /></div>
         <el-divider />
