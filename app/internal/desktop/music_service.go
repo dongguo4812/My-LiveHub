@@ -824,10 +824,10 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 }
 
 func musicRequestCooldownKey(event events.Event) string {
-	if event.UserID > 0 { return fmt.Sprintf("uid:%d", event.UserID) }
+	if event.UserID > 0 { return fmt.Sprintf("%s:uid:%d", event.PlatformID, event.UserID) }
 	name := strings.ToLower(strings.TrimSpace(event.UserName))
 	if name == "" { return "" }
-	return "name:" + name
+	return event.PlatformID + ":name:" + name
 }
 
 func (s *MusicService) requestCooldownRemaining(event events.Event) time.Duration {
