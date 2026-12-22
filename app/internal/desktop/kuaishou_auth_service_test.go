@@ -43,5 +43,9 @@ func TestServiceStartupRestoresAutomaticCapturePreference(t *testing.T) {
 	service := &KuaishouAuthService{configManager: manager}
 	if err := service.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil { t.Fatal(err) }
 	if !service.IsAutoCaptureEnabled() { t.Fatal("startup did not restore enabled preference") }
-	if err := service.SetAutoCaptureEnabled(false); err != nil { t.Fatal(err) }
+	if err := service.ServiceShutdown(); err != nil { t.Fatal(err) }
+	if service.IsAutoCaptureEnabled() { t.Fatal("shutdown did not stop runtime monitor") }
+	saved, err := config.LoadTyped[config.KuaishouConfig](manager, "kuaishou.json", func(v config.KuaishouConfig) error { return v.Validate() })
+	if err != nil { t.Fatal(err) }
+	if !saved.AutoCaptureEnabled { t.Fatal("shutdown unexpectedly cleared the persisted preference") }
 }
