@@ -13,6 +13,7 @@ type BilibiliConfig struct {
 	VideoMaxDurationSeconds int `json:"video_max_duration_seconds"`
 	VideoRequireFanMedal bool `json:"video_require_fan_medal"`
 	VideoFanMedalLevel int `json:"video_fan_medal_level"`
+	VideoPlatformPermissions map[string]PlatformRequestPermission `json:"video_platform_permissions,omitempty"`
 	VideoQueueDisplayLimit int `json:"video_queue_display_limit"`
 	VideoWindowX int `json:"video_window_x"`
 	VideoWindowY int `json:"video_window_y"`
@@ -53,6 +54,7 @@ func (c BilibiliConfig) Validate() error {
 		return fmt.Errorf("视频时长限制必须在 1 到 3600 秒之间")
 	}
 	if c.VideoRequireFanMedal && (c.VideoFanMedalLevel < 1 || c.VideoFanMedalLevel > 120) { return fmt.Errorf("视频点播粉丝勋章等级必须在 1 到 120 之间") }
+	for platform, permission := range c.VideoPlatformPermissions { if err := permission.Validate("视频点播 "+platform); err != nil { return err } }
 	if c.VideoQueueDisplayLimit < 1 || c.VideoQueueDisplayLimit > 1000 {
 		return fmt.Errorf("队列展示数量必须在 1 到 1000 之间")
 	}
