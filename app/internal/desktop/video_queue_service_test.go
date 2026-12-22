@@ -3,6 +3,7 @@ package desktop
 import (
 	"testing"
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+ eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 )
 
 func TestVideoQueueHasVideoChecksCurrentAndPendingBV(t *testing.T) {
@@ -32,4 +33,10 @@ func TestVideoPermissionIsPlatformScoped(t *testing.T) {
 	if got := videoPermissionForPlatform(settings, "unknown"); got.RequireFanMedal || got.FanMedalLevel != 0 {
 		t.Fatalf("unknown platform inherited video permission: %+v", got)
 	}
+}
+
+func TestVideoRequestCooldownIsPlatformScoped(t *testing.T) {
+	bilibili := videoRequestCooldownKey(eventstream.Event{PlatformID: "bilibili", UserID: 123})
+	kuaishou := videoRequestCooldownKey(eventstream.Event{PlatformID: "kuaishou", UserID: 123})
+	if bilibili == kuaishou { t.Fatal("same numeric user ID on different platforms shared a cooldown key") }
 }
