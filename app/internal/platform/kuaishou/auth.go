@@ -155,7 +155,15 @@ func (m *AuthManager) PollLogin(ctx context.Context, sessionID string) (LoginSta
 		m.deletePending(sessionID)
 		return LoginStatus{Status:"expired", Message:"二维码已过期，请重新生成"}, nil
 	}
-	if code != 1 { return LoginStatus{}, apiError(result, "快手扫码状态异常") }
+	if code != 1 {
+		m.mu.Lock()
+		m.pending[sessionID] = session
+		m.mu.Unlock()
+		if session.scanned {
+			return LoginStatus{Status:"scanned", Message:"已扫码，请在快手 APP 上确认登录"}, nil
+		}
+		return LoginStatus{Status:"pending", Message:"等待使用快手 APP 扫描二维码"}, nil
+	}
 	if !session.scanned {
 		m.mu.Lock()
 		session.scanned = true
