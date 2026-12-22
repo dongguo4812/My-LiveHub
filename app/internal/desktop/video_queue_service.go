@@ -48,7 +48,7 @@ type VideoQueueService struct {
 	unsubscribe func()
 	queue []VideoQueueItem
 	current *VideoQueueItem
-	lastRequest map[int]time.Time
+	lastRequest map[string]time.Time
 	pending map[string]bool
 	nextID uint64
 	active bool
@@ -97,7 +97,7 @@ func NewVideoQueueService(manager *config.Manager, settings config.BilibiliConfi
 	if strings.TrimSpace(settings.VideoRequestPrefix) == "" { settings.VideoRequestPrefix = "点播" }
 	if strings.TrimSpace(settings.VideoSkipCommand) == "" { settings.VideoSkipCommand = "下一个" }
 	s := &VideoQueueService{manager:manager, settings:settings, resolver:resolver, webview:webview,
-		events:eventBuffer, lastRequest:make(map[int]time.Time), pending:make(map[string]bool), queue:make([]VideoQueueItem,0)}
+		events:eventBuffer, lastRequest:make(map[string]time.Time), pending:make(map[string]bool), queue:make([]VideoQueueItem,0)}
 	// Keep a lightweight command listener alive while the optional video module
 	// is stopped, so moderators receive an explicit "feature disabled" result.
 	s.unsubscribe = eventBuffer.Subscribe(s.handleEvent)
@@ -576,12 +576,13 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
 	if !privileged {
 		cooldown := time.Duration(s.settings.VideoRequestCooldownSeconds) * time.Second
-		if previous, ok := s.lastRequest[event.UserID]; ok && cooldown > 0 && time.Since(previous) < cooldown {
+		cooldownKey := fmt.Sprintf("%s:%d", event.PlatformID, event.UserID)
+		if previous, ok := s.lastRequest[cooldownKey]; ok && cooldown > 0 && time.Since(previous) < cooldown {
 			s.mu.Unlock()
 			s.publishRequestNotice("video_request_failed", event.UserName, "", "点播冷却中，请稍后再试")
 			return
 		}
-		s.lastRequest[event.UserID] = time.Now()
+		s.lastRequest[cooldownKey] = time.Now()
 	}
 	s.mu.Unlock()
 	if err := s.addVideoForGeneration(bvid, event.UserName, event.UserID, privileged, generation); err != nil {
