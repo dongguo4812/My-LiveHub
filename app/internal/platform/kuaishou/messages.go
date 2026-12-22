@@ -171,7 +171,7 @@ func decodeKuaishouComment(payload []byte, roomID int) (eventstream.Event, bool,
 		UserID: user.numericID(),
 		UserName: user.name,
 		Avatar: user.avatar,
-		IsModerator: audienceState.assistantType > 0,
+		IsModerator: audienceState.assistantType == 1 || audienceState.assistantType == 2,
 		FanMedalLevel: audienceState.fanGroupLevel,
 		Content: content,
 		Color: parseKuaishouColor(color),
@@ -203,7 +203,7 @@ func decodeKuaishouAudienceState(payload []byte) (kuaishouAudienceState, error) 
 			nested, nestedErr := parseProtoFields(field.bytes)
 			if nestedErr != nil { return kuaishouAudienceState{}, nestedErr }
 			for _, value := range nested {
-				if value.number == 1 && value.wireType == 0 && value.value > uint64(state.fanGroupLevel) {
+				if value.number == 1 && value.wireType == 0 && value.value <= uint64(^uint(0)>>1) && value.value > uint64(state.fanGroupLevel) {
 					state.fanGroupLevel = int(value.value)
 				}
 			}
