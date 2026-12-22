@@ -24,7 +24,7 @@ type MusicConfig struct {
 	EnabledSearchSources []string `json:"enabled_search_sources"`
 	RequireFanMedal bool `json:"require_fan_medal"`
 	FanMedalLevel int `json:"fan_medal_level"`
-	PlatformPermissions map[string]PlatformRequestPermission `json:"platform_permissions,omitempty"`
+	PlatformPermissions map[string]PlatformRequestPermission `json:"platform_permissions"`
 }
 
 func DefaultMusicConfig() MusicConfig {
