@@ -323,6 +323,13 @@ func (a *Adapter) refreshEmoticonDirectory(ctx context.Context,cookie,roomID str
 	}
 	walk(payload); if count>0 { a.mediaCatalog.MarkRefreshed("kuaishou","common",resource.TypeEmoticon,time.Now()) }
 }
+func firstNonEmptyKuaishou(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" { return strings.TrimSpace(value) }
+	}
+	return ""
+}
+
 func normalizeKuaishouGiftURL(raw string) string {
 	raw=strings.TrimSpace(raw)
 	if strings.HasPrefix(raw,"//") { raw="https:"+raw }
