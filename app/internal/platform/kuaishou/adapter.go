@@ -90,7 +90,7 @@ func (a *Adapter) Connect(ctx context.Context) error {
 	if a.runCancel!=nil { a.mu.Unlock();return nil }
 	roomID:=a.roomID
 	a.mu.Unlock()
-	if roomID=="" { return errors.New("请先填写快手直播间用户 ID 或直播间链接") }
+	if roomID=="" { return errors.New("请先填写要连接的快手直播间号或直播间链接") }
 	credentials,err:=a.auth.LoadCredentials()
 	if err!=nil{return fmt.Errorf("读取快手登录凭据失败：%w",err)}
 	conn,err:=a.connectOnce(ctx,roomID,credentials.Cookie)
