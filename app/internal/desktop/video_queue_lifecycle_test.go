@@ -173,3 +173,32 @@ func TestDisabledVideoSkipCommandReportsReason(t *testing.T) {
 		t.Fatal("expected a notice explaining that the video skip command is disabled")
 	}
 }
+
+
+func TestStoppedVideoModuleRecognizesKuaishouRequest(t *testing.T) {
+	manager, err := config.NewManager(fstest.MapFS{}, t.TempDir())
+	if err != nil { t.Fatal(err) }
+	buffer := eventstream.NewBuffer(eventstream.NewBus())
+	service, err := NewVideoQueueService(manager, config.DefaultBilibiliConfig(), lifecycleVideoResolver{}, &BilibiliWebViewService{}, buffer)
+	if err != nil { t.Fatal(err) }
+	broker := NewRequestNoticeBroker()
+	service.SetRequestNoticeBroker(broker)
+	notices, cancel := broker.Subscribe()
+	defer cancel()
+
+	buffer.Add(eventstream.Event{
+		PlatformID: "kuaishou",
+		Source: "live",
+		Type: "danmaku",
+		UserName: "快手观众",
+		Content: "点播 BV1234567890",
+	})
+	select {
+	case notice := <-notices:
+		if notice.Kind != "video_request_failed" || notice.Reason != "视频点播功能未开启" {
+			t.Fatalf("unexpected Kuaishou request notice: %+v", notice)
+		}
+	default:
+		t.Fatal("expected Kuaishou video request to be recognized while the module is stopped")
+	}
+}
