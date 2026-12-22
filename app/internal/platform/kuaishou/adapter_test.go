@@ -28,9 +28,9 @@ func TestValidateWebsocketURL(t *testing.T) {
 func TestExpandWebsocketEndpointsFromLegacyGroupAddress(t *testing.T) {
 	got:=expandWebsocketEndpoints([]string{"https://livejs.kuaishou.com/group8"})
 	want:=[]string{
-		"wss://livejs.kuaishou.com/group8",
 		"wss://livejs-ws-group8.gifshow.com/websocket",
 		"wss://livejs-ws.kuaishou.cn/websocket",
+		"wss://livejs.kuaishou.com/group8",
 	}
 	if len(got)!=len(want){t.Fatalf("got %#v, want %#v",got,want)}
 	for i:=range want{if got[i]!=want[i]{t.Fatalf("endpoint[%d]=%q, want %q",i,got[i],want[i])}}
