@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
@@ -15,6 +16,9 @@ type KuaishouAuthService struct {
 	auth *kuaishou.AuthManager
 	platforms *platform.Manager
 	adapter *kuaishou.Adapter
+	autoMu sync.RWMutex
+	autoCancel context.CancelFunc
+	autoStreamInfo *KuaishouStreamInfo
 }
 
 func NewKuaishouAuthService(auth *kuaishou.AuthManager, managers ...*platform.Manager) *KuaishouAuthService {
@@ -92,12 +96,91 @@ func (s *KuaishouAuthService) CaptureStreamInfo() (KuaishouStreamInfo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	info, err := streamcapture.Capture(ctx)
-	if err != nil {
-		return KuaishouStreamInfo{}, err
+	if err != nil { return KuaishouStreamInfo{}, err }
+	result := KuaishouStreamInfo{Server: info.Server, Key: info.Key, Process: info.Process}
+	s.storeStreamInfo(result)
+	return result, nil
+}
+
+// SetAutoCaptureEnabled starts or stops the app-scoped one-second observer.
+// It only reads the already-maintained platform snapshot; the five-second
+// Kuaishou WebSocket/live-status mechanism remains owned by the adapter.
+func (s *KuaishouAuthService) SetAutoCaptureEnabled(enabled bool) error {
+	if s == nil || s.platforms == nil { return errors.New("快手平台状态服务不可用") }
+	s.autoMu.Lock()
+	if enabled {
+		if s.autoCancel != nil { s.autoMu.Unlock(); return nil }
+		ctx, cancel := context.WithCancel(context.Background())
+		s.autoCancel = cancel
+		s.autoMu.Unlock()
+		go s.runAutoCaptureMonitor(ctx)
+		return nil
 	}
-	return KuaishouStreamInfo{
-		Server: info.Server,
-		Key: info.Key,
-		Process: info.Process,
-	}, nil
+	cancel := s.autoCancel
+	s.autoCancel = nil
+	s.autoMu.Unlock()
+	if cancel != nil { cancel() }
+	return nil
+}
+
+// GetAutoCaptureStreamInfo returns the latest shared manual/automatic result.
+func (s *KuaishouAuthService) GetAutoCaptureStreamInfo() *KuaishouStreamInfo {
+	if s == nil { return nil }
+	s.autoMu.RLock()
+	defer s.autoMu.RUnlock()
+	if s.autoStreamInfo == nil { return nil }
+	copy := *s.autoStreamInfo
+	return &copy
+}
+
+func (s *KuaishouAuthService) storeStreamInfo(info KuaishouStreamInfo) {
+	if s == nil { return }
+	s.autoMu.Lock()
+	copy := info
+	s.autoStreamInfo = &copy
+	s.autoMu.Unlock()
+}
+
+func (s *KuaishouAuthService) isConnectedAndLive() bool {
+	if s == nil || s.platforms == nil { return false }
+	for _, snapshot := range s.platforms.Snapshot() {
+		if snapshot.PlatformID == "kuaishou" {
+			return snapshot.Status == platform.StatusConnected && snapshot.LiveStatus == "live"
+		}
+	}
+	return false
+}
+
+func (s *KuaishouAuthService) runAutoCaptureMonitor(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	lastLive := s.isConnectedAndLive()
+	var watchCancel context.CancelFunc
+	var watchDone chan struct{}
+	stopWatch := func() {
+		if watchCancel != nil { watchCancel(); watchCancel = nil }
+		if watchDone != nil { <-watchDone; watchDone = nil }
+	}
+	defer stopWatch()
+	for {
+		select {
+		case <-ctx.Done(): return
+		case <-ticker.C:
+			live := s.isConnectedAndLive()
+			if live && !lastLive {
+				watchCtx, cancel := context.WithCancel(ctx)
+				watchCancel = cancel
+				watchDone = make(chan struct{})
+				go func(done chan struct{}) {
+					defer close(done)
+					_ = streamcapture.Watch(watchCtx, func(info streamcapture.StreamInfo) {
+						s.storeStreamInfo(KuaishouStreamInfo{Server: info.Server, Key: info.Key, Process: info.Process})
+					})
+				}(watchDone)
+			} else if !live && lastLive {
+				stopWatch()
+			}
+			lastLive = live
+		}
+	}
 }
