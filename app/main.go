@@ -27,6 +27,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/bilibili"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou"
 	"github.com/dongguo4812/My-LiveHub/app/internal/singleinstance"
 	"github.com/dongguo4812/My-LiveHub/app/internal/voice"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -164,6 +165,15 @@ func main() {
 	bilibiliAuth, err := bilibili.NewAuthManager(credentialStore, nil)
 	if err != nil {
 		fatalStartup("initialize Bilibili authentication", err)
+	}
+
+	kuaishouCredentialStore, err := kuaishou.NewDPAPICredentialStoreAt(paths.SecureDir)
+	if err != nil {
+		fatalStartup("initialize Kuaishou credential store", err)
+	}
+	kuaishouAuth, err := kuaishou.NewAuthManager(kuaishouCredentialStore, nil)
+	if err != nil {
+		fatalStartup("initialize Kuaishou authentication", err)
 	}
 	bilibiliConfig, err := config.LoadTyped[config.BilibiliConfig](configManager, "bilibili.json", func(value config.BilibiliConfig) error {
 		return value.Validate()
@@ -377,6 +387,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	desktop.ConfigureBilibiliSettingsServiceLogger(bilibiliSettingsService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	bilibiliAuthService := desktop.NewBilibiliAuthService(bilibiliAuth, platformManager)
 	desktop.ConfigureBilibiliAuthServiceLogger(bilibiliAuthService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
+	kuaishouAuthService := desktop.NewKuaishouAuthService(kuaishouAuth)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
@@ -443,6 +454,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 			application.NewService(gameServicesMonitorService),
 			application.NewService(platformService),
 			application.NewService(bilibiliAuthService),
+			application.NewService(kuaishouAuthService),
 			application.NewService(bilibiliSettingsService),
 			application.NewService(appearanceService),
 			application.NewService(danmakuDisplayService),
