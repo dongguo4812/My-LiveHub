@@ -134,7 +134,7 @@ func enabled(event events.Event, settings config.DanmakuDisplayConfig) bool {
 		if !settings.ShowGifts {
 			return false
 		}
-		if !settings.ShowFreeGifts && event.UnitPrice <= 0 && event.TotalPrice <= 0 {
+		if !settings.ShowFreeGifts && event.UnitPrice == 0 && event.TotalPrice == 0 {
 			return false
 		}
 		return true
