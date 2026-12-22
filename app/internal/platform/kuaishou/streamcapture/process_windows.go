@@ -67,8 +67,9 @@ type memoryBasicInformation struct {
 	Type              uint32
 }
 
-// Capture scans only known Kuaishou Live Companion process names. It does not
-// inject code, write to the target process, or request elevated privileges.
+// Capture scans only known Kuaishou Live Companion process names. The Windows
+// application manifest requests administrator elevation before this code runs.
+// This scanner does not inject code or write to the target process.
 func Capture(ctx context.Context) (StreamInfo, error) {
 	ticker := time.NewTicker(800 * time.Millisecond)
 	defer ticker.Stop()
