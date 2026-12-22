@@ -9,7 +9,7 @@ type MediaResource = Awaited<ReturnType<typeof PlatformService.GetMediaResources
 type PlatformItem = Awaited<ReturnType<typeof PlatformService.GetPlatforms>>[number]
 type EventType = 'danmaku' | 'gift' | 'super_chat' | 'guard' | 'follow' | 'like' | 'welcome' | 'share'
 
-const eventTypes: { label: string; value: EventType }[] = [
+const bilibiliEventTypes: { label: string; value: EventType }[] = [
   { label: '弹幕', value: 'danmaku' },
   { label: '礼物', value: 'gift' },
   { label: 'SC 醒目留言', value: 'super_chat' },
@@ -19,7 +19,16 @@ const eventTypes: { label: string; value: EventType }[] = [
   { label: '欢迎进场', value: 'welcome' },
   { label: '分享直播间', value: 'share' },
 ]
-const eventLabels = Object.fromEntries(eventTypes.map(item => [item.value, item.label])) as Record<EventType, string>
+const kuaishouEventTypes: { label: string; value: EventType }[] = [
+  { label: '弹幕', value: 'danmaku' },
+  { label: '礼物', value: 'gift' },
+  { label: '点赞', value: 'like' },
+  { label: '关注', value: 'follow' },
+  { label: '欢迎进场', value: 'welcome' },
+  { label: '分享直播间', value: 'share' },
+]
+const eventTypes = computed(() => platformID.value === 'kuaishou' ? kuaishouEventTypes : bilibiliEventTypes)
+const eventLabels = Object.fromEntries([...bilibiliEventTypes, ...kuaishouEventTypes].map(item => [item.value, item.label])) as Record<EventType, string>
 const route = useRoute()
 const eventType = ref<EventType>('danmaku')
 const platforms = ref<PlatformItem[]>([])
@@ -152,7 +161,16 @@ function formatTime(timestamp: number) {
   return new Date(timestamp).toLocaleTimeString()
 }
 
-watch([platformID, eventType], () => { resourceKeyword.value = ''; selectedGiftID.value = ''; selectedEmoticonIDs.value = []; selectedEmoticonNames.value = {}; giftImageURL.value = ''; void loadMediaResources() })
+watch([platformID, eventType], ([nextPlatform]) => {
+  const supportedTypes = nextPlatform === 'kuaishou' ? kuaishouEventTypes : bilibiliEventTypes
+  if (!supportedTypes.some(item => item.value === eventType.value)) eventType.value = 'danmaku'
+  resourceKeyword.value = ''
+  selectedGiftID.value = ''
+  selectedEmoticonIDs.value = []
+  selectedEmoticonNames.value = {}
+  giftImageURL.value = ''
+  void loadMediaResources()
+})
 watch(resourceKeyword, () => { if (resourceSearchTimer) clearTimeout(resourceSearchTimer); resourceSearchTimer = setTimeout(() => void loadMediaResources(), 250) })
 
 onMounted(() => {
