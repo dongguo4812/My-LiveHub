@@ -340,10 +340,13 @@ func expandWebsocketEndpoints(rawURLs []string) []string {
 			// 旧地址形如 /group8；节点编号仍由官方返回值决定，不固定写死某个组。
 			group:=strings.Trim(strings.TrimSpace(path),"/")
 			if group!="" {
-				add("wss://"+host+"/" + group)
 				add("wss://livejs-ws-"+group+".gifshow.com/websocket")
+				add("wss://livejs-ws.kuaishou.cn/websocket")
+				// 保留服务端旧地址作为最后回退；该域名可能已不再提供可解析节点。
+				add("wss://"+host+"/"+group)
+			} else {
+				add("wss://livejs-ws.kuaishou.cn/websocket")
 			}
-			add("wss://livejs-ws.kuaishou.cn/websocket")
 			continue
 		}
 		if u.Scheme=="https" { u.Scheme="wss" }
