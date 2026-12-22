@@ -57,3 +57,22 @@ func TestGeneratePageIDMatchesKuaishouWebClientFormat(t *testing.T) {
 		if !strings.ContainsRune(alphabet, value) { t.Fatalf("page ID contains unexpected character %q", value) }
 	}
 }
+
+
+func TestLiveStatusProviderNotifiesOnlyWhenStatusChanges(t *testing.T) {
+	adapter := &Adapter{}
+	if got := adapter.LiveStatus(); got != "unknown" {
+		t.Fatalf("initial live status = %q, want unknown", got)
+	}
+	notifications := 0
+	adapter.SetLiveStatusChangeHandler(func() { notifications++ })
+	adapter.setLiveStatus("offline")
+	adapter.setLiveStatus("offline")
+	adapter.setLiveStatus("live")
+	if got := adapter.LiveStatus(); got != "live" {
+		t.Fatalf("live status = %q, want live", got)
+	}
+	if notifications != 2 {
+		t.Fatalf("status notifications = %d, want 2", notifications)
+	}
+}
