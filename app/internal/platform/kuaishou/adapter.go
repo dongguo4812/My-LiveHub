@@ -512,8 +512,15 @@ func decodeKuaishouRoomState(data []byte) (map[string]any, error) {
 
 func kuaishouAuthorID(author map[string]any) string {
 	if author == nil { return "" }
-	for _, key := range []string{"id", "userId", "user_id", "principalId", "principal_id", "uid"} {
+	// The live page has returned the author identity both as a flat object
+	// and nested under profile/user/userInfo depending on the page revision.
+	for _, key := range []string{"id", "userId", "user_id", "userIdStr", "user_id_str", "principalId", "principal_id", "uid"} {
 		if value := stringValue(author[key]); value != "" { return value }
+	}
+	for _, key := range []string{"user", "profile", "userInfo", "user_info", "authorInfo", "author_info"} {
+		if nested, ok := author[key].(map[string]any); ok {
+			if value := kuaishouAuthorID(nested); value != "" { return value }
+		}
 	}
 	return ""
 }
