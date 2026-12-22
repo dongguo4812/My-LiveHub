@@ -730,11 +730,10 @@ func (s *MusicService) SetPlatformFanMedalCheckers(checkers map[string]interface
 	s.mu.Unlock()
 }
 
-func musicPermissionForPlatform(value config.MusicConfig, platform string) config.PlatformRequestPermission {
-	if platform == "bilibili" { return config.PlatformRequestPermission{RequireFanMedal: value.RequireFanMedal, FanMedalLevel: value.FanMedalLevel} }
+func musicPermissionForPlatform(value config.MusicConfig, platform string) (config.PlatformRequestPermission, bool) {
+	if platform == "bilibili" { return config.PlatformRequestPermission{RequireFanMedal: value.RequireFanMedal, FanMedalLevel: value.FanMedalLevel}, true }
 	permission, ok := value.PlatformPermissions[platform]
-	if !ok { return config.PlatformRequestPermission{} }
-	return permission
+	return permission, ok
 }
 
 func (s *MusicService) processSongRequest(ctx context.Context, event events.Event) {
@@ -745,7 +744,7 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 	prefix := s.value.CommandPrefix
 	skipEnabled := s.value.SkipCommandEnabled
 	skipCommand := strings.TrimSpace(s.value.SkipCommand)
-	permission := musicPermissionForPlatform(s.value, event.PlatformID)
+	permission, permissionConfigured := musicPermissionForPlatform(s.value, event.PlatformID)
 	requireFanMedal := permission.RequireFanMedal
 	fanMedalLevel := permission.FanMedalLevel
 	checker := s.fanMedalCheckers[event.PlatformID]
@@ -773,6 +772,7 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 		return
 	}
 	if !isSongRequestCommand(event.Content, prefix) { return }
+	if !permissionConfigured { s.publishRequestNotice("music_request_failed", event.UserName, "", "当前平台尚未配置独立的点歌权限校验，已拒绝请求"); return }
 	if !started || !enabled {
 		s.publishRequestNotice("music_request_failed", event.UserName, "", "音乐模块当前未启用")
 		return
