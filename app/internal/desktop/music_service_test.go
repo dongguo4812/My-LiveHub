@@ -1549,7 +1549,7 @@ func TestMusicShutdownCancelsAndJoinsRequestWorker(t *testing.T) {
 	checker := &shutdownBlockingFanMedalChecker{entered:make(chan struct{}), release:make(chan struct{})}
 	service.fanMedalChecker = checker
 	if err := service.start(context.Background()); err != nil { t.Fatal(err) }
-	service.requests <- events.Event{Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
+	service.requests <- events.Event{PlatformID:"bilibili", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
 	select {
 	case <-checker.entered:
 	case <-time.After(time.Second):
@@ -1584,7 +1584,7 @@ func TestMusicStopTimeoutBlocksRestartUntilShutdownJoinsWorker(t *testing.T) {
 	checker := &shutdownBlockingFanMedalChecker{entered:make(chan struct{}), release:make(chan struct{})}
 	service.fanMedalChecker = checker
 	if err := service.start(context.Background()); err != nil { t.Fatal(err) }
-	service.requests <- events.Event{Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
+	service.requests <- events.Event{PlatformID:"bilibili", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
 	select {
 	case <-checker.entered:
 	case <-time.After(time.Second):
