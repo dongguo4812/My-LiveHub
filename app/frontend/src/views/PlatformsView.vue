@@ -6,7 +6,7 @@ import { ElMessage } from 'element-plus'
 import { connectPlatform, disconnectPlatform, platformActionError, platforms, platformsError, refreshPlatforms } from '../services/platforms'
 import { bilibiliAccount, bilibiliAuthBusy, bilibiliAuthError, bilibiliCookieBusy, bilibiliLoginSession, bilibiliLoginStatus, logoutBilibili, pollBilibiliLogin, refreshBilibiliAccount, startBilibiliLogin, loginBilibiliWithCookie } from '../services/bilibiliAuth'
 import { bilibiliSettings, bilibiliSettingsBusy, bilibiliSettingsError, loadBilibiliSettings, saveBilibiliRoomID } from '../services/bilibiliSettings'
-import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin, captureKuaishouStreamInfo, kuaishouStreamInfo, kuaishouStreamCaptureBusy, kuaishouStreamCaptureError, setKuaishouAutoCaptureEnabled, refreshKuaishouAutoCaptureStreamInfo } from '../services/kuaishouAuth'
+import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin, captureKuaishouStreamInfo, kuaishouStreamInfo, kuaishouStreamCaptureBusy, kuaishouStreamCaptureError, setKuaishouAutoCaptureEnabled, refreshKuaishouAutoCaptureStreamInfo, kuaishouAutoCaptureEnabled } from '../services/kuaishouAuth'
 import { kuaishouSettings, kuaishouSettingsBusy, kuaishouSettingsError, loadKuaishouSettings, saveKuaishouRoomID as saveKuaishouRoomIDValue } from '../services/kuaishouSettings'
 
 const busyPlatformID = ref('')
@@ -36,8 +36,7 @@ const statusTypes: Record<string, 'info'|'warning'|'success'|'danger'> = { disco
 const liveStatusLabels: Record<string, string> = { live: '直播中', offline: '未开播', loop: '轮播中', unknown: '等待状态同步' }
 const liveStatusTypes: Record<string, 'info'|'success'> = { live: 'success', offline: 'info', loop: 'info', unknown: 'info' }
 let pollTimer: ReturnType<typeof setInterval> | undefined
-let autoCaptureResultTimer: ReturnType<typeof setInterval> | undefined\nconst autoCaptureEnabled = ref(false)
-let unsubscribePlatformStatus: (() => void) | undefined
+let autoCaptureResultTimer: ReturnType<typeof setInterval> | undefined\nlet unsubscribePlatformStatus: (() => void) | undefined
 const bilibiliConnected = computed(() => platforms.value.some(item => item.platform_id === 'bilibili' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 const kuaishouConnected = computed(() => platforms.value.some(item => item.platform_id === 'kuaishou' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 
@@ -62,7 +61,6 @@ async function saveKuaishouRoomID() {
 async function setAutoCaptureEnabled(enabled: boolean) {
   try {
     await setKuaishouAutoCaptureEnabled(enabled)
-    autoCaptureEnabled.value = enabled
     if (autoCaptureResultTimer) clearInterval(autoCaptureResultTimer)
     autoCaptureResultTimer = undefined
     if (enabled) {
@@ -100,6 +98,10 @@ onMounted(() => {
   void loadBilibiliSettings().then(() => { roomID.value = bilibiliSettings.value.room_id })
   pollTimer = setInterval(() => { if (bilibiliLoginSession.value) void pollBilibiliLogin(); if (kuaishouLoginSession.value) void pollKuaishouLogin() }, 2000)
   unsubscribePlatformStatus = Events.On('platform:status', event => { platforms.value = event.data as typeof platforms.value })
+  if (kuaishouAutoCaptureEnabled.value) {
+    void refreshKuaishouAutoCaptureStreamInfo()
+    autoCaptureResultTimer = setInterval(() => { void refreshKuaishouAutoCaptureStreamInfo() }, 1000)
+  }
 })
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer)
@@ -142,7 +144,7 @@ onUnmounted(() => {
       <div class="stream-capture">
         <div class="stream-capture-heading">
           <div><strong>第三方直播流（RTMP）</strong><p>手动获取会立即扫描；自动获取仅在快手连接已建立且系统直播状态由未开播变为开播时启动，并持续监控推流地址变化。</p></div>
-          <div class="stream-capture-actions"><el-switch :model-value="autoCaptureEnabled" active-text="自动获取推流码" @change="setAutoCaptureEnabled" /><el-button type="primary" :loading="kuaishouStreamCaptureBusy" :disabled="kuaishouStreamCaptureBusy" @click="captureKuaishouStreamInfo">手动获取</el-button></div>
+          <div class="stream-capture-actions"><el-switch :model-value="kuaishouAutoCaptureEnabled" active-text="自动获取推流码" @change="setAutoCaptureEnabled" /><el-button type="primary" :loading="kuaishouStreamCaptureBusy" :disabled="kuaishouStreamCaptureBusy" @click="captureKuaishouStreamInfo">手动获取</el-button></div>
         </div>
         <el-alert v-if="kuaishouStreamCaptureError" :title="kuaishouStreamCaptureError" type="error" :closable="false" show-icon />
         <template v-if="kuaishouStreamInfo">
