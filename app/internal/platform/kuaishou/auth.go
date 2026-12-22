@@ -45,7 +45,7 @@ type Account struct {
 	IsLogin bool `json:"is_login"`
 }
 
-var accountInitialStatePattern = regexp.MustCompile(`(?s)window\\.__INITIAL_STATE__\\s*=\\s*(.*?);`)
+var accountInitialStatePattern = regexp.MustCompile(`(?s)window\.__INITIAL_STATE__\s*=\s*(.*?);`)
 
 type LoginSession struct {
 	ID string `json:"id"`
