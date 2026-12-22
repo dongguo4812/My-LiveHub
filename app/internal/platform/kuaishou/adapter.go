@@ -89,6 +89,7 @@ func (a *Adapter) SetRoomID(roomID string) error {
 	a.mu.Lock();defer a.mu.Unlock()
 	if a.runCancel!=nil{return errors.New("快手直播间连接期间不能修改房间号")}
 	a.roomID=normalized
+	a.ownerUID=0
 	return nil
 }
 
