@@ -524,7 +524,7 @@ func kuaishouAuthorID(author map[string]any) string {
 	if author == nil { return "" }
 	// The live page has returned the author identity both as a flat object
 	// and nested under profile/user/userInfo depending on the page revision.
-	for _, key := range []string{"id", "userId", "user_id", "userIdStr", "user_id_str", "principalId", "principal_id", "uid"} {
+	for _, key := range []string{"principalId", "principal_id", "userId", "user_id", "userIdStr", "user_id_str", "uid", "id"} {
 		if value := stringValue(author[key]); value != "" { return value }
 	}
 	for _, key := range []string{"user", "profile", "userInfo", "user_info", "authorInfo", "author_info"} {
