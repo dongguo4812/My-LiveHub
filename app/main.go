@@ -247,7 +247,7 @@ mvPaths, pathErr := paths.ForModule("mv")
 	}
 	bilibiliAdapter.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	bilibiliAdapter.SetMediaCatalog(mediaCatalog)
-	kuaishouAdapter, err := kuaishou.NewAdapter(kuaishouAuth, kuaishouConfig.RoomID, bilibiliEvents)
+	kuaishouAdapter, err := kuaishou.NewAdapter(kuaishouAuth, kuaishouConfig.RoomID, bilibiliEvents, mediaCatalog)
 	if err != nil {
 		fatalStartup("initialize Kuaishou adapter", err)
 	}
