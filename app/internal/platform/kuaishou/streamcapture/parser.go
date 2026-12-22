@@ -18,7 +18,7 @@ var authParameterPattern = regexp.MustCompile(`(?i)[?&](sign|sig|token|auth|auth
 // ExtractRTMPURLs finds RTMP URLs in an arbitrary byte range. It deliberately
 // stops at common string terminators used by process memory and JSON buffers.
 func ExtractRTMPURLs(data []byte) []string {
-	const prefix = "rtmp://"
+	const prefix = "rtmp:"
 	var urls []string
 	for offset := 0; offset < len(data); {
 		relative := indexFold(data[offset:], prefix)
@@ -26,16 +26,26 @@ func ExtractRTMPURLs(data []byte) []string {
 			break
 		}
 		start := offset + relative
-		end := start
-		for end < len(data) {
-			b := data[end]
-			if b == 0 || b == '\\' || b == '"' || b == '\'' || b == ' ' || b == '\t' || b == '\r' || b == '\n' {
+		var decoded strings.Builder
+		for i := start; i < len(data); {
+			b := data[i]
+			if b == 0 || b == '"' || b == '\'' || b == ' ' || b == '\t' || b == '\r' || b == '\n' {
 				break
 			}
-			end++
+			if b == '\\' {
+				// JSON may store URL separators as escaped slashes: rtmp:\/\/host.
+				if i+1 < len(data) && data[i+1] == '/' {
+					decoded.WriteByte('/')
+					i += 2
+					continue
+				}
+				break
+			}
+			decoded.WriteByte(b)
+			i++
 		}
-		if end > start+len(prefix) {
-			raw := strings.ReplaceAll(string(data[start:end]), `\/`, "/")
+		raw := decoded.String()
+		if strings.HasPrefix(strings.ToLower(raw), "rtmp://") && len(raw) > len("rtmp://") {
 			urls = append(urls, raw)
 		}
 		offset = start + len(prefix)
