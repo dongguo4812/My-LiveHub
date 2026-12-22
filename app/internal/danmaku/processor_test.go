@@ -64,6 +64,20 @@ func TestProcessorFiltersFreeGifts(t *testing.T) {
 	}
 }
 
+func TestProcessorKeepsGiftsWithUnknownPriceWhenFreeGiftsAreHidden(t *testing.T) {
+	settings := config.DefaultDanmakuDisplayConfig()
+	settings.ShowFreeGifts = false
+	unknown := event("gift", "kuaishou", "live", 1, 99000)
+	unknown.GiftName, unknown.GiftCount, unknown.UnitPrice = "快手礼物", 1, -1
+	free := event("gift", "bilibili", "live", 2, 99001)
+	free.GiftName, free.GiftCount = "小心心", 1
+
+	got := NewProcessor().Process([]events.Event{unknown, free}, settings, time.UnixMilli(100000))
+	if len(got) != 1 || got[0].Event.PlatformID != "kuaishou" {
+		t.Fatalf("unknown-price Kuaishou gift should remain visible while known free gifts are filtered: %+v", got)
+	}
+}
+
 func TestProcessorDeDuplicatesWithinWindowAndScopesByPlatformAndUser(t *testing.T) {
 	settings := config.DefaultDanmakuDisplayConfig()
 	settings.DuplicateDanmakuFilterSeconds = 3
