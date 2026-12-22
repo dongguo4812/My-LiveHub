@@ -9,8 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -205,6 +203,3 @@ func processIsElevated() bool {
 	return ok != 0 && elevation != 0
 }
 
-// Keep filepath linked here to make the helper reject accidental relative output paths.
-var _ = filepath.IsAbs
-var _ = exec.Command
