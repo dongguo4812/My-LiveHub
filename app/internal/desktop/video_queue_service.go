@@ -189,10 +189,8 @@ func (s *VideoQueueService) setPlatformFanMedalCheckers(checkers map[string]inte
 	s.mu.Unlock()
 }
 
-func videoPermissionForPlatform(settings config.BilibiliConfig, platform string) (config.PlatformRequestPermission, bool) {
-	if platform == "bilibili" { return config.PlatformRequestPermission{RequireFanMedal: settings.VideoRequireFanMedal, FanMedalLevel: settings.VideoFanMedalLevel}, true }
-	permission, ok := settings.VideoPlatformPermissions[platform]
-	return permission, ok
+func videoPermissionForPlatform(settings config.BilibiliConfig, _ string) config.PlatformRequestPermission {
+	return config.PlatformRequestPermission{RequireFanMedal: settings.VideoRequireFanMedal, FanMedalLevel: settings.VideoFanMedalLevel}
 }
 
 // NewVideoQueueServiceWithFanMedalChecker preserves the legacy Bilibili-only constructor.
@@ -555,16 +553,12 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
 	requestsEnabled := s.settings.VideoRequestsEnabled
-	permission, permissionConfigured := videoPermissionForPlatform(s.settings, event.PlatformID)
+	permission := videoPermissionForPlatform(s.settings, event.PlatformID)
 	requireMedal := permission.RequireFanMedal
 	minLevel := permission.FanMedalLevel
 	checker := s.fanMedalCheckers[event.PlatformID]
 	if checker == nil && event.PlatformID == "bilibili" { checker = s.fanMedalChecker }
 	s.mu.Unlock()
-	if !permissionConfigured {
-		s.publishRequestNotice("video_request_failed", event.UserName, "", "当前平台尚未配置独立的视频点播权限校验，已拒绝请求")
-		return
-	}
 	if !requestsEnabled {
 		s.publishRequestNotice("video_request_failed", event.UserName, "", "视频点播功能未开启")
 		return
