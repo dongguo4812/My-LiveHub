@@ -17,6 +17,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
 const musicRequestQueueCapacity = 100
@@ -115,8 +116,7 @@ type MusicService struct {
 	playbackResourceCache *music.PlaybackResourceCache
 	playbackRefreshMu sync.Mutex
 	playbackRefreshResults map[string]music.PlaybackResource
-	fanMedalChecker interface { Check(context.Context, int, int) (bool, int, error) }
-	fanMedalCheckers map[string]interface { Check(context.Context, int, int) (bool, int, error) }
+	fanMedalCheckers map[string]platform.FanMedalChecker
 	notices *RequestNoticeBroker
 	playbackSnapshotEmitter func(music.PlaybackSnapshot)
 	musicViewSnapshotEmitter func(MusicViewSnapshot)
@@ -149,16 +149,10 @@ func NewMusicService(manager *config.Manager, value config.MusicConfig, buffers 
 	return NewMusicServiceWithDependencies(manager, value, newHTMLAudioPlaybackEngine(nil), buffers...)
 }
 
-// NewMusicServiceWithFanMedalChecker preserves the legacy Bilibili-only constructor.
-func NewMusicServiceWithFanMedalChecker(manager *config.Manager, value config.MusicConfig, checker interface { Check(context.Context, int, int) (bool, int, error) }, buffers ...*events.Buffer) *MusicService {
-	return NewMusicServiceWithPlatformFanMedalCheckers(manager, value, map[string]interface { Check(context.Context, int, int) (bool, int, error) }{"bilibili": checker}, buffers...)
-}
-
 // NewMusicServiceWithPlatformFanMedalCheckers injects independent checkers by platform ID.
-func NewMusicServiceWithPlatformFanMedalCheckers(manager *config.Manager, value config.MusicConfig, checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }, buffers ...*events.Buffer) *MusicService {
+func NewMusicServiceWithPlatformFanMedalCheckers(manager *config.Manager, value config.MusicConfig, checkers map[string]platform.FanMedalChecker, buffers ...*events.Buffer) *MusicService {
 	service := NewMusicService(manager, value, buffers...)
 	service.setPlatformFanMedalCheckers(checkers)
-	service.fanMedalChecker = checkers["bilibili"]
 	return service
 }
 
@@ -716,21 +710,12 @@ func (s *MusicService) publishRequestNotice(kind, userName, itemName, reason str
 	if broker != nil { broker.Publish(RequestNotice{Kind:kind, UserName:userName, ItemName:itemName, Reason:reason}) }
 }
 
-func (s *MusicService) setFanMedalChecker(checker interface { Check(context.Context, int, int) (bool, int, error) }) {
-	if s == nil { return }
-	s.mu.Lock()
-	s.fanMedalChecker = checker
-	if s.fanMedalCheckers == nil { s.fanMedalCheckers = make(map[string]interface { Check(context.Context, int, int) (bool, int, error) }) }
-	s.fanMedalCheckers["bilibili"] = checker
-	s.mu.Unlock()
-}
-
 // SetPlatformFanMedalCheckers replaces the checker registry. Keys are stable
 // platform IDs; a checker is never shared implicitly across platforms.
-func (s *MusicService) setPlatformFanMedalCheckers(checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }) {
+func (s *MusicService) setPlatformFanMedalCheckers(checkers map[string]platform.FanMedalChecker) {
 	if s == nil { return }
 	s.mu.Lock()
-	s.fanMedalCheckers = make(map[string]interface { Check(context.Context, int, int) (bool, int, error) }, len(checkers))
+	s.fanMedalCheckers = make(map[string]platform.FanMedalChecker, len(checkers))
 	for platform, checker := range checkers { if checker != nil { s.fanMedalCheckers[platform] = checker } }
 	s.mu.Unlock()
 }
@@ -751,7 +736,6 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 	requireFanMedal := permission.RequireFanMedal
 	fanMedalLevel := permission.FanMedalLevel
 	checker := s.fanMedalCheckers[event.PlatformID]
-	if checker == nil && event.PlatformID == "bilibili" { checker = s.fanMedalChecker }
 	s.mu.RUnlock()
 	if isSkipCommand(event.Content, skipCommand) {
 		if !started || !enabled {
