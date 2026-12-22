@@ -150,3 +150,13 @@ func TestMusicConfigRejectsUnsupportedPlaylistPlaybackMode(t *testing.T) {
 	value.PlaylistPlaybackMode = "unsupported"
 	if err := value.Validate(); err == nil { t.Fatal("unsupported playlist playback mode should be rejected") }
 }
+
+func TestMusicConfigValidatesPlatformPermissions(t *testing.T) {
+	value := DefaultMusicConfig()
+	value.PlatformPermissions = map[string]PlatformRequestPermission{
+		"kuaishou": {RequireFanMedal: true, FanMedalLevel: 4},
+	}
+	if err := value.Validate(); err != nil { t.Fatalf("valid Kuaishou permission rejected: %v", err) }
+	value.PlatformPermissions["kuaishou"] = PlatformRequestPermission{RequireFanMedal: true, FanMedalLevel: 0}
+	if err := value.Validate(); err == nil { t.Fatal("invalid Kuaishou level was accepted") }
+}
