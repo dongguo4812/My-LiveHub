@@ -141,6 +141,12 @@ func (s *KuaishouAuthService) setAutoCaptureRuntimeEnabled(enabled bool) {
 	if cancel != nil { cancel() }
 }
 
+// ServiceShutdown stops runtime work without changing the persisted user preference.
+func (s *KuaishouAuthService) ServiceShutdown() error {
+	s.setAutoCaptureRuntimeEnabled(false)
+	return nil
+}
+
 // IsAutoCaptureEnabled reports whether the app-scoped automatic observer is running.
 func (s *KuaishouAuthService) IsAutoCaptureEnabled() bool {
 	if s == nil { return false }
