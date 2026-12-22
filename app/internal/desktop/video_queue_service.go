@@ -12,6 +12,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
 type bilibiliVideoInfoResolver interface {
@@ -53,8 +54,7 @@ type VideoQueueService struct {
 	nextID uint64
 	active bool
 	generation uint64
-	fanMedalChecker interface { Check(context.Context, int, int) (bool, int, error) }
-	fanMedalCheckers map[string]interface { Check(context.Context, int, int) (bool, int, error) }
+	fanMedalCheckers map[string]platform.FanMedalChecker
 	notices *RequestNoticeBroker
 	snapshotEmitter func(VideoQueueSnapshot)
 	logger logging.Logger
@@ -170,21 +170,12 @@ func (s *VideoQueueService) publishRequestNotice(kind, userName, itemName, reaso
 	if broker != nil { broker.Publish(RequestNotice{Kind:kind, UserName:userName, ItemName:itemName, Reason:reason}) }
 }
 
-func (s *VideoQueueService) setFanMedalChecker(checker interface { Check(context.Context, int, int) (bool, int, error) }) {
-	if s == nil { return }
-	s.mu.Lock()
-	s.fanMedalChecker = checker
-	if s.fanMedalCheckers == nil { s.fanMedalCheckers = make(map[string]interface { Check(context.Context, int, int) (bool, int, error) }) }
-	s.fanMedalCheckers["bilibili"] = checker
-	s.mu.Unlock()
-}
-
 // SetPlatformFanMedalCheckers replaces the checker registry. Missing platform
 // entries are treated as unavailable and never fall back to another checker.
-func (s *VideoQueueService) setPlatformFanMedalCheckers(checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }) {
+func (s *VideoQueueService) setPlatformFanMedalCheckers(checkers map[string]platform.FanMedalChecker) {
 	if s == nil { return }
 	s.mu.Lock()
-	s.fanMedalCheckers = make(map[string]interface { Check(context.Context, int, int) (bool, int, error) }, len(checkers))
+	s.fanMedalCheckers = make(map[string]platform.FanMedalChecker, len(checkers))
 	for platform, checker := range checkers { if checker != nil { s.fanMedalCheckers[platform] = checker } }
 	s.mu.Unlock()
 }
@@ -193,17 +184,11 @@ func videoPermissionForPlatform(settings config.BilibiliConfig, _ string) config
 	return config.PlatformRequestPermission{RequireFanMedal: settings.VideoRequireFanMedal, FanMedalLevel: settings.VideoFanMedalLevel}
 }
 
-// NewVideoQueueServiceWithFanMedalChecker preserves the legacy Bilibili-only constructor.
-func NewVideoQueueServiceWithFanMedalChecker(manager *config.Manager, settings config.BilibiliConfig, resolver bilibiliVideoInfoResolver, webview *BilibiliWebViewService, eventBuffer *eventstream.Buffer, checker interface { Check(context.Context, int, int) (bool, int, error) }) (*VideoQueueService, error) {
-	return NewVideoQueueServiceWithPlatformFanMedalCheckers(manager, settings, resolver, webview, eventBuffer, map[string]interface { Check(context.Context, int, int) (bool, int, error) }{"bilibili": checker})
-}
-
 // NewVideoQueueServiceWithPlatformFanMedalCheckers injects independent checkers by platform ID.
-func NewVideoQueueServiceWithPlatformFanMedalCheckers(manager *config.Manager, settings config.BilibiliConfig, resolver bilibiliVideoInfoResolver, webview *BilibiliWebViewService, eventBuffer *eventstream.Buffer, checkers map[string]interface { Check(context.Context, int, int) (bool, int, error) }) (*VideoQueueService, error) {
+func NewVideoQueueServiceWithPlatformFanMedalCheckers(manager *config.Manager, settings config.BilibiliConfig, resolver bilibiliVideoInfoResolver, webview *BilibiliWebViewService, eventBuffer *eventstream.Buffer, checkers map[string]platform.FanMedalChecker) (*VideoQueueService, error) {
 	service, err := NewVideoQueueService(manager, settings, resolver, webview, eventBuffer)
 	if err != nil { return nil, err }
 	service.setPlatformFanMedalCheckers(checkers)
-	service.fanMedalChecker = checkers["bilibili"]
 	return service, nil
 }
 
@@ -273,7 +258,7 @@ func (s *VideoQueueService) UpdateSettings(next config.BilibiliConfig) (config.B
 		return config.BilibiliConfig{}, err
 	}
 	s.settings = next
-	if setter, ok := s.fanMedalChecker.(interface { SetRoomID(int) }); ok { setter.SetRoomID(next.RoomID) }
+	if checker, ok := s.fanMedalCheckers["bilibili"].(interface { SetRoomID(int) }); ok { checker.SetRoomID(next.RoomID) }
 	return next, nil
 }
 
@@ -565,7 +550,6 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	requireMedal := permission.RequireFanMedal
 	minLevel := permission.FanMedalLevel
 	checker := s.fanMedalCheckers[event.PlatformID]
-	if checker == nil && event.PlatformID == "bilibili" { checker = s.fanMedalChecker }
 	s.mu.Unlock()
 	if !requestsEnabled {
 		s.publishRequestNotice("video_request_failed", event.UserName, "", "视频点播功能未开启")
