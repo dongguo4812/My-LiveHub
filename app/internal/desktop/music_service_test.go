@@ -14,6 +14,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 func TestSongRequestMatchesTrackRejectsUnrelatedSearchResult(t *testing.T) {
 	requested := "太空基米"
@@ -1547,7 +1548,7 @@ func TestMusicShutdownCancelsAndJoinsRequestWorker(t *testing.T) {
 	value.FanMedalLevel = 1
 	service := NewMusicServiceWithDependencies(nil, value, &nextTrackTestEngine{}, events.NewBuffer())
 	checker := &shutdownBlockingFanMedalChecker{entered:make(chan struct{}), release:make(chan struct{})}
-	service.fanMedalChecker = checker
+	service.fanMedalCheckers = map[string]platform.FanMedalChecker{"bilibili": checker}
 	if err := service.start(context.Background()); err != nil { t.Fatal(err) }
 	service.requests <- events.Event{PlatformID:"bilibili", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
 	select {
@@ -1582,7 +1583,7 @@ func TestMusicStopTimeoutBlocksRestartUntilShutdownJoinsWorker(t *testing.T) {
 	engine := &lifecycleRaceTestEngine{}
 	service := NewMusicServiceWithDependencies(nil, value, engine, events.NewBuffer())
 	checker := &shutdownBlockingFanMedalChecker{entered:make(chan struct{}), release:make(chan struct{})}
-	service.fanMedalChecker = checker
+	service.fanMedalCheckers = map[string]platform.FanMedalChecker{"bilibili": checker}
 	if err := service.start(context.Background()); err != nil { t.Fatal(err) }
 	service.requests <- events.Event{PlatformID:"bilibili", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
 	select {
