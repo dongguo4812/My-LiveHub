@@ -271,6 +271,7 @@ func decodeKuaishouGift(payload []byte, roomID int) (eventstream.Event, bool, er
 		GiftResourceID: strconv.FormatUint(giftID, 10),
 		GiftName: giftName,
 		GiftCount: int(count),
+		UnitPrice: -1, // The live feed carries an ID/count, not a verified price.
 		Timestamp: normalizeKuaishouTimestamp(timestamp),
 	}, true, nil
 }
