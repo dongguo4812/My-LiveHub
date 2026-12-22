@@ -86,16 +86,20 @@ func ParseRTMPURL(raw string) (StreamInfo, bool) {
 	}
 	lowerPath := strings.ToLower(path)
 	marker := strings.Index(lowerPath, "/stream-")
+	querySuffix := ""
+	if parsed.RawQuery != "" {
+		querySuffix = "?" + parsed.RawQuery
+	}
 	var key, serverPath string
 	if marker >= 0 {
-		key = strings.TrimPrefix(path[marker:], "/") + parsed.RawQuery
+		key = strings.TrimPrefix(path[marker:], "/") + querySuffix
 		serverPath = strings.TrimRight(path[:marker], "/")
 	} else {
 		segments := strings.Split(strings.Trim(path, "/"), "/")
 		if len(segments) < 2 {
 			return StreamInfo{}, false
 		}
-		key = segments[len(segments)-1] + parsed.RawQuery
+		key = segments[len(segments)-1] + querySuffix
 		serverPath = "/" + strings.Join(segments[:len(segments)-1], "/")
 	}
 	if len(key) < 8 || strings.ContainsAny(key, " \t\r\n") {
