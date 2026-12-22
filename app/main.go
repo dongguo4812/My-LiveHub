@@ -515,7 +515,6 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	desktop.AttachBilibiliWebViewApplication(bilibiliWebViewService, app)
 	desktop.AttachMVPlayerWindowApplication(mvService, app)
 	app.OnShutdown(func() {
-		_ = kuaishouAuthService.SetAutoCaptureEnabled(false)
 		coreLogger.Info("application shutdown started")
 		danmakuDisplayService.CloseWindowForShutdown()
 		if err := sceneService.Shutdown(); err != nil { coreLogger.Error("stop scene browser source service", "error", err) }
