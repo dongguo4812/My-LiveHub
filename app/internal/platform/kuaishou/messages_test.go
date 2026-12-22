@@ -126,7 +126,7 @@ func TestDecodeKuaishouGzipFeedPush(t *testing.T) {
 func TestKuaishouAdapterPublishesToSharedEventBuffer(t *testing.T) {
 	bus := eventstream.NewBus()
 	buffer := eventstream.NewBuffer(bus)
-	received := make(chan eventstream.Event, 2)
+	received := make(chan eventstream.Event, 5)
 	unsubscribe := buffer.Subscribe(func(event eventstream.Event) {
 		received <- event
 	})
