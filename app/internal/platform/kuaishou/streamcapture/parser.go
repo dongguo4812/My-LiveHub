@@ -48,7 +48,21 @@ func indexFold(data []byte, needle string) int {
 		return -1
 	}
 	for i := 0; i <= len(data)-len(needle); i++ {
-		if strings.EqualFold(string(data[i:i+len(needle)]), needle) {
+		matched := true
+		for j := 0; j < len(needle); j++ {
+			a, b := data[i+j], needle[j]
+			if a >= 'A' && a <= 'Z' {
+				a += 'a' - 'A'
+			}
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if a != b {
+				matched = false
+				break
+			}
+		}
+		if matched {
 			return i
 		}
 	}
