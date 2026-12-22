@@ -24,13 +24,13 @@ func TestVideoPermissionIsPlatformScoped(t *testing.T) {
 	settings.VideoPlatformPermissions = map[string]config.PlatformRequestPermission{
 		"kuaishou": {RequireFanMedal: true, FanMedalLevel: 2},
 	}
-	if got := videoPermissionForPlatform(settings, "bilibili"); !got.RequireFanMedal || got.FanMedalLevel != 5 {
+	if got, ok := videoPermissionForPlatform(settings, "bilibili"); !ok || !got.RequireFanMedal || got.FanMedalLevel != 5 {
 		t.Fatalf("Bilibili video permission = %+v", got)
 	}
-	if got := videoPermissionForPlatform(settings, "kuaishou"); !got.RequireFanMedal || got.FanMedalLevel != 2 {
+	if got, ok := videoPermissionForPlatform(settings, "kuaishou"); !ok || !got.RequireFanMedal || got.FanMedalLevel != 2 {
 		t.Fatalf("Kuaishou video permission = %+v", got)
 	}
-	if got := videoPermissionForPlatform(settings, "unknown"); got.RequireFanMedal || got.FanMedalLevel != 0 {
+	if got, ok := videoPermissionForPlatform(settings, "unknown"); ok || got.RequireFanMedal || got.FanMedalLevel != 0 {
 		t.Fatalf("unknown platform inherited video permission: %+v", got)
 	}
 }
