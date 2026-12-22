@@ -72,7 +72,6 @@ function resourceName(item: MediaResource): string { return item.name ?? '' }
 function resourceImageURL(item: MediaResource): string { return item.image_url ?? '' }
 function markResourceImageFailed(item: MediaResource) { failedResourceImages.value = new Set(failedResourceImages.value).add(resourceKey(item)) }
 function resourceImageFailed(item: MediaResource): boolean { return failedResourceImages.value.has(resourceKey(item)) }
-const currentPlatformName = computed(() => platforms.value.find(item => item.platform_id === platformID.value)?.platform_id ?? platformID.value)
 
 async function refreshEvents() {
   try {
@@ -190,7 +189,7 @@ onUnmounted(() => {
     <header class="simulator-heading">
       <div>
         <p class="eyebrow">PLATFORM EVENT TESTER</p>
-        <h1>{{ currentPlatformName }} 互动模拟器</h1>
+        <h1>互动模拟器</h1>
         <p class="subtitle">生成本地模拟事件，验证 My-LiveHub 的事件接收与后续处理。模拟操作不会触发真实平台行为；资源目录需先从平台获取。</p>
       </div>
       <el-tag type="warning" effect="plain">仅本地模拟</el-tag>
