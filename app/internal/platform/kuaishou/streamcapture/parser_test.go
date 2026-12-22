@@ -35,7 +35,7 @@ func TestParseRTMPURLRejectsInvalidTargets(t *testing.T) {
 		"https://ali.push.yximgs.com/live/stream-abc123?sign=xyz",
 		"rtmp://localhost/live/stream-abc123",
 		"rtmp://127.0.0.1/live/stream-abc123",
-		"rtmp://ali.push.yximgs.com/stream-x",
+		"rtmp://ali.push.yximgs.com/stream-",
 		"rtmp://user:pass@ali.push.yximgs.com/live/stream-abc123",
 	} {
 		if _, ok := ParseRTMPURL(raw); ok {

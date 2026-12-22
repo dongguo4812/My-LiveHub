@@ -190,10 +190,10 @@ func scanProcess(ctx context.Context, pid uint32, processName string) (StreamInf
 		if regionSize == 0 {
 			break
 		}
-		found, stop := scanRegion(ctx, handle, mbi.BaseAddress, regionSize, processName, &candidates)
+		_, stop := scanRegion(ctx, handle, mbi.BaseAddress, regionSize, processName, &candidates)
 		scanned += regionSize
 		if stop {
-			return found, true, nil
+			break
 		}
 	}
 	for _, candidate := range candidates {
@@ -256,7 +256,7 @@ func scanRegion(ctx context.Context, handle, base, size uintptr, processName str
 			info.Process = processName
 			*candidates = append(*candidates, info)
 			if len(*candidates) >= 32 {
-				return info, true
+				return StreamInfo{}, true
 			}
 		}
 		if total > overlapSize {
