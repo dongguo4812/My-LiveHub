@@ -45,12 +45,16 @@ async function submitBrowserCookie() {
   if (ok) browserCookie.value = ''
 }
 async function saveRoomID() {
-  if (await saveBilibiliRoomID(roomID.value)) await loadBilibiliSettings()
+  if (await saveBilibiliRoomID(roomID.value)) {
+    await loadBilibiliSettings()
+    await refreshPlatforms()
+  }
 }
 async function saveKuaishouRoomID() {
   if (await saveKuaishouRoomIDValue(kuaishouRoomID.value)) {
     await loadKuaishouSettings()
     kuaishouRoomID.value = kuaishouSettings.value.room_id
+    await refreshPlatforms()
   }
 }
 async function runAction(platformID: string, action: 'connect' | 'disconnect') {
