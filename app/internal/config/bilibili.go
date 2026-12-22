@@ -32,6 +32,7 @@ func DefaultBilibiliConfig() BilibiliConfig {
 		VideoQueueLimit: 30,
 		VideoMaxDurationSeconds: 300,
 		VideoFanMedalLevel: 1,
+		VideoPlatformPermissions: map[string]PlatformRequestPermission{"kuaishou": {RequireFanMedal: false, FanMedalLevel: 1}},
 		VideoQueueDisplayLimit: 10,
 		VideoWindowWidth: 1280,
 		VideoWindowHeight: 800,
