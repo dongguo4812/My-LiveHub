@@ -78,6 +78,19 @@ func TestKuaishouAuthorIDSupportsPlatformIdentityFields(t *testing.T) {
 	}
 }
 
+func TestKuaishouAuthorIDFindsNestedProfileIdentity(t *testing.T) {
+	author := map[string]any{
+		"profile": map[string]any{
+			"userInfo": map[string]any{
+				"userId": json.Number("95808594583654944"),
+			},
+		},
+	}
+	if got := kuaishouAuthorID(author); got != "95808594583654944" {
+		t.Fatalf("nested author ID = %q, want exact platform ID", got)
+	}
+}
+
 func TestIsKuaishouRoomOwnerComparesRawPlatformIDs(t *testing.T) {
 	const ownerID = "95808594583654944"
 	if !isKuaishouRoomOwner(ownerID, ownerID) {
