@@ -489,8 +489,8 @@ func (s *VideoQueueService) handleEvent(event eventstream.Event) {
 	// Keep command diagnostics platform-aware. Logging every chat message would
 	// be noisy, so only log Kuaishou messages that look like video commands.
 	if event.PlatformID == "kuaishou" && strings.Contains(event.Content, "点播") {
-		s.logf("[视频点播] 收到快手事件 platform=%s source=%s type=%s user_id=%d user=%q content=%q",
-			event.PlatformID, event.Source, event.Type, event.UserID, event.UserName, event.Content)
+		s.logf("[视频点播] 收到快手事件 platform=%s source=%s type=%s user=%q content=%q",
+			event.PlatformID, event.Source, event.Type, event.UserName, event.Content)
 	}
 	if event.Source != "live" || event.Type != "danmaku" { return }
 	text := strings.TrimSpace(event.Content)
@@ -555,8 +555,8 @@ func videoRequestCooldownKey(event eventstream.Event) string {
 }
 
 func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid string, generation uint64) {
-	s.logf("[视频点播] 开始处理请求 platform=%s user_id=%d user=%q bvid=%s moderator=%t room_owner=%t fan_medal_level=%d",
-		event.PlatformID, event.UserID, event.UserName, bvid, event.IsModerator, event.IsRoomOwner, event.FanMedalLevel)
+	s.logf("[视频点播] 开始处理请求 platform=%s user=%q bvid=%s moderator=%t room_owner=%t fan_medal_level=%d",
+		event.PlatformID, event.UserName, bvid, event.IsModerator, event.IsRoomOwner, event.FanMedalLevel)
 	privileged := event.IsModerator || event.IsRoomOwner
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
@@ -583,8 +583,8 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 		} else {
 			err = fmt.Errorf("%s 粉丝牌等级数据不可用", event.PlatformID)
 		}
-		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); s.errorf("校验视频点播用户 %d 的主播粉丝勋章失败，已拒绝：%v", event.UserID, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
-		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); s.warnf("拒绝视频点播用户 %d：主播粉丝勋章等级 %d，要求 %d", event.UserID, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
+		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); s.errorf("校验视频点播用户 %q 的主播粉丝勋章失败，已拒绝：%v", event.UserName, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
+		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); s.warnf("拒绝视频点播用户 %q：主播粉丝勋章等级 %d，要求 %d", event.UserName, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 	}
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
@@ -600,10 +600,10 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	}
 	s.mu.Unlock()
 	if err := s.addVideoForGeneration(bvid, event.UserName, event.UserID, privileged, generation); err != nil {
-		s.warnf("[视频点播] 请求处理失败 platform=%s user_id=%d bvid=%s error=%v", event.PlatformID, event.UserID, bvid, err)
+		s.warnf("[视频点播] 请求处理失败 platform=%s user=%q bvid=%s error=%v", event.PlatformID, event.UserName, bvid, err)
 		s.publishRequestNotice("video_request_failed", event.UserName, "", err.Error())
 	} else {
-		s.logf("[视频点播] 请求已加入队列 platform=%s user_id=%d bvid=%s", event.PlatformID, event.UserID, bvid)
+		s.logf("[视频点播] 请求已加入队列 platform=%s user=%q bvid=%s", event.PlatformID, event.UserName, bvid)
 		s.mu.Lock()
 		var title string
 		for _, item := range s.queue { if item.BVID == bvid { title = item.Title; break } }
