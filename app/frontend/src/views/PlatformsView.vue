@@ -6,7 +6,7 @@ import { ElMessage } from 'element-plus'
 import { connectPlatform, disconnectPlatform, platformActionError, platforms, platformsError, refreshPlatforms } from '../services/platforms'
 import { bilibiliAccount, bilibiliAuthBusy, bilibiliAuthError, bilibiliCookieBusy, bilibiliLoginSession, bilibiliLoginStatus, logoutBilibili, pollBilibiliLogin, refreshBilibiliAccount, startBilibiliLogin, loginBilibiliWithCookie } from '../services/bilibiliAuth'
 import { bilibiliSettings, bilibiliSettingsBusy, bilibiliSettingsError, loadBilibiliSettings, saveBilibiliRoomID } from '../services/bilibiliSettings'
-import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin, captureKuaishouStreamInfo, kuaishouStreamInfo, kuaishouStreamCaptureBusy, kuaishouStreamCaptureError } from '../services/kuaishouAuth'
+import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin, captureKuaishouStreamInfo, kuaishouStreamInfo, kuaishouStreamCaptureBusy, kuaishouStreamCaptureError, setKuaishouAutoCaptureEnabled, refreshKuaishouAutoCaptureStreamInfo } from '../services/kuaishouAuth'
 import { kuaishouSettings, kuaishouSettingsBusy, kuaishouSettingsError, loadKuaishouSettings, saveKuaishouRoomID as saveKuaishouRoomIDValue } from '../services/kuaishouSettings'
 
 const busyPlatformID = ref('')
@@ -35,7 +35,7 @@ const statusLabels: Record<string, string> = { disconnected:'未连接', connect
 const statusTypes: Record<string, 'info'|'warning'|'success'|'danger'> = { disconnected:'info', connecting:'warning', connected:'success', disconnecting:'warning', failed:'danger' }
 const liveStatusLabels: Record<string, string> = { live: '直播中', offline: '未开播', loop: '轮播中', unknown: '等待状态同步' }
 const liveStatusTypes: Record<string, 'info'|'success'> = { live: 'success', offline: 'info', loop: 'info', unknown: 'info' }
-let pollTimer: ReturnType<typeof setInterval> | undefined
+let pollTimer: ReturnType<typeof setInterval> | undefined\nlet autoCaptureResultTimer: ReturnType<typeof setInterval> | undefined\nconst autoCaptureEnabled = ref(false)
 let unsubscribePlatformStatus: (() => void) | undefined
 const bilibiliConnected = computed(() => platforms.value.some(item => item.platform_id === 'bilibili' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 const kuaishouConnected = computed(() => platforms.value.some(item => item.platform_id === 'kuaishou' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
@@ -55,6 +55,21 @@ async function saveKuaishouRoomID() {
     await loadKuaishouSettings()
     kuaishouRoomID.value = kuaishouSettings.value.room_id
     await refreshPlatforms()
+  }
+}
+
+async function setAutoCaptureEnabled(enabled: boolean) {
+  try {
+    await setKuaishouAutoCaptureEnabled(enabled)
+    autoCaptureEnabled.value = enabled
+    if (autoCaptureResultTimer) clearInterval(autoCaptureResultTimer)
+    autoCaptureResultTimer = undefined
+    if (enabled) {
+      void refreshKuaishouAutoCaptureStreamInfo()
+      autoCaptureResultTimer = setInterval(() => { void refreshKuaishouAutoCaptureStreamInfo() }, 1000)
+    }
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error))
   }
 }
 
@@ -124,8 +139,8 @@ onUnmounted(() => {
       <el-divider />
       <div class="stream-capture">
         <div class="stream-capture-heading">
-          <div><strong>第三方直播流（RTMP）</strong><p>先打开快手直播伴侣并开始直播，再点击获取。程序会监听本机快手直播伴侣进程，最长等待 90 秒。</p></div>
-          <el-button type="primary" :loading="kuaishouStreamCaptureBusy" :disabled="kuaishouStreamCaptureBusy" @click="captureKuaishouStreamInfo">开始获取推流码</el-button>
+          <div><strong>第三方直播流（RTMP）</strong><p>手动获取会立即扫描；自动获取仅在快手连接已建立且系统直播状态由未开播变为开播时启动，并持续监控推流地址变化。</p></div>
+          <div class="stream-capture-actions"><el-switch :model-value="autoCaptureEnabled" active-text="自动获取推流码" @change="setAutoCaptureEnabled" /><el-button type="primary" :loading="kuaishouStreamCaptureBusy" :disabled="kuaishouStreamCaptureBusy" @click="captureKuaishouStreamInfo">手动获取</el-button></div>
         </div>
         <el-alert v-if="kuaishouStreamCaptureError" :title="kuaishouStreamCaptureError" type="error" :closable="false" show-icon />
         <template v-if="kuaishouStreamInfo">
@@ -156,5 +171,5 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.platform-page{display:flex;flex-direction:column;gap:20px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 9px;color:var(--el-color-primary);font-size:11px;letter-spacing:.16em}h2{margin:0;font-size:25px;font-weight:650}.muted{margin:9px 0 0;color:var(--el-text-color-secondary)}.card-heading{display:flex;align-items:center;justify-content:space-between;font-weight:600}.card-title{display:flex;align-items:center;gap:10px}.bilibili-logo{width:28px;height:28px;fill:none;stroke:#00A1D6;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;flex:none}.kuaishou-logo{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:8px;background:#ff4d4f;color:#fff;font-size:15px;font-weight:800;flex:none}.kuaishou-avatar{background:#ff4d4f;color:#fff}.douyin-logo{width:28px;height:28px;flex:none;fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}.douyin-cyan{stroke:#25F4EE;transform:translate(-1.2px,0)}.douyin-red{stroke:#FE2C55;transform:translate(1.2px,0)}.douyin-main{stroke:var(--el-text-color-primary)}.planned-platform-content{display:flex;flex-direction:column;gap:6px}.planned-platform-content span{font-weight:600}.planned-platform-content p{margin:0;color:var(--el-text-color-secondary);font-size:13px}.empty-note{color:var(--el-text-color-secondary);font-size:13px}.account-row{display:flex;align-items:center;gap:16px}.account-avatar{width:52px;height:52px;flex:none;border-radius:50%;object-fit:cover;background:var(--el-fill-color);border:1px solid var(--el-border-color)}.account-avatar-fallback{display:flex;align-items:center;justify-content:center;color:var(--el-text-color-secondary);font-size:20px;font-weight:700}.account-info{display:flex;flex:1;flex-direction:column;gap:6px}.account-info span,.login-prompt p,.qr-panel p,.room-settings p,.hint{color:var(--el-text-color-secondary);font-size:13px}.login-prompt{display:flex;align-items:center;justify-content:space-between;gap:20px}.qr-panel{display:flex;align-items:center;gap:24px}.qr-panel img{width:180px;height:180px}.qr-panel p{margin:8px 0 0}.cookie-login{display:flex;flex-direction:column;gap:10px}.cookie-actions{display:flex;align-items:center;justify-content:space-between;gap:16px}.cookie-actions span{color:var(--el-text-color-secondary);font-size:12px}.room-heading{margin-bottom:16px}.room-settings{display:flex;align-items:center;justify-content:space-between;gap:20px}.room-settings p{margin:7px 0 0}.room-label-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.room-controls{display:flex;align-items:center;gap:12px}.stream-capture{display:flex;flex-direction:column;gap:12px}.stream-capture-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}.stream-capture-heading p,.stream-source{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:12px}.stream-result-row{display:grid;grid-template-columns:100px minmax(0,1fr) auto;align-items:center;gap:10px}.stream-source{margin-top:0}.hint{margin:0;color:var(--el-text-color-secondary);font-size:12px}
+.platform-page{display:flex;flex-direction:column;gap:20px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 9px;color:var(--el-color-primary);font-size:11px;letter-spacing:.16em}h2{margin:0;font-size:25px;font-weight:650}.muted{margin:9px 0 0;color:var(--el-text-color-secondary)}.card-heading{display:flex;align-items:center;justify-content:space-between;font-weight:600}.card-title{display:flex;align-items:center;gap:10px}.bilibili-logo{width:28px;height:28px;fill:none;stroke:#00A1D6;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;flex:none}.kuaishou-logo{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:8px;background:#ff4d4f;color:#fff;font-size:15px;font-weight:800;flex:none}.kuaishou-avatar{background:#ff4d4f;color:#fff}.douyin-logo{width:28px;height:28px;flex:none;fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}.douyin-cyan{stroke:#25F4EE;transform:translate(-1.2px,0)}.douyin-red{stroke:#FE2C55;transform:translate(1.2px,0)}.douyin-main{stroke:var(--el-text-color-primary)}.planned-platform-content{display:flex;flex-direction:column;gap:6px}.planned-platform-content span{font-weight:600}.planned-platform-content p{margin:0;color:var(--el-text-color-secondary);font-size:13px}.empty-note{color:var(--el-text-color-secondary);font-size:13px}.account-row{display:flex;align-items:center;gap:16px}.account-avatar{width:52px;height:52px;flex:none;border-radius:50%;object-fit:cover;background:var(--el-fill-color);border:1px solid var(--el-border-color)}.account-avatar-fallback{display:flex;align-items:center;justify-content:center;color:var(--el-text-color-secondary);font-size:20px;font-weight:700}.account-info{display:flex;flex:1;flex-direction:column;gap:6px}.account-info span,.login-prompt p,.qr-panel p,.room-settings p,.hint{color:var(--el-text-color-secondary);font-size:13px}.login-prompt{display:flex;align-items:center;justify-content:space-between;gap:20px}.qr-panel{display:flex;align-items:center;gap:24px}.qr-panel img{width:180px;height:180px}.qr-panel p{margin:8px 0 0}.cookie-login{display:flex;flex-direction:column;gap:10px}.cookie-actions{display:flex;align-items:center;justify-content:space-between;gap:16px}.cookie-actions span{color:var(--el-text-color-secondary);font-size:12px}.room-heading{margin-bottom:16px}.room-settings{display:flex;align-items:center;justify-content:space-between;gap:20px}.room-settings p{margin:7px 0 0}.room-label-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.room-controls{display:flex;align-items:center;gap:12px}.stream-capture{display:flex;flex-direction:column;gap:12px}.stream-capture-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}.stream-capture-actions{display:flex;align-items:center;gap:16px;flex:none}.stream-capture-heading p,.stream-source{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:12px}.stream-result-row{display:grid;grid-template-columns:100px minmax(0,1fr) auto;align-items:center;gap:10px}.stream-source{margin-top:0}.hint{margin:0;color:var(--el-text-color-secondary);font-size:12px}
 </style>
