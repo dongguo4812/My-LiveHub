@@ -13,7 +13,7 @@ type BilibiliConfig struct {
 	VideoMaxDurationSeconds int `json:"video_max_duration_seconds"`
 	VideoRequireFanMedal bool `json:"video_require_fan_medal"`
 	VideoFanMedalLevel int `json:"video_fan_medal_level"`
-	VideoPlatformPermissions map[string]PlatformRequestPermission `json:"video_platform_permissions,omitempty"`
+	VideoPlatformPermissions map[string]PlatformRequestPermission `json:"video_platform_permissions"`
 	VideoQueueDisplayLimit int `json:"video_queue_display_limit"`
 	VideoWindowX int `json:"video_window_x"`
 	VideoWindowY int `json:"video_window_y"`
