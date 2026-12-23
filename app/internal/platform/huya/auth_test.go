@@ -1,37 +1,142 @@
 package huya
 
 import (
-	"encoding/json"
+	"encoding/binary"
 	"net/http"
 	"testing"
 )
 
 func TestExtractHuyaIdentity(t *testing.T) {
-	cookies:=[]*http.Cookie{
-		{Name:"yyuid",Value:"123456"},
-		{Name:"udb_n",Value:"Live%20User"},
-		{Name:"udb_avatar",Value:"https://img.huya.com/avatar.png"},
+	cookies := []*http.Cookie{
+		{Name: "yyuid", Value: "123456"},
+		{Name: "udb_n", Value: "Live%20User"},
+		{Name: "udb_avatar", Value: "https://img.huya.com/avatar.png"},
 	}
-	uid,name,avatar:=extractHuyaIdentity(cookies)
-	if uid!="123456"||name!="Live User"||avatar!="https://img.huya.com/avatar.png"{
-		t.Fatalf("unexpected identity: %q %q %q",uid,name,avatar)
+	uid, name, avatar := extractHuyaIdentity(cookies)
+	if uid != "123456" || name != "Live User" || avatar != "https://img.huya.com/avatar.png" {
+		t.Fatalf("unexpected identity: %q %q %q", uid, name, avatar)
 	}
 }
 
 func TestParseHuyaDomainURLs(t *testing.T) {
-	var raw json.RawMessage=[]byte(`["https://www.huya.com/","https://m.huya.com/"]`)
-	got:=parseHuyaDomainURLs(raw)
-	if len(got)!=2||got[0]!="https://www.huya.com/"{t.Fatalf("unexpected URLs: %#v",got)}
+	raw := []byte(`["https://www.huya.com/","https://m.huya.com/"]`)
+	got := parseHuyaDomainURLs(raw)
+	if len(got) != 2 || got[0] != "https://www.huya.com/" {
+		t.Fatalf("unexpected URLs: %#v", got)
+	}
 }
 
-func TestParseHuyaUserProfile(t *testing.T) {
-	page := `<html><div class="video-list-info"><div class="podcast-box clearfix"><img src="//huyaimg.msstatic.com/avatar/test_180_135.jpg" alt=""><div class="podcast-info-intro"><h2>测试&amp;主播 <span>VIP</span></h2></div></div></div></html>`
-	name,avatar:=parseHuyaUserProfile(page)
-	if name!="测试&主播 VIP"{t.Fatalf("unexpected nickname: %q",name)}
-	if avatar!="https://huyaimg.msstatic.com/avatar/test_180_135.jpg"{t.Fatalf("unexpected avatar: %q",avatar)}
+func TestHuyaLoginUID(t *testing.T) {
+	if got := huyaLoginUID("yyuid=123; udb_uid=456; guid=abc", "123"); got != 456 {
+		t.Fatalf("udb_uid should take precedence, got %d", got)
+	}
+	if got := huyaLoginUID("yyuid=123; guid=abc", ""); got != 123 {
+		t.Fatalf("yyuid fallback failed, got %d", got)
+	}
 }
 
-func TestParseHuyaUserProfileMissingFields(t *testing.T) {
-	name,avatar:=parseHuyaUserProfile("<html><body>not a profile</body></html>")
-	if name!=""||avatar!=""{t.Fatalf("expected empty profile, got %q %q",name,avatar)}
+func TestBuildHuyaUserProfileRequest(t *testing.T) {
+	raw := buildHuyaUserProfileRequest(456, "test-guid", "yyuid=123; guid=test-guid")
+	if len(raw) < 5 || int(binary.BigEndian.Uint32(raw[:4])) != len(raw) {
+		t.Fatal("invalid TUP3 packet length prefix")
+	}
+	packet := tarsReader{data: raw[4:]}
+	if got := packet.readInt32Tag(1, -1); got != 3 {
+		t.Fatalf("packet version=%d", got)
+	}
+	if got := packet.readStringTag(5, ""); got != "huyauserui" {
+		t.Fatalf("servant=%q", got)
+	}
+	if got := packet.readStringTag(6, ""); got != "getUserProfile" {
+		t.Fatalf("method=%q", got)
+	}
+	buffer, err := packet.readBytesTag(7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := readTarsStringBytesMap(buffer, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, ok := values["tReq"]
+	if !ok {
+		t.Fatal("missing tReq")
+	}
+	req := tarsReader{data: request}
+	if err := req.structBegin(0); err != nil {
+		t.Fatal(err)
+	}
+	if err := req.structBegin(0); err != nil {
+		t.Fatal(err)
+	}
+	if got := req.readInt64Tag(0, 0); got != 456 {
+		t.Fatalf("HuyaUserId.lUid=%d", got)
+	}
+	if got := req.readStringTag(1, ""); got != "test-guid" {
+		t.Fatalf("guid=%q", got)
+	}
+	if got := req.readStringTag(3, ""); got != huyaUserProfileUA {
+		t.Fatalf("user agent=%q", got)
+	}
+	if got := req.readStringTag(4, ""); got != "yyuid=123; guid=test-guid" {
+		t.Fatalf("cookie=%q", got)
+	}
+	if got := req.readInt64Tag(1, 0); got != 456 {
+		t.Fatalf("target UID=%d", got)
+	}
+}
+
+func TestDecodeHuyaUserProfileResponse(t *testing.T) {
+	var userBase tarsWriter
+	userBase.head(0, tarsStructBegin)
+	userBase.int64(0, 456)
+	userBase.string(1, "虎牙昵称")
+	userBase.string(2, "http://huyaimg.msstatic.com/avatar/test.jpg")
+	userBase.head(0, tarsStructEnd)
+
+	var profile tarsWriter
+	profile.head(0, tarsStructBegin)
+	profile.data = append(profile.data, userBase.data...)
+	profile.head(0, tarsStructEnd)
+
+	var response tarsWriter
+	response.head(0, tarsStructBegin)
+	response.data = append(response.data, profile.data...)
+	response.head(0, tarsStructEnd)
+
+	var tupData tarsWriter
+	tupData.stringBytesMap(0, map[string][]byte{"tRsp": response.data})
+
+	var packet tarsWriter
+	packet.int32(1, 3)
+	packet.int32(2, 0)
+	packet.int32(3, 0)
+	packet.int32(4, 1)
+	packet.string(5, "huyauserui")
+	packet.string(6, "getUserProfile")
+	packet.bytes(7, tupData.data)
+	packet.int32(8, 5000)
+	packet.stringStringMap(9, map[string]string{})
+	packet.stringStringMap(10, map[string]string{})
+
+	raw := make([]byte, 4+len(packet.data))
+	binary.BigEndian.PutUint32(raw[:4], uint32(len(raw)))
+	copy(raw[4:], packet.data)
+
+	name, avatar, err := decodeHuyaUserProfileResponse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "虎牙昵称" {
+		t.Fatalf("nickname=%q", name)
+	}
+	if avatar != "https://huyaimg.msstatic.com/avatar/test.jpg" {
+		t.Fatalf("avatar=%q", avatar)
+	}
+}
+
+func TestDecodeHuyaUserProfileResponseRejectsInvalidPacket(t *testing.T) {
+	if _, _, err := decodeHuyaUserProfileResponse([]byte{1, 2, 3}); err == nil {
+		t.Fatal("expected invalid packet error")
+	}
 }
