@@ -62,8 +62,8 @@ func buildHuyaV2DanmakuFrameWithFanBadge(viewType, appID, level int32) []byte {
 
 		var decoration tarsWriter
 		decoration.head(0, tarsStructBegin)
-		decoration.int32(0, viewType)
-		decoration.int32(1, appID)
+		decoration.int32(0, appID)
+		decoration.int32(1, viewType)
 		decoration.bytes(2, badge.data)
 		decoration.head(0, tarsStructEnd)
 
