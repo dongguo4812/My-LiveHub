@@ -14,6 +14,21 @@ const (
 
 type tarsWriter struct{ data []byte }
 func (w *tarsWriter) head(tag,typ byte){if tag<15{w.data=append(w.data,tag<<4|typ)}else{w.data=append(w.data,0xf0|typ,tag)}}
+func (w *tarsWriter) int64(tag byte, value int64) {
+	if value == 0 { w.head(tag, tarsZero); return }
+	if value >= -128 && value <= 127 { w.head(tag, tarsInt8); w.data = append(w.data, byte(value)); return }
+	if value >= -32768 && value <= 32767 { w.head(tag, tarsInt16); w.data = append(w.data, byte(value>>8), byte(value)); return }
+	if value >= -2147483648 && value <= 2147483647 { w.head(tag, tarsInt32); var b [4]byte; binary.BigEndian.PutUint32(b[:], uint32(value)); w.data = append(w.data, b[:]...); return }
+	w.head(tag, tarsInt64); var b [8]byte; binary.BigEndian.PutUint64(b[:], uint64(value)); w.data = append(w.data, b[:]...)
+}
+func (w *tarsWriter) stringStringMap(tag byte, values map[string]string) {
+	w.head(tag, tarsMap); w.int32(0, int32(len(values)))
+	for key, value := range values { w.string(0, key); w.string(1, value) }
+}
+func (w *tarsWriter) stringBytesMap(tag byte, values map[string][]byte) {
+	w.head(tag, tarsMap); w.int32(0, int32(len(values)))
+	for key, value := range values { w.string(0, key); w.bytes(1, value) }
+}
 func (w *tarsWriter) int32(tag byte,value int32){
 	if value==0{w.head(tag,tarsZero);return}
 	if value>=-128&&value<=127{w.head(tag,tarsInt8);w.data=append(w.data,byte(value));return}
