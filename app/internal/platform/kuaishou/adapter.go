@@ -103,7 +103,7 @@ func (a *Adapter) ResolveFanMedal(ctx context.Context, event eventstream.Event) 
 		return platform.FanMedalEvidence{}, errors.New("无法确认当前快手房间主播身份")
 	}
 	userID := strings.TrimSpace(event.PlatformUserID)
-	if userID == "" || event.FanMedalLevel < 1 || strings.TrimSpace(event.FanMedalName) == "" {
+	if userID == "" || event.FanMedalLevel < 1 {
 		return platform.FanMedalEvidence{}, nil
 	}
 	return platform.FanMedalEvidence{
