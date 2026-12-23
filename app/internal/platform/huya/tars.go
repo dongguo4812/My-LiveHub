@@ -112,3 +112,53 @@ func (r *tarsReader) readBytesTag(tag byte)([]byte,error){
 	out:=append([]byte(nil),r.data[r.pos:r.pos+int(n)]...);r.pos+=int(n);return out,nil
 }
 func (r *tarsReader) structBegin(tag byte)error{h,e:=r.find(tag);if e!=nil{return e};if h.typ!=tarsStructBegin{return fmt.Errorf("TARS tag %d 不是结构体",tag)};return nil}
+
+// readListCountTag reads the element count of a TARS list field.
+func (r *tarsReader) readListCountTag(tag byte) int {
+	h, err := r.find(tag)
+	if err != nil || h.typ != tarsList {
+		return -1
+	}
+	count := r.readInt32(0, -1)
+	if count < 0 || count > 100000 {
+		return -1
+	}
+	return int(count)
+}
+
+// readStructListTag returns readers over the contents of each struct in a TARS list.
+// Each returned reader is independent and can safely read fields by tag.
+func (r *tarsReader) readStructListTag(tag byte) ([]tarsReader, error) {
+	h, err := r.find(tag)
+	if err != nil {
+		return nil, err
+	}
+	if h.typ != tarsList {
+		return nil, fmt.Errorf("TARS tag %d 不是结构体列表", tag)
+	}
+	count := r.readInt32(0, -1)
+	if count < 0 || count > 4096 {
+		return nil, fmt.Errorf("TARS 结构体列表长度异常: %d", count)
+	}
+	items := make([]tarsReader, 0, count)
+	for i := int32(0); i < count; i++ {
+		element, err := r.head()
+		if err != nil || element.typ != tarsStructBegin {
+			return nil, fmt.Errorf("TARS 列表第 %d 项不是结构体", i)
+		}
+		bodyStart := r.pos
+		scanner := *r
+		if err := scanner.skip(tarsStructBegin); err != nil {
+			return nil, err
+		}
+		// The closing STRUCT_END header is consumed by skip and is one byte
+		// for tag 0, which is how Huya encodes these structures.
+		bodyEnd := scanner.pos - 1
+		if bodyEnd < bodyStart || bodyEnd > len(r.data) {
+			return nil, errors.New("TARS 结构体边界异常")
+		}
+		items = append(items, tarsReader{data: r.data[bodyStart:bodyEnd]})
+		r.pos = scanner.pos
+	}
+	return items, nil
+}
