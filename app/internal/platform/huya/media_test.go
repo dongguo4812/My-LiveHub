@@ -39,5 +39,14 @@ func TestBuildHuyaGetPropsListCommand(t *testing.T) {
 	if len(payload) < 8 { t.Fatalf("getPropsList WUP request is unexpectedly short: %d", len(payload)) }
 	outer := tarsReader{data:payload}
 	if command := outer.readInt32Tag(0, -1); command != 3 { t.Fatalf("WUP command = %d, want 3", command) }
-	if _, err := outer.readBytesTag(1); err != nil { t.Fatalf("WUP command payload is invalid: %v", err) }
+	wup, err := outer.readBytesTag(1)
+	if err != nil { t.Fatalf("WUP command payload is invalid: %v", err) }
+	if len(wup) < 5 || int(binary.BigEndian.Uint32(wup[:4])) != len(wup) { t.Fatalf("invalid WUP packet framing") }
+	packet := tarsReader{data: wup[4:]}
+	if got := packet.readInt32Tag(1, -1); got != 3 { t.Fatalf("WUP version = %d, want 3", got) }
+	if got := packet.readInt32Tag(2, -1); got != 0 { t.Fatalf("WUP packet type = %d, want normal request 0", got) }
+	if got := packet.readInt32Tag(3, -1); got != 0 { t.Fatalf("WUP message type = %d, want 0", got) }
+	if got := packet.readStringTag(5, ""); got != "PropsUIServer" { t.Fatalf("WUP servant = %q", got) }
+	if got := packet.readStringTag(6, ""); got != "getPropsList" { t.Fatalf("WUP function = %q", got) }
+	if got := packet.readInt32Tag(8, -1); got != 5000 { t.Fatalf("WUP timeout = %d, want 5000", got) }
 }

@@ -66,8 +66,8 @@ func buildHuyaGetPropsListCommand(uid int64) []byte {
 	var attributes tarsWriter
 	attributes.stringBytesMap(0, map[string][]byte{"tReq":request.data})
 	var packet tarsWriter
-	packet.int32(1, 3); packet.int32(2, 3); packet.int32(3, 0); packet.int32(4, 1)
-	packet.string(5, "PropsUIServer"); packet.string(6, "getPropsList"); packet.bytes(7, attributes.data); packet.int32(8, 0)
+	packet.int32(1, 3); packet.int32(2, 0); packet.int32(3, 0); packet.int32(4, 1)
+	packet.string(5, "PropsUIServer"); packet.string(6, "getPropsList"); packet.bytes(7, attributes.data); packet.int32(8, 5000)
 	packet.stringStringMap(9, map[string]string{}); packet.stringStringMap(10, map[string]string{})
 	wup := make([]byte, 4+len(packet.data)); binary.BigEndian.PutUint32(wup[:4], uint32(len(wup))); copy(wup[4:], packet.data)
 	var command tarsWriter
