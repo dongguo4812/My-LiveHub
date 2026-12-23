@@ -299,6 +299,7 @@ func(a *Adapter)SetMediaCatalog(c *resource.Catalog){
 	}
 }
 
+var _ platform.FanMedalProvider=(*Adapter)(nil)
 var _ platform.Adapter=(*Adapter)(nil)
 var _ platform.PlatformInfoProvider=(*Adapter)(nil)
 var _ platform.CapabilitiesProvider=(*Adapter)(nil)
