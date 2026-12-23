@@ -90,6 +90,18 @@ func TestHuyaGiftListResponseReadsPropsIdentityIcons(t *testing.T) {
 	}
 }
 
+func TestHuyaGiftListResponseAcceptsBodyLengthPrefixAndTrailingBytes(t *testing.T) {
+	raw := buildGiftListWUPResponse(t, 20208, "测试礼物", "", "http://img.example/24.png", "", "")
+	// Some Huya responses report the WUP body length without the 4-byte prefix.
+	binary.BigEndian.PutUint32(raw[:4], uint32(len(raw)-4))
+	raw = append(raw, 0xde, 0xad, 0xbe, 0xef)
+
+	items := parseHuyaGiftListResponse(raw)
+	if len(items) != 1 || items[0].ID != "20208" || items[0].ImageURL != "https://img.example/24.png" {
+		t.Fatalf("WUP body-length response was not parsed: %+v", items)
+	}
+}
+
 func TestHuyaGiftListResponseFallsBackAcrossIconSizes(t *testing.T) {
 	raw := buildGiftListWUPResponse(t, 20207, "小礼物",
 		"http://img.example/18.png&hash=x",
