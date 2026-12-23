@@ -159,6 +159,7 @@ watch([platformID, eventType], ([nextPlatform]) => {
   giftImageURL.value = ''
   void loadMediaResources()
 })
+watch(platformID, nextPlatform => { if (nextPlatform === 'huya') giftName.value = '虎牙礼物' })
 watch(resourceKeyword, () => { if (resourceSearchTimer) clearTimeout(resourceSearchTimer); resourceSearchTimer = setTimeout(() => void loadMediaResources(), 250) })
 
 onMounted(() => {
