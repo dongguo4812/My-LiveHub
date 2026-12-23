@@ -35,7 +35,7 @@ func (s *BilibiliSettingsService) logf(format string, args ...any) {
 
 func NewBilibiliSettingsService(manager *config.Manager, current config.BilibiliConfig, adapter *bilibili.Adapter, roomUpdaters ...interface { SetRoomID(int) }) *BilibiliSettingsService {
 	service := &BilibiliSettingsService{manager:manager, current:current, adapter:adapter}
-	if len(roomUpdaters) > 0 { service.fanMedalChecker = roomUpdaters[0] }
+	if len(roomUpdaters) > 0 { service.fanMedalRoomUpdater = roomUpdaters[0] }
 	return service
 }
 
