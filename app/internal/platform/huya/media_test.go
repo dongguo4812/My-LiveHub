@@ -160,9 +160,9 @@ func TestBuildHuyaGetPropsListCommand(t *testing.T) {
 		t.Fatalf("WUP request map is invalid: %v", err)
 	}
 	request := tarsReader{data: values["tReq"]}
-	outer, err := request.head()
-	if err != nil || outer.tag != 0 || outer.typ != tarsStructBegin {
-		t.Fatalf("getPropsList outer struct header = %#v, err=%v", outer, err)
+	outerHead, err := request.head()
+	if err != nil || outerHead.tag != 0 || outerHead.typ != tarsStructBegin {
+		t.Fatalf("getPropsList outer struct header = %#v, err=%v", outerHead, err)
 	}
 	nested, err := request.head()
 	if err != nil || nested.tag != 1 || nested.typ != tarsStructBegin {
