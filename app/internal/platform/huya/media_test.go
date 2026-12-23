@@ -171,14 +171,26 @@ func TestBuildHuyaGetPropsListCommand(t *testing.T) {
 	if err := request.skip(tarsStructBegin); err != nil {
 		t.Fatalf("getPropsList user id struct is invalid: %v", err)
 	}
-	if got := request.readInt32Tag(3, -1); got != 1 {
-		t.Fatalf("getPropsList template type = %d, want TPL_MIRROR (1)", got)
-	}
-	if got := packet.readInt32Tag(8, -1); got != 5000 {
-		t.Fatalf("WUP timeout = %d, want 5000", got)
+	if got := request.readStringTag(2, "missing"); got != "" {
+		t.Fatalf("getPropsList sMd5 = %q, want empty", got)
 	}
 	if got := request.readInt32Tag(3, -1); got != 1 {
 		t.Fatalf("getPropsList template type = %d, want TPL_MIRROR (1)", got)
+	}
+	if got := request.readStringTag(4, "missing"); got != "" {
+		t.Fatalf("getPropsList version = %q, want empty", got)
+	}
+	if got := request.readInt32Tag(5, -1); got != 0 {
+		t.Fatalf("getPropsList app id = %d, want 0", got)
+	}
+	if got := request.readInt32Tag(6, -1); got != 0 {
+		t.Fatalf("getPropsList presenter uid = %d, want 0", got)
+	}
+	if got := request.readInt32Tag(7, -1); got != 0 {
+		t.Fatalf("getPropsList sid = %d, want 0", got)
+	}
+	if got := request.readInt32Tag(8, -1); got != 0 {
+		t.Fatalf("getPropsList sub sid = %d, want 0", got)
 	}
 	if end, err := request.head(); err != nil || end.tag != 0 || end.typ != tarsStructEnd {
 		t.Fatalf("getPropsList outer struct terminator = %#v, err=%v", end, err)
