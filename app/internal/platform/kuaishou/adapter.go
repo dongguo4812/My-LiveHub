@@ -81,6 +81,38 @@ func NewAdapter(auth *AuthManager, roomID string, events *eventstream.Buffer, ca
 	return adapter,nil
 }
 
+
+ // ResolveFanMedal turns the current WebCommentFeed senderState into scoped
+ // evidence. The owner identity is captured from the same room connection;
+ // a level alone is never sufficient.
+func (a *Adapter) ResolveFanMedal(ctx context.Context, event eventstream.Event) (platform.FanMedalEvidence, error) {
+	if a == nil { return platform.FanMedalEvidence{}, errors.New("快手粉丝牌验证器不可用") }
+	if event.PlatformID != "kuaishou" || event.Source != "live" || event.Type != "danmaku" {
+		return platform.FanMedalEvidence{}, errors.New("事件不是当前快手直播弹幕")
+	}
+	a.mu.Lock()
+	roomID := a.roomID
+	ownerID := strings.TrimSpace(a.ownerPlatformID)
+	connected := a.runCancel != nil
+	a.mu.Unlock()
+	roomNumber, err := strconv.Atoi(roomID)
+	if err != nil || roomNumber <= 0 || event.RoomID != roomNumber {
+		return platform.FanMedalEvidence{}, errors.New("快手事件不属于当前连接房间")
+	}
+	if !connected || ownerID == "" {
+		return platform.FanMedalEvidence{}, errors.New("无法确认当前快手房间主播身份")
+	}
+	userID := strings.TrimSpace(event.PlatformUserID)
+	if userID == "" || event.FanMedalLevel < 1 || strings.TrimSpace(event.FanMedalName) == "" {
+		return platform.FanMedalEvidence{}, nil
+	}
+	return platform.FanMedalEvidence{
+		PlatformID: "kuaishou", RoomID: roomNumber, UserID: userID,
+		OwnerID: ownerID, Present: true, Verified: true,
+		Level: event.FanMedalLevel, Name: event.FanMedalName,
+	}, nil
+}
+
 func (a *Adapter) ID() string { return "kuaishou" }
 
 func (a *Adapter) DisplayName() string { return "快手" }
