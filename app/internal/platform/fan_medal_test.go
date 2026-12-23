@@ -60,6 +60,10 @@ func TestFanMedalAuthorizerOnlyRoomOwnerBypasses(t *testing.T) {
 	if _, err := engine.Authorize(context.Background(), event, true, 120); err != nil {
 		t.Fatalf("room owner should bypass medal checks: %v", err)
 	}
+	event.Source = "simulation"
+	if _, err := engine.Authorize(context.Background(), event, true, 1); err == nil {
+		t.Fatal("simulated room-owner event must not bypass medal verification")
+	}
 }
 
 func TestFanMedalAuthorizerDisabledPolicyAndSimulation(t *testing.T) {
