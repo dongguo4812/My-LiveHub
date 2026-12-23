@@ -168,7 +168,7 @@ func (m *AuthManager) PollLogin(ctx context.Context, id string) (LoginStatus,err
 	cookieHeader:=formatHuyaCookies(cookies)
 	if cookieHeader==""{return LoginStatus{},errors.New("虎牙扫码已确认，但没有获取到可用登录 Cookie")}
 	// The login cookies usually identify the account but do not contain its
-	// public profile. Resolve nickname/avatar from Huya's mobile user page;
+	// public profile. Resolve nickname/avatar from Huya's userui.getUserProfile (TARS);
 	// keep cookie-derived values as a fallback so profile lookup cannot break login.
 	profileCtx,profileCancel:=context.WithTimeout(ctx,5*time.Second)
 	profileName,profileAvatar,profileErr:=m.fetchHuyaUserProfile(profileCtx,session.client,uid,cookieHeader)
