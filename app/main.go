@@ -269,6 +269,8 @@ mvPaths, pathErr := paths.ForModule("mv")
 	if err != nil {
 		fatalStartup("initialize Kuaishou adapter", err)
 	}
+	huyaAdapter, err := huya.NewAdapter(huyaAuth, huyaConfig.RoomID, bilibiliEvents)
+	if err != nil { fatalStartup("initialize Huya adapter", err) }
 
 	platformManager := platform.NewManager()
 	if err := platformManager.Register(bilibiliAdapter); err != nil {
@@ -277,6 +279,7 @@ mvPaths, pathErr := paths.ForModule("mv")
 	if err := platformManager.Register(kuaishouAdapter); err != nil {
 		fatalStartup("register Kuaishou adapter", err)
 	}
+	if err := platformManager.Register(huyaAdapter); err != nil { fatalStartup("register Huya adapter", err) }
 	if err := coreApp.Modules().Register("platform-connections", platformManager); err != nil {
 		fatalStartup("register platform connection module", err)
 	}
@@ -422,7 +425,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	kuaishouAuthService.SetAdapter(kuaishouAdapter)
 	kuaishouSettingsService := desktop.NewKuaishouSettingsService(configManager, kuaishouConfig, kuaishouAdapter)
 	huyaAuthService := desktop.NewHuyaAuthService(huyaAuth)
-	huyaSettingsService := desktop.NewHuyaSettingsService(configManager, huyaConfig)
+	huyaSettingsService := desktop.NewHuyaSettingsService(configManager, huyaConfig, huyaAdapter)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili": imagecache.BilibiliURLPolicy, "kuaishou": imagecache.KuaishouURLPolicy})
