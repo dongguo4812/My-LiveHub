@@ -17,9 +17,9 @@ import (
 	liveplatform "github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
-// FanMedalChecker verifies medals owned by the broadcaster, regardless of
+// FanMedalProvider verifies medals owned by the broadcaster, regardless of
 // whether the viewer is currently wearing that medal.
-type FanMedalChecker struct {
+type FanMedalProvider struct {
 	auth *AuthManager
 	mu sync.Mutex
 	roomID int
@@ -51,11 +51,11 @@ type medalCacheEntry struct {
 	expires time.Time
 }
 
-func NewFanMedalChecker(auth *AuthManager, roomID int) *FanMedalChecker {
-	return &FanMedalChecker{auth: auth, roomID: roomID, cache: make(map[string]medalCacheEntry)}
+func NewFanMedalProvider(auth *AuthManager, roomID int) *FanMedalProvider {
+	return &FanMedalProvider{auth: auth, roomID: roomID, cache: make(map[string]medalCacheEntry)}
 }
 
-func (c *FanMedalChecker) SetRoomID(roomID int) {
+func (c *FanMedalProvider) SetRoomID(roomID int) {
 	if c == nil { return }
 	c.mu.Lock()
 	if c.roomID != roomID {
@@ -68,7 +68,7 @@ func (c *FanMedalChecker) SetRoomID(roomID int) {
 // Check returns whether userUID owns the broadcaster's medal at minLevel.
 // A hidden medal wall or API/authentication failure returns an error and never
 // grants eligibility.
-func (c *FanMedalChecker) Check(parent context.Context, userUID, minLevel int) (bool, int, error) {
+func (c *FanMedalProvider) checkLevel(parent context.Context, userUID, minLevel int) (bool, int, error) {
 	if c == nil || c.auth == nil { return false, 0, errors.New("粉丝勋章查询服务不可用") }
 	if userUID <= 0 { return false, 0, errors.New("无法获取点播用户 UID") }
 	if minLevel < 1 || minLevel > 120 { return false, 0, errors.New("粉丝勋章最低等级设置无效") }
@@ -127,7 +127,7 @@ func (c *FanMedalChecker) Check(parent context.Context, userUID, minLevel int) (
 	return level >= minLevel && level > 0, level, nil
 }
 
-func (c *FanMedalChecker) getOwnerUID(ctx context.Context) (int64, error) {
+func (c *FanMedalProvider) getOwnerUID(ctx context.Context) (int64, error) {
 	if c.ownerUID > 0 && time.Now().Before(c.ownerExpires) { return c.ownerUID, nil }
 	endpoint, _ := url.Parse("https://api.live.bilibili.com/room/v1/Room/room_init")
 	query := endpoint.Query()
@@ -156,7 +156,7 @@ func (c *FanMedalChecker) getOwnerUID(ctx context.Context) (int64, error) {
 // platform-neutral evidence contract. The event must belong to this exact
 // configured room; the broadcaster UID is fetched from room_init, and the
 // MedalWall result is matched against that UID before evidence is trusted.
-func (c *FanMedalChecker) ResolveFanMedal(ctx context.Context, event eventstream.Event) (liveplatform.FanMedalEvidence, error) {
+func (c *FanMedalProvider) ResolveFanMedal(ctx context.Context, event eventstream.Event) (liveplatform.FanMedalEvidence, error) {
 	if c == nil {
 		return liveplatform.FanMedalEvidence{}, errors.New("B 站粉丝勋章查询服务不可用")
 	}
@@ -174,7 +174,7 @@ func (c *FanMedalChecker) ResolveFanMedal(ctx context.Context, event eventstream
 	if err != nil || parsedUserID <= 0 || parsedUserID > int64(^uint(0)>>1) {
 		return liveplatform.FanMedalEvidence{}, errors.New("无法解析有效的 B 站用户 UID")
 	}
-	_, level, err := c.Check(ctx, int(parsedUserID), 1)
+	_, level, err := c.checkLevel(ctx, int(parsedUserID), 1)
 	if err != nil {
 		return liveplatform.FanMedalEvidence{}, err
 	}
