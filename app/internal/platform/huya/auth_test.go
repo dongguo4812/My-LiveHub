@@ -78,7 +78,7 @@ func TestBuildHuyaUserProfileRequest(t *testing.T) {
 	if got := req.readStringTag(3, ""); got != huyaUserProfileUA {
 		t.Fatalf("user agent=%q", got)
 	}
-	if got := req.readStringTag(4, ""); got != "yyuid=123; guid=test-guid" {
+	if got := req.readStringTag(4, ""); got != "yyuid=123;guid=test-guid" {
 		t.Fatalf("cookie=%q", got)
 	}
 	if got := req.readInt64Tag(1, 0); got != 456 {
