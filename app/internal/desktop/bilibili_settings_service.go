@@ -13,7 +13,7 @@ type BilibiliSettingsService struct {
 	manager *config.Manager
 	current config.BilibiliConfig
 	adapter *bilibili.Adapter
-	fanMedalChecker interface { SetRoomID(int) }
+	fanMedalRoomUpdater interface { SetRoomID(int) }
 	logger logging.Logger
 }
 
@@ -33,9 +33,9 @@ func (s *BilibiliSettingsService) logf(format string, args ...any) {
 	logger.Info(fmt.Sprintf(format, args...))
 }
 
-func NewBilibiliSettingsService(manager *config.Manager, current config.BilibiliConfig, adapter *bilibili.Adapter, checkers ...interface { SetRoomID(int) }) *BilibiliSettingsService {
+func NewBilibiliSettingsService(manager *config.Manager, current config.BilibiliConfig, adapter *bilibili.Adapter, roomUpdaters ...interface { SetRoomID(int) }) *BilibiliSettingsService {
 	service := &BilibiliSettingsService{manager:manager, current:current, adapter:adapter}
-	if len(checkers) > 0 { service.fanMedalChecker = checkers[0] }
+	if len(roomUpdaters) > 0 { service.fanMedalChecker = roomUpdaters[0] }
 	return service
 }
 
@@ -63,6 +63,6 @@ func (s *BilibiliSettingsService) UpdateRoomID(roomID int) (config.BilibiliConfi
 		return config.BilibiliConfig{}, err
 	}
 	s.current = next
-	if s.fanMedalChecker != nil { s.fanMedalChecker.SetRoomID(roomID) }
+	if s.fanMedalRoomUpdater != nil { s.fanMedalRoomUpdater.SetRoomID(roomID) }
 	return next, nil
 }
