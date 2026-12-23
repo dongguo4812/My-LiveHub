@@ -220,6 +220,7 @@ func(a *Adapter)handlePushMessage(roomID string,uri int32,payloadBytes []byte){
 		if bulletFormat, err := payload.readStructTag(6); err == nil {
 			color = uint32(bulletFormat.readInt32Tag(0, int32(color)))
 		}
+		fanMedalName, fanMedalLevel := parseHuyaFanMedal(&payload)
 		a.mu.Lock()
 		ownerUID := a.ownerUID
 		a.mu.Unlock()
@@ -229,7 +230,7 @@ func(a *Adapter)handlePushMessage(roomID string,uri int32,payloadBytes []byte){
 		a.events.Add(eventstream.Event{
 			PlatformID: "huya", Source: "live", Type: "danmaku", RoomID: roomNumber,
 			UserID: int(uid), PlatformUserID: strconv.FormatInt(uid, 10), UserName: nickname,
-			IsRoomOwner: isRoomOwner,
+			IsRoomOwner: isRoomOwner, FanMedalName: fanMedalName, FanMedalLevel: fanMedalLevel,
 			Content: content, Emoticons: extractHuyaEmoticons(content, a.getMediaCatalog()),
 			Timestamp: time.Now().UnixMilli(), Color: color,
 		})
