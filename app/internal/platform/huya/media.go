@@ -70,11 +70,13 @@ func parseHuyaFanMedal(message *tarsReader) (string, int) {
 			continue
 		}
 		badge := tarsReader{data: data}
+		// TARS fields are ordered by tag. Read the name (tag 3) before
+		// the level (tag 4), otherwise the forward-only reader has passed it.
+		name := strings.TrimSpace(badge.readStringTag(3, ""))
 		level := badge.readInt32Tag(4, 0)
-		if level < 1 || level > 120 {
+		if name == "" || level < 1 || level > 120 {
 			continue
 		}
-		name := strings.TrimSpace(badge.readStringTag(3, ""))
 		return name, int(level)
 	}
 	return "", 0
