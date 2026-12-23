@@ -84,11 +84,11 @@ func buildHuyaV2DanmakuFrameWithFanBadge(viewType, appID, level int32) []byte {
 	items.int32(0, 1)
 	items.data = append(items.data, item.data...)
 
+	// EWSCmdS2C_MsgPushReq_V2 is the root TARS struct body here;
+	// its fields are encoded directly, without an extra STRUCT_BEGIN/END.
 	var push tarsWriter
-	push.head(0, tarsStructBegin)
 	push.string(0, "chat:12345")
 	push.data = append(push.data, items.data...)
-	push.head(0, tarsStructEnd)
 
 	var frame tarsWriter
 	frame.int32(0, 22) // EWSCmdS2C_MsgPushReq_V2
