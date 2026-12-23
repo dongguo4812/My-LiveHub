@@ -199,13 +199,6 @@ func main() {
 		fatalStartup("load Bilibili configuration", err)
 	}
 	fanMedalChecker := bilibili.NewFanMedalChecker(bilibiliAuth, bilibiliConfig.RoomID)
-	// Register each platform checker once. Features share this registry, but
-	// each event is dispatched only to the checker matching its PlatformID.
-	// Kuaishou currently supplies its medal level on the event itself; it must
-	// never fall back to Bilibili credentials or medal data.
-	fanMedalCheckers := map[string]platform.FanMedalChecker{
-		"bilibili": fanMedalChecker,
-	}
 	musicConfig, err := config.LoadMusicConfig(configManager)
 	if err != nil {
 		fatalStartup("load music configuration", err)
@@ -230,7 +223,7 @@ func main() {
 	eventBus := eventstream.NewBus()
 	bilibiliEvents := eventstream.NewBuffer(eventBus)
 	requestNoticeBroker := desktop.NewRequestNoticeBroker()
-	musicService := desktop.NewMusicServiceWithPlatformFanMedalCheckers(configManager, musicConfig, fanMedalCheckers, bilibiliEvents)
+	musicService := desktop.NewMusicService(configManager, musicConfig, bilibiliEvents)
 mvPaths, pathErr := paths.ForModule("mv")
 	if pathErr != nil {
 		fatalStartup("resolve MV paths", pathErr)
@@ -245,7 +238,7 @@ mvPaths, pathErr := paths.ForModule("mv")
 	if err != nil { fatalStartup("initialize Bilibili video resolver", err) }
 	bilibiliWebViewService := desktop.NewBilibiliWebViewService(musicService, configManager)
 	desktop.ConfigureBilibiliWebViewServiceLogger(bilibiliWebViewService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
-	videoQueueService, err := desktop.NewVideoQueueServiceWithPlatformFanMedalCheckers(configManager, bilibiliConfig, bilibiliVideoResolver, bilibiliWebViewService, bilibiliEvents, fanMedalCheckers)
+	videoQueueService, err := desktop.NewVideoQueueService(configManager, bilibiliConfig, bilibiliVideoResolver, bilibiliWebViewService, bilibiliEvents)
 	if err != nil { fatalStartup("initialize Bilibili video queue service", err) }
 	desktop.ConfigureVideoQueueServiceLogger(videoQueueService, applogging.NewModuleLogger(applicationLogHandler, "video"))
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
@@ -272,6 +265,16 @@ mvPaths, pathErr := paths.ForModule("mv")
 	huyaAdapter, err := huya.NewAdapter(huyaAuth, huyaConfig.RoomID, bilibiliEvents)
 	if err != nil { fatalStartup("initialize Huya adapter", err) }
 	huyaAdapter.SetMediaCatalog(mediaCatalog)
+
+	// One shared authorization engine serves both request modules. Providers
+	// remain platform-owned and resolve evidence only for their active room.
+	fanMedalAuthorizer := platform.NewFanMedalAuthorizer(map[string]platform.FanMedalProvider{
+		"bilibili": fanMedalChecker,
+		"kuaishou": kuaishouAdapter,
+		"huya": huyaAdapter,
+	})
+	musicService.SetFanMedalAuthorizer(fanMedalAuthorizer)
+	videoQueueService.SetFanMedalAuthorizer(fanMedalAuthorizer)
 
 	platformManager := platform.NewManager()
 	if err := platformManager.Register(bilibiliAdapter); err != nil {
