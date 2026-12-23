@@ -90,10 +90,25 @@ func (r *tarsReader) readStringBytesMapTag(tag byte) (map[string][]byte, error) 
 }
 
 func parseHuyaGiftListResponse(wup []byte) []resource.Resource {
-	if len(wup) < 5 || int(binary.BigEndian.Uint32(wup[:4])) != len(wup) {
+	if len(wup) < 5 {
 		return nil
 	}
-	packet := tarsReader{data: wup[4:]}
+	// Huya's WUP response length prefix is not consistent across captures:
+	// some frames include the four-byte prefix, while others report only the
+	// packet body length. Match the reference client's bounded 4+length read
+	// and tolerate bytes trailing the declared WUP payload.
+	declaredLength := int(binary.BigEndian.Uint32(wup[:4]))
+	if declaredLength <= 0 {
+		return nil
+	}
+	end := 4 + declaredLength
+	if end > len(wup) {
+		end = len(wup)
+	}
+	if end <= 4 {
+		return nil
+	}
+	packet := tarsReader{data: wup[4:end]}
 	if packet.readInt32Tag(1, -1) != 3 || packet.readStringTag(6, "") != "getPropsList" {
 		return nil
 	}
