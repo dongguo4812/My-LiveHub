@@ -170,7 +170,10 @@ func (m *AuthManager) PollLogin(ctx context.Context, id string) (LoginStatus,err
 	// The login cookies usually identify the account but do not contain its
 	// public profile. Resolve nickname/avatar from Huya's mobile user page;
 	// keep cookie-derived values as a fallback so profile lookup cannot break login.
-	if profileName,profileAvatar,profileErr:=m.fetchHuyaUserProfile(ctx,session,uid);profileErr==nil{
+	profileCtx,profileCancel:=context.WithTimeout(ctx,5*time.Second)
+	profileName,profileAvatar,profileErr:=m.fetchHuyaUserProfile(profileCtx,session,uid)
+	profileCancel()
+	if profileErr==nil{
 		if profileName!=""{name=profileName}
 		if profileAvatar!=""{avatar=profileAvatar}
 	}
@@ -283,9 +286,8 @@ func (m *AuthManager) fetchHuyaUserProfile(ctx context.Context, session *pending
 }
 
 func parseHuyaUserProfile(page string)(name,avatar string){
-	lower:=strings.ToLower(page)
-	if index:=strings.Index(lower,"podcast-box");index>=0{
-		section:=page[index:]
+	if box:=huyaProfileBoxPattern.FindStringIndex(page);box!=nil{
+		section:=page[box[0]:]
 		if len(section)>4096{section=section[:4096]}
 		if match:=huyaProfileImagePattern.FindStringSubmatch(section);len(match)>2{
 			avatar=strings.TrimSpace(html.UnescapeString(match[2]))
@@ -294,8 +296,8 @@ func parseHuyaUserProfile(page string)(name,avatar string){
 			if parsed,err:=url.Parse(avatar);err!=nil||(parsed.Scheme!="https"&&parsed.Scheme!="http")||parsed.Host==""{avatar=""}
 		}
 	}
-	if index:=strings.Index(lower,"podcast-info-intro");index>=0{
-		section:=page[index:]
+	if intro:=huyaProfileIntroPattern.FindStringIndex(page);intro!=nil{
+		section:=page[intro[0]:]
 		if len(section)>4096{section=section[:4096]}
 		if match:=huyaProfileHeadingPattern.FindStringSubmatch(section);len(match)>1{
 			name=html.UnescapeString(huyaHTMLTagPattern.ReplaceAllString(match[1],""))
