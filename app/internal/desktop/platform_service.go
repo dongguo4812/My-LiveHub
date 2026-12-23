@@ -211,6 +211,22 @@ func (s *PlatformService) SimulatePlatformEventWithMediaResources(platformID, ev
 			seen[selectedKey] = struct{}{}
 			sourceID, resourceID, hasSeparator := strings.Cut(selectedKey, "\x00")
 			if !hasSeparator || sourceID == "" || resourceID == "" { continue }
+			if platformID == "huya" && sourceID == "simulation" {
+				// Huya's simulator can attach an explicit image to a literal token
+				// without requiring a previously discovered live-room catalog item.
+				textValue, imageValue, ok := strings.Cut(resourceID, "|")
+				if !ok { continue }
+				tokenText, textErr := url.QueryUnescape(textValue)
+				imageURL, imageErr := url.QueryUnescape(imageValue)
+				parsedURL, parseErr := url.ParseRequestURI(imageURL)
+				if textErr != nil || imageErr != nil || parseErr != nil || tokenText == "" ||
+					(parsedURL.Scheme != "https" && parsedURL.Scheme != "http") || parsedURL.Host == "" ||
+					!strings.Contains(content, tokenText) { continue }
+				if _, duplicate := seenNames[tokenText]; duplicate { continue }
+				seenNames[tokenText] = struct{}{}
+				emoticons = append(emoticons, eventstream.EmoticonToken{Text: tokenText, ResourceID: "huya:simulation", URL: parsedURL.String(), Width: 32, Height: 32})
+				continue
+			}
 			item, ok := s.mediaCatalog.Find(platformID, sourceID, resource.TypeEmoticon, resourceID)
 			if !ok || item.Name == "" || item.ImageURL == "" || !strings.Contains(content, item.Name) { continue }
 			// One text token must resolve to one image. Keep the first explicitly
