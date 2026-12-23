@@ -43,6 +43,7 @@ let autoCaptureResultTimer: ReturnType<typeof setInterval> | undefined
 let unsubscribePlatformStatus: (() => void) | undefined
 const bilibiliConnected = computed(() => platforms.value.some(item => item.platform_id === 'bilibili' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 const kuaishouConnected = computed(() => platforms.value.some(item => item.platform_id === 'kuaishou' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
+const huyaConnected = computed(() => platforms.value.some(item => item.platform_id === 'huya' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 
 async function submitBrowserCookie() {
   const ok = await loginBilibiliWithCookie(browserCookie.value)
@@ -65,6 +66,7 @@ async function saveHuyaRoomID() {
   if (await saveHuyaRoomIDValue(huyaRoomID.value)) {
     await loadHuyaSettings()
     huyaRoomID.value = huyaSettings.value.room_id
+    await refreshPlatforms()
   }
 }
 
@@ -174,14 +176,14 @@ onUnmounted(() => {
       <div v-if="huyaAccount?.is_login" class="account-row">
         <div class="account-avatar account-avatar-fallback huya-avatar">虎</div>
         <div class="account-info"><strong>{{ huyaAccount.name || '虎牙用户' }}</strong><span>用户 ID：{{ huyaAccount.uid }}</span></div>
-        <el-button type="danger" plain :loading="huyaAuthBusy" @click="logoutHuya">退出登录</el-button>
+        <el-button type="danger" plain :loading="huyaAuthBusy" :disabled="huyaConnected" @click="logoutHuya">退出登录</el-button>
       </div>
       <div v-else class="login-area">
         <div v-if="huyaLoginSession" class="qr-panel"><img :src="huyaLoginSession.qr_code_data_url" alt="虎牙登录二维码" /><div><strong>{{ huyaLoginStatus?.message || '请使用虎牙直播 APP 扫码' }}</strong><p>请在虎牙 APP 中扫码并确认登录；二维码过期后可重新生成。</p><el-button v-if="huyaLoginStatus?.status === 'expired'" type="primary" @click="startHuyaLogin">重新生成二维码</el-button></div></div>
         <div v-else class="login-prompt"><p>连接虎牙直播间前，需要先使用虎牙 APP 扫码登录。</p><el-button type="primary" :loading="huyaAuthBusy" @click="startHuyaLogin">扫码登录虎牙</el-button></div>
       </div>
       <el-divider />
-      <div class="room-settings"><div><div class="room-label-row"><strong>直播间房间号</strong></div><p>登录账号与直播间分开管理。填写要连接的虎牙直播间号或直播间链接，保存后再通过连接操作启动事件接收。</p></div><div class="room-controls"><el-input v-model="huyaRoomID" clearable placeholder="虎牙房间号或 https://www.huya.com/房间号" style="width: 320px" /><el-button type="primary" :loading="huyaSettingsBusy" :disabled="huyaRoomID.trim() === huyaSettings.room_id" @click="saveHuyaRoomID">保存</el-button></div></div>
+      <div class="room-settings"><div><div class="room-label-row"><strong>直播间房间号</strong><span v-if="huyaConnected" class="hint">连接中或已连接时，不能修改直播间。</span></div><p>登录账号与直播间分开管理。填写要连接的虎牙直播间号或直播间链接，保存后再通过下方连接操作启动事件接收。</p></div><div class="room-controls"><el-input v-model="huyaRoomID" clearable :disabled="huyaConnected" placeholder="虎牙房间号或 https://www.huya.com/房间号" style="width: 320px" /><el-button type="primary" :loading="huyaSettingsBusy" :disabled="huyaConnected || huyaRoomID.trim() === huyaSettings.room_id" @click="saveHuyaRoomID">保存</el-button></div></div>
     </el-card>
     <el-card shadow="never" class="planned-platform-card">
       <template #header><div class="card-heading"><div class="card-title"><svg class="douyin-logo" viewBox="0 0 48 48" role="img" aria-label="抖音"><path class="douyin-cyan" d="M29 7v22.5a8 8 0 1 1-7-7.95V14.5c4.2 4.2 8.5 6.3 13 6.5V13c-2.7-.5-4.8-2.5-6-6Z" /><path class="douyin-red" d="M32 7v22.5a8 8 0 1 1-7-7.95V14.5c4.2 4.2 8.5 6.3 13 6.5V13c-2.7-.5-4.8-2.5-6-6Z" /><path class="douyin-main" d="M30.5 7v22.5a8 8 0 1 1-7-7.95V14.5c4.2 4.2 8.5 6.3 13 6.5V13c-2.7-.5-4.8-2.5-6-6Z" /></svg><span>抖音账号</span></div><el-tag type="info" effect="plain">暂未接入</el-tag></div></template>
@@ -196,7 +198,7 @@ onUnmounted(() => {
         <el-table-column label="连接状态" width="150"><template #default="{ row }"><el-tag :type="statusTypes[row.status] ?? 'info'" effect="light">{{ statusLabels[row.status] ?? row.status }}</el-tag></template></el-table-column>
         <el-table-column label="直播状态" width="150"><template #default="{ row }"><el-tag :type="liveStatusTypes[row.live_status] ?? 'info'" effect="light">{{ liveStatusLabels[row.live_status] ?? '等待状态同步' }}</el-tag></template></el-table-column>
         <el-table-column prop="error" label="错误信息" min-width="220" show-overflow-tooltip />
-        <el-table-column label="操作" width="250" fixed="right"><template #default="{ row }"><el-button v-if="row.status === 'disconnected' || row.status === 'failed'" type="primary" plain size="small" :loading="busyPlatformID === row.platform_id" :disabled="!!busyPlatformID" @click="runAction(row.platform_id, 'connect')">连接</el-button><el-button v-else-if="row.status === 'connected'" type="danger" plain size="small" :loading="busyPlatformID === row.platform_id" :disabled="!!busyPlatformID" @click="runAction(row.platform_id, 'disconnect')">断开连接</el-button><el-button v-else size="small" disabled>处理中</el-button></template></el-table-column>
+        <el-table-column label="操作" width="250" fixed="right"><template #default="{ row }"><el-button v-if="row.status === 'disconnected' || row.status === 'failed'" type="primary" plain size="small" :loading="busyPlatformID === row.platform_id" :disabled="!!busyPlatformID || (row.platform_id === 'huya' && (!huyaAccount?.is_login || !huyaSettings.room_id))" @click="runAction(row.platform_id, 'connect')">连接</el-button><el-button v-else-if="row.status === 'connected'" type="danger" plain size="small" :loading="busyPlatformID === row.platform_id" :disabled="!!busyPlatformID" @click="runAction(row.platform_id, 'disconnect')">断开连接</el-button><el-button v-else size="small" disabled>处理中</el-button></template></el-table-column>
       </el-table>
     </el-card>
 
