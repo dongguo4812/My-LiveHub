@@ -198,7 +198,7 @@ func main() {
 	if err != nil {
 		fatalStartup("load Bilibili configuration", err)
 	}
-	fanMedalChecker := bilibili.NewFanMedalProvider(bilibiliAuth, bilibiliConfig.RoomID)
+	bilibiliFanMedalProvider := bilibili.NewFanMedalProvider(bilibiliAuth, bilibiliConfig.RoomID)
 	musicConfig, err := config.LoadMusicConfig(configManager)
 	if err != nil {
 		fatalStartup("load music configuration", err)
@@ -269,7 +269,7 @@ mvPaths, pathErr := paths.ForModule("mv")
 	// One shared authorization engine serves both request modules. Providers
 	// remain platform-owned and resolve evidence only for their active room.
 	fanMedalAuthorizer := platform.NewFanMedalAuthorizer(map[string]platform.FanMedalProvider{
-		"bilibili": fanMedalChecker,
+		"bilibili": bilibiliFanMedalProvider,
 		"kuaishou": kuaishouAdapter,
 		"huya": huyaAdapter,
 	})
@@ -421,7 +421,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	if err := coreApp.Modules().Register("lol-hex-display", lolhex.NewLOLHexModule(lolHexService, sharedServices)); err != nil {
 		fatalStartup("register LOL Hex module", err)
 	}
-	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)
+	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, bilibiliFanMedalProvider)
 	desktop.ConfigureBilibiliSettingsServiceLogger(bilibiliSettingsService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	bilibiliAuthService := desktop.NewBilibiliAuthService(bilibiliAuth, platformManager)
 	desktop.ConfigureBilibiliAuthServiceLogger(bilibiliAuthService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
