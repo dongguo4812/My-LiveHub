@@ -204,11 +204,23 @@ func(a *Adapter)handlePushMessage(roomID string,uri int32,payloadBytes []byte){
 	roomNumber,_:=strconv.Atoi(roomID)
 	switch uri {
 	case 1400:
-		if payload.structBegin(0)!=nil{return}
-		uid:=payload.readInt64Tag(0,0);_ = payload.readInt32Tag(1,0);nickname:=payload.readStringTag(2,"匿名");_ = payload.readInt32Tag(3,0)
-		content:=payload.readStringTag(3,"");if strings.TrimSpace(content)==""{return}
-		color:=uint32(0xffffff);if payload.structBegin(6)==nil{color=uint32(payload.readInt32Tag(0,int32(color)))}
-		a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"danmaku",RoomID:roomNumber,UserID:int(uid),PlatformUserID:strconv.FormatInt(uid,10),UserName:nickname,Content:content,Emoticons:extractHuyaEmoticons(content,a.getMediaCatalog()),Timestamp:time.Now().UnixMilli(),Color:color})
+		// userInfo (tag 0) is a nested struct. Read it independently so its
+		// STRUCT_END marker cannot block access to the outer content (tag 3).
+		userInfo, err := payload.readStructTag(0)
+		if err != nil {
+			return
+		}
+		uid := userInfo.readInt64Tag(0, 0)
+		nickname := userInfo.readStringTag(2, "匿名")
+		content := payload.readStringTag(3, "")
+		if strings.TrimSpace(content) == "" {
+			return
+		}
+		color := uint32(0xffffff)
+		if bulletFormat, err := payload.readStructTag(6); err == nil {
+			color = uint32(bulletFormat.readInt32Tag(0, int32(color)))
+		}
+		a.events.Add(eventstream.Event{PlatformID: "huya", Source: "live", Type: "danmaku", RoomID: roomNumber, UserID: int(uid), PlatformUserID: strconv.FormatInt(uid, 10), UserName: nickname, Content: content, Emoticons: extractHuyaEmoticons(content, a.getMediaCatalog()), Timestamp: time.Now().UnixMilli(), Color: color})
 	case 6501:
 		itemID:=payload.readInt32Tag(0,0)
 		count:=payload.readInt32Tag(2,0)
