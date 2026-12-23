@@ -106,7 +106,8 @@ func parseHuyaGiftListResponse(wup []byte) []resource.Resource {
 		return nil
 	}
 	packet := tarsReader{data: wup[4:end]}
-	if packet.readInt32Tag(1, -1) != 3 || packet.readStringTag(6, "") != "getPropsList" {
+	// FocusLive 允许响应省略 sFuncName；只有明确返回了其他函数名时才拒绝。
+	if functionName := packet.readStringTag(6, ""); functionName != "" && functionName != "getPropsList" {
 		return nil
 	}
 	buffer, err := packet.readBytesTag(7)
