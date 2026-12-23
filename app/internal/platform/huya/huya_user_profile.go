@@ -199,7 +199,7 @@ func decodeHuyaUserProfileStruct(raw []byte) (string, string, error) {
 			avatar = "https:" + avatar
 		}
 		if strings.HasPrefix(strings.ToLower(avatar), "http://") {
-			avatar = "https:" + avatar[len("http://"):]
+			avatar = "https://" + avatar[len("http://"):]
 		}
 		parsed, err := url.Parse(avatar)
 		if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
