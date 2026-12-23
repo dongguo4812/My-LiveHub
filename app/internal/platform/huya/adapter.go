@@ -28,12 +28,12 @@ type Adapter struct{
 	client *http.Client
 	events *eventstream.Buffer
 	mu sync.Mutex
-	writeMu sync.Mutex
 	roomID string
 	conn *websocket.Conn
 	cancel context.CancelFunc
 	done chan struct{}
 	failureHandler func(error)
+	liveStatusHandler func()
 	liveStatus string
 	ownerUID int64
 }
@@ -76,6 +76,8 @@ func(a *Adapter)SetRoomID(value string)error{
 	a.mu.Lock();defer a.mu.Unlock();if a.cancel!=nil{return errors.New("虎牙连接期间不能修改房间号")};a.roomID=roomID;return nil
 }
 func(a *Adapter)SetConnectionFailureHandler(handler func(error)){a.mu.Lock();a.failureHandler=handler;a.mu.Unlock()}
+func(a *Adapter)SetLiveStatusChangeHandler(handler func()){a.mu.Lock();a.liveStatusHandler=handler;a.mu.Unlock()}
+func(a *Adapter)setLiveStatus(status string){a.mu.Lock();changed:=a.liveStatus!=status;a.liveStatus=status;handler:=a.liveStatusHandler;a.mu.Unlock();if changed&&handler!=nil{handler()}}
 func(a *Adapter)LiveStatus()string{a.mu.Lock();defer a.mu.Unlock();return a.liveStatus}
 func(a *Adapter)setFailure(err error){a.mu.Lock();handler:=a.failureHandler;a.mu.Unlock();if handler!=nil{handler(err)}}
 
@@ -98,7 +100,8 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	conn.SetReadLimit(huyaReadLimit)
 	if err:=conn.Write(ctx,websocket.MessageBinary,buildHuyaRegisterPayload(channelID));err!=nil{_ = conn.Close(websocket.StatusInternalError,"register failed");return fmt.Errorf("发送虎牙弹幕注册包失败：%w",err)}
 	runCtx,cancel:=context.WithCancel(context.Background());done:=make(chan struct{})
-	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.liveStatus="unknown";a.ownerUID=int64(profile.Data.LiveData.UID);if a.ownerUID==0{a.ownerUID=int64(profile.Data.ProfileInfo.YYID)};a.mu.Unlock()
+	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=int64(profile.Data.LiveData.UID);if a.ownerUID==0{a.ownerUID=int64(profile.Data.ProfileInfo.YYID)};a.mu.Unlock()
+	if profile.Data.Stream!=nil&&len(profile.Data.Stream.Base)>0{a.setLiveStatus("live")}else{a.setLiveStatus("offline")}
 	go a.readLoop(runCtx,conn,roomID,done)
 	return nil
 }
@@ -124,7 +127,7 @@ func buildHuyaRegisterPayload(channelID int64)[]byte{
 	var command tarsWriter;command.int32(0,16);command.bytes(1,oos.data);return command.data
 }
 func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,done chan struct{}){
-	defer close(done);defer func(){a.mu.Lock();if a.done==done{a.cancel=nil;a.conn=nil;a.done=nil;a.liveStatus="unknown"};a.mu.Unlock()}()
+	defer close(done);defer func(){a.mu.Lock();if a.done==done{a.cancel=nil;a.conn=nil;a.done=nil};a.mu.Unlock();a.setLiveStatus("unknown")}()
 	hbCtx,stop:=context.WithCancel(ctx);hbDone:=make(chan struct{})
 	go func(){defer close(hbDone);ticker:=time.NewTicker(20*time.Second);defer ticker.Stop();for{select{case<-hbCtx.Done():return;case<-ticker.C:if err:=conn.Write(hbCtx,websocket.MessageBinary,huyaHeartbeat);err!=nil{_ = conn.Close(websocket.StatusGoingAway,"heartbeat failed");return}}}}()
 	for{_,data,err:=conn.Read(ctx);if err!=nil{stop();<-hbDone;if ctx.Err()==nil{a.setFailure(fmt.Errorf("虎牙弹幕连接中断：%w",err))};return};a.handleFrame(roomID,data)}
@@ -163,3 +166,4 @@ var _ platform.PlatformInfoProvider=(*Adapter)(nil)
 var _ platform.CapabilitiesProvider=(*Adapter)(nil)
 var _ platform.ConnectionFailureReporter=(*Adapter)(nil)
 var _ platform.LiveStatusProvider=(*Adapter)(nil)
+var _ platform.LiveStatusChangeReporter=(*Adapter)(nil)
