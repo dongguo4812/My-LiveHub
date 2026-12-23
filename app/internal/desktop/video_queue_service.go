@@ -179,10 +179,6 @@ func (s *VideoQueueService) SetFanMedalAuthorizer(authorizer *platform.FanMedalA
 	s.mu.Unlock()
 }
 
-func videoPermission(settings config.BilibiliConfig) config.PlatformRequestPermission {
-	return config.PlatformRequestPermission{RequireFanMedal: settings.VideoRequireFanMedal, FanMedalLevel: settings.VideoFanMedalLevel}
-}
-
 // AttachVideoQueueSnapshotEmitter connects queue changes to the native renderer
 // without exposing a callback parameter as a Wails service binding.
 func AttachVideoQueueSnapshotEmitter(s *VideoQueueService, emitter func(VideoQueueSnapshot)) {
@@ -536,16 +532,15 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
 	requestsEnabled := s.settings.VideoRequestsEnabled
-	permission := videoPermission(s.settings)
-	requireMedal := permission.RequireFanMedal
-	minLevel := permission.FanMedalLevel
+	requireMedal := s.settings.VideoRequireFanMedal
+	minLevel := s.settings.VideoFanMedalLevel
 	authorizer := s.fanMedalAuthorizer
 	s.mu.Unlock()
 	if !requestsEnabled {
 		s.publishRequestNotice("video_request_failed", event.UserName, "", "视频点播功能未开启")
 		return
 	}
-	if requireMedal && !event.IsRoomOwner {
+	if requireMedal {
 		if minLevel < 1 { minLevel = 1 }
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		_, err := authorizer.Authorize(ctx, event, true, minLevel)
