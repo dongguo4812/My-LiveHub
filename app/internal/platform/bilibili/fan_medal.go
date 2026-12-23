@@ -84,7 +84,7 @@ func (c *FanMedalProvider) checkLevel(parent context.Context, userUID, minLevel 
 	now := time.Now()
 	for cachedKey, entry := range c.cache { if !now.Before(entry.expires) { delete(c.cache, cachedKey) } }
 	if len(c.cache) > 5000 { c.cache = make(map[string]medalCacheEntry) }
-	key := fmt.Sprintf("%d:%d", ownerUID, userUID)
+	key := fmt.Sprintf("%d:%d:%d", c.roomID, ownerUID, userUID)
 	if cached, ok := c.cache[key]; ok && now.Before(cached.expires) {
 		return cached.level >= minLevel && cached.level > 0, cached.level, nil
 	}
