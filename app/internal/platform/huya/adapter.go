@@ -37,8 +37,7 @@ type Adapter struct{
 	liveStatusHandler func()
 	liveStatus string
 	ownerUID int64
-	giftCatalogUID int64
-	mediaCatalog *resource.Catalog
+		mediaCatalog *resource.Catalog
 }
 
 type roomProfile struct{
@@ -102,12 +101,16 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	cancelDial();if err!=nil{return fmt.Errorf("连接虎牙弹幕服务器失败：%w",err)}
 	conn.SetReadLimit(huyaReadLimit)
 	if err:=conn.Write(ctx,websocket.MessageBinary,buildHuyaRegisterPayload(roomUID));err!=nil{_ = conn.Close(websocket.StatusInternalError,"register failed");return fmt.Errorf("发送虎牙弹幕注册包失败：%w",err)}
+	// 礼物目录请求复用已注册的主连接，避免同一主播 UID 的第二个
+	// RegisterGroup 会话干扰真实直播间的弹幕订阅。
+	if request := buildHuyaGetPropsListCommand(roomUID); len(request) > 0 {
+		// 目录请求失败不单独改变直播间连接状态；主 readLoop 负责判断连接是否断开。
+		_ = conn.Write(ctx, websocket.MessageBinary, request)
+	}
 	runCtx,cancel:=context.WithCancel(context.Background());done:=make(chan struct{})
 	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=roomUID;a.mu.Unlock()
 	if profile.Data.Stream!=nil&&len(profile.Data.Stream.Base)>0{a.setLiveStatus("live")}else{a.setLiveStatus("offline")}
 	go a.readLoop(runCtx,conn,roomID,done)
-	// 礼物目录使用独立 WebSocket 会话，目录加载错误不影响直播间主连接状态。
-	go a.giftCatalogLoop(runCtx, roomID, roomUID, headers.Clone())
 	return nil
 }
 func(a *Adapter)Disconnect(ctx context.Context)error{
@@ -170,52 +173,6 @@ func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,
 		a.handleFrame(roomID,data)
 	}
 }
-// giftCatalogLoop periodically loads gift resources on a dedicated WebSocket.
-// Failures in this auxiliary channel never change the primary room connection state.
-func (a *Adapter) giftCatalogLoop(ctx context.Context, roomID string, roomUID int64, headers http.Header) {
-	refresh := func() {
-		requestCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
-		defer cancel()
-		items, err := a.fetchGiftCatalog(requestCtx, roomUID, headers)
-		if err == nil && len(items) > 0 { a.cacheGiftResources(roomID, items) }
-	}
-	refresh()
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done(): return
-		case <-ticker.C: refresh()
-		}
-	}
-}
-
-func (a *Adapter) fetchGiftCatalog(ctx context.Context, roomUID int64, headers http.Header) ([]resource.Resource, error) {
-	dialCtx, cancelDial := context.WithTimeout(ctx, 12*time.Second)
-	conn, _, err := websocket.Dial(dialCtx, huyaDanmakuWS, &websocket.DialOptions{HTTPHeader: headers})
-	cancelDial()
-	if err != nil { return nil, fmt.Errorf("连接虎牙礼物目录通道失败：%w", err) }
-	defer conn.Close(websocket.StatusNormalClosure, "gift catalog request complete")
-	conn.SetReadLimit(huyaReadLimit)
-	if err := conn.Write(ctx, websocket.MessageBinary, buildHuyaRegisterPayload(roomUID)); err != nil {
-		return nil, fmt.Errorf("发送虎牙礼物目录注册包失败：%w", err)
-	}
-	if err := conn.Write(ctx, websocket.MessageBinary, buildHuyaGetPropsListCommand(roomUID)); err != nil {
-		return nil, fmt.Errorf("发送虎牙礼物目录请求失败：%w", err)
-	}
-	for {
-		_, data, err := conn.Read(ctx)
-		if err != nil { return nil, fmt.Errorf("读取虎牙礼物目录响应失败：%w", err) }
-		outer := tarsReader{data: data}
-		if outer.readInt32Tag(0, -1) != 4 { continue }
-		payload, err := outer.readBytesTag(1)
-		if err != nil { return nil, fmt.Errorf("解析虎牙礼物目录响应帧失败：%w", err) }
-		items := parseHuyaGiftListResponse(payload)
-		if len(items) == 0 { return nil, errors.New("虎牙礼物目录响应为空或格式无效") }
-		return items, nil
-	}
-}
-
 func(a *Adapter)handleFrame(roomID string,data []byte){
 	outer:=tarsReader{data:data};command:=outer.readInt32Tag(0,-1);innerBytes,err:=outer.readBytesTag(1);if err!=nil{return}
 	if command==4{a.cacheGiftResources(roomID,parseHuyaGiftListResponse(innerBytes));return};if command!=7{return}
