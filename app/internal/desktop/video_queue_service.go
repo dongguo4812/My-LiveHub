@@ -249,7 +249,6 @@ func (s *VideoQueueService) UpdateSettings(next config.BilibiliConfig) (config.B
 		return config.BilibiliConfig{}, err
 	}
 	s.settings = next
-	if checker, ok := s.fanMedalCheckers["bilibili"].(interface { SetRoomID(int) }); ok { checker.SetRoomID(next.RoomID) }
 	return next, nil
 }
 
