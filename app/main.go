@@ -424,7 +424,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	kuaishouAuthService := desktop.NewKuaishouAuthService(kuaishouAuth, platformManager, configManager)
 	kuaishouAuthService.SetAdapter(kuaishouAdapter)
 	kuaishouSettingsService := desktop.NewKuaishouSettingsService(configManager, kuaishouConfig, kuaishouAdapter)
-	huyaAuthService := desktop.NewHuyaAuthService(huyaAuth)
+	huyaAuthService := desktop.NewHuyaAuthService(huyaAuth, platformManager)
 	huyaSettingsService := desktop.NewHuyaSettingsService(configManager, huyaConfig, huyaAdapter)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
