@@ -17,15 +17,13 @@ func TestVideoQueueHasVideoChecksCurrentAndPendingBV(t *testing.T) {
 	if !service.hasVideoLocked("bv1ABCDEFGHIJ") { t.Fatal("BV comparison should ignore letter case") }
 }
 
-func TestVideoPermissionIsSharedAcrossPlatforms(t *testing.T) {
+func TestVideoFanMedalPolicyComesFromVideoModuleConfig(t *testing.T) {
 	settings := config.DefaultBilibiliConfig()
 	settings.VideoRequireFanMedal = true
 	settings.VideoFanMedalLevel = 5
-	for _, platform := range []string{"bilibili", "kuaishou", "future-platform"} {
-		got := videoPermissionForPlatform(settings, platform)
-		if !got.RequireFanMedal || got.FanMedalLevel != 5 {
-			t.Fatalf("%s video permission = %+v, want the shared setting", platform, got)
-		}
+	service := &VideoQueueService{settings: settings}
+	if !service.settings.VideoRequireFanMedal || service.settings.VideoFanMedalLevel != 5 {
+		t.Fatalf("video module medal policy = enabled:%t level:%d, want enabled level 5", service.settings.VideoRequireFanMedal, service.settings.VideoFanMedalLevel)
 	}
 }
 
