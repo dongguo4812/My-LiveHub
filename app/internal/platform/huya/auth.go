@@ -9,12 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -267,58 +265,6 @@ func extractHuyaIdentity(cookies []*http.Cookie)(uid,name,avatar string){
 	return
 }
 
-
-var (
-	huyaProfileBoxPattern = regexp.MustCompile(`(?is)<[^>]+\bclass\s*=\s*["'][^"']*\bpodcast-box\b[^"']*["'][^>]*>`)
-	huyaProfileIntroPattern = regexp.MustCompile(`(?is)<[^>]+\bclass\s*=\s*["'][^"']*\bpodcast-info-intro\b[^"']*["'][^>]*>`)
-	huyaProfileImagePattern = regexp.MustCompile(`(?is)<img\b[^>]*\b(src|data-src)\s*=\s*["']([^"']+)["'][^>]*>`)
-	huyaProfileHeadingPattern = regexp.MustCompile(`(?is)<h2\b[^>]*>(.*?)</h2>`)
-	huyaHTMLTagPattern = regexp.MustCompile(`(?is)<[^>]+>`)
-)
-
-// fetchHuyaUserProfile reads the public profile page used by Huya's mobile
-// client. The account cookie jar is reused so Huya can return the logged-in
-// user's profile where required.
-func (m *AuthManager) fetchHuyaUserProfile(ctx context.Context, client *http.Client, uid,cookie string) (string,string,error) {
-	endpoint := "https://m.huya.com/video/u/" + url.PathEscape(uid)
-	req,err:=http.NewRequestWithContext(ctx,http.MethodGet,endpoint,nil)
-	if err!=nil{return "","",err}
-	req.Header.Set("User-Agent",huyaUserAgent)
-	req.Header.Set("Referer","https://m.huya.com/")
-	req.Header.Set("Accept","text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-	if cookie!=""{req.Header.Set("Cookie",cookie)}
-	resp,err:=client.Do(req)
-	if err!=nil{return "","",err}
-	defer resp.Body.Close()
-	if resp.StatusCode<200||resp.StatusCode>=300{return "","",fmt.Errorf("虎牙用户资料页面返回 HTTP %d",resp.StatusCode)}
-	body,err:=io.ReadAll(io.LimitReader(resp.Body,huyaRequestLimit))
-	if err!=nil{return "","",err}
-	name,avatar:=parseHuyaUserProfile(string(body))
-	if name==""&&avatar==""{return "","",errors.New("虎牙用户资料页面未包含昵称和头像")}
-	return name,avatar,nil
-}
-
-func parseHuyaUserProfile(page string)(name,avatar string){
-	if box:=huyaProfileBoxPattern.FindStringIndex(page);box!=nil{
-		section:=page[box[0]:]
-		if len(section)>4096{section=section[:4096]}
-		if match:=huyaProfileImagePattern.FindStringSubmatch(section);len(match)>2{
-			avatar=strings.TrimSpace(html.UnescapeString(match[2]))
-			if strings.HasPrefix(avatar,"//"){avatar="https:"+avatar}
-			if strings.HasPrefix(strings.ToLower(avatar),"http://"){avatar="https:"+avatar[len("http://"): ]}
-			if parsed,err:=url.Parse(avatar);err!=nil||(parsed.Scheme!="https"&&parsed.Scheme!="http")||parsed.Host==""{avatar=""}
-		}
-	}
-	if intro:=huyaProfileIntroPattern.FindStringIndex(page);intro!=nil{
-		section:=page[intro[0]:]
-		if len(section)>4096{section=section[:4096]}
-		if match:=huyaProfileHeadingPattern.FindStringSubmatch(section);len(match)>1{
-			name=html.UnescapeString(huyaHTMLTagPattern.ReplaceAllString(match[1],""))
-			name=strings.TrimSpace(strings.Join(strings.Fields(name)," "))
-		}
-	}
-	return
-}
 
 func formatHuyaCookies(cookies []*http.Cookie)string{
 	seen:=map[string]string{}
