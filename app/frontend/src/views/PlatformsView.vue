@@ -8,11 +8,14 @@ import { bilibiliAccount, bilibiliAuthBusy, bilibiliAuthError, bilibiliCookieBus
 import { bilibiliSettings, bilibiliSettingsBusy, bilibiliSettingsError, loadBilibiliSettings, saveBilibiliRoomID } from '../services/bilibiliSettings'
 import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin, captureKuaishouStreamInfo, kuaishouStreamInfo, kuaishouStreamCaptureBusy, kuaishouStreamCaptureError, setKuaishouAutoCaptureEnabled, refreshKuaishouAutoCaptureStreamInfo, refreshKuaishouAutoCaptureEnabled, kuaishouAutoCaptureEnabled } from '../services/kuaishouAuth'
 import { kuaishouSettings, kuaishouSettingsBusy, kuaishouSettingsError, loadKuaishouSettings, saveKuaishouRoomID as saveKuaishouRoomIDValue } from '../services/kuaishouSettings'
+import { huyaAccount, huyaAuthBusy, huyaAuthError, huyaLoginSession, huyaLoginStatus, logoutHuya, pollHuyaLogin, refreshHuyaAccount, startHuyaLogin } from '../services/huyaAuth'
+import { huyaSettings, huyaSettingsBusy, huyaSettingsError, loadHuyaSettings, saveHuyaRoomID as saveHuyaRoomIDValue } from '../services/huyaSettings'
 
 const busyPlatformID = ref('')
 const browserCookie = ref('')
 const roomID = ref(0)
 const kuaishouRoomID = ref('')
+const huyaRoomID = ref('')
 const avatarLoadFailed = ref(false)
 const kuaishouAvatarLoadFailed = ref(false)
 const kuaishouAvatarSrc = computed(() => {
@@ -58,6 +61,12 @@ async function saveKuaishouRoomID() {
     await refreshPlatforms()
   }
 }
+async function saveHuyaRoomID() {
+  if (await saveHuyaRoomIDValue(huyaRoomID.value)) {
+    await loadHuyaSettings()
+    huyaRoomID.value = huyaSettings.value.room_id
+  }
+}
 
 async function setAutoCaptureEnabled(enabled: boolean) {
   try {
@@ -95,9 +104,11 @@ onMounted(() => {
   void refreshPlatforms()
   void refreshBilibiliAccount()
   void refreshKuaishouAccount()
+  void refreshHuyaAccount()
+  void loadHuyaSettings().then(() => { huyaRoomID.value = huyaSettings.value.room_id })
   void loadKuaishouSettings().then(() => { kuaishouRoomID.value = kuaishouSettings.value.room_id })
   void loadBilibiliSettings().then(() => { roomID.value = bilibiliSettings.value.room_id })
-  pollTimer = setInterval(() => { if (bilibiliLoginSession.value) void pollBilibiliLogin(); if (kuaishouLoginSession.value) void pollKuaishouLogin() }, 2000)
+  pollTimer = setInterval(() => { if (bilibiliLoginSession.value) void pollBilibiliLogin(); if (kuaishouLoginSession.value) void pollKuaishouLogin(); if (huyaLoginSession.value) void pollHuyaLogin() }, 2000)
   unsubscribePlatformStatus = Events.On('platform:status', event => { platforms.value = event.data as typeof platforms.value })
   void refreshKuaishouAutoCaptureEnabled().then(enabled => {
     if (!enabled || autoCaptureResultTimer) return
@@ -156,6 +167,22 @@ onUnmounted(() => {
         </template>
       </div>
     </el-card>
+    <el-card shadow="never" class="huya-account-card">
+      <template #header><div class="card-heading"><div class="card-title"><span class="huya-logo" aria-hidden="true">虎</span><span>虎牙账号</span></div><el-tag v-if="huyaAccount?.is_login" type="success">已登录</el-tag><el-tag v-else type="info">未登录</el-tag></div></template>
+      <el-alert v-if="huyaAuthError" :title="'虎牙登录操作失败：' + huyaAuthError" type="error" :closable="false" show-icon />
+      <el-alert v-if="huyaSettingsError" :title="'虎牙设置保存失败：' + huyaSettingsError" type="error" :closable="false" show-icon />
+      <div v-if="huyaAccount?.is_login" class="account-row">
+        <div class="account-avatar account-avatar-fallback huya-avatar">虎</div>
+        <div class="account-info"><strong>{{ huyaAccount.name || '虎牙用户' }}</strong><span>用户 ID：{{ huyaAccount.uid }}</span></div>
+        <el-button type="danger" plain :loading="huyaAuthBusy" @click="logoutHuya">退出登录</el-button>
+      </div>
+      <div v-else class="login-area">
+        <div v-if="huyaLoginSession" class="qr-panel"><img :src="huyaLoginSession.qr_code_data_url" alt="虎牙登录二维码" /><div><strong>{{ huyaLoginStatus?.message || '请使用虎牙直播 APP 扫码' }}</strong><p>请在虎牙 APP 中扫码并确认登录；二维码过期后可重新生成。</p><el-button v-if="huyaLoginStatus?.status === 'expired'" type="primary" @click="startHuyaLogin">重新生成二维码</el-button></div></div>
+        <div v-else class="login-prompt"><p>连接虎牙直播间前，需要先使用虎牙 APP 扫码登录。</p><el-button type="primary" :loading="huyaAuthBusy" @click="startHuyaLogin">扫码登录虎牙</el-button></div>
+      </div>
+      <el-divider />
+      <div class="room-settings"><div><div class="room-label-row"><strong>直播间房间号</strong></div><p>登录账号与直播间分开管理。填写要连接的虎牙直播间号或直播间链接，保存后再通过连接操作启动事件接收。</p></div><div class="room-controls"><el-input v-model="huyaRoomID" clearable placeholder="虎牙房间号或 https://www.huya.com/房间号" style="width: 320px" /><el-button type="primary" :loading="huyaSettingsBusy" :disabled="huyaRoomID.trim() === huyaSettings.room_id" @click="saveHuyaRoomID">保存</el-button></div></div>
+    </el-card>
     <el-card shadow="never" class="planned-platform-card">
       <template #header><div class="card-heading"><div class="card-title"><svg class="douyin-logo" viewBox="0 0 48 48" role="img" aria-label="抖音"><path class="douyin-cyan" d="M29 7v22.5a8 8 0 1 1-7-7.95V14.5c4.2 4.2 8.5 6.3 13 6.5V13c-2.7-.5-4.8-2.5-6-6Z" /><path class="douyin-red" d="M32 7v22.5a8 8 0 1 1-7-7.95V14.5c4.2 4.2 8.5 6.3 13 6.5V13c-2.7-.5-4.8-2.5-6-6Z" /><path class="douyin-main" d="M30.5 7v22.5a8 8 0 1 1-7-7.95V14.5c4.2 4.2 8.5 6.3 13 6.5V13c-2.7-.5-4.8-2.5-6-6Z" /></svg><span>抖音账号</span></div><el-tag type="info" effect="plain">暂未接入</el-tag></div></template>
       <div class="planned-platform-content"><span>抖音直播平台</span><p>已预留平台入口，登录、直播间连接及弹幕功能将在后续版本开发。</p></div>
@@ -177,5 +204,5 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.platform-page{display:flex;flex-direction:column;gap:20px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 9px;color:var(--el-color-primary);font-size:11px;letter-spacing:.16em}h2{margin:0;font-size:25px;font-weight:650}.muted{margin:9px 0 0;color:var(--el-text-color-secondary)}.card-heading{display:flex;align-items:center;justify-content:space-between;font-weight:600}.card-title{display:flex;align-items:center;gap:10px}.bilibili-logo{width:28px;height:28px;fill:none;stroke:#00A1D6;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;flex:none}.kuaishou-logo{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:8px;background:#ff4d4f;color:#fff;font-size:15px;font-weight:800;flex:none}.kuaishou-avatar{background:#ff4d4f;color:#fff}.douyin-logo{width:28px;height:28px;flex:none;fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}.douyin-cyan{stroke:#25F4EE;transform:translate(-1.2px,0)}.douyin-red{stroke:#FE2C55;transform:translate(1.2px,0)}.douyin-main{stroke:var(--el-text-color-primary)}.planned-platform-content{display:flex;flex-direction:column;gap:6px}.planned-platform-content span{font-weight:600}.planned-platform-content p{margin:0;color:var(--el-text-color-secondary);font-size:13px}.empty-note{color:var(--el-text-color-secondary);font-size:13px}.account-row{display:flex;align-items:center;gap:16px}.account-avatar{width:52px;height:52px;flex:none;border-radius:50%;object-fit:cover;background:var(--el-fill-color);border:1px solid var(--el-border-color)}.account-avatar-fallback{display:flex;align-items:center;justify-content:center;color:var(--el-text-color-secondary);font-size:20px;font-weight:700}.account-info{display:flex;flex:1;flex-direction:column;gap:6px}.account-info span,.login-prompt p,.qr-panel p,.room-settings p,.hint{color:var(--el-text-color-secondary);font-size:13px}.login-prompt{display:flex;align-items:center;justify-content:space-between;gap:20px}.qr-panel{display:flex;align-items:center;gap:24px}.qr-panel img{width:180px;height:180px}.qr-panel p{margin:8px 0 0}.cookie-login{display:flex;flex-direction:column;gap:10px}.cookie-actions{display:flex;align-items:center;justify-content:space-between;gap:16px}.cookie-actions span{color:var(--el-text-color-secondary);font-size:12px}.room-heading{margin-bottom:16px}.room-settings{display:flex;align-items:center;justify-content:space-between;gap:20px}.room-settings p{margin:7px 0 0}.room-label-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.room-controls{display:flex;align-items:center;gap:12px}.stream-capture{display:flex;flex-direction:column;gap:12px}.stream-capture-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}.stream-capture-actions{display:flex;align-items:center;gap:16px;flex:none}.stream-capture-heading p,.stream-source{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:12px}.stream-result-row{display:grid;grid-template-columns:100px minmax(0,1fr) auto;align-items:center;gap:10px}.stream-source{margin-top:0}.hint{margin:0;color:var(--el-text-color-secondary);font-size:12px}
+.platform-page{display:flex;flex-direction:column;gap:20px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 9px;color:var(--el-color-primary);font-size:11px;letter-spacing:.16em}h2{margin:0;font-size:25px;font-weight:650}.muted{margin:9px 0 0;color:var(--el-text-color-secondary)}.card-heading{display:flex;align-items:center;justify-content:space-between;font-weight:600}.card-title{display:flex;align-items:center;gap:10px}.bilibili-logo{width:28px;height:28px;fill:none;stroke:#00A1D6;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;flex:none}.huya-logo{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:8px;background:#ff6b35;color:#fff;font-size:15px;font-weight:800;flex:none}.huya-avatar{background:#ff6b35;color:#fff}.kuaishou-logo{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:8px;background:#ff4d4f;color:#fff;font-size:15px;font-weight:800;flex:none}.kuaishou-avatar{background:#ff4d4f;color:#fff}.douyin-logo{width:28px;height:28px;flex:none;fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}.douyin-cyan{stroke:#25F4EE;transform:translate(-1.2px,0)}.douyin-red{stroke:#FE2C55;transform:translate(1.2px,0)}.douyin-main{stroke:var(--el-text-color-primary)}.planned-platform-content{display:flex;flex-direction:column;gap:6px}.planned-platform-content span{font-weight:600}.planned-platform-content p{margin:0;color:var(--el-text-color-secondary);font-size:13px}.empty-note{color:var(--el-text-color-secondary);font-size:13px}.account-row{display:flex;align-items:center;gap:16px}.account-avatar{width:52px;height:52px;flex:none;border-radius:50%;object-fit:cover;background:var(--el-fill-color);border:1px solid var(--el-border-color)}.account-avatar-fallback{display:flex;align-items:center;justify-content:center;color:var(--el-text-color-secondary);font-size:20px;font-weight:700}.account-info{display:flex;flex:1;flex-direction:column;gap:6px}.account-info span,.login-prompt p,.qr-panel p,.room-settings p,.hint{color:var(--el-text-color-secondary);font-size:13px}.login-prompt{display:flex;align-items:center;justify-content:space-between;gap:20px}.qr-panel{display:flex;align-items:center;gap:24px}.qr-panel img{width:180px;height:180px}.qr-panel p{margin:8px 0 0}.cookie-login{display:flex;flex-direction:column;gap:10px}.cookie-actions{display:flex;align-items:center;justify-content:space-between;gap:16px}.cookie-actions span{color:var(--el-text-color-secondary);font-size:12px}.room-heading{margin-bottom:16px}.room-settings{display:flex;align-items:center;justify-content:space-between;gap:20px}.room-settings p{margin:7px 0 0}.room-label-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.room-controls{display:flex;align-items:center;gap:12px}.stream-capture{display:flex;flex-direction:column;gap:12px}.stream-capture-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}.stream-capture-actions{display:flex;align-items:center;gap:16px;flex:none}.stream-capture-heading p,.stream-source{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:12px}.stream-result-row{display:grid;grid-template-columns:100px minmax(0,1fr) auto;align-items:center;gap:10px}.stream-source{margin-top:0}.hint{margin:0;color:var(--el-text-color-secondary);font-size:12px}
 </style>
