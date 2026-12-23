@@ -28,8 +28,6 @@ const selectedEmoticonIDs = ref<string[]>([])
 const selectedEmoticonNames = ref<Record<string, string>>({})
 const failedResourceImages = ref(new Set<string>())
 const giftImageURL = ref('')
-const huyaEmoticonText = ref('[表情]')
-const huyaEmoticonImageURL = ref('')
 const resourcesBusy = ref(false)
 let resourceSearchTimer: ReturnType<typeof setTimeout> | undefined
 let resourceRequestID = 0
@@ -114,33 +112,9 @@ function insertEmoticon(item: MediaResource) {
   content.value = content.value ? `${content.value}${name}` : name
 }
 
-function addHuyaEmoticon() {
-  const token = huyaEmoticonText.value.trim()
-  const imageURL = huyaEmoticonImageURL.value.trim()
-  if (!token || !imageURL) { error.value = '请输入虎牙表情文本和图片地址'; return }
-  try {
-    const parsed = new URL(imageURL)
-    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('invalid protocol')
-  } catch {
-    error.value = '虎牙表情图片地址必须是有效的 HTTP(S) URL'
-    return
-  }
-  const key = `simulation\u0000${encodeURIComponent(token)}|${encodeURIComponent(imageURL)}`
-  const nextNames = { ...selectedEmoticonNames.value }
-  for (const selectedID of selectedEmoticonIDs.value) {
-    if (nextNames[selectedID] === token) delete nextNames[selectedID]
-  }
-  selectedEmoticonIDs.value = selectedEmoticonIDs.value.filter(selectedID => nextNames[selectedID] !== undefined)
-  selectedEmoticonIDs.value.push(key)
-  nextNames[key] = token
-  selectedEmoticonNames.value = nextNames
-  content.value = content.value ? `${content.value}${token}` : token
-  error.value = ''
-}
 
 async function sendEvent() {
-  if (eventType.value === 'gift' && platformID.value === 'huya' && !giftName.value.trim()) { error.value = '请输入虎牙模拟礼物名称'; return }
-  if (eventType.value === 'gift' && platformID.value !== 'huya' && !selectedGiftID.value) { error.value = '请先从礼物目录选择礼物'; return }
+  if (eventType.value === 'gift' && !selectedGiftID.value) { error.value = '请先从礼物目录选择礼物'; return }
   busy.value = true
   error.value = ''
   try {
@@ -185,7 +159,6 @@ watch([platformID, eventType], ([nextPlatform]) => {
   giftImageURL.value = ''
   void loadMediaResources()
 })
-watch(platformID, nextPlatform => { if (nextPlatform === 'huya') giftName.value = '虎牙礼物' })
 watch(resourceKeyword, () => { if (resourceSearchTimer) clearTimeout(resourceSearchTimer); resourceSearchTimer = setTimeout(() => void loadMediaResources(), 250) })
 
 onMounted(() => {
@@ -252,26 +225,11 @@ onUnmounted(() => {
                 </div>
                 <el-empty v-else-if="!resourcesBusy" description="暂无已发现的表情；连接平台并收到表情弹幕后可自动收录" :image-size="64" />
               </el-form-item>
-              <template v-if="platformID === 'huya'">
-                <el-form-item label="虎牙模拟表情文本">
-                  <el-input v-model="huyaEmoticonText" maxlength="30" placeholder="例如：[表情]" />
-                </el-form-item>
-                <el-form-item label="虎牙模拟表情图片地址">
-                  <el-input v-model="huyaEmoticonImageURL" placeholder="https://... 图片 URL" />
-                  <el-button class="add-emoticon-button" @click="addHuyaEmoticon">添加到弹幕</el-button>
-                </el-form-item>
-              </template>
+
             </template>
 
             <template v-else-if="eventType === 'gift'">
-              <el-form-item v-if="platformID === 'huya'" label="虎牙模拟礼物名称">
-                <el-input v-model="giftName" maxlength="60" placeholder="输入礼物名称；虎牙模拟不依赖礼物目录" />
-              </el-form-item>
-              <el-form-item v-if="platformID === 'huya'" label="虎牙模拟礼物图标地址">
-                <el-input v-model="giftImageURL" placeholder="https://... 礼物图标图片 URL" />
-                <img v-if="giftImageURL" :src="giftImageURL" class="huya-gift-preview" alt="虎牙礼物图标预览" referrerpolicy="no-referrer" />
-              </el-form-item>
-              <el-form-item v-else label="选择直播间礼物">
+              <el-form-item label="选择直播间礼物">
                 <el-input v-model="resourceKeyword" placeholder="搜索礼物名称或 ID" clearable><template #append><el-button :loading="resourcesBusy" @click="loadMediaResources">刷新</el-button></template></el-input>
                 <el-select v-model="selectedGiftID" class="full-width" filterable @change="selectGift">
                   <el-option v-for="item in mediaResources" :key="resourceID(item)" :label="resourceName(item)" :value="resourceID(item)">
