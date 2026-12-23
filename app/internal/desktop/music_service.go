@@ -724,6 +724,7 @@ func musicPermission(value config.MusicConfig) config.PlatformRequestPermission 
 }
 
 func (s *MusicService) processSongRequest(ctx context.Context, event events.Event) {
+	if ctx == nil { ctx = context.Background() }
 	s.mu.RLock()
 	enabled := s.value.Enabled && s.started
 	started := s.started
