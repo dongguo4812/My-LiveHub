@@ -132,15 +132,15 @@ func parseHuyaGiftListResponse(wup []byte) []resource.Resource {
 		if identityErr != nil {
 			identities = nil
 		}
-		image := ""
+		icon36, icon24, icon18, iconGIF := "", "", "", ""
 		for _, identity := range identities {
-			// Read TARS fields in ascending tag order; choose the best size afterward.
-			icon18 := normalizeHuyaResourceURL(identity.readStringTag(2, ""))
-			icon24 := normalizeHuyaResourceURL(identity.readStringTag(3, ""))
-			iconGIF := normalizeHuyaResourceURL(identity.readStringTag(4, ""))
-			icon36 := normalizeHuyaResourceURL(identity.readStringTag(17, ""))
-			image = firstHuyaNonEmpty(image, icon36, icon24, icon18, iconGIF)
+			// Read TARS fields in ascending tag order; apply size priority across all identities.
+			icon18 = firstHuyaNonEmpty(icon18, normalizeHuyaResourceURL(identity.readStringTag(2, "")))
+			icon24 = firstHuyaNonEmpty(icon24, normalizeHuyaResourceURL(identity.readStringTag(3, "")))
+			iconGIF = firstHuyaNonEmpty(iconGIF, normalizeHuyaResourceURL(identity.readStringTag(4, "")))
+			icon36 = firstHuyaNonEmpty(icon36, normalizeHuyaResourceURL(identity.readStringTag(17, "")))
 		}
+		image := firstHuyaNonEmpty(icon36, icon24, icon18, iconGIF)
 		_ = response.skip(tarsStructBegin)
 		if id > 0 && image != "" {
 			out = append(out, resource.Resource{
