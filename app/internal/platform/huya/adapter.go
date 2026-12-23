@@ -20,7 +20,7 @@ import (
 
 const (
 	huyaRoomProfileURL="https://mp.huya.com/cache.php?m=Live&do=profileRoom&roomid=%s&showSecret=1"
-	huyaDanmakuWS="wss://cdnws.api.huya.com"
+	huyaDanmakuWS="wss://wsapi.huya.com"
 	huyaReadLimit=1<<20
 )
 
@@ -90,26 +90,19 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	if roomID==""{return errors.New("请先填写虎牙直播间房间号")}
 	credentials,err:=a.auth.LoadCredentials();if err!=nil{return fmt.Errorf("读取虎牙登录凭据失败：%w",err)}
 	profile,err:=a.fetchRoomProfile(ctx,roomID,credentials.Cookie);if err!=nil{return err}
-	channelID:=int64(0)
-	if profile.Data.Stream!=nil&&len(profile.Data.Stream.Base)>0{channelID=int64(profile.Data.Stream.Base[0].ChannelID)}
-	if channelID==0{channelID=int64(profile.Data.LiveData.Channel)}
-	if channelID==0{channelID=int64(profile.Data.LiveData.UID)}
-	if channelID==0{channelID=int64(profile.Data.ProfileInfo.YYID)}
-	if channelID==0{return errors.New("无法从虎牙房间资料中解析频道 ID")}
+	// FocusLive 使用 profileInfo.uid 作为命令 16 的房间分组 UID，
+	// 同一个 UID 也用于 getPropsList 请求；不能用直播流 channelID 替代。
+	roomUID:=int64(profile.Data.ProfileInfo.UID)
+	if roomUID==0{roomUID=int64(profile.Data.LiveData.UID)}
+	if roomUID==0{roomUID=int64(profile.Data.ProfileInfo.YYID)}
+	if roomUID==0{return errors.New("无法从虎牙房间资料中解析主播 UID")}
 	headers:=http.Header{"User-Agent":[]string{huyaUserAgent},"Origin":[]string{"https://www.huya.com"},"Referer":[]string{"https://www.huya.com/"+roomID},"Cookie":[]string{credentials.Cookie}}
 	dialCtx,cancelDial:=context.WithTimeout(ctx,12*time.Second)
 	conn,_,err:=websocket.Dial(dialCtx,huyaDanmakuWS,&websocket.DialOptions{HTTPHeader:headers})
 	cancelDial();if err!=nil{return fmt.Errorf("连接虎牙弹幕服务器失败：%w",err)}
 	conn.SetReadLimit(huyaReadLimit)
-	if err:=conn.Write(ctx,websocket.MessageBinary,buildHuyaRegisterPayload(channelID));err!=nil{_ = conn.Close(websocket.StatusInternalError,"register failed");return fmt.Errorf("发送虎牙弹幕注册包失败：%w",err)}
-	// FocusLive 从 profileInfo.uid 取得 getPropsList 的 UID；这是房间主播 UID。
-	giftCatalogUID := int64(profile.Data.ProfileInfo.UID)
-	if giftCatalogUID == 0 {
-		giftCatalogUID = int64(profile.Data.LiveData.UID)
-	}
-	if giftCatalogUID == 0 {
-		giftCatalogUID = int64(profile.Data.ProfileInfo.YYID)
-	}
+	if err:=conn.Write(ctx,websocket.MessageBinary,buildHuyaRegisterPayload(roomUID));err!=nil{_ = conn.Close(websocket.StatusInternalError,"register failed");return fmt.Errorf("发送虎牙弹幕注册包失败：%w",err)}
+	giftCatalogUID := roomUID
 	if request := buildHuyaGetPropsListCommand(giftCatalogUID); len(request) > 0 {
 		if err := conn.Write(ctx, websocket.MessageBinary, request); err != nil {
 			_ = conn.Close(websocket.StatusInternalError, "gift catalog request failed")
@@ -118,7 +111,7 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	}
 
 	runCtx,cancel:=context.WithCancel(context.Background());done:=make(chan struct{})
-	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=int64(profile.Data.LiveData.UID);if a.ownerUID==0{a.ownerUID=int64(profile.Data.ProfileInfo.YYID)};a.giftCatalogUID=giftCatalogUID;a.mu.Unlock()
+	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=roomUID;a.giftCatalogUID=giftCatalogUID;a.mu.Unlock()
 	if profile.Data.Stream!=nil&&len(profile.Data.Stream.Base)>0{a.setLiveStatus("live")}else{a.setLiveStatus("offline")}
 	go a.readLoop(runCtx,conn,roomID,done)
 	return nil
@@ -139,8 +132,8 @@ func(a *Adapter)fetchRoomProfile(ctx context.Context,roomID,cookie string)(roomP
 	if profile.Status!=200{return roomProfile{},fmt.Errorf("虎牙房间资料返回 status=%d，房间号可能无效",profile.Status)}
 	return profile,nil
 }
-func buildHuyaRegisterPayload(channelID int64)[]byte{
-	topics:=[]string{"live:"+strconv.FormatInt(channelID,10),"chat:"+strconv.FormatInt(channelID,10)}
+func buildHuyaRegisterPayload(roomUID int64)[]byte{
+	topics:=[]string{"live:"+strconv.FormatInt(roomUID,10),"chat:"+strconv.FormatInt(roomUID,10)}
 	var oos tarsWriter;oos.stringList(0,topics);oos.string(1,"")
 	var command tarsWriter;command.int32(0,16);command.bytes(1,oos.data);return command.data
 }
