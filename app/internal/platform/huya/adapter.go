@@ -35,6 +35,7 @@ type Adapter struct{
 	done chan struct{}
 	failureHandler func(error)
 	liveStatus string
+	ownerUID int64
 }
 
 type roomProfile struct{
@@ -97,7 +98,7 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	conn.SetReadLimit(huyaReadLimit)
 	if err:=conn.Write(ctx,websocket.MessageBinary,buildHuyaRegisterPayload(channelID));err!=nil{_ = conn.Close(websocket.StatusInternalError,"register failed");return fmt.Errorf("发送虎牙弹幕注册包失败：%w",err)}
 	runCtx,cancel:=context.WithCancel(context.Background());done:=make(chan struct{})
-	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.liveStatus="live";a.mu.Unlock()
+	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.liveStatus="unknown";a.ownerUID=int64(profile.Data.LiveData.UID);if a.ownerUID==0{a.ownerUID=int64(profile.Data.ProfileInfo.YYID)};a.mu.Unlock()
 	go a.readLoop(runCtx,conn,roomID,done)
 	return nil
 }
@@ -130,13 +131,31 @@ func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,
 }
 func(a *Adapter)handleFrame(roomID string,data []byte){
 	outer:=tarsReader{data:data};if outer.readInt32Tag(0,-1)!=7{return};innerBytes,err:=outer.readBytesTag(1);if err!=nil{return}
-	inner:=tarsReader{data:innerBytes};uri:=inner.readInt32Tag(1,-1);payloadBytes,err:=inner.readBytesTag(2);if err!=nil||uri!=1400{return}
-	payload:=tarsReader{data:payloadBytes};if payload.structBegin(0)!=nil{return}
-	uid:=payload.readInt64Tag(0,0);_ = payload.readInt32Tag(1,0);nickname:=payload.readStringTag(2,"匿名");_ = payload.readInt32Tag(3,0)
-	content:=payload.readStringTag(3,"");if strings.TrimSpace(content)==""{return}
-	color:=uint32(0xffffff);if payload.structBegin(6)==nil{color=uint32(payload.readInt32Tag(0,int32(color)))}
+	inner:=tarsReader{data:innerBytes};uri:=inner.readInt32Tag(1,-1);payloadBytes,err:=inner.readBytesTag(2);if err!=nil{return}
+	payload:=tarsReader{data:payloadBytes}
 	roomNumber,_:=strconv.Atoi(roomID)
-	a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"danmaku",RoomID:roomNumber,UserID:int(uid),PlatformUserID:strconv.FormatInt(uid,10),UserName:nickname,Content:content,Timestamp:time.Now().UnixMilli(),Color:color})
+	switch uri {
+	case 1400:
+		if payload.structBegin(0)!=nil{return}
+		uid:=payload.readInt64Tag(0,0);_ = payload.readInt32Tag(1,0);nickname:=payload.readStringTag(2,"匿名");_ = payload.readInt32Tag(3,0)
+		content:=payload.readStringTag(3,"");if strings.TrimSpace(content)==""{return}
+		color:=uint32(0xffffff);if payload.structBegin(6)==nil{color=uint32(payload.readInt32Tag(0,int32(color)))}
+		a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"danmaku",RoomID:roomNumber,UserID:int(uid),PlatformUserID:strconv.FormatInt(uid,10),UserName:nickname,Content:content,Timestamp:time.Now().UnixMilli(),Color:color})
+	case 6501:
+		itemID:=payload.readInt32Tag(0,0)
+		count:=payload.readInt32Tag(2,0)
+		presenterUID:=payload.readInt64Tag(3,0)
+		senderUID:=payload.readInt64Tag(4,0)
+		_ = payload.readStringTag(5,"")
+		senderName:=payload.readStringTag(6,"匿名")
+		sendContent:=payload.readStringTag(7,"")
+		a.mu.Lock();ownerUID:=a.ownerUID;a.mu.Unlock()
+		if itemID<=0||count<=0||presenterUID==0||ownerUID==0||presenterUID!=ownerUID{return}
+		giftName:=strings.TrimSpace(sendContent)
+		if giftName==""{giftName=fmt.Sprintf("虎牙礼物 #%d",itemID)}
+		a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"gift",RoomID:roomNumber,UserID:int(senderUID),PlatformUserID:strconv.FormatInt(senderUID,10),UserName:senderName,GiftID:int(itemID),GiftName:giftName,GiftCount:int(count),Content:fmt.Sprintf("赠送了 %s × %d",giftName,count),Timestamp:time.Now().UnixMilli()})
+	}
+
 }
 
 var _ platform.Adapter=(*Adapter)(nil)
