@@ -63,7 +63,7 @@ func (c *FanMedalProvider) SetRoomID(roomID int) {
 	c.mu.Unlock()
 }
 
-// Check returns whether userUID owns the broadcaster's medal at minLevel.
+// checkLevel resolves the current room owner and the viewer's medal level.
 // A hidden medal wall or API/authentication failure returns an error and never
 // grants eligibility.
 func (c *FanMedalProvider) checkLevel(parent context.Context, userUID, minLevel int) (bool, int, int64, error) {
@@ -98,14 +98,14 @@ func (c *FanMedalProvider) checkLevel(parent context.Context, userUID, minLevel 
 	query.Set("target_id", strconv.Itoa(userUID))
 	endpoint.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
-	if err != nil { return false, 0, err }
+	if err != nil { return false, 0, 0, err }
 	setWebHeaders(req)
 	req.Header.Set("Cookie", saved.Cookie)
 	resp, err := c.auth.client.Do(req)
-	if err != nil { return false, 0, fmt.Errorf("查询用户粉丝勋章失败：%w", err) }
+	if err != nil { return false, 0, 0, fmt.Errorf("查询用户粉丝勋章失败：%w", err) }
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, 0, fmt.Errorf("粉丝勋章接口返回 HTTP %d", resp.StatusCode)
+		return false, 0, 0, fmt.Errorf("粉丝勋章接口返回 HTTP %d", resp.StatusCode)
 	}
 	var payload struct {
 		Code int `json:"code"`
@@ -115,9 +115,9 @@ func (c *FanMedalProvider) checkLevel(parent context.Context, userUID, minLevel 
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload); err != nil {
-		return false, 0, fmt.Errorf("解析粉丝勋章响应失败：%w", err)
+		return false, 0, 0, fmt.Errorf("解析粉丝勋章响应失败：%w", err)
 	}
-	if payload.Code != 0 { return false, 0, fmt.Errorf("粉丝勋章接口错误 %d：%s", payload.Code, safeMessage(payload.Message)) }
+	if payload.Code != 0 { return false, 0, 0, fmt.Errorf("粉丝勋章接口错误 %d：%s", payload.Code, safeMessage(payload.Message)) }
 	level := findFanMedalLevel(payload.Data.List, ownerUID)
 	ttl := 2 * time.Minute
 	if level > 0 { ttl = 5 * time.Minute }
