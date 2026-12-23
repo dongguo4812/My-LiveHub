@@ -28,6 +28,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/bilibili"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform/huya"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou/streamcapture"
 	"github.com/dongguo4812/My-LiveHub/app/internal/singleinstance"
 	"github.com/dongguo4812/My-LiveHub/app/internal/voice"
@@ -185,6 +186,12 @@ func main() {
 	if err != nil {
 		fatalStartup("load Kuaishou configuration", err)
 	}
+	huyaCredentialStore, err := huya.NewDPAPICredentialStoreAt(paths.SecureDir)
+	if err != nil { fatalStartup("initialize Huya credential store", err) }
+	huyaAuth, err := huya.NewAuthManager(huyaCredentialStore, nil)
+	if err != nil { fatalStartup("initialize Huya authentication", err) }
+	huyaConfig, err := config.LoadTyped[config.HuyaConfig](configManager, "huya.json", func(value config.HuyaConfig) error { return value.Validate() })
+	if err != nil { fatalStartup("load Huya configuration", err) }
 	bilibiliConfig, err := config.LoadTyped[config.BilibiliConfig](configManager, "bilibili.json", func(value config.BilibiliConfig) error {
 		return value.Validate()
 	})
@@ -414,6 +421,8 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	kuaishouAuthService := desktop.NewKuaishouAuthService(kuaishouAuth, platformManager, configManager)
 	kuaishouAuthService.SetAdapter(kuaishouAdapter)
 	kuaishouSettingsService := desktop.NewKuaishouSettingsService(configManager, kuaishouConfig, kuaishouAdapter)
+	huyaAuthService := desktop.NewHuyaAuthService(huyaAuth)
+	huyaSettingsService := desktop.NewHuyaSettingsService(configManager, huyaConfig)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
 	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili": imagecache.BilibiliURLPolicy, "kuaishou": imagecache.KuaishouURLPolicy})
@@ -482,6 +491,8 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 			application.NewService(bilibiliAuthService),
 			application.NewService(kuaishouAuthService),
 			application.NewService(kuaishouSettingsService),
+			application.NewService(huyaAuthService),
+			application.NewService(huyaSettingsService),
 			application.NewService(bilibiliSettingsService),
 			application.NewService(appearanceService),
 			application.NewService(danmakuDisplayService),
