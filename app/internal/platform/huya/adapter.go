@@ -21,7 +21,7 @@ import (
 const (
 	huyaRoomProfileURL="https://mp.huya.com/cache.php?m=Live&do=profileRoom&roomid=%s&showSecret=1"
 	huyaDanmakuWS="wss://wsapi.huya.com"
-	huyaReadLimit=1<<20
+	huyaReadLimit=32<<20
 )
 
 type Adapter struct{
