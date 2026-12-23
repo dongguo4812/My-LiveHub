@@ -23,8 +23,6 @@ type FanMedalProvider struct {
 	auth *AuthManager
 	mu sync.Mutex
 	roomID int
-	ownerUID int64
-	ownerExpires time.Time
 	cache map[string]medalCacheEntry
 }
 
@@ -59,7 +57,7 @@ func (c *FanMedalProvider) SetRoomID(roomID int) {
 	if c == nil { return }
 	c.mu.Lock()
 	if c.roomID != roomID {
-		c.roomID, c.ownerUID, c.ownerExpires = roomID, 0, time.Time{}
+		c.roomID = roomID
 		c.cache = make(map[string]medalCacheEntry)
 	}
 	c.mu.Unlock()
@@ -68,32 +66,32 @@ func (c *FanMedalProvider) SetRoomID(roomID int) {
 // Check returns whether userUID owns the broadcaster's medal at minLevel.
 // A hidden medal wall or API/authentication failure returns an error and never
 // grants eligibility.
-func (c *FanMedalProvider) checkLevel(parent context.Context, userUID, minLevel int) (bool, int, error) {
-	if c == nil || c.auth == nil { return false, 0, errors.New("粉丝勋章查询服务不可用") }
-	if userUID <= 0 { return false, 0, errors.New("无法获取点播用户 UID") }
-	if minLevel < 1 || minLevel > 120 { return false, 0, errors.New("粉丝勋章最低等级设置无效") }
+func (c *FanMedalProvider) checkLevel(parent context.Context, userUID, minLevel int) (bool, int, int64, error) {
+	if c == nil || c.auth == nil { return false, 0, 0, errors.New("粉丝勋章查询服务不可用") }
+	if userUID <= 0 { return false, 0, 0, errors.New("无法获取点播用户 UID") }
+	if minLevel < 1 || minLevel > 120 { return false, 0, 0, errors.New("粉丝勋章最低等级设置无效") }
 	if parent == nil { parent = context.Background() }
 	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.roomID <= 0 { return false, 0, errors.New("尚未设置有效的 B 站直播间房间号") }
+	if c.roomID <= 0 { return false, 0, 0, errors.New("尚未设置有效的 B 站直播间房间号") }
 	ownerUID, err := c.getOwnerUID(ctx)
-	if err != nil { return false, 0, err }
+	if err != nil { return false, 0, 0, err }
 	now := time.Now()
 	for cachedKey, entry := range c.cache { if !now.Before(entry.expires) { delete(c.cache, cachedKey) } }
 	if len(c.cache) > 5000 { c.cache = make(map[string]medalCacheEntry) }
 	key := fmt.Sprintf("%d:%d:%d", c.roomID, ownerUID, userUID)
 	if cached, ok := c.cache[key]; ok && now.Before(cached.expires) {
-		return cached.level >= minLevel && cached.level > 0, cached.level, nil
+		return cached.level >= minLevel && cached.level > 0, cached.level, ownerUID, nil
 	}
 
 	credentials, err := c.auth.store.Load()
-	if err != nil { return false, 0, fmt.Errorf("读取 B 站登录凭据失败：%w", err) }
+	if err != nil { return false, 0, 0, fmt.Errorf("读取 B 站登录凭据失败：%w", err) }
 	var saved Credentials
 	if err := json.Unmarshal(credentials, &saved); err != nil || strings.TrimSpace(saved.Cookie) == "" {
-		return false, 0, errors.New("B 站登录凭据无效，请重新登录")
+		return false, 0, 0, errors.New("B 站登录凭据无效，请重新登录")
 	}
 	endpoint, _ := url.Parse("https://api.live.bilibili.com/xlive/web-ucenter/user/MedalWall")
 	query := endpoint.Query()
@@ -124,11 +122,10 @@ func (c *FanMedalProvider) checkLevel(parent context.Context, userUID, minLevel 
 	ttl := 2 * time.Minute
 	if level > 0 { ttl = 5 * time.Minute }
 	c.cache[key] = medalCacheEntry{level: level, expires: time.Now().Add(ttl)}
-	return level >= minLevel && level > 0, level, nil
+	return level >= minLevel && level > 0, level, ownerUID, nil
 }
 
 func (c *FanMedalProvider) getOwnerUID(ctx context.Context) (int64, error) {
-	if c.ownerUID > 0 && time.Now().Before(c.ownerExpires) { return c.ownerUID, nil }
 	endpoint, _ := url.Parse("https://api.live.bilibili.com/room/v1/Room/room_init")
 	query := endpoint.Query()
 	query.Set("id", strconv.Itoa(c.roomID))
@@ -147,8 +144,7 @@ func (c *FanMedalProvider) getOwnerUID(ctx context.Context) (int64, error) {
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload); err != nil { return 0, fmt.Errorf("解析直播间信息失败：%w", err) }
 	if payload.Code != 0 || payload.Data.UID <= 0 { return 0, fmt.Errorf("获取直播间主播 UID 失败：%s", safeMessage(payload.Message)) }
-	c.ownerUID, c.ownerExpires = payload.Data.UID, time.Now().Add(10*time.Minute)
-	return c.ownerUID, nil
+	return payload.Data.UID, nil
 }
 
 
@@ -176,19 +172,15 @@ func (c *FanMedalProvider) ResolveFanMedal(ctx context.Context, event eventstrea
 	if err != nil || parsedUserID <= 0 || parsedUserID > int64(^uint(0)>>1) {
 		return liveplatform.FanMedalEvidence{}, errors.New("无法解析有效的 B 站用户 UID")
 	}
-	_, level, err := c.checkLevel(ctx, int(parsedUserID), 1)
+	_, level, ownerUID, err := c.checkLevel(ctx, int(parsedUserID), 1)
 	if err != nil {
 		return liveplatform.FanMedalEvidence{}, err
 	}
 	c.mu.Lock()
-	if c.roomID != roomID {
-		c.mu.Unlock()
-		return liveplatform.FanMedalEvidence{}, errors.New("B 站直播间已切换，拒绝使用过期粉丝牌结果")
-	}
-	ownerUID, ownerErr := c.getOwnerUID(ctx)
+	roomStillCurrent := c.roomID == roomID
 	c.mu.Unlock()
-	if ownerErr != nil {
-		return liveplatform.FanMedalEvidence{}, ownerErr
+	if !roomStillCurrent {
+		return liveplatform.FanMedalEvidence{}, errors.New("B 站直播间已切换，拒绝使用过期粉丝牌结果")
 	}
 	return liveplatform.FanMedalEvidence{
 		PlatformID: "bilibili",
