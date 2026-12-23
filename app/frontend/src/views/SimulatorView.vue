@@ -125,7 +125,7 @@ function addHuyaEmoticon() {
     error.value = '虎牙表情图片地址必须是有效的 HTTP(S) URL'
     return
   }
-  const key = `simulation\\u0000${encodeURIComponent(token)}|${encodeURIComponent(imageURL)}`
+  const key = `simulation\u0000${encodeURIComponent(token)}|${encodeURIComponent(imageURL)}`
   const nextNames = { ...selectedEmoticonNames.value }
   for (const selectedID of selectedEmoticonIDs.value) {
     if (nextNames[selectedID] === token) delete nextNames[selectedID]
