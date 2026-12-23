@@ -36,6 +36,7 @@ func TestFanMedalAuthorizerRequiresVerifiedRoomScopedEvidence(t *testing.T) {
 		{name: "wrong platform denied", evidence: FanMedalEvidence{PlatformID: "bilibili", RoomID: 88, UserID: "1001", OwnerID: "broadcaster-9", Present: true, Verified: true, Level: 8}, wantErr: true},
 		{name: "wrong user denied", evidence: FanMedalEvidence{PlatformID: "kuaishou", RoomID: 88, UserID: "1002", OwnerID: "broadcaster-9", Present: true, Verified: true, Level: 8}, wantErr: true},
 		{name: "missing owner denied", evidence: FanMedalEvidence{PlatformID: "kuaishou", RoomID: 88, UserID: "1001", Present: true, Verified: true, Level: 8}, wantErr: true},
+		{name: "zero owner denied", evidence: FanMedalEvidence{PlatformID: "kuaishou", RoomID: 88, UserID: "1001", OwnerID: "0", Present: true, Verified: true, Level: 8}, wantErr: true},
 		{name: "low level denied", evidence: FanMedalEvidence{PlatformID: "kuaishou", RoomID: 88, UserID: "1001", OwnerID: "broadcaster-9", Present: true, Verified: true, Level: 3}, wantErr: true, wantLevel: 3},
 		{name: "provider error denied", evidence: base, providerErr: errors.New("offline"), wantErr: true},
 	}
