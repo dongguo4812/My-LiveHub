@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 )
 
 // FanMedalChecker verifies medals owned by the broadcaster, regardless of
@@ -65,6 +67,15 @@ func (c *FanMedalChecker) SetRoomID(roomID int) {
 // Check returns whether userUID owns the broadcaster's medal at minLevel.
 // A hidden medal wall or API/authentication failure returns an error and never
 // grants eligibility.
+func (c *FanMedalChecker) CheckEvent(parent context.Context, event eventstream.Event, minLevel int) (bool, int, error) {
+	if event.PlatformID != "bilibili" { return false, 0, errors.New("粉丝勋章平台不匹配") }
+	c.mu.Lock()
+	roomID := c.roomID
+	c.mu.Unlock()
+	if roomID <= 0 || event.RoomID != roomID { return false, 0, errors.New("粉丝勋章房间与当前事件不匹配") }
+	return c.Check(parent, event.UserID, minLevel)
+}
+
 func (c *FanMedalChecker) Check(parent context.Context, userUID, minLevel int) (bool, int, error) {
 	if c == nil || c.auth == nil { return false, 0, errors.New("粉丝勋章查询服务不可用") }
 	if userUID <= 0 { return false, 0, errors.New("无法获取点播用户 UID") }

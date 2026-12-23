@@ -37,6 +37,9 @@ type Event struct {
 	GuardLevel     int             `json:"guard_level,omitempty"`
 	FanMedalName   string          `json:"fan_medal_name,omitempty"`
 	FanMedalLevel  int             `json:"fan_medal_level,omitempty"`
+	FanMedalVerified bool          `json:"fan_medal_verified,omitempty"`
+	FanMedalOwnerID string         `json:"fan_medal_owner_id,omitempty"`
+	FanMedalRoomID string          `json:"fan_medal_room_id,omitempty"`
 	FanMedalColor  uint32          `json:"fan_medal_color,omitempty"`
 	GiftImageURL   string          `json:"gift_image_url,omitempty"`
 	GiftImageCacheURL string       `json:"gift_image_cache_url,omitempty"`
