@@ -75,6 +75,17 @@ func (r *tarsReader) intValue(h tarsHead,def int32)int32{
 	default:return def
 	}
 }
+func (r *tarsReader) readInt64Tag(tag byte,def int64)int64{
+	h,e:=r.find(tag);if e!=nil{return def}
+	switch h.typ{
+	case tarsZero:return 0
+	case tarsInt8:if r.pos+1>len(r.data){return def};v:=int8(r.data[r.pos]);r.pos++;return int64(v)
+	case tarsInt16:if r.pos+2>len(r.data){return def};v:=int16(binary.BigEndian.Uint16(r.data[r.pos:]));r.pos+=2;return int64(v)
+	case tarsInt32:if r.pos+4>len(r.data){return def};v:=int32(binary.BigEndian.Uint32(r.data[r.pos:]));r.pos+=4;return int64(v)
+	case tarsInt64:if r.pos+8>len(r.data){return def};v:=int64(binary.BigEndian.Uint64(r.data[r.pos:]));r.pos+=8;return v
+	default:return def
+	}
+}
 func (r *tarsReader) readStringTag(tag byte,def string)string{
 	h,e:=r.find(tag);if e!=nil{return def};var n int
 	switch h.typ{case tarsZero:return def;case tarsString1:if r.pos>=len(r.data){return def};n=int(r.data[r.pos]);r.pos++;case tarsString4:if r.pos+4>len(r.data){return def};n=int(binary.BigEndian.Uint32(r.data[r.pos:]));r.pos+=4;default:return def}
