@@ -19,6 +19,7 @@ var huyaEmoticonDefinitions = []huyaEmoticonDefinition{
 
 func normalizeHuyaResourceURL(raw string) string {
 	raw = strings.TrimSpace(raw)
+	if amp := strings.IndexByte(raw, '&'); amp >= 0 { raw = raw[:amp] }
 	if strings.HasPrefix(raw, "//") { raw = "https:" + raw }
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") { return "" }
@@ -59,10 +60,10 @@ func huyaCookieUID(cookie string, fallback int64) int64 {
 
 func buildHuyaGetPropsListCommand(uid int64) []byte {
 	var user tarsWriter
-	user.int64(0, uid); user.string(1, ""); user.string(2, ""); user.string(3, "webh5&1901031058&websocket"); user.string(4, "")
+	user.int64(0, uid); user.string(1, ""); user.string(2, ""); user.string(3, "webh5&1.0.0&websocket"); user.string(4, "")
 	var request tarsWriter
 	request.head(1, tarsStructBegin); request.data = append(request.data, user.data...); request.head(0, tarsStructEnd)
-	request.string(2, ""); request.int32(3, 64); request.string(4, ""); request.int32(5, 0); request.int64(6, 0); request.int64(7, 0); request.int64(8, 0)
+	request.string(2, ""); request.int32(3, 1); request.string(4, ""); request.int32(5, 0); request.int64(6, 0); request.int64(7, 0); request.int64(8, 0)
 	var attributes tarsWriter
 	attributes.stringBytesMap(0, map[string][]byte{"tReq":request.data})
 	var packet tarsWriter
@@ -89,30 +90,66 @@ func (r *tarsReader) readStringBytesMapTag(tag byte) (map[string][]byte, error) 
 }
 
 func parseHuyaGiftListResponse(wup []byte) []resource.Resource {
-	if len(wup) < 5 || int(binary.BigEndian.Uint32(wup[:4])) != len(wup) { return nil }
-	packet := tarsReader{data:wup[4:]}
-	if packet.readInt32Tag(1, -1) != 3 || packet.readStringTag(6, "") != "getPropsList" { return nil }
-	buffer, err := packet.readBytesTag(7); if err != nil { return nil }
-	attributes := tarsReader{data:buffer}
-	values, err := attributes.readStringBytesMapTag(0); if err != nil { return nil }
-	responseBytes := values["tRsp"]; if len(responseBytes)==0 { responseBytes=values["tResp"] }
-	if len(responseBytes)==0 { return nil }
-	response := tarsReader{data:responseBytes}
-	header, err := response.find(1); if err != nil || header.typ != tarsList { return nil }
-	count := response.readInt32(0, -1); if count < 0 || count > 4096 { return nil }
+	if len(wup) < 5 || int(binary.BigEndian.Uint32(wup[:4])) != len(wup) {
+		return nil
+	}
+	packet := tarsReader{data: wup[4:]}
+	if packet.readInt32Tag(1, -1) != 3 || packet.readStringTag(6, "") != "getPropsList" {
+		return nil
+	}
+	buffer, err := packet.readBytesTag(7)
+	if err != nil {
+		return nil
+	}
+	attributes := tarsReader{data: buffer}
+	values, err := attributes.readStringBytesMapTag(0)
+	if err != nil {
+		return nil
+	}
+	responseBytes := values["tRsp"]
+	if len(responseBytes) == 0 {
+		return nil
+	}
+
+	// GetPropsListRsp 是 TARS struct，礼物列表位于 tag 1。
+	response := tarsReader{data: responseBytes}
+	if err := response.structBegin(0); err != nil {
+		return nil
+	}
+	count := response.readListCountTag(1)
+	if count < 0 || count > 4096 {
+		return nil
+	}
 	out := make([]resource.Resource, 0, count)
-	for i:=int32(0); i<count; i++ {
-		element, elementErr := response.head(); if elementErr != nil || element.typ != tarsStructBegin { return nil }
+	for i := 0; i < count; i++ {
+		element, elementErr := response.head()
+		if elementErr != nil || element.typ != tarsStructBegin {
+			return nil
+		}
 		id := response.readInt32Tag(1, 0)
-		name := response.readStringTag(2, "")
-		_ = response.readInt32Tag(3, 0)
-		android := response.readStringTag(28, "")
-		ipad := response.readStringTag(29, "")
-		iphone := response.readStringTag(30, "")
-		image := normalizeHuyaResourceURL(firstHuyaNonEmpty(android, iphone, ipad))
+		name := strings.TrimSpace(response.readStringTag(2, ""))
+		identities, identityErr := response.readStructListTag(16)
+		if identityErr != nil {
+			identities = nil
+		}
+		image := ""
+		for _, identity := range identities {
+			// PropsIdentity 图标字段：36px@17、24px@3、18px@2、GIF@4。
+			image = firstHuyaNonEmpty(image,
+				normalizeHuyaResourceURL(identity.readStringTag(17, "")),
+				normalizeHuyaResourceURL(identity.readStringTag(3, "")),
+				normalizeHuyaResourceURL(identity.readStringTag(2, "")),
+				normalizeHuyaResourceURL(identity.readStringTag(4, "")))
+		}
 		_ = response.skip(tarsStructBegin)
 		if id > 0 && image != "" {
-			out = append(out, resource.Resource{PlatformID:"huya", Type:resource.TypeGift, ID:strconv.Itoa(int(id)), Name:strings.TrimSpace(name), ImageURL:image})
+			out = append(out, resource.Resource{
+				PlatformID: "huya",
+				Type:       resource.TypeGift,
+				ID:         strconv.Itoa(int(id)),
+				Name:       name,
+				ImageURL:   image,
+			})
 		}
 	}
 	return out
