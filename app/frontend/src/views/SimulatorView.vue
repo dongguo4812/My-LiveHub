@@ -113,7 +113,8 @@ function insertEmoticon(item: MediaResource) {
 }
 
 async function sendEvent() {
-  if (eventType.value === 'gift' && !selectedGiftID.value) { error.value = '请先从礼物目录选择礼物'; return }
+  if (eventType.value === 'gift' && platformID.value === 'huya' && !giftName.value.trim()) { error.value = '请输入虎牙模拟礼物名称'; return }
+  if (eventType.value === 'gift' && platformID.value !== 'huya' && !selectedGiftID.value) { error.value = '请先从礼物目录选择礼物'; return }
   busy.value = true
   error.value = ''
   try {
@@ -227,7 +228,10 @@ onUnmounted(() => {
             </template>
 
             <template v-else-if="eventType === 'gift'">
-              <el-form-item label="选择直播间礼物">
+              <el-form-item v-if="platformID === 'huya'" label="虎牙模拟礼物名称">
+                <el-input v-model="giftName" maxlength="60" placeholder="输入礼物名称；虎牙模拟不依赖礼物目录" />
+              </el-form-item>
+              <el-form-item v-else label="选择直播间礼物">
                 <el-input v-model="resourceKeyword" placeholder="搜索礼物名称或 ID" clearable><template #append><el-button :loading="resourcesBusy" @click="loadMediaResources">刷新</el-button></template></el-input>
                 <el-select v-model="selectedGiftID" class="full-width" filterable @change="selectGift">
                   <el-option v-for="item in mediaResources" :key="resourceID(item)" :label="resourceName(item)" :value="resourceID(item)">
