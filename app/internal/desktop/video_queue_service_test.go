@@ -1,6 +1,10 @@
 package desktop
 
-import "testing"
+import (
+	"testing"
+	"github.com/dongguo4812/My-LiveHub/app/internal/config"
+ eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
+)
 
 func TestVideoQueueHasVideoChecksCurrentAndPendingBV(t *testing.T) {
 	service := &VideoQueueService{
@@ -11,4 +15,20 @@ func TestVideoQueueHasVideoChecksCurrentAndPendingBV(t *testing.T) {
 	if !service.hasVideoLocked("BV2abcdefghij") { t.Fatal("queued BV was not detected") }
 	if service.hasVideoLocked("BV3abcdefghij") { t.Fatal("unrelated BV was marked duplicate") }
 	if !service.hasVideoLocked("bv1ABCDEFGHIJ") { t.Fatal("BV comparison should ignore letter case") }
+}
+
+func TestVideoFanMedalPolicyComesFromVideoModuleConfig(t *testing.T) {
+	settings := config.DefaultBilibiliConfig()
+	settings.VideoRequireFanMedal = true
+	settings.VideoFanMedalLevel = 5
+	service := &VideoQueueService{settings: settings}
+	if !service.settings.VideoRequireFanMedal || service.settings.VideoFanMedalLevel != 5 {
+		t.Fatalf("video module medal policy = enabled:%t level:%d, want enabled level 5", service.settings.VideoRequireFanMedal, service.settings.VideoFanMedalLevel)
+	}
+}
+
+func TestVideoRequestCooldownIsPlatformScoped(t *testing.T) {
+	bilibili := videoRequestCooldownKey(eventstream.Event{PlatformID: "bilibili", UserID: 123})
+	kuaishou := videoRequestCooldownKey(eventstream.Event{PlatformID: "kuaishou", UserID: 123})
+	if bilibili == kuaishou { t.Fatal("same numeric user ID on different platforms shared a cooldown key") }
 }

@@ -150,3 +150,12 @@ func TestMusicConfigRejectsUnsupportedPlaylistPlaybackMode(t *testing.T) {
 	value.PlaylistPlaybackMode = "unsupported"
 	if err := value.Validate(); err == nil { t.Fatal("unsupported playlist playback mode should be rejected") }
 }
+
+func TestMusicConfigValidatesSharedFanMedalSetting(t *testing.T) {
+	value := DefaultMusicConfig()
+	value.RequireFanMedal = true
+	value.FanMedalLevel = 4
+	if err := value.Validate(); err != nil { t.Fatalf("valid shared fan-medal setting rejected: %v", err) }
+	value.FanMedalLevel = 0
+	if err := value.Validate(); err == nil { t.Fatal("invalid shared fan-medal level was accepted") }
+}

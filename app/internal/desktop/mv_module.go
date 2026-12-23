@@ -15,7 +15,7 @@ func NewMVModule(service *MVService) *MVModule {
 	return &MVModule{service: service}
 }
 
-func (m *MVModule) StartOnApplicationLaunch() bool { return false }
+func (m *MVModule) StartOnApplicationLaunch() bool { return true }
 
 func (m *MVModule) Start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {

@@ -192,3 +192,30 @@ func TestManagerMarksUnexpectedAdapterDisconnectAsFailed(t *testing.T) {
 		t.Fatalf("unexpected connection failure snapshot: %+v", snapshot)
 	}
 }
+
+
+type capableAdapter struct { simulatedAdapter }
+func (a *capableAdapter) DisplayName() string { return "示例平台" }
+func (a *capableAdapter) RoomIdentifier() string { return "room-42" }
+func (a *capableAdapter) Capabilities() PlatformCapabilities {
+	return PlatformCapabilities{SimulatorEvents: []SimulatorEventCapability{{Type: "danmaku", Label: "弹幕"}}}
+}
+
+func TestManagerSnapshotExposesPlatformMetadataAndCapabilities(t *testing.T) {
+	manager := NewManager()
+	var calls []string
+	if err := manager.Register(&capableAdapter{simulatedAdapter: simulatedAdapter{id: "sample", calls: &calls}}); err != nil { t.Fatal(err) }
+	items := manager.Snapshot()
+	if len(items) != 1 { t.Fatalf("snapshot length = %d, want 1", len(items)) }
+	item := items[0]
+	if item.DisplayName != "示例平台" || item.RoomID != "room-42" { t.Fatalf("metadata missing: %+v", item) }
+	if len(item.Capabilities.SimulatorEvents) != 1 || item.Capabilities.SimulatorEvents[0].Type != "danmaku" { t.Fatalf("capabilities missing: %+v", item.Capabilities) }
+}
+
+func TestManagerSnapshotUsesSafeDefaultsWithoutOptionalProviders(t *testing.T) {
+	manager := NewManager()
+	var calls []string
+	if err := manager.Register(&simulatedAdapter{id: "unknown", calls: &calls}); err != nil { t.Fatal(err) }
+	item := manager.Snapshot()[0]
+	if item.DisplayName != "unknown" || item.RoomID != "" || len(item.Capabilities.SimulatorEvents) != 0 { t.Fatalf("unexpected fallback metadata: %+v", item) }
+}

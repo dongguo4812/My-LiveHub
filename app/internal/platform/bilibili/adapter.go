@@ -20,6 +20,7 @@ import (
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
 	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
 type streamClient interface {
@@ -529,6 +530,28 @@ func (a *Adapter) SetMediaCatalog(c *resource.Catalog) {
 	}
 }
 func (a *Adapter) ID() string { return "bilibili" }
+
+func (a *Adapter) DisplayName() string { return "哔哩哔哩" }
+
+func (a *Adapter) RoomIdentifier() string {
+	if a == nil { return "" }
+	roomID := a.RoomID()
+	if roomID <= 0 { return "" }
+	return strconv.Itoa(roomID)
+}
+
+func (a *Adapter) Capabilities() platform.PlatformCapabilities {
+	return platform.PlatformCapabilities{SimulatorEvents: []platform.SimulatorEventCapability{
+		{Type: "danmaku", Label: "弹幕"},
+		{Type: "gift", Label: "礼物"},
+		{Type: "super_chat", Label: "SC 醒目留言"},
+		{Type: "guard", Label: "上舰"},
+		{Type: "follow", Label: "关注"},
+		{Type: "like", Label: "点赞"},
+		{Type: "welcome", Label: "欢迎进场"},
+		{Type: "share", Label: "分享直播间"},
+	}}
+}
 
 // LiveStatus returns the latest Bilibili LIVE/PREPARING or room-info status.
 func (a *Adapter) LiveStatus() string {

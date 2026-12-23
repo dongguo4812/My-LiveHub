@@ -27,6 +27,9 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 	"github.com/dongguo4812/My-LiveHub/app/internal/platform/bilibili"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform/huya"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform/kuaishou/streamcapture"
 	"github.com/dongguo4812/My-LiveHub/app/internal/singleinstance"
 	"github.com/dongguo4812/My-LiveHub/app/internal/voice"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -49,6 +52,9 @@ func main() {
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "--lcu-query-helper" {
 		os.Exit(lcu.RunElevatedQueryHelper(os.Args))
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "--kuaishou-stream-capture-helper" {
+		os.Exit(streamcapture.RunElevatedHelper(os.Args))
 	}
 	if len(os.Args) == 3 && os.Args[1] == "--apply-update" {
 		if err := desktop.RunUpdateHelper(os.Args[2]); err != nil {
@@ -165,13 +171,34 @@ func main() {
 	if err != nil {
 		fatalStartup("initialize Bilibili authentication", err)
 	}
+
+	kuaishouCredentialStore, err := kuaishou.NewDPAPICredentialStoreAt(paths.SecureDir)
+	if err != nil {
+		fatalStartup("initialize Kuaishou credential store", err)
+	}
+	kuaishouAuth, err := kuaishou.NewAuthManager(kuaishouCredentialStore, nil)
+	if err != nil {
+		fatalStartup("initialize Kuaishou authentication", err)
+	}
+	kuaishouConfig, err := config.LoadTyped[config.KuaishouConfig](configManager, "kuaishou.json", func(value config.KuaishouConfig) error {
+		return value.Validate()
+	})
+	if err != nil {
+		fatalStartup("load Kuaishou configuration", err)
+	}
+	huyaCredentialStore, err := huya.NewDPAPICredentialStoreAt(paths.SecureDir)
+	if err != nil { fatalStartup("initialize Huya credential store", err) }
+	huyaAuth, err := huya.NewAuthManager(huyaCredentialStore, nil)
+	if err != nil { fatalStartup("initialize Huya authentication", err) }
+	huyaConfig, err := config.LoadTyped[config.HuyaConfig](configManager, "huya.json", func(value config.HuyaConfig) error { return value.Validate() })
+	if err != nil { fatalStartup("load Huya configuration", err) }
 	bilibiliConfig, err := config.LoadTyped[config.BilibiliConfig](configManager, "bilibili.json", func(value config.BilibiliConfig) error {
 		return value.Validate()
 	})
 	if err != nil {
 		fatalStartup("load Bilibili configuration", err)
 	}
-	fanMedalChecker := bilibili.NewFanMedalChecker(bilibiliAuth, bilibiliConfig.RoomID)
+	bilibiliFanMedalProvider := bilibili.NewFanMedalProvider(bilibiliAuth, bilibiliConfig.RoomID)
 	musicConfig, err := config.LoadMusicConfig(configManager)
 	if err != nil {
 		fatalStartup("load music configuration", err)
@@ -196,7 +223,7 @@ func main() {
 	eventBus := eventstream.NewBus()
 	bilibiliEvents := eventstream.NewBuffer(eventBus)
 	requestNoticeBroker := desktop.NewRequestNoticeBroker()
-	musicService := desktop.NewMusicServiceWithFanMedalChecker(configManager, musicConfig, fanMedalChecker, bilibiliEvents)
+	musicService := desktop.NewMusicService(configManager, musicConfig, bilibiliEvents)
 mvPaths, pathErr := paths.ForModule("mv")
 	if pathErr != nil {
 		fatalStartup("resolve MV paths", pathErr)
@@ -211,7 +238,7 @@ mvPaths, pathErr := paths.ForModule("mv")
 	if err != nil { fatalStartup("initialize Bilibili video resolver", err) }
 	bilibiliWebViewService := desktop.NewBilibiliWebViewService(musicService, configManager)
 	desktop.ConfigureBilibiliWebViewServiceLogger(bilibiliWebViewService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
-	videoQueueService, err := desktop.NewVideoQueueServiceWithFanMedalChecker(configManager, bilibiliConfig, bilibiliVideoResolver, bilibiliWebViewService, bilibiliEvents, fanMedalChecker)
+	videoQueueService, err := desktop.NewVideoQueueService(configManager, bilibiliConfig, bilibiliVideoResolver, bilibiliWebViewService, bilibiliEvents)
 	if err != nil { fatalStartup("initialize Bilibili video queue service", err) }
 	desktop.ConfigureVideoQueueServiceLogger(videoQueueService, applogging.NewModuleLogger(applicationLogHandler, "video"))
 	musicService.SetRequestNoticeBroker(requestNoticeBroker)
@@ -231,11 +258,32 @@ mvPaths, pathErr := paths.ForModule("mv")
 	}
 	bilibiliAdapter.SetLogger(applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	bilibiliAdapter.SetMediaCatalog(mediaCatalog)
+	kuaishouAdapter, err := kuaishou.NewAdapter(kuaishouAuth, kuaishouConfig.RoomID, bilibiliEvents, mediaCatalog)
+	if err != nil {
+		fatalStartup("initialize Kuaishou adapter", err)
+	}
+	huyaAdapter, err := huya.NewAdapter(huyaAuth, huyaConfig.RoomID, bilibiliEvents)
+	if err != nil { fatalStartup("initialize Huya adapter", err) }
+	huyaAdapter.SetMediaCatalog(mediaCatalog)
+
+	// One shared authorization engine serves both request modules. Providers
+	// remain platform-owned and resolve evidence only for their active room.
+	fanMedalAuthorizer := platform.NewFanMedalAuthorizer(map[string]platform.FanMedalProvider{
+		"bilibili": bilibiliFanMedalProvider,
+		"kuaishou": kuaishouAdapter,
+		"huya": huyaAdapter,
+	})
+	musicService.SetFanMedalAuthorizer(fanMedalAuthorizer)
+	videoQueueService.SetFanMedalAuthorizer(fanMedalAuthorizer)
 
 	platformManager := platform.NewManager()
 	if err := platformManager.Register(bilibiliAdapter); err != nil {
 		fatalStartup("register Bilibili adapter", err)
 	}
+	if err := platformManager.Register(kuaishouAdapter); err != nil {
+		fatalStartup("register Kuaishou adapter", err)
+	}
+	if err := platformManager.Register(huyaAdapter); err != nil { fatalStartup("register Huya adapter", err) }
 	if err := coreApp.Modules().Register("platform-connections", platformManager); err != nil {
 		fatalStartup("register platform connection module", err)
 	}
@@ -373,13 +421,19 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	if err := coreApp.Modules().Register("lol-hex-display", lolhex.NewLOLHexModule(lolHexService, sharedServices)); err != nil {
 		fatalStartup("register LOL Hex module", err)
 	}
-	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, fanMedalChecker)
+	bilibiliSettingsService := desktop.NewBilibiliSettingsService(configManager, bilibiliConfig, bilibiliAdapter, bilibiliFanMedalProvider)
 	desktop.ConfigureBilibiliSettingsServiceLogger(bilibiliSettingsService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
 	bilibiliAuthService := desktop.NewBilibiliAuthService(bilibiliAuth, platformManager)
 	desktop.ConfigureBilibiliAuthServiceLogger(bilibiliAuthService, applogging.NewModuleLogger(applicationLogHandler, "bilibili"))
+	kuaishouAuthService := desktop.NewKuaishouAuthService(kuaishouAuth, platformManager, configManager)
+	kuaishouAuthService.SetAdapter(kuaishouAdapter)
+	kuaishouSettingsService := desktop.NewKuaishouSettingsService(configManager, kuaishouConfig, kuaishouAdapter)
+	huyaAuthService := desktop.NewHuyaAuthService(huyaAuth, platformManager)
+	huyaAuthService.SetAdapter(huyaAdapter)
+	huyaSettingsService := desktop.NewHuyaSettingsService(configManager, huyaConfig, huyaAdapter)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
-	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili":imagecache.BilibiliURLPolicy})
+	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili": imagecache.BilibiliURLPolicy, "kuaishou": imagecache.KuaishouURLPolicy, "huya": imagecache.HuyaURLPolicy})
 	if cacheErr != nil { coreLogger.Warn("initialize local media image cache", "error", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
 	assetHandler = desktop.WrapLive2DAssetHandler(live2dService, assetHandler)
 	danmakuDisplayService := desktop.NewDanmakuDisplayService(configManager, danmakuDisplayConfig, danmakuWindowConfig, bilibiliEvents, imageCache)
@@ -443,6 +497,10 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 			application.NewService(gameServicesMonitorService),
 			application.NewService(platformService),
 			application.NewService(bilibiliAuthService),
+			application.NewService(kuaishouAuthService),
+			application.NewService(kuaishouSettingsService),
+			application.NewService(huyaAuthService),
+			application.NewService(huyaSettingsService),
 			application.NewService(bilibiliSettingsService),
 			application.NewService(appearanceService),
 			application.NewService(danmakuDisplayService),

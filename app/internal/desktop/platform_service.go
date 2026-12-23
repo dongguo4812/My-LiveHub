@@ -90,16 +90,23 @@ func (s *PlatformService) GetPlatforms() []platform.ConnectionSnapshot {
 	return s.manager.Snapshot()
 }
 
+func (s *PlatformService) validateSimulatorEvent(platformID, eventType string) error {
+	if s == nil || s.manager == nil { return nil }
+	for _, item := range s.manager.Snapshot() {
+		if item.PlatformID != platformID { continue }
+		for _, capability := range item.Capabilities.SimulatorEvents {
+			if capability.Type == eventType { return nil }
+		}
+		return fmt.Errorf("平台 %s 不支持模拟事件 %s", item.DisplayName, eventType)
+	}
+	return fmt.Errorf("平台 %s 尚未注册", platformID)
+}
+
 func (s *PlatformService) GetEvents() []eventstream.Event {
 	if s == nil || s.events == nil {
 		return nil
 	}
 	return s.events.Snapshot()
-}
-
-// GetBilibiliEvents is retained for compatibility with the current simulator UI.
-func (s *PlatformService) GetBilibiliEvents() []eventstream.Event {
-	return s.GetEvents()
 }
 
 func (s *PlatformService) ConnectPlatform(platformID string) error {
@@ -190,6 +197,7 @@ func (s *PlatformService) SimulatePlatformEventWithResource(platformID, eventTyp
 func (s *PlatformService) SimulatePlatformEventWithMediaResources(platformID, eventType string, userID int, userName, content, giftName string, giftCount int, unitPrice, amount float64, duration, guardLevel, months, giftID int, giftImageURL, giftResourceID string, emoticonResourceIDs []string) (eventstream.Event, error) {
 	s.logf("[平台连接] 用户操作：SimulatePlatformEventWithMediaResources")
 	if s == nil || s.events == nil { return eventstream.Event{}, errors.New("platform event service is unavailable") }
+	if err := s.validateSimulatorEvent(platformID, eventType); err != nil { return eventstream.Event{}, err }
 	var emoticons []eventstream.EmoticonToken
 	if eventType == "danmaku" && s.mediaCatalog != nil && len(emoticonResourceIDs) > 0 {
 		// The simulator passes a composite sourceID/resourceID key so resources
@@ -203,6 +211,7 @@ func (s *PlatformService) SimulatePlatformEventWithMediaResources(platformID, ev
 			seen[selectedKey] = struct{}{}
 			sourceID, resourceID, hasSeparator := strings.Cut(selectedKey, "\x00")
 			if !hasSeparator || sourceID == "" || resourceID == "" { continue }
+			if s.mediaCatalog == nil { continue }
 			item, ok := s.mediaCatalog.Find(platformID, sourceID, resource.TypeEmoticon, resourceID)
 			if !ok || item.Name == "" || item.ImageURL == "" || !strings.Contains(content, item.Name) { continue }
 			// One text token must resolve to one image. Keep the first explicitly
@@ -219,13 +228,6 @@ func (s *PlatformService) SimulatePlatformEventWithMediaResources(platformID, ev
 		Emoticons: emoticons,
 	})
 }
-
-// SimulateBilibiliEvent is retained for compatibility with the current simulator UI.
-func (s *PlatformService) SimulateBilibiliEvent(eventType string, userID int, userName, content, giftName string, giftCount int, unitPrice, amount float64, duration, guardLevel, months int) (eventstream.Event, error) {
-	s.logf("[平台连接] 用户操作：SimulateBilibiliEvent")
-	return s.SimulatePlatformEvent("bilibili", eventType, userID, userName, content, giftName, giftCount, unitPrice, amount, duration, guardLevel, months)
-}
-
 
 // SetMediaImageCache attaches the local image cache statistics provider.
 func (s *PlatformService) SetMediaImageCache(cache *imagecache.Manager) {

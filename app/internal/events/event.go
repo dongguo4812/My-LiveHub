@@ -28,6 +28,7 @@ type Event struct {
 	Type           string          `json:"type"`
 	RoomID         int             `json:"room_id,omitempty"`
 	UserID         int             `json:"user_id"`
+	PlatformUserID string          `json:"platform_user_id,omitempty"`
 	UserName       string          `json:"user_name"`
 	Avatar         string          `json:"avatar,omitempty"`
 	IsModerator    bool            `json:"is_moderator,omitempty"`

@@ -12,6 +12,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
 type bilibiliVideoInfoResolver interface {
@@ -48,12 +49,12 @@ type VideoQueueService struct {
 	unsubscribe func()
 	queue []VideoQueueItem
 	current *VideoQueueItem
-	lastRequest map[int]time.Time
+	lastRequest map[string]time.Time
 	pending map[string]bool
 	nextID uint64
 	active bool
 	generation uint64
-	fanMedalChecker interface { Check(context.Context, int, int) (bool, int, error) }
+	fanMedalAuthorizer *platform.FanMedalAuthorizer
 	notices *RequestNoticeBroker
 	snapshotEmitter func(VideoQueueSnapshot)
 	logger logging.Logger
@@ -96,7 +97,7 @@ func NewVideoQueueService(manager *config.Manager, settings config.BilibiliConfi
 	if strings.TrimSpace(settings.VideoRequestPrefix) == "" { settings.VideoRequestPrefix = "点播" }
 	if strings.TrimSpace(settings.VideoSkipCommand) == "" { settings.VideoSkipCommand = "下一个" }
 	s := &VideoQueueService{manager:manager, settings:settings, resolver:resolver, webview:webview,
-		events:eventBuffer, lastRequest:make(map[int]time.Time), pending:make(map[string]bool), queue:make([]VideoQueueItem,0)}
+		events:eventBuffer, lastRequest:make(map[string]time.Time), pending:make(map[string]bool), queue:make([]VideoQueueItem,0)}
 	// Keep a lightweight command listener alive while the optional video module
 	// is stopped, so moderators receive an explicit "feature disabled" result.
 	s.unsubscribe = eventBuffer.Subscribe(s.handleEvent)
@@ -169,19 +170,13 @@ func (s *VideoQueueService) publishRequestNotice(kind, userName, itemName, reaso
 	if broker != nil { broker.Publish(RequestNotice{Kind:kind, UserName:userName, ItemName:itemName, Reason:reason}) }
 }
 
-func (s *VideoQueueService) setFanMedalChecker(checker interface { Check(context.Context, int, int) (bool, int, error) }) {
+// SetFanMedalAuthorizer installs the shared platform-scoped medal engine.
+// Video keeps its own module-level policy, independent from music.
+func (s *VideoQueueService) SetFanMedalAuthorizer(authorizer *platform.FanMedalAuthorizer) {
 	if s == nil { return }
 	s.mu.Lock()
-	s.fanMedalChecker = checker
+	s.fanMedalAuthorizer = authorizer
 	s.mu.Unlock()
-}
-
-// NewVideoQueueServiceWithFanMedalChecker wires the checker without exposing it as a Wails method.
-func NewVideoQueueServiceWithFanMedalChecker(manager *config.Manager, settings config.BilibiliConfig, resolver bilibiliVideoInfoResolver, webview *BilibiliWebViewService, eventBuffer *eventstream.Buffer, checker interface { Check(context.Context, int, int) (bool, int, error) }) (*VideoQueueService, error) {
-	service, err := NewVideoQueueService(manager, settings, resolver, webview, eventBuffer)
-	if err != nil { return nil, err }
-	service.fanMedalChecker = checker
-	return service, nil
 }
 
 // AttachVideoQueueSnapshotEmitter connects queue changes to the native renderer
@@ -250,7 +245,6 @@ func (s *VideoQueueService) UpdateSettings(next config.BilibiliConfig) (config.B
 		return config.BilibiliConfig{}, err
 	}
 	s.settings = next
-	if setter, ok := s.fanMedalChecker.(interface { SetRoomID(int) }); ok { setter.SetRoomID(next.RoomID) }
 	return next, nil
 }
 
@@ -463,7 +457,13 @@ func (s *VideoQueueService) ClearQueue() {
 }
 
 func (s *VideoQueueService) handleEvent(event eventstream.Event) {
-	if event.PlatformID != "bilibili" || event.Source != "live" || event.Type != "danmaku" { return }
+	// Keep command diagnostics platform-aware. Logging every chat message would
+	// be noisy, so only log Kuaishou messages that look like video commands.
+	if event.PlatformID == "kuaishou" && strings.Contains(event.Content, "点播") {
+		s.logf("[视频点播] 收到快手事件 platform=%s source=%s type=%s user=%q content=%q",
+			event.PlatformID, event.Source, event.Type, event.UserName, event.Content)
+	}
+	if event.Source != "live" || event.Type != "danmaku" { return }
 	text := strings.TrimSpace(event.Content)
 	s.mu.Lock()
 	active := s.active
@@ -521,43 +521,55 @@ func parseVideoRequest(content, prefix string) string {
 	return videoRequestBVPattern.FindString(remainder)
 }
 
+func videoRequestCooldownKey(event eventstream.Event) string {
+	return fmt.Sprintf("%s:%d", event.PlatformID, event.UserID)
+}
+
 func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid string, generation uint64) {
+	s.logf("[视频点播] 开始处理请求 platform=%s user=%q bvid=%s moderator=%t room_owner=%t fan_medal_level=%d",
+		event.PlatformID, event.UserName, bvid, event.IsModerator, event.IsRoomOwner, event.FanMedalLevel)
 	privileged := event.IsModerator || event.IsRoomOwner
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
 	requestsEnabled := s.settings.VideoRequestsEnabled
 	requireMedal := s.settings.VideoRequireFanMedal
 	minLevel := s.settings.VideoFanMedalLevel
-	checker := s.fanMedalChecker
+	authorizer := s.fanMedalAuthorizer
 	s.mu.Unlock()
 	if !requestsEnabled {
 		s.publishRequestNotice("video_request_failed", event.UserName, "", "视频点播功能未开启")
 		return
 	}
-	if !privileged && requireMedal {
+	if requireMedal {
 		if minLevel < 1 { minLevel = 1 }
-		if checker == nil { reason := "视频点播粉丝勋章校验服务不可用"; s.warnf("%s，拒绝用户 %d 的点播", reason, event.UserID); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
-		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
-		allowed, level, err := checker.Check(ctx, event.UserID, minLevel)
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		_, err := authorizer.Authorize(ctx, event, true, minLevel)
 		cancel()
-		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); s.errorf("校验视频点播用户 %d 的主播粉丝勋章失败，已拒绝：%v", event.UserID, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
-		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); s.warnf("拒绝视频点播用户 %d：主播粉丝勋章等级 %d，要求 %d", event.UserID, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
+		if err != nil {
+			reason := "粉丝牌权限验证失败：" + err.Error()
+			s.errorf("校验视频点播用户 %q 的粉丝牌失败，已拒绝：%v", event.UserName, err)
+			s.publishRequestNotice("video_request_failed", event.UserName, "", reason)
+			return
+		}
 	}
 	s.mu.Lock()
 	if !s.active || s.generation != generation { s.mu.Unlock(); return }
 	if !privileged {
 		cooldown := time.Duration(s.settings.VideoRequestCooldownSeconds) * time.Second
-		if previous, ok := s.lastRequest[event.UserID]; ok && cooldown > 0 && time.Since(previous) < cooldown {
+		cooldownKey := videoRequestCooldownKey(event)
+		if previous, ok := s.lastRequest[cooldownKey]; ok && cooldown > 0 && time.Since(previous) < cooldown {
 			s.mu.Unlock()
 			s.publishRequestNotice("video_request_failed", event.UserName, "", "点播冷却中，请稍后再试")
 			return
 		}
-		s.lastRequest[event.UserID] = time.Now()
+		s.lastRequest[cooldownKey] = time.Now()
 	}
 	s.mu.Unlock()
 	if err := s.addVideoForGeneration(bvid, event.UserName, event.UserID, privileged, generation); err != nil {
+		s.warnf("[视频点播] 请求处理失败 platform=%s user=%q bvid=%s error=%v", event.PlatformID, event.UserName, bvid, err)
 		s.publishRequestNotice("video_request_failed", event.UserName, "", err.Error())
 	} else {
+		s.logf("[视频点播] 请求已加入队列 platform=%s user=%q bvid=%s", event.PlatformID, event.UserName, bvid)
 		s.mu.Lock()
 		var title string
 		for _, item := range s.queue { if item.BVID == bvid { title = item.Title; break } }

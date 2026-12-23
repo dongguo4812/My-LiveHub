@@ -14,6 +14,7 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	"github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/music"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 func TestSongRequestMatchesTrackRejectsUnrelatedSearchResult(t *testing.T) {
 	requested := "太空基米"
@@ -1538,6 +1539,20 @@ func (c *shutdownBlockingFanMedalChecker) Check(context.Context, int, int) (bool
 	return false, 0, nil
 }
 
+func blockingFanMedalAuthorizer(checker *shutdownBlockingFanMedalChecker) *platform.FanMedalAuthorizer {
+	provider := platform.FanMedalProviderFunc(func(ctx context.Context, event events.Event) (platform.FanMedalEvidence, error) {
+		if _, _, err := checker.Check(ctx, event.UserID, 1); err != nil {
+			return platform.FanMedalEvidence{}, err
+		}
+		return platform.FanMedalEvidence{
+			PlatformID: event.PlatformID, RoomID: event.RoomID,
+			UserID: event.PlatformUserID, OwnerID: "broadcaster-1",
+			Present: true, Verified: true, Level: 1,
+		}, nil
+	})
+	return platform.NewFanMedalAuthorizer(map[string]platform.FanMedalProvider{"bilibili": provider})
+}
+
 func TestMusicShutdownCancelsAndJoinsRequestWorker(t *testing.T) {
 	value := config.DefaultMusicConfig()
 	value.Enabled = true
@@ -1547,9 +1562,9 @@ func TestMusicShutdownCancelsAndJoinsRequestWorker(t *testing.T) {
 	value.FanMedalLevel = 1
 	service := NewMusicServiceWithDependencies(nil, value, &nextTrackTestEngine{}, events.NewBuffer())
 	checker := &shutdownBlockingFanMedalChecker{entered:make(chan struct{}), release:make(chan struct{})}
-	service.fanMedalChecker = checker
+	service.SetFanMedalAuthorizer(blockingFanMedalAuthorizer(checker))
 	if err := service.start(context.Background()); err != nil { t.Fatal(err) }
-	service.requests <- events.Event{Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
+	service.requests <- events.Event{PlatformID:"bilibili", RoomID:55, PlatformUserID:"123", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
 	select {
 	case <-checker.entered:
 	case <-time.After(time.Second):
@@ -1582,9 +1597,9 @@ func TestMusicStopTimeoutBlocksRestartUntilShutdownJoinsWorker(t *testing.T) {
 	engine := &lifecycleRaceTestEngine{}
 	service := NewMusicServiceWithDependencies(nil, value, engine, events.NewBuffer())
 	checker := &shutdownBlockingFanMedalChecker{entered:make(chan struct{}), release:make(chan struct{})}
-	service.fanMedalChecker = checker
+	service.SetFanMedalAuthorizer(blockingFanMedalAuthorizer(checker))
 	if err := service.start(context.Background()); err != nil { t.Fatal(err) }
-	service.requests <- events.Event{Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
+	service.requests <- events.Event{PlatformID:"bilibili", RoomID:55, PlatformUserID:"123", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
 	select {
 	case <-checker.entered:
 	case <-time.After(time.Second):
@@ -2011,5 +2026,15 @@ func TestCancelledPlaybackWatcherCannotOverwriteNewSessionSnapshot(t *testing.T)
 	if err != nil { t.Fatal(err) }
 	if cached.Track == nil || cached.Track.ID != newTrack.ID || cached.State != music.PlaybackLoading {
 		t.Fatalf("stale watcher overwrote the new session snapshot: %#v", cached)
+	}
+}
+
+func TestMusicFanMedalPolicyComesFromMusicModuleConfig(t *testing.T) {
+	value := config.DefaultMusicConfig()
+	value.RequireFanMedal = true
+	value.FanMedalLevel = 6
+	service := NewMusicServiceWithDependencies(nil, value, &nextTrackTestEngine{}, events.NewBuffer())
+	if !service.value.RequireFanMedal || service.value.FanMedalLevel != 6 {
+		t.Fatalf("music module medal policy = enabled:%t level:%d, want enabled level 6", service.value.RequireFanMedal, service.value.FanMedalLevel)
 	}
 }

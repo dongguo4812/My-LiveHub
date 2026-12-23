@@ -1,10 +1,12 @@
 package desktop
 
 import (
+	"context"
 	"testing"
 
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
 func TestSimulateBilibiliInteractionEventsUseSharedSimulationPipeline(t *testing.T) {
@@ -121,3 +123,72 @@ func TestSimulatePlatformEventUsesOneResourceForSameNameAcrossScopes(t *testing.
 		t.Fatalf("same-name emoticon token resolved to multiple resources: %+v", event.Emoticons)
 	}
 }
+
+
+type simulatorCapabilityAdapter struct { id string; capabilities platform.PlatformCapabilities }
+func (a *simulatorCapabilityAdapter) ID() string { return a.id }
+func (a *simulatorCapabilityAdapter) Connect(context.Context) error { return nil }
+func (a *simulatorCapabilityAdapter) Disconnect(context.Context) error { return nil }
+func (a *simulatorCapabilityAdapter) Capabilities() platform.PlatformCapabilities { return a.capabilities }
+
+func TestSimulatorRejectsEventsNotDeclaredByPlatform(t *testing.T) {
+	manager := platform.NewManager()
+	adapter := &simulatorCapabilityAdapter{id: "kuaishou", capabilities: platform.PlatformCapabilities{SimulatorEvents: []platform.SimulatorEventCapability{{Type: "danmaku", Label: "弹幕"}}}}
+	if err := manager.Register(adapter); err != nil { t.Fatal(err) }
+	service := NewPlatformService(manager, eventstream.NewBuffer())
+	if _, err := service.SimulatePlatformEvent("kuaishou", "super_chat", 1, "viewer", "", "", 0, 0, 0, 0, 0, 0); err == nil { t.Fatal("unsupported platform event should be rejected") }
+	if event, err := service.SimulatePlatformEvent("kuaishou", "danmaku", 1, "viewer", "hello", "", 0, 0, 0, 0, 0, 0); err != nil || event.Type != "danmaku" { t.Fatalf("declared event was rejected: event=%+v err=%v", event, err) }
+}
+
+
+func TestSimulateHuyaEventsUsePlatformCapabilitiesAndSharedPipeline(t *testing.T) {
+	manager := platform.NewManager()
+	adapter := &simulatorCapabilityAdapter{
+		id: "huya",
+		capabilities: platform.PlatformCapabilities{SimulatorEvents: []platform.SimulatorEventCapability{
+			{Type: "danmaku", Label: "弹幕"},
+			{Type: "gift", Label: "礼物"},
+		}},
+	}
+	if err := manager.Register(adapter); err != nil { t.Fatal(err) }
+	buffer := eventstream.NewBuffer()
+	service := NewPlatformService(manager, buffer)
+
+	danmaku, err := service.SimulatePlatformEventWithMediaResources("huya", "danmaku", 9580859458, "虎牙模拟观众", "虎牙模拟弹幕", "", 0, 0, 0, 0, 0, 0, 0, "", "", nil)
+	if err != nil { t.Fatalf("Huya danmaku simulation failed: %v", err) }
+	if danmaku.PlatformID != "huya" || danmaku.Type != "danmaku" || danmaku.Source != "simulation" || !danmaku.IsSimulation {
+		t.Fatalf("Huya danmaku did not retain platform/simulation identity: %+v", danmaku)
+	}
+	if danmaku.PlatformUserID != "" || danmaku.UserID != 9580859458 {
+		t.Fatalf("Huya simulated user ID was not preserved: %+v", danmaku)
+	}
+
+	gift, err := service.SimulatePlatformEventWithMediaResources("huya", "gift", 9580859458, "虎牙模拟观众", "", "虎牙礼物", 3, 0.1, 0, 0, 0, 0, 88001, "https://img.test/huya-gift.png", "88001", nil)
+	if err != nil { t.Fatalf("Huya gift simulation failed: %v", err) }
+	if gift.PlatformID != "huya" || gift.Type != "gift" || gift.GiftID != 88001 || gift.GiftResourceID != "88001" || gift.GiftImageURL != "https://img.test/huya-gift.png" || gift.GiftCount != 3 || gift.TotalPrice < 0.299 || gift.TotalPrice > 0.301 {
+		t.Fatalf("Huya gift simulation metadata mismatch: %+v", gift)
+	}
+
+	manualGift, err := service.SimulatePlatformEventWithMediaResources("huya", "gift", 9580859458, "虎牙模拟观众", "", "手动填写礼物", 1, 0, 0, 0, 0, 0, 0, "", "", nil)
+	if err != nil { t.Fatalf("Huya gift simulation without catalog failed: %v", err) }
+	if manualGift.GiftName != "手动填写礼物" || manualGift.GiftID != 0 || manualGift.GiftImageURL != "" {
+		t.Fatalf("manual Huya gift metadata mismatch: %+v", manualGift)
+	}
+
+	events := buffer.Snapshot()
+	if len(events) != 3 || events[0].PlatformID != "huya" || events[1].PlatformID != "huya" || events[2].PlatformID != "huya" {
+		t.Fatalf("Huya simulation events did not enter the shared buffer: %+v", events)
+	}
+}
+
+func TestHuyaSimulatorRejectsUndeclaredEventTypes(t *testing.T) {
+	manager := platform.NewManager()
+	if err := manager.Register(&simulatorCapabilityAdapter{id: "huya", capabilities: platform.PlatformCapabilities{SimulatorEvents: []platform.SimulatorEventCapability{
+		{Type: "danmaku", Label: "弹幕"}, {Type: "gift", Label: "礼物"},
+	}}}); err != nil { t.Fatal(err) }
+	service := NewPlatformService(manager, eventstream.NewBuffer())
+	if _, err := service.SimulatePlatformEvent("huya", "super_chat", 1, "viewer", "not supported", "", 0, 0, 0, 0, 0, 0); err == nil {
+		t.Fatal("Huya simulator must reject event types not declared by the adapter")
+	}
+}
+

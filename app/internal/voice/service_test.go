@@ -76,6 +76,43 @@ func TestServiceSubscribesAndSerializesPlayback(t *testing.T) {
 	if len(engine.texts)!=1 || engine.texts[0]!=first.Text {t.Fatalf("synthesis texts = %#v",engine.texts)}
 }
 
+func TestServiceSpeaksKuaishouEventsThroughTheSharedBuffer(t *testing.T) {
+	var mu sync.Mutex
+	var payloads []AudioReadyEvent
+	service, buffer, _ := newTestService(t, true, func(name string, data any) error {
+		if name == "voice:audio-ready" {
+			mu.Lock()
+			payloads = append(payloads, data.(AudioReadyEvent))
+			mu.Unlock()
+		}
+		return nil
+	})
+
+	buffer.Add(eventstream.Event{
+		PlatformID: "kuaishou",
+		Source: "live",
+		Type: "danmaku",
+		UserName: "快手观众",
+		Content: "来自快手的弹幕",
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		ready := len(payloads) == 1
+		mu.Unlock()
+		if ready {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(payloads) != 1 || payloads[0].Text != "快手观众说：来自快手的弹幕" {
+		t.Fatalf("Kuaishou event did not use the shared speech queue: %+v", payloads)
+	}
+	service.CompletePlayback(payloads[0].ID)
+}
+
 func TestServiceDoesNotQueueWhenDisabled(t *testing.T) {
 	service,buffer,engine:=newTestService(t,false,nil)
 	buffer.Add(eventstream.Event{Type:"danmaku",UserName:"观众",Content:"不应播报"})
@@ -205,3 +242,63 @@ func TestStopSpeechClearsQueuedEventsAndCurrentPlayback(t *testing.T) {
 	}
 }
 
+
+
+func TestServiceSpeaksHuyaEventsThroughTheSharedSpeechQueue(t *testing.T) {
+	var mu sync.Mutex
+	var payloads []AudioReadyEvent
+	service, buffer, _ := newTestService(t, true, func(name string, data any) error {
+		if name == "voice:audio-ready" {
+			mu.Lock()
+			payloads = append(payloads, data.(AudioReadyEvent))
+			mu.Unlock()
+		}
+		return nil
+	})
+
+	buffer.Add(eventstream.Event{
+		PlatformID: "huya", Source: "live", Type: "danmaku",
+		UserID: 9580859458, UserName: "虎牙观众", Content: "来自虎牙的弹幕",
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		ready := len(payloads) == 1
+		mu.Unlock()
+		if ready { break }
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	if len(payloads) != 1 || payloads[0].Text != "虎牙观众说：来自虎牙的弹幕" {
+		mu.Unlock()
+		t.Fatalf("Huya event did not use the shared speech queue: %+v", payloads)
+	}
+	id := payloads[0].ID
+	mu.Unlock()
+	if !service.CompletePlayback(id) {
+		t.Fatal("Huya speech playback was not acknowledged")
+	}
+
+	buffer.Add(eventstream.Event{
+		PlatformID: "huya", Source: "live", Type: "gift",
+		UserID: 9580859458, UserName: "虎牙观众", GiftName: "虎牙礼物", GiftCount: 2,
+	})
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		ready := len(payloads) == 2
+		mu.Unlock()
+		if ready { break }
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	if len(payloads) != 2 || payloads[1].Text != "虎牙观众赠送了虎牙礼物，2个" {
+		mu.Unlock()
+		t.Fatalf("Huya gift did not use the shared speech queue: %+v", payloads)
+	}
+	giftID := payloads[1].ID
+	mu.Unlock()
+	if !service.CompletePlayback(giftID) {
+		t.Fatal("Huya gift playback was not acknowledged")
+	}
+}

@@ -85,7 +85,9 @@ async function refresh() {
   try { snapshot.value = await QueueService.GetSnapshot() as QueueSnapshot } catch {}
 }
 async function loadSettings() {
-  try { settings.value = await QueueService.GetSettings() as VideoSettings } catch (reason) {
+  try {
+    settings.value = await QueueService.GetSettings() as VideoSettings
+  } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
   }
 }
@@ -240,11 +242,11 @@ onUnmounted(() => { unsubscribe?.() })
             <el-input-number v-model="settings.video_max_duration_seconds" :min="1" :max="3600" />
             <div class="field-hint">主播和房管不受时长限制。</div>
           </el-form-item>
-          <el-form-item label="粉丝勋章等级限制">
+          <el-form-item label="粉丝牌等级限制">
             <el-switch v-model="settings.video_require_fan_medal" active-text="启用" inactive-text="关闭" />
-            <div class="field-hint">只检查用户是否拥有当前主播的粉丝勋章，不要求佩戴；主播和房管免检。</div>
+            <div class="field-hint">所有平台共用此开关；系统按弹幕来源验证对应平台的粉丝勋章或粉丝团等级，主播和该平台管理员免检。</div>
           </el-form-item>
-          <el-form-item label="最低粉丝勋章等级">
+          <el-form-item label="最低粉丝牌等级">
             <el-input-number v-model="settings.video_fan_medal_level" :min="1" :max="120" />
           </el-form-item>
           <el-form-item label="队列页面显示数量">
