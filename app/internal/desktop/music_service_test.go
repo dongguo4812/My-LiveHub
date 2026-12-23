@@ -1539,6 +1539,20 @@ func (c *shutdownBlockingFanMedalChecker) Check(context.Context, int, int) (bool
 	return false, 0, nil
 }
 
+func blockingFanMedalAuthorizer(checker *shutdownBlockingFanMedalChecker) *platform.FanMedalAuthorizer {
+	provider := platform.FanMedalProviderFunc(func(ctx context.Context, event events.Event) (platform.FanMedalEvidence, error) {
+		if _, _, err := checker.Check(ctx, event.UserID, 1); err != nil {
+			return platform.FanMedalEvidence{}, err
+		}
+		return platform.FanMedalEvidence{
+			PlatformID: event.PlatformID, RoomID: event.RoomID,
+			UserID: event.PlatformUserID, OwnerID: "broadcaster-1",
+			Present: true, Verified: true, Level: 1,
+		}, nil
+	})
+	return platform.NewFanMedalAuthorizer(map[string]platform.FanMedalProvider{"bilibili": provider})
+}
+
 func TestMusicShutdownCancelsAndJoinsRequestWorker(t *testing.T) {
 	value := config.DefaultMusicConfig()
 	value.Enabled = true
@@ -1548,9 +1562,9 @@ func TestMusicShutdownCancelsAndJoinsRequestWorker(t *testing.T) {
 	value.FanMedalLevel = 1
 	service := NewMusicServiceWithDependencies(nil, value, &nextTrackTestEngine{}, events.NewBuffer())
 	checker := &shutdownBlockingFanMedalChecker{entered:make(chan struct{}), release:make(chan struct{})}
-	service.fanMedalCheckers = map[string]platform.FanMedalChecker{"bilibili": checker}
+	service.SetFanMedalAuthorizer(blockingFanMedalAuthorizer(checker))
 	if err := service.start(context.Background()); err != nil { t.Fatal(err) }
-	service.requests <- events.Event{PlatformID:"bilibili", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
+	service.requests <- events.Event{PlatformID:"bilibili", RoomID:55, PlatformUserID:"123", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
 	select {
 	case <-checker.entered:
 	case <-time.After(time.Second):
