@@ -259,6 +259,8 @@ func extractHuyaIdentity(cookies []*http.Cookie)(uid,name,avatar string){
 
 
 var (
+	huyaProfileBoxPattern = regexp.MustCompile(`(?is)<[^>]+\bclass\s*=\s*["'][^"']*\bpodcast-box\b[^"']*["'][^>]*>`)
+	huyaProfileIntroPattern = regexp.MustCompile(`(?is)<[^>]+\bclass\s*=\s*["'][^"']*\bpodcast-info-intro\b[^"']*["'][^>]*>`)
 	huyaProfileImagePattern = regexp.MustCompile(`(?is)<img\b[^>]*\b(src|data-src)\s*=\s*["']([^"']+)["'][^>]*>`)
 	huyaProfileHeadingPattern = regexp.MustCompile(`(?is)<h2\b[^>]*>(.*?)</h2>`)
 	huyaHTMLTagPattern = regexp.MustCompile(`(?is)<[^>]+>`)
