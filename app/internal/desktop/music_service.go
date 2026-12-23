@@ -720,16 +720,6 @@ func (s *MusicService) setPlatformFanMedalCheckers(checkers map[string]platform.
 	s.mu.Unlock()
 }
 
-// trustedFanMedalEvent accepts only platform-parsed evidence explicitly bound
-// to the same live room and its broadcaster. A positive level alone is not proof.
-func trustedFanMedalEvent(event events.Event) bool {
-	return event.FanMedalVerified &&
-		event.FanMedalLevel > 0 &&
-		event.RoomID > 0 &&
-		event.FanMedalRoomID == fmt.Sprintf("%d", event.RoomID) &&
-		strings.TrimSpace(event.FanMedalOwnerID) != ""
-}
-
 func musicPermissionForPlatform(value config.MusicConfig, _ string) config.PlatformRequestPermission {
 	return config.PlatformRequestPermission{RequireFanMedal: value.RequireFanMedal, FanMedalLevel: value.FanMedalLevel}
 }
@@ -787,17 +777,16 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 		s.publishRequestNotice("music_request_failed", event.UserName, "", fmt.Sprintf("点歌冷却中，请等待 %d 秒后再试", seconds))
 		return
 	}
-	if requireFanMedal && !event.IsRoomOwner {
+	if requireFanMedal && !event.IsRoomOwner && !event.IsModerator {
 		if fanMedalLevel < 1 { fanMedalLevel = 1 }
 		allowed, level, checkErr := false, event.FanMedalLevel, error(nil)
 		if checker != nil {
-			if scoped, ok := checker.(interface { CheckEvent(context.Context, events.Event, int) (bool, int, error) }); ok {
-				allowed, level, checkErr = scoped.CheckEvent(ctx, event, fanMedalLevel)
-			} else { allowed, level, checkErr = checker.Check(ctx, event.UserID, fanMedalLevel) }
-		} else if trustedFanMedalEvent(event) {
-			level = event.FanMedalLevel
-			allowed = level >= fanMedalLevel
-		} else { checkErr = fmt.Errorf("%s 粉丝牌等级缺少当前房间及主播归属证明", event.PlatformID) }
+			allowed, level, checkErr = checker.Check(ctx, event.UserID, fanMedalLevel)
+		} else if event.FanMedalLevel > 0 {
+			allowed = event.FanMedalLevel >= fanMedalLevel
+		} else {
+			checkErr = fmt.Errorf("%s 粉丝牌等级数据不可用", event.PlatformID)
+		}
 		if checkErr != nil { reason := "粉丝勋章校验失败：" + checkErr.Error(); s.setLastError(fmt.Errorf("校验观众 %s 的主播粉丝勋章失败，已拒绝本次点播：%w", event.UserName, checkErr)); s.publishRequestNotice("music_request_failed", event.UserName, "", reason); return }
 		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, fanMedalLevel); s.setLastError(fmt.Errorf("观众 %s 的主播粉丝勋章等级不足（当前 %d，要求 %d）", event.UserName, level, fanMedalLevel)); s.publishRequestNotice("music_request_failed", event.UserName, "", reason); return }
 	}

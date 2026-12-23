@@ -557,17 +557,16 @@ func (s *VideoQueueService) processVideoRequest(event eventstream.Event, bvid st
 	}
 	if !privileged && requireMedal {
 		if minLevel < 1 { minLevel = 1 }
-		allowed, level, err := false, 0, error(nil)
+		allowed, level, err := false, event.FanMedalLevel, error(nil)
 		if checker != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
-			if scoped, ok := checker.(interface { CheckEvent(context.Context, eventstream.Event, int) (bool, int, error) }); ok {
-				allowed, level, err = scoped.CheckEvent(ctx, event, minLevel)
-			} else { allowed, level, err = checker.Check(ctx, event.UserID, minLevel) }
+			allowed, level, err = checker.Check(ctx, event.UserID, minLevel)
 			cancel()
-		} else if trustedFanMedalEvent(event) {
-			level = event.FanMedalLevel
-			allowed = level >= minLevel
-		} else { err = fmt.Errorf("%s 粉丝牌等级缺少当前房间及主播归属证明", event.PlatformID) }
+		} else if event.FanMedalLevel > 0 {
+			allowed = event.FanMedalLevel >= minLevel
+		} else {
+			err = fmt.Errorf("%s 粉丝牌等级数据不可用", event.PlatformID)
+		}
 		if err != nil { reason := "粉丝勋章校验失败：" + err.Error(); s.errorf("校验视频点播用户 %q 的主播粉丝勋章失败，已拒绝：%v", event.UserName, err); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, minLevel); s.warnf("拒绝视频点播用户 %q：主播粉丝勋章等级 %d，要求 %d", event.UserName, level, minLevel); s.publishRequestNotice("video_request_failed", event.UserName, "", reason); return }
 	}

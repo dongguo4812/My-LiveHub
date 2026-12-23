@@ -324,12 +324,6 @@ func (a *Adapter) processSocketFrame(frame []byte,roomID string) {
 	a.mu.Lock(); ownerPlatformID := a.ownerPlatformID; a.mu.Unlock()
 	for _,event:=range events {
 		if isKuaishouRoomOwner(event.PlatformUserID, ownerPlatformID) { event.IsRoomOwner = true }
-		// senderState fan-group data is scoped to the connected live room.
-		if event.Type == "danmaku" && event.FanMedalLevel > 0 && ownerPlatformID != "" && event.RoomID > 0 {
-			event.FanMedalVerified = true
-			event.FanMedalOwnerID = ownerPlatformID
-			event.FanMedalRoomID = fmt.Sprintf("%d", event.RoomID)
-		}
 		if event.Type=="gift" {
 			a.giftMu.RLock()
 			info,ok:=a.giftCatalog[event.GiftID]
