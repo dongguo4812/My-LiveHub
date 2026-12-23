@@ -77,7 +77,7 @@ func buildHuyaV2DanmakuFrame() []byte {
 
 func TestHuyaAdapterHandlesV2DanmakuPush(t *testing.T) {
 	buffer := eventstream.NewBuffer()
-	adapter := &Adapter{events: buffer}
+	adapter := &Adapter{events: buffer, ownerUID: 123456}
 	adapter.handleFrame("12345", buildHuyaV2DanmakuFrame())
 
 	got := buffer.Snapshot()
@@ -87,7 +87,24 @@ func TestHuyaAdapterHandlesV2DanmakuPush(t *testing.T) {
 	if got[0].PlatformID != "huya" || got[0].Source != "live" || got[0].Type != "danmaku" {
 		t.Fatalf("unexpected normalized event: %+v", got[0])
 	}
-	if got[0].RoomID != 12345 || got[0].UserID != 123456 || got[0].UserName != "测试用户" || got[0].Content != "V2真实弹幕" {
+	if got[0].RoomID != 12345 || got[0].UserID != 123456 || got[0].PlatformUserID != "123456" || got[0].UserName != "测试用户" || got[0].Content != "V2真实弹幕" {
 		t.Fatalf("V2 danmaku fields were not decoded: %+v", got[0])
+	}
+	if !got[0].IsRoomOwner {
+		t.Fatalf("broadcaster danmaku was not marked as room owner: %+v", got[0])
+	}
+}
+
+func TestHuyaAdapterDoesNotMarkViewerAsRoomOwner(t *testing.T) {
+	buffer := eventstream.NewBuffer()
+	adapter := &Adapter{events: buffer, ownerUID: 654321}
+	adapter.handleFrame("12345", buildHuyaV2DanmakuFrame())
+
+	got := buffer.Snapshot()
+	if len(got) != 1 {
+		t.Fatalf("event count = %d, want 1; events=%+v", len(got), got)
+	}
+	if got[0].IsRoomOwner {
+		t.Fatalf("ordinary viewer was incorrectly marked as room owner: %+v", got[0])
 	}
 }
