@@ -719,10 +719,6 @@ func (s *MusicService) SetFanMedalAuthorizer(authorizer *platform.FanMedalAuthor
 	s.mu.Unlock()
 }
 
-func musicPermission(value config.MusicConfig) config.PlatformRequestPermission {
-	return config.PlatformRequestPermission{RequireFanMedal: value.RequireFanMedal, FanMedalLevel: value.FanMedalLevel}
-}
-
 func (s *MusicService) processSongRequest(ctx context.Context, event events.Event) {
 	if ctx == nil { ctx = context.Background() }
 	s.mu.RLock()
@@ -732,9 +728,8 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 	prefix := s.value.CommandPrefix
 	skipEnabled := s.value.SkipCommandEnabled
 	skipCommand := strings.TrimSpace(s.value.SkipCommand)
-	permission := musicPermission(s.value)
-	requireFanMedal := permission.RequireFanMedal
-	fanMedalLevel := permission.FanMedalLevel
+	requireFanMedal := s.value.RequireFanMedal
+	fanMedalLevel := s.value.FanMedalLevel
 	authorizer := s.fanMedalAuthorizer
 	s.mu.RUnlock()
 	if isSkipCommand(event.Content, skipCommand) {
@@ -777,7 +772,7 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 		s.publishRequestNotice("music_request_failed", event.UserName, "", fmt.Sprintf("点歌冷却中，请等待 %d 秒后再试", seconds))
 		return
 	}
-	if requireFanMedal && !event.IsRoomOwner {
+	if requireFanMedal {
 		if fanMedalLevel < 1 { fanMedalLevel = 1 }
 		checkCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		_, checkErr := authorizer.Authorize(checkCtx, event, true, fanMedalLevel)
