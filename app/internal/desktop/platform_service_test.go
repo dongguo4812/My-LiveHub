@@ -201,7 +201,7 @@ func TestSimulateHuyaCustomEmoticonImageUsesSharedEventPipeline(t *testing.T) {
 	}}}); err != nil { t.Fatal(err) }
 	buffer := eventstream.NewBuffer()
 	service := NewPlatformService(manager, buffer)
-	selected := "simulation\\x00" + url.QueryEscape("[表情]") + "|" + url.QueryEscape("https://img.test/huya-emoticon.png")
+	selected := "simulation\x00" + url.QueryEscape("[表情]") + "|" + url.QueryEscape("https://img.test/huya-emoticon.png")
 	event, err := service.SimulatePlatformEventWithMediaResources("huya", "danmaku", 9580859458, "虎牙模拟观众", "你好[表情]", "", 0, 0, 0, 0, 0, 0, 0, "", "", []string{selected})
 	if err != nil { t.Fatalf("Huya custom emoticon simulation failed: %v", err) }
 	if len(event.Emoticons) != 1 || event.Emoticons[0].Text != "[表情]" || event.Emoticons[0].URL != "https://img.test/huya-emoticon.png" {
@@ -216,7 +216,7 @@ func TestSimulateHuyaCustomEmoticonRejectsNonHTTPImageURL(t *testing.T) {
 	manager := platform.NewManager()
 	if err := manager.Register(&simulatorCapabilityAdapter{id: "huya", capabilities: platform.PlatformCapabilities{SimulatorEvents: []platform.SimulatorEventCapability{{Type: "danmaku", Label: "弹幕"}}}}); err != nil { t.Fatal(err) }
 	service := NewPlatformService(manager, eventstream.NewBuffer())
-	selected := "simulation\\x00" + url.QueryEscape("[表情]") + "|" + url.QueryEscape("file:///C:/secret.png")
+	selected := "simulation\x00" + url.QueryEscape("[表情]") + "|" + url.QueryEscape("file:///C:/secret.png")
 	event, err := service.SimulatePlatformEventWithMediaResources("huya", "danmaku", 1, "viewer", "[表情]", "", 0, 0, 0, 0, 0, 0, 0, "", "", []string{selected})
 	if err != nil { t.Fatalf("invalid optional emoticon should not fail event simulation: %v", err) }
 	if len(event.Emoticons) != 0 { t.Fatalf("non-HTTP image URL must not be attached: %+v", event.Emoticons) }
