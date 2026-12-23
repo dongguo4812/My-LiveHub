@@ -131,10 +131,55 @@ func buildHuyaRegisterPayload(channelID int64)[]byte{
 	var command tarsWriter;command.int32(0,16);command.bytes(1,oos.data);return command.data
 }
 func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,done chan struct{}){
-	defer close(done);defer func(){a.mu.Lock();if a.done==done{a.cancel=nil;a.conn=nil;a.done=nil};a.mu.Unlock();a.setLiveStatus("unknown")}()
-	hbCtx,stop:=context.WithCancel(ctx);hbDone:=make(chan struct{})
-	go func(){defer close(hbDone);ticker:=time.NewTicker(20*time.Second);defer ticker.Stop();giftTicker:=time.NewTicker(time.Hour);defer giftTicker.Stop();for{select{case<-hbCtx.Done():return;case<-ticker.C:if err:=conn.Write(hbCtx,websocket.MessageBinary,huyaHeartbeat);err!=nil{_ = conn.Close(websocket.StatusGoingAway,"heartbeat failed");return};case<-giftTicker.C:a.mu.Lock();viewerUID:=a.viewerUID;a.mu.Unlock();if request:=buildHuyaGetPropsListCommand(viewerUID);len(request)>0{if err:=conn.Write(hbCtx,websocket.MessageBinary,request);err!=nil{_ = conn.Close(websocket.StatusGoingAway,"gift catalog refresh failed");return}}}}}}()
-	for{_,data,err:=conn.Read(ctx);if err!=nil{stop();<-hbDone;if ctx.Err()==nil{a.setFailure(fmt.Errorf("虎牙弹幕连接中断：%w",err))};return};a.handleFrame(roomID,data)}
+	defer close(done)
+	defer func(){
+		a.mu.Lock()
+		if a.done==done{a.cancel=nil;a.conn=nil;a.done=nil}
+		a.mu.Unlock()
+		a.setLiveStatus("unknown")
+	}()
+
+	hbCtx,stop:=context.WithCancel(ctx)
+	hbDone:=make(chan struct{})
+	go func(){
+		defer close(hbDone)
+		ticker:=time.NewTicker(20*time.Second)
+		defer ticker.Stop()
+		giftTicker:=time.NewTicker(time.Hour)
+		defer giftTicker.Stop()
+		for {
+			select {
+			case <-hbCtx.Done():
+				return
+			case <-ticker.C:
+				if err:=conn.Write(hbCtx,websocket.MessageBinary,huyaHeartbeat);err!=nil{
+					_ = conn.Close(websocket.StatusGoingAway,"heartbeat failed")
+					return
+				}
+			case <-giftTicker.C:
+				a.mu.Lock()
+				viewerUID:=a.viewerUID
+				a.mu.Unlock()
+				if request:=buildHuyaGetPropsListCommand(viewerUID);len(request)>0{
+					if err:=conn.Write(hbCtx,websocket.MessageBinary,request);err!=nil{
+						_ = conn.Close(websocket.StatusGoingAway,"gift catalog refresh failed")
+						return
+					}
+				}
+			}
+		}
+	}()
+
+	for {
+		_,data,err:=conn.Read(ctx)
+		if err!=nil{
+			stop()
+			<-hbDone
+			if ctx.Err()==nil{a.setFailure(fmt.Errorf("虎牙弹幕连接中断：%w",err))}
+			return
+		}
+		a.handleFrame(roomID,data)
+	}
 }
 func(a *Adapter)handleFrame(roomID string,data []byte){
 	outer:=tarsReader{data:data};command:=outer.readInt32Tag(0,-1);innerBytes,err:=outer.readBytesTag(1);if err!=nil{return}
