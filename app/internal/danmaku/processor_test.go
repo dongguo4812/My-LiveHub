@@ -331,3 +331,30 @@ func TestProcessorAppliesBilibiliInteractionDisplaySwitches(t *testing.T) {
 		})
 	}
 }
+
+
+func TestProcessorDisplaysHuyaDanmakuAndGiftEvents(t *testing.T) {
+	settings := config.DefaultDanmakuDisplayConfig()
+	settings.DisplayDurationSeconds = 60
+	input := []events.Event{
+		{
+			ID: 1, PlatformID: "huya", Source: "live", Type: "danmaku",
+			UserID: 9580859458, UserName: "虎牙观众", Content: "虎牙弹幕内容", Timestamp: 99000,
+		},
+		{
+			ID: 2, PlatformID: "huya", Source: "live", Type: "gift",
+			UserID: 9580859458, UserName: "虎牙观众", GiftName: "虎牙礼物",
+			GiftCount: 2, Content: "赠送了虎牙礼物 × 2", Timestamp: 99001,
+		},
+	}
+	got := NewProcessor().Process(input, settings, time.UnixMilli(100000))
+	if len(got) != 2 {
+		t.Fatalf("Huya events visible=%d, want 2: %+v", len(got), got)
+	}
+	if got[0].Event.PlatformID != "huya" || got[0].Event.Content != "虎牙弹幕内容" {
+		t.Fatalf("Huya danmaku was not preserved for display: %+v", got[0].Event)
+	}
+	if got[1].Event.PlatformID != "huya" || got[1].Event.GiftName != "虎牙礼物" || got[1].Event.GiftCount != 2 {
+		t.Fatalf("Huya gift was not preserved for display: %+v", got[1].Event)
+	}
+}
