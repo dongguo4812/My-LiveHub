@@ -59,7 +59,7 @@ func huyaCookieUID(cookie string, fallback int64) int64 {
 
 func buildHuyaGetPropsListCommand(uid int64) []byte {
 	var user tarsWriter
-	user.int64(0, uid); user.string(1, ""); user.string(2, ""); user.string(3, "webh5&1.0.0&websocket"); user.string(4, "")
+	user.int64(0, uid); user.string(1, ""); user.string(2, ""); user.string(3, "webh5&1901031058&websocket"); user.string(4, "")
 	var request tarsWriter
 	request.head(1, tarsStructBegin); request.data = append(request.data, user.data...); request.head(0, tarsStructEnd)
 	request.string(2, ""); request.int32(3, 64); request.string(4, ""); request.int32(5, 0); request.int64(6, 0); request.int64(7, 0); request.int64(8, 0)
