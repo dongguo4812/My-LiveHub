@@ -141,6 +141,9 @@ func TestBuildHuyaGetPropsListCommand(t *testing.T) {
 	if got := packet.readInt32Tag(3, -1); got != 0 {
 		t.Fatalf("WUP message type = %d, want 0", got)
 	}
+	if got := packet.readInt32Tag(4, -1); got != 0 {
+		t.Fatalf("WUP request id = %d, want 0 (FocusLive protocol)", got)
+	}
 	if got := packet.readStringTag(5, ""); got != "PropsUIServer" {
 		t.Fatalf("WUP servant = %q", got)
 	}
@@ -157,6 +160,10 @@ func TestBuildHuyaGetPropsListCommand(t *testing.T) {
 		t.Fatalf("WUP request map is invalid: %v", err)
 	}
 	request := tarsReader{data: values["tReq"]}
+	outer, err := request.head()
+	if err != nil || outer.tag != 0 || outer.typ != tarsStructBegin {
+		t.Fatalf("getPropsList outer struct header = %#v, err=%v", outer, err)
+	}
 	nested, err := request.head()
 	if err != nil || nested.tag != 1 || nested.typ != tarsStructBegin {
 		t.Fatalf("getPropsList user id struct header = %#v, err=%v", nested, err)
@@ -169,5 +176,11 @@ func TestBuildHuyaGetPropsListCommand(t *testing.T) {
 	}
 	if got := packet.readInt32Tag(8, -1); got != 5000 {
 		t.Fatalf("WUP timeout = %d, want 5000", got)
+	}
+	if got := request.readInt32Tag(3, -1); got != 1 {
+		t.Fatalf("getPropsList template type = %d, want TPL_MIRROR (1)", got)
+	}
+	if end, err := request.head(); err != nil || end.tag != 0 || end.typ != tarsStructEnd {
+		t.Fatalf("getPropsList outer struct terminator = %#v, err=%v", end, err)
 	}
 }
