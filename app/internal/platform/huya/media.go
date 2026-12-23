@@ -49,25 +49,22 @@ func extractHuyaEmoticons(content string, catalog *resource.Catalog) []eventstre
 	return out
 }
 
-func huyaCookieUID(cookie string, fallback int64) int64 {
-	for _, part := range strings.Split(cookie, ";") {
-		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok || (key != "udb_uid" && key != "yyuid") { continue }
-		if id, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil && id > 0 { return id }
-	}
-	return fallback
-}
-
 func buildHuyaGetPropsListCommand(uid int64) []byte {
 	var user tarsWriter
 	user.int64(0, uid); user.string(1, ""); user.string(2, ""); user.string(3, "webh5&1.0.0&websocket"); user.string(4, "")
 	var request tarsWriter
-	request.head(1, tarsStructBegin); request.data = append(request.data, user.data...); request.head(0, tarsStructEnd)
+	// 与 FocusLive 的 writeTarsStruct(reqStruct, 0) 一致：
+	// GetPropsListReq 本身是 tag0 结构体，内部 tUserId 才是 tag1 结构体。
+	request.head(0, tarsStructBegin)
+	request.head(1, tarsStructBegin)
+	request.data = append(request.data, user.data...)
+	request.head(0, tarsStructEnd)
 	request.string(2, ""); request.int32(3, 1); request.string(4, ""); request.int32(5, 0); request.int64(6, 0); request.int64(7, 0); request.int64(8, 0)
+	request.head(0, tarsStructEnd)
 	var attributes tarsWriter
 	attributes.stringBytesMap(0, map[string][]byte{"tReq":request.data})
 	var packet tarsWriter
-	packet.int32(1, 3); packet.int32(2, 0); packet.int32(3, 0); packet.int32(4, 1)
+	packet.int32(1, 3); packet.int32(2, 0); packet.int32(3, 0); packet.int32(4, 0)
 	packet.string(5, "PropsUIServer"); packet.string(6, "getPropsList"); packet.bytes(7, attributes.data); packet.int32(8, 5000)
 	packet.stringStringMap(9, map[string]string{}); packet.stringStringMap(10, map[string]string{})
 	wup := make([]byte, 4+len(packet.data)); binary.BigEndian.PutUint32(wup[:4], uint32(len(wup))); copy(wup[4:], packet.data)
