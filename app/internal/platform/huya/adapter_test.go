@@ -44,12 +44,13 @@ func buildHuyaV2DanmakuFrame() []byte {
 	bullet.int32(3, 1)
 	bullet.head(0, tarsStructEnd)
 
+	// URI 1400 payload is the message body itself: userInfo is tag 0,
+	// content is tag 3, and bullet format is tag 6. Do not wrap it in
+	// another struct, otherwise the outer tag 0 masks the nested userInfo.
 	var message tarsWriter
-	message.head(0, tarsStructBegin)
 	message.data = append(message.data, sender.data...)
 	message.string(3, "V2真实弹幕")
 	message.data = append(message.data, bullet.data...)
-	message.head(0, tarsStructEnd)
 
 	var item tarsWriter
 	item.head(0, tarsStructBegin)
