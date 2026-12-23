@@ -102,11 +102,21 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	cancelDial();if err!=nil{return fmt.Errorf("连接虎牙弹幕服务器失败：%w",err)}
 	conn.SetReadLimit(huyaReadLimit)
 	if err:=conn.Write(ctx,websocket.MessageBinary,buildHuyaRegisterPayload(channelID));err!=nil{_ = conn.Close(websocket.StatusInternalError,"register failed");return fmt.Errorf("发送虎牙弹幕注册包失败：%w",err)}
+	viewerUID := huyaCookieUID(credentials.Cookie, int64(profile.Data.LiveData.UID))
+	if viewerUID == 0 {
+		viewerUID = int64(profile.Data.ProfileInfo.YYID)
+	}
+	if request := buildHuyaGetPropsListCommand(viewerUID); len(request) > 0 {
+		if err := conn.Write(ctx, websocket.MessageBinary, request); err != nil {
+			_ = conn.Close(websocket.StatusInternalError, "gift catalog request failed")
+			return fmt.Errorf("发送虎牙礼物目录请求失败：%w", err)
+		}
+	}
+
 	runCtx,cancel:=context.WithCancel(context.Background());done:=make(chan struct{})
-	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=int64(profile.Data.LiveData.UID);if a.ownerUID==0{a.ownerUID=int64(profile.Data.ProfileInfo.YYID)};a.viewerUID=huyaCookieUID(credentials.Cookie,a.ownerUID);a.mu.Unlock()
+	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=int64(profile.Data.LiveData.UID);if a.ownerUID==0{a.ownerUID=int64(profile.Data.ProfileInfo.YYID)};a.viewerUID=viewerUID;a.mu.Unlock()
 	if profile.Data.Stream!=nil&&len(profile.Data.Stream.Base)>0{a.setLiveStatus("live")}else{a.setLiveStatus("offline")}
 	go a.readLoop(runCtx,conn,roomID,done)
-	a.mu.Lock();viewerUID:=a.viewerUID;a.mu.Unlock();if request:=buildHuyaGetPropsListCommand(viewerUID);len(request)>0{_ = conn.Write(ctx,websocket.MessageBinary,request)}
 	return nil
 }
 func(a *Adapter)Disconnect(ctx context.Context)error{
