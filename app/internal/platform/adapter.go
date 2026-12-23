@@ -2,11 +2,6 @@ package platform
 
 import "context"
 
-// FanMedalChecker validates a user using only the source platform context.
-type FanMedalChecker interface {
-	Check(context.Context, int, int) (bool, int, error)
-}
-
 // SimulatorEventCapability describes an event faithfully supported by a platform.
 type SimulatorEventCapability struct {
 	Type string `json:"type"`
