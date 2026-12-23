@@ -6,7 +6,7 @@ import { ElMessage } from 'element-plus'
 import { connectPlatform, disconnectPlatform, platformActionError, platforms, platformsError, refreshPlatforms } from '../services/platforms'
 import { bilibiliAccount, bilibiliAuthBusy, bilibiliAuthError, bilibiliCookieBusy, bilibiliLoginSession, bilibiliLoginStatus, logoutBilibili, pollBilibiliLogin, refreshBilibiliAccount, startBilibiliLogin, loginBilibiliWithCookie } from '../services/bilibiliAuth'
 import { bilibiliSettings, bilibiliSettingsBusy, bilibiliSettingsError, loadBilibiliSettings, saveBilibiliRoomID } from '../services/bilibiliSettings'
-import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin, captureKuaishouStreamInfo, kuaishouStreamInfo, kuaishouStreamCaptureBusy, kuaishouStreamCaptureError, setKuaishouAutoCaptureEnabled, refreshKuaishouAutoCaptureStreamInfo, refreshKuaishouAutoCaptureEnabled, kuaishouAutoCaptureEnabled } from '../services/kuaishouAuth'
+import { kuaishouAccount, kuaishouAuthBusy, kuaishouAuthError, kuaishouLoginSession, kuaishouLoginStatus, logoutKuaishou, pollKuaishouLogin, refreshKuaishouAccount, startKuaishouLogin } from '../services/kuaishouAuth'
 import { kuaishouSettings, kuaishouSettingsBusy, kuaishouSettingsError, loadKuaishouSettings, saveKuaishouRoomID as saveKuaishouRoomIDValue } from '../services/kuaishouSettings'
 import { huyaAccount, huyaAuthBusy, huyaAuthError, huyaLoginSession, huyaLoginStatus, logoutHuya, pollHuyaLogin, refreshHuyaAccount, startHuyaLogin } from '../services/huyaAuth'
 import { huyaSettings, huyaSettingsBusy, huyaSettingsError, loadHuyaSettings, saveHuyaRoomID as saveHuyaRoomIDValue } from '../services/huyaSettings'
@@ -39,7 +39,6 @@ const statusTypes: Record<string, 'info'|'warning'|'success'|'danger'> = { disco
 const liveStatusLabels: Record<string, string> = { live: '直播中', offline: '未开播', loop: '轮播中', unknown: '等待状态同步' }
 const liveStatusTypes: Record<string, 'info'|'success'> = { live: 'success', offline: 'info', loop: 'info', unknown: 'info' }
 let pollTimer: ReturnType<typeof setInterval> | undefined
-let autoCaptureResultTimer: ReturnType<typeof setInterval> | undefined
 let unsubscribePlatformStatus: (() => void) | undefined
 const bilibiliConnected = computed(() => platforms.value.some(item => item.platform_id === 'bilibili' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 const kuaishouConnected = computed(() => platforms.value.some(item => item.platform_id === 'kuaishou' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
@@ -79,28 +78,6 @@ async function saveHuyaRoomID() {
   }
 }
 
-async function setAutoCaptureEnabled(enabled: boolean) {
-  try {
-    await setKuaishouAutoCaptureEnabled(enabled)
-    if (autoCaptureResultTimer) clearInterval(autoCaptureResultTimer)
-    autoCaptureResultTimer = undefined
-    if (enabled) {
-      void refreshKuaishouAutoCaptureStreamInfo()
-      autoCaptureResultTimer = setInterval(() => { void refreshKuaishouAutoCaptureStreamInfo() }, 1000)
-    }
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
-  }
-}
-
-async function copyStreamValue(value: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    ElMessage.success('已复制')
-  } catch {
-    ElMessage.error('复制失败，请检查剪贴板权限')
-  }
-}
 async function runAction(platformID: string, action: 'connect' | 'disconnect') {
   busyPlatformID.value = platformID
   try {
@@ -121,15 +98,9 @@ onMounted(() => {
   void loadBilibiliSettings().then(() => { roomID.value = bilibiliSettings.value.room_id })
   pollTimer = setInterval(() => { if (bilibiliLoginSession.value) void pollBilibiliLogin(); if (kuaishouLoginSession.value) void pollKuaishouLogin(); if (huyaLoginSession.value) void pollHuyaLogin() }, 2000)
   unsubscribePlatformStatus = Events.On('platform:status', event => { platforms.value = event.data as typeof platforms.value })
-  void refreshKuaishouAutoCaptureEnabled().then(enabled => {
-    if (!enabled || autoCaptureResultTimer) return
-    void refreshKuaishouAutoCaptureStreamInfo()
-    autoCaptureResultTimer = setInterval(() => { void refreshKuaishouAutoCaptureStreamInfo() }, 1000)
-  })
 })
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer)
-  if (autoCaptureResultTimer) clearInterval(autoCaptureResultTimer)
   unsubscribePlatformStatus?.()
 })
 </script>
@@ -164,19 +135,8 @@ onUnmounted(() => {
       </div>
       <el-divider />
       <div class="room-settings"><div><div class="room-label-row"><strong>直播间房间号</strong><span v-if="kuaishouConnected" class="hint">连接中或已连接时，不能修改直播间。</span></div><p>填写要连接的主播直播间号，或粘贴该直播间链接。扫码登录获取的账号 UID 已单独显示，无需重复填写。</p></div><div class="room-controls"><el-input v-model="kuaishouRoomID" clearable placeholder="直播间号或快手直播间链接" :disabled="kuaishouConnected" style="width: 260px" /><el-button type="primary" :loading="kuaishouSettingsBusy" :disabled="kuaishouConnected || kuaishouRoomID.trim() === kuaishouSettings.room_id" @click="saveKuaishouRoomID">保存</el-button></div></div>
-      <el-divider />
-      <div class="stream-capture">
-        <div class="stream-capture-heading">
-          <div><strong>第三方直播流（RTMP）</strong><p>手动获取会立即扫描；自动获取设置会在重启后保留；快手连接成功后，每秒读取系统内部直播状态，检测到开播后启动捕获，并持续监控推流地址变化。</p></div>
-          <div class="stream-capture-actions"><el-switch :model-value="kuaishouAutoCaptureEnabled" active-text="自动获取推流码" @change="setAutoCaptureEnabled" /><el-button type="primary" :loading="kuaishouStreamCaptureBusy" :disabled="kuaishouStreamCaptureBusy" @click="captureKuaishouStreamInfo">手动获取</el-button></div>
-        </div>
-        <el-alert v-if="kuaishouStreamCaptureError" :title="kuaishouStreamCaptureError" type="error" :closable="false" show-icon />
-        <template v-if="kuaishouStreamInfo">
-          <div class="stream-result-row"><strong>推流服务器</strong><el-input :model-value="kuaishouStreamInfo.server" readonly /><el-button @click="copyStreamValue(kuaishouStreamInfo.server)">复制</el-button></div>
-          <div class="stream-result-row"><strong>推流密钥</strong><el-input :model-value="kuaishouStreamInfo.key" type="password" show-password readonly /><el-button @click="copyStreamValue(kuaishouStreamInfo.key)">复制</el-button></div>
-          <p class="stream-source">捕获来源：{{ kuaishouStreamInfo.process }}。推流密钥属于敏感信息，仅保存在当前界面内存中，不写入配置文件或日志。</p>
-        </template>
-      </div>
+
+
     </el-card>
     <el-card shadow="never" class="huya-account-card">
       <template #header><div class="card-heading"><div class="card-title"><img class="platform-logo" src="/assets/platforms/huya.svg" alt="" /><span>虎牙账号</span></div><el-tag v-if="huyaAccount?.is_login" type="success">已登录</el-tag><el-tag v-else type="info">未登录</el-tag></div></template>
@@ -216,5 +176,5 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.platform-logo{width:28px;height:28px;object-fit:contain;flex:none}.platform-page{display:flex;flex-direction:column;gap:20px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 9px;color:var(--el-color-primary);font-size:11px;letter-spacing:.16em}h2{margin:0;font-size:25px;font-weight:650}.muted{margin:9px 0 0;color:var(--el-text-color-secondary)}.card-heading{display:flex;align-items:center;justify-content:space-between;font-weight:600}.card-title{display:flex;align-items:center;gap:10px}.huya-avatar{width:52px;height:52px;padding:5px;border:1px solid var(--el-border-color);border-radius:50%;background:#fff;box-sizing:border-box}.kuaishou-avatar{background:#fff;object-fit:contain;padding:5px;box-sizing:border-box}.planned-platform-content{display:flex;flex-direction:column;gap:6px}.planned-platform-content span{font-weight:600}.planned-platform-content p{margin:0;color:var(--el-text-color-secondary);font-size:13px}.empty-note{color:var(--el-text-color-secondary);font-size:13px}.account-row{display:flex;align-items:center;gap:16px}.account-avatar{width:52px;height:52px;flex:none;border-radius:50%;object-fit:cover;background:var(--el-fill-color);border:1px solid var(--el-border-color)}.platform-avatar{background:#fff;object-fit:contain;padding:5px;box-sizing:border-box}.account-info{display:flex;flex:1;flex-direction:column;gap:6px}.account-info span,.login-prompt p,.qr-panel p,.room-settings p,.hint{color:var(--el-text-color-secondary);font-size:13px}.login-prompt{display:flex;align-items:center;justify-content:space-between;gap:20px}.qr-panel{display:flex;align-items:center;gap:24px}.qr-panel img{width:180px;height:180px}.qr-panel p{margin:8px 0 0}.cookie-login{display:flex;flex-direction:column;gap:10px}.cookie-actions{display:flex;align-items:center;justify-content:space-between;gap:16px}.cookie-actions span{color:var(--el-text-color-secondary);font-size:12px}.room-heading{margin-bottom:16px}.room-settings{display:flex;align-items:center;justify-content:space-between;gap:20px}.room-settings p{margin:7px 0 0}.room-label-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.room-controls{display:flex;align-items:center;gap:12px}.stream-capture{display:flex;flex-direction:column;gap:12px}.stream-capture-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}.stream-capture-actions{display:flex;align-items:center;gap:16px;flex:none}.stream-capture-heading p,.stream-source{margin:7px 0 0;color:var(--el-text-color-secondary);font-size:12px}.stream-result-row{display:grid;grid-template-columns:100px minmax(0,1fr) auto;align-items:center;gap:10px}.stream-source{margin-top:0}.hint{margin:0;color:var(--el-text-color-secondary);font-size:12px}
+.platform-logo{width:28px;height:28px;object-fit:contain;flex:none}.platform-page{display:flex;flex-direction:column;gap:20px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 9px;color:var(--el-color-primary);font-size:11px;letter-spacing:.16em}h2{margin:0;font-size:25px;font-weight:650}.muted{margin:9px 0 0;color:var(--el-text-color-secondary)}.card-heading{display:flex;align-items:center;justify-content:space-between;font-weight:600}.card-title{display:flex;align-items:center;gap:10px}.huya-avatar{width:52px;height:52px;padding:5px;border:1px solid var(--el-border-color);border-radius:50%;background:#fff;box-sizing:border-box}.kuaishou-avatar{background:#fff;object-fit:contain;padding:5px;box-sizing:border-box}.planned-platform-content{display:flex;flex-direction:column;gap:6px}.planned-platform-content span{font-weight:600}.planned-platform-content p{margin:0;color:var(--el-text-color-secondary);font-size:13px}.empty-note{color:var(--el-text-color-secondary);font-size:13px}.account-row{display:flex;align-items:center;gap:16px}.account-avatar{width:52px;height:52px;flex:none;border-radius:50%;object-fit:cover;background:var(--el-fill-color);border:1px solid var(--el-border-color)}.platform-avatar{background:#fff;object-fit:contain;padding:5px;box-sizing:border-box}.account-info{display:flex;flex:1;flex-direction:column;gap:6px}.account-info span,.login-prompt p,.qr-panel p,.room-settings p,.hint{color:var(--el-text-color-secondary);font-size:13px}.login-prompt{display:flex;align-items:center;justify-content:space-between;gap:20px}.qr-panel{display:flex;align-items:center;gap:24px}.qr-panel img{width:180px;height:180px}.qr-panel p{margin:8px 0 0}.cookie-login{display:flex;flex-direction:column;gap:10px}.cookie-actions{display:flex;align-items:center;justify-content:space-between;gap:16px}.cookie-actions span{color:var(--el-text-color-secondary);font-size:12px}.room-heading{margin-bottom:16px}.room-settings{display:flex;align-items:center;justify-content:space-between;gap:20px}.room-settings p{margin:7px 0 0}.room-label-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.room-controls{display:flex;align-items:center;gap:12px}.hint{margin:0;color:var(--el-text-color-secondary);font-size:12px}
 </style>
