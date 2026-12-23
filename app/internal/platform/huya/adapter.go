@@ -102,18 +102,12 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	cancelDial();if err!=nil{return fmt.Errorf("连接虎牙弹幕服务器失败：%w",err)}
 	conn.SetReadLimit(huyaReadLimit)
 	if err:=conn.Write(ctx,websocket.MessageBinary,buildHuyaRegisterPayload(roomUID));err!=nil{_ = conn.Close(websocket.StatusInternalError,"register failed");return fmt.Errorf("发送虎牙弹幕注册包失败：%w",err)}
-	giftCatalogUID := roomUID
-	if request := buildHuyaGetPropsListCommand(giftCatalogUID); len(request) > 0 {
-		if err := conn.Write(ctx, websocket.MessageBinary, request); err != nil {
-			_ = conn.Close(websocket.StatusInternalError, "gift catalog request failed")
-			return fmt.Errorf("发送虎牙礼物目录请求失败：%w", err)
-		}
-	}
-
 	runCtx,cancel:=context.WithCancel(context.Background());done:=make(chan struct{})
-	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=roomUID;a.giftCatalogUID=giftCatalogUID;a.mu.Unlock()
+	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=roomUID;a.mu.Unlock()
 	if profile.Data.Stream!=nil&&len(profile.Data.Stream.Base)>0{a.setLiveStatus("live")}else{a.setLiveStatus("offline")}
 	go a.readLoop(runCtx,conn,roomID,done)
+	// 礼物目录使用独立 WebSocket 会话，目录加载错误不影响直播间主连接状态。
+	go a.giftCatalogLoop(runCtx, roomID, roomUID, headers.Clone())
 	return nil
 }
 func(a *Adapter)Disconnect(ctx context.Context)error{
@@ -152,8 +146,6 @@ func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,
 		defer close(hbDone)
 		ticker:=time.NewTicker(20*time.Second)
 		defer ticker.Stop()
-		giftTicker:=time.NewTicker(time.Hour)
-		defer giftTicker.Stop()
 		for {
 			select {
 			case <-hbCtx.Done():
@@ -162,16 +154,6 @@ func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,
 				if err:=conn.Write(hbCtx,websocket.MessageBinary,huyaHeartbeat);err!=nil{
 					_ = conn.Close(websocket.StatusGoingAway,"heartbeat failed")
 					return
-				}
-			case <-giftTicker.C:
-				a.mu.Lock()
-				giftCatalogUID:=a.giftCatalogUID
-				a.mu.Unlock()
-				if request:=buildHuyaGetPropsListCommand(giftCatalogUID);len(request)>0{
-					if err:=conn.Write(hbCtx,websocket.MessageBinary,request);err!=nil{
-						_ = conn.Close(websocket.StatusGoingAway,"gift catalog refresh failed")
-						return
-					}
 				}
 			}
 		}
@@ -188,6 +170,52 @@ func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,
 		a.handleFrame(roomID,data)
 	}
 }
+// giftCatalogLoop periodically loads gift resources on a dedicated WebSocket.
+// Failures in this auxiliary channel never change the primary room connection state.
+func (a *Adapter) giftCatalogLoop(ctx context.Context, roomID string, roomUID int64, headers http.Header) {
+	refresh := func() {
+		requestCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
+		defer cancel()
+		items, err := a.fetchGiftCatalog(requestCtx, roomUID, headers)
+		if err == nil && len(items) > 0 { a.cacheGiftResources(roomID, items) }
+	}
+	refresh()
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done(): return
+		case <-ticker.C: refresh()
+		}
+	}
+}
+
+func (a *Adapter) fetchGiftCatalog(ctx context.Context, roomUID int64, headers http.Header) ([]resource.Resource, error) {
+	dialCtx, cancelDial := context.WithTimeout(ctx, 12*time.Second)
+	conn, _, err := websocket.Dial(dialCtx, huyaDanmakuWS, &websocket.DialOptions{HTTPHeader: headers})
+	cancelDial()
+	if err != nil { return nil, fmt.Errorf("连接虎牙礼物目录通道失败：%w", err) }
+	defer conn.Close(websocket.StatusNormalClosure, "gift catalog request complete")
+	conn.SetReadLimit(huyaReadLimit)
+	if err := conn.Write(ctx, websocket.MessageBinary, buildHuyaRegisterPayload(roomUID)); err != nil {
+		return nil, fmt.Errorf("发送虎牙礼物目录注册包失败：%w", err)
+	}
+	if err := conn.Write(ctx, websocket.MessageBinary, buildHuyaGetPropsListCommand(roomUID)); err != nil {
+		return nil, fmt.Errorf("发送虎牙礼物目录请求失败：%w", err)
+	}
+	for {
+		_, data, err := conn.Read(ctx)
+		if err != nil { return nil, fmt.Errorf("读取虎牙礼物目录响应失败：%w", err) }
+		outer := tarsReader{data: data}
+		if outer.readInt32Tag(0, -1) != 4 { continue }
+		payload, err := outer.readBytesTag(1)
+		if err != nil { return nil, fmt.Errorf("解析虎牙礼物目录响应帧失败：%w", err) }
+		items := parseHuyaGiftListResponse(payload)
+		if len(items) == 0 { return nil, errors.New("虎牙礼物目录响应为空或格式无效") }
+		return items, nil
+	}
+}
+
 func(a *Adapter)handleFrame(roomID string,data []byte){
 	outer:=tarsReader{data:data};command:=outer.readInt32Tag(0,-1);innerBytes,err:=outer.readBytesTag(1);if err!=nil{return}
 	if command==4{a.cacheGiftResources(roomID,parseHuyaGiftListResponse(innerBytes));return};if command!=7{return}
@@ -200,7 +228,7 @@ func(a *Adapter)handleFrame(roomID string,data []byte){
 		uid:=payload.readInt64Tag(0,0);_ = payload.readInt32Tag(1,0);nickname:=payload.readStringTag(2,"匿名");_ = payload.readInt32Tag(3,0)
 		content:=payload.readStringTag(3,"");if strings.TrimSpace(content)==""{return}
 		color:=uint32(0xffffff);if payload.structBegin(6)==nil{color=uint32(payload.readInt32Tag(0,int32(color)))}
-		a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"danmaku",RoomID:roomNumber,UserID:int(uid),PlatformUserID:strconv.FormatInt(uid,10),UserName:nickname,Content:content,Emoticons:extractHuyaEmoticons(content,a.mediaCatalog),Timestamp:time.Now().UnixMilli(),Color:color})
+		a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"danmaku",RoomID:roomNumber,UserID:int(uid),PlatformUserID:strconv.FormatInt(uid,10),UserName:nickname,Content:content,Emoticons:extractHuyaEmoticons(content,a.getMediaCatalog()),Timestamp:time.Now().UnixMilli(),Color:color})
 	case 6501:
 		itemID:=payload.readInt32Tag(0,0)
 		count:=payload.readInt32Tag(2,0)
@@ -213,10 +241,28 @@ func(a *Adapter)handleFrame(roomID string,data []byte){
 		if itemID<=0||count<=0||presenterUID==0||ownerUID==0||presenterUID!=ownerUID{return}
 		giftName:=strings.TrimSpace(giftNameFromPacket);if giftName==""{giftName=strings.TrimSpace(sendContent)}
 		if giftName==""{giftName=fmt.Sprintf("虎牙礼物 #%d",itemID)}
-		giftImageURL,giftAnimationURL:="","";if a.mediaCatalog!=nil{if item,ok:=a.mediaCatalog.Find("huya",roomID,resource.TypeGift,strconv.Itoa(int(itemID)));ok{giftName=firstHuyaNonEmpty(giftName,item.Name);giftImageURL=item.ImageURL;giftAnimationURL=item.AnimationURL}}
+		giftImageURL,giftAnimationURL:="","";if catalog:=a.getMediaCatalog();catalog!=nil{if item,ok:=catalog.Find("huya",roomID,resource.TypeGift,strconv.Itoa(int(itemID)));ok{giftName=firstHuyaNonEmpty(giftName,item.Name);giftImageURL=item.ImageURL;giftAnimationURL=item.AnimationURL}}
 		a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"gift",RoomID:roomNumber,UserID:int(senderUID),PlatformUserID:strconv.FormatInt(senderUID,10),UserName:senderName,GiftID:int(itemID),GiftResourceID:strconv.Itoa(int(itemID)),GiftName:giftName,GiftCount:int(count),GiftImageURL:giftImageURL,GiftAnimationURL:giftAnimationURL,Content:fmt.Sprintf("赠送了 %s × %d",giftName,count),Timestamp:time.Now().UnixMilli()})
 	}
 
+}
+
+func (a *Adapter) getMediaCatalog() *resource.Catalog {
+	if a == nil { return nil }
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.mediaCatalog
+}
+
+func (a *Adapter) cacheGiftResources(roomID string, items []resource.Resource) {
+	catalog := a.getMediaCatalog()
+	if catalog == nil || len(items) == 0 { return }
+	for _, item := range items {
+		item.PlatformID = "huya"
+		item.SourceID = roomID
+		catalog.Register(item)
+	}
+	catalog.MarkRefreshed("huya", roomID, resource.TypeGift, time.Now())
 }
 
 func(a *Adapter)SetMediaCatalog(c *resource.Catalog){
