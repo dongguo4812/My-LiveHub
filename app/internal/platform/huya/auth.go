@@ -150,12 +150,14 @@ func (m *AuthManager) PollLogin(ctx context.Context, id string) (LoginStatus,err
 	if data.Stage==0{return LoginStatus{Status:"pending",Message:"等待使用虎牙 APP 扫描二维码"},nil}
 	if data.Stage==1{return LoginStatus{Status:"scanned",Message:"已扫码，请在虎牙 APP 上确认登录"},nil}
 	if data.Stage!=2{return LoginStatus{},fmt.Errorf("虎牙返回未知扫码阶段：%d",data.Stage)}
-	for _,target:=range parseHuyaDomainURLs(data.DomainURLList){
+	domainURLs:=parseHuyaDomainURLs(data.DomainURLList)
+	for _,target:=range domainURLs{
 		parsed,parseErr:=url.Parse(target)
 		if parseErr!=nil || parsed.Scheme!="https" || !trustedHuyaHost(parsed.Hostname()) { continue }
 		_,_ = m.doHuya(ctx,session,http.MethodGet,target,nil)
 	}
 	cookies:=session.jar.Cookies(mustURL("https://www.huya.com/"))
+	for _,target:=range domainURLs{if parsed,parseErr:=url.Parse(target);parseErr==nil&&parsed.Scheme=="https"&&trustedHuyaHost(parsed.Hostname()){cookies=append(cookies,session.jar.Cookies(parsed)...)} }
 	uid,name,avatar:=extractHuyaIdentity(cookies)
 	if uid=="" {
 		// UDB may issue yyuid on the auth domain rather than www.huya.com.
