@@ -113,6 +113,29 @@ func (r *tarsReader) readBytesTag(tag byte)([]byte,error){
 }
 func (r *tarsReader) structBegin(tag byte)error{h,e:=r.find(tag);if e!=nil{return e};if h.typ!=tarsStructBegin{return fmt.Errorf("TARS tag %d 不是结构体",tag)};return nil}
 
+// readStructTag extracts a nested TARS struct and advances the parent reader
+// past its matching STRUCT_END marker.
+func (r *tarsReader) readStructTag(tag byte) (tarsReader, error) {
+	h, err := r.find(tag)
+	if err != nil {
+		return tarsReader{}, err
+	}
+	if h.typ != tarsStructBegin {
+		return tarsReader{}, fmt.Errorf("TARS tag %d 不是结构体", tag)
+	}
+	bodyStart := r.pos
+	scanner := *r
+	if err := scanner.skip(tarsStructBegin); err != nil {
+		return tarsReader{}, err
+	}
+	bodyEnd := scanner.pos - 1
+	if bodyEnd < bodyStart || bodyEnd > len(r.data) {
+		return tarsReader{}, errors.New("TARS 嵌套结构体边界异常")
+	}
+	r.pos = scanner.pos
+	return tarsReader{data: r.data[bodyStart:bodyEnd]}, nil
+}
+
 // readListCountTag reads the element count of a TARS list field.
 func (r *tarsReader) readListCountTag(tag byte) int {
 	h, err := r.find(tag)
