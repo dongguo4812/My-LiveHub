@@ -209,7 +209,7 @@ onUnmounted(() => {
             </el-form-item>
 
             <el-form-item label="用户 UID">
-              <el-input-number v-model="userID" :min="0" :max="2147483647" class="full-width" />
+              <el-input-number v-model="userID" :min="0" :max="Number.MAX_SAFE_INTEGER" class="full-width" />
             </el-form-item>
             <el-form-item label="用户昵称">
               <el-input v-model="userName" maxlength="40" />
