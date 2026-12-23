@@ -116,7 +116,7 @@ type MusicService struct {
 	playbackResourceCache *music.PlaybackResourceCache
 	playbackRefreshMu sync.Mutex
 	playbackRefreshResults map[string]music.PlaybackResource
-	fanMedalCheckers map[string]platform.FanMedalChecker
+	fanMedalAuthorizer *platform.FanMedalAuthorizer
 	notices *RequestNoticeBroker
 	playbackSnapshotEmitter func(music.PlaybackSnapshot)
 	musicViewSnapshotEmitter func(MusicViewSnapshot)
@@ -149,10 +149,11 @@ func NewMusicService(manager *config.Manager, value config.MusicConfig, buffers 
 	return NewMusicServiceWithDependencies(manager, value, newHTMLAudioPlaybackEngine(nil), buffers...)
 }
 
-// NewMusicServiceWithPlatformFanMedalCheckers injects independent checkers by platform ID.
-func NewMusicServiceWithPlatformFanMedalCheckers(manager *config.Manager, value config.MusicConfig, checkers map[string]platform.FanMedalChecker, buffers ...*events.Buffer) *MusicService {
+// NewMusicServiceWithFanMedalAuthorizer injects the shared permission engine.
+// The music module keeps one policy for every connected platform.
+func NewMusicServiceWithFanMedalAuthorizer(manager *config.Manager, value config.MusicConfig, authorizer *platform.FanMedalAuthorizer, buffers ...*events.Buffer) *MusicService {
 	service := NewMusicService(manager, value, buffers...)
-	service.setPlatformFanMedalCheckers(checkers)
+	service.SetFanMedalAuthorizer(authorizer)
 	return service
 }
 
@@ -710,17 +711,15 @@ func (s *MusicService) publishRequestNotice(kind, userName, itemName, reason str
 	if broker != nil { broker.Publish(RequestNotice{Kind:kind, UserName:userName, ItemName:itemName, Reason:reason}) }
 }
 
-// SetPlatformFanMedalCheckers replaces the checker registry. Keys are stable
-// platform IDs; a checker is never shared implicitly across platforms.
-func (s *MusicService) setPlatformFanMedalCheckers(checkers map[string]platform.FanMedalChecker) {
+// SetFanMedalAuthorizer installs the shared platform-scoped medal engine.
+func (s *MusicService) SetFanMedalAuthorizer(authorizer *platform.FanMedalAuthorizer) {
 	if s == nil { return }
 	s.mu.Lock()
-	s.fanMedalCheckers = make(map[string]platform.FanMedalChecker, len(checkers))
-	for platform, checker := range checkers { if checker != nil { s.fanMedalCheckers[platform] = checker } }
+	s.fanMedalAuthorizer = authorizer
 	s.mu.Unlock()
 }
 
-func musicPermissionForPlatform(value config.MusicConfig, _ string) config.PlatformRequestPermission {
+func musicPermission(value config.MusicConfig) config.PlatformRequestPermission {
 	return config.PlatformRequestPermission{RequireFanMedal: value.RequireFanMedal, FanMedalLevel: value.FanMedalLevel}
 }
 
@@ -732,10 +731,10 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 	prefix := s.value.CommandPrefix
 	skipEnabled := s.value.SkipCommandEnabled
 	skipCommand := strings.TrimSpace(s.value.SkipCommand)
-	permission := musicPermissionForPlatform(s.value, event.PlatformID)
+	permission := musicPermission(s.value)
 	requireFanMedal := permission.RequireFanMedal
 	fanMedalLevel := permission.FanMedalLevel
-	checker := s.fanMedalCheckers[event.PlatformID]
+	authorizer := s.fanMedalAuthorizer
 	s.mu.RUnlock()
 	if isSkipCommand(event.Content, skipCommand) {
 		if !started || !enabled {
@@ -777,18 +776,17 @@ func (s *MusicService) processSongRequest(ctx context.Context, event events.Even
 		s.publishRequestNotice("music_request_failed", event.UserName, "", fmt.Sprintf("点歌冷却中，请等待 %d 秒后再试", seconds))
 		return
 	}
-	if requireFanMedal && !event.IsRoomOwner && !event.IsModerator {
+	if requireFanMedal && !event.IsRoomOwner {
 		if fanMedalLevel < 1 { fanMedalLevel = 1 }
-		allowed, level, checkErr := false, event.FanMedalLevel, error(nil)
-		if checker != nil {
-			allowed, level, checkErr = checker.Check(ctx, event.UserID, fanMedalLevel)
-		} else if event.FanMedalLevel > 0 {
-			allowed = event.FanMedalLevel >= fanMedalLevel
-		} else {
-			checkErr = fmt.Errorf("%s 粉丝牌等级数据不可用", event.PlatformID)
+		checkCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		_, checkErr := authorizer.Authorize(checkCtx, event, true, fanMedalLevel)
+		cancel()
+		if checkErr != nil {
+			reason := "粉丝牌权限验证失败：" + checkErr.Error()
+			s.setLastError(fmt.Errorf("校验观众 %s 的粉丝牌失败，已拒绝本次点歌：%w", event.UserName, checkErr))
+			s.publishRequestNotice("music_request_failed", event.UserName, "", reason)
+			return
 		}
-		if checkErr != nil { reason := "粉丝勋章校验失败：" + checkErr.Error(); s.setLastError(fmt.Errorf("校验观众 %s 的主播粉丝勋章失败，已拒绝本次点播：%w", event.UserName, checkErr)); s.publishRequestNotice("music_request_failed", event.UserName, "", reason); return }
-		if !allowed { reason := fmt.Sprintf("粉丝勋章等级不足（当前 %d 级，要求 %d 级）", level, fanMedalLevel); s.setLastError(fmt.Errorf("观众 %s 的主播粉丝勋章等级不足（当前 %d，要求 %d）", event.UserName, level, fanMedalLevel)); s.publishRequestNotice("music_request_failed", event.UserName, "", reason); return }
 	}
 	item, matched, sourceFailures, enqueueErr := s.SearchAndEnqueue(ctx, keyword, event.UserName)
 	if !matched {
