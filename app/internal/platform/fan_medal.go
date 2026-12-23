@@ -61,6 +61,7 @@ func (a *FanMedalAuthorizer) Authorize(ctx context.Context, event events.Event, 
 	if !required {
 		return 0, nil
 	}
+	if ctx == nil { ctx = context.Background() }
 	if event.Source == "simulation" || event.IsSimulation {
 		return 0, errors.New("模拟事件不能作为粉丝牌权限凭据")
 	}
@@ -94,7 +95,7 @@ func (a *FanMedalAuthorizer) Authorize(ctx context.Context, event events.Event, 
 	if evidence.RoomID != event.RoomID {
 		return 0, errors.New("粉丝牌不属于当前直播间")
 	}
-	if evidence.OwnerID == "" {
+	if strings.TrimSpace(evidence.OwnerID) == "" {
 		return 0, errors.New("无法确认粉丝牌所属主播")
 	}
 	expectedUserID := strings.TrimSpace(event.PlatformUserID)
@@ -104,7 +105,7 @@ func (a *FanMedalAuthorizer) Authorize(ctx context.Context, event events.Event, 
 	if expectedUserID == "" || strings.TrimSpace(evidence.UserID) != expectedUserID {
 		return 0, errors.New("粉丝牌用户身份不匹配")
 	}
-	if !evidence.Present || evidence.Level < 1 {
+	if !evidence.Present || evidence.Level < 1 || evidence.Level > 120 {
 		return 0, errors.New("用户未持有当前主播的粉丝牌")
 	}
 	if evidence.Level < minimumLevel {
