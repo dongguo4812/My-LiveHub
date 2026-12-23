@@ -167,11 +167,13 @@ func (m *AuthManager) PollLogin(ctx context.Context, id string) (LoginStatus,err
 		uid,name,avatar=extractHuyaIdentity(cookies)
 	}
 	if uid=="" { return LoginStatus{},errors.New("虎牙扫码已确认，但登录 Cookie 中没有 yyuid，无法确认账号身份") }
+	cookieHeader:=formatHuyaCookies(cookies)
+	if cookieHeader==""{return LoginStatus{},errors.New("虎牙扫码已确认，但没有获取到可用登录 Cookie")}
 	// The login cookies usually identify the account but do not contain its
 	// public profile. Resolve nickname/avatar from Huya's mobile user page;
 	// keep cookie-derived values as a fallback so profile lookup cannot break login.
 	profileCtx,profileCancel:=context.WithTimeout(ctx,5*time.Second)
-	profileName,profileAvatar,profileErr:=m.fetchHuyaUserProfile(profileCtx,session,uid)
+	profileName,profileAvatar,profileErr:=m.fetchHuyaUserProfile(profileCtx,session.client,uid,cookieHeader)
 	profileCancel()
 	if profileErr==nil{
 		if profileName!=""{name=profileName}
@@ -179,8 +181,6 @@ func (m *AuthManager) PollLogin(ctx context.Context, id string) (LoginStatus,err
 	}
 	account:=Account{UID:uid,Name:name,Avatar:avatar,IsLogin:true}
 	if account.Name==""{account.Name="虎牙用户"}
-	cookieHeader:=formatHuyaCookies(cookies)
-	if cookieHeader==""{return LoginStatus{},errors.New("虎牙扫码已确认，但没有获取到可用登录 Cookie")}
 	encoded,err:=json.Marshal(Credentials{Cookie:cookieHeader,UID:uid,Name:account.Name,Avatar:avatar})
 	if err!=nil{return LoginStatus{},err}
 	if err:=m.store.Save(encoded);err!=nil{return LoginStatus{},fmt.Errorf("加密保存虎牙登录凭据失败：%w",err)}
@@ -188,10 +188,20 @@ func (m *AuthManager) PollLogin(ctx context.Context, id string) (LoginStatus,err
 	return LoginStatus{Status:"success",Message:"虎牙账号登录成功",Account:&account},nil
 }
 
-func (m *AuthManager) CurrentAccount(context.Context)(*Account,error){
+func (m *AuthManager) CurrentAccount(ctx context.Context)(*Account,error){
 	credentials,err:=m.LoadCredentials()
 	if errors.Is(err,ErrCredentialNotFound){return nil,nil}
 	if err!=nil{return nil,err}
+	if strings.TrimSpace(credentials.Avatar)=="" || strings.TrimSpace(credentials.Name)=="" || credentials.Name=="虎牙用户" {
+		profileCtx,cancel:=context.WithTimeout(ctx,5*time.Second)
+		name,avatar,profileErr:=m.fetchHuyaUserProfile(profileCtx,m.client,credentials.UID,credentials.Cookie)
+		cancel()
+		if profileErr==nil{
+			if name!=""{credentials.Name=name}
+			if avatar!=""{credentials.Avatar=avatar}
+			if updated,marshalErr:=json.Marshal(credentials);marshalErr==nil{_ = m.store.Save(updated)}
+		}
+	}
 	return &Account{UID:credentials.UID,Name:firstHuyaString(credentials.Name,"虎牙用户"),Avatar:credentials.Avatar,IsLogin:true},nil
 }
 
@@ -269,14 +279,15 @@ var (
 // fetchHuyaUserProfile reads the public profile page used by Huya's mobile
 // client. The account cookie jar is reused so Huya can return the logged-in
 // user's profile where required.
-func (m *AuthManager) fetchHuyaUserProfile(ctx context.Context, session *pendingHuyaLogin, uid string) (string,string,error) {
+func (m *AuthManager) fetchHuyaUserProfile(ctx context.Context, client *http.Client, uid,cookie string) (string,string,error) {
 	endpoint := "https://m.huya.com/video/u/" + url.PathEscape(uid)
 	req,err:=http.NewRequestWithContext(ctx,http.MethodGet,endpoint,nil)
 	if err!=nil{return "","",err}
 	req.Header.Set("User-Agent",huyaUserAgent)
 	req.Header.Set("Referer","https://m.huya.com/")
 	req.Header.Set("Accept","text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-	resp,err:=session.client.Do(req)
+	if cookie!=""{req.Header.Set("Cookie",cookie)}
+	resp,err:=client.Do(req)
 	if err!=nil{return "","",err}
 	defer resp.Body.Close()
 	if resp.StatusCode<200||resp.StatusCode>=300{return "","",fmt.Errorf("虎牙用户资料页面返回 HTTP %d",resp.StatusCode)}
