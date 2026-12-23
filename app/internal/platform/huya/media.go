@@ -134,12 +134,12 @@ func parseHuyaGiftListResponse(wup []byte) []resource.Resource {
 		}
 		image := ""
 		for _, identity := range identities {
-			// PropsIdentity 图标字段：36px@17、24px@3、18px@2、GIF@4。
-			image = firstHuyaNonEmpty(image,
-				normalizeHuyaResourceURL(identity.readStringTag(17, "")),
-				normalizeHuyaResourceURL(identity.readStringTag(3, "")),
-				normalizeHuyaResourceURL(identity.readStringTag(2, "")),
-				normalizeHuyaResourceURL(identity.readStringTag(4, "")))
+			// Read TARS fields in ascending tag order; choose the best size afterward.
+			icon18 := normalizeHuyaResourceURL(identity.readStringTag(2, ""))
+			icon24 := normalizeHuyaResourceURL(identity.readStringTag(3, ""))
+			iconGIF := normalizeHuyaResourceURL(identity.readStringTag(4, ""))
+			icon36 := normalizeHuyaResourceURL(identity.readStringTag(17, ""))
+			image = firstHuyaNonEmpty(image, icon36, icon24, icon18, iconGIF)
 		}
 		_ = response.skip(tarsStructBegin)
 		if id > 0 && image != "" {
