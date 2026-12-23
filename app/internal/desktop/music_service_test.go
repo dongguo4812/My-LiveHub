@@ -1597,9 +1597,9 @@ func TestMusicStopTimeoutBlocksRestartUntilShutdownJoinsWorker(t *testing.T) {
 	engine := &lifecycleRaceTestEngine{}
 	service := NewMusicServiceWithDependencies(nil, value, engine, events.NewBuffer())
 	checker := &shutdownBlockingFanMedalChecker{entered:make(chan struct{}), release:make(chan struct{})}
-	service.fanMedalCheckers = map[string]platform.FanMedalChecker{"bilibili": checker}
+	service.SetFanMedalAuthorizer(blockingFanMedalAuthorizer(checker))
 	if err := service.start(context.Background()); err != nil { t.Fatal(err) }
-	service.requests <- events.Event{PlatformID:"bilibili", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
+	service.requests <- events.Event{PlatformID:"bilibili", RoomID:55, PlatformUserID:"123", Type:"danmaku", Content:"!点歌 测试歌曲", UserID:123, UserName:"viewer"}
 	select {
 	case <-checker.entered:
 	case <-time.After(time.Second):
