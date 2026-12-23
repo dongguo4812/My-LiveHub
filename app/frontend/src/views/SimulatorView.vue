@@ -28,6 +28,8 @@ const selectedEmoticonIDs = ref<string[]>([])
 const selectedEmoticonNames = ref<Record<string, string>>({})
 const failedResourceImages = ref(new Set<string>())
 const giftImageURL = ref('')
+const huyaEmoticonText = ref('[表情]')
+const huyaEmoticonImageURL = ref('')
 const resourcesBusy = ref(false)
 let resourceSearchTimer: ReturnType<typeof setTimeout> | undefined
 let resourceRequestID = 0
@@ -110,6 +112,30 @@ function insertEmoticon(item: MediaResource) {
   nextNames[id] = name
   selectedEmoticonNames.value = nextNames
   content.value = content.value ? `${content.value}${name}` : name
+}
+
+function addHuyaEmoticon() {
+  const token = huyaEmoticonText.value.trim()
+  const imageURL = huyaEmoticonImageURL.value.trim()
+  if (!token || !imageURL) { error.value = '请输入虎牙表情文本和图片地址'; return }
+  try {
+    const parsed = new URL(imageURL)
+    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('invalid protocol')
+  } catch {
+    error.value = '虎牙表情图片地址必须是有效的 HTTP(S) URL'
+    return
+  }
+  const key = `simulation\\u0000${encodeURIComponent(token)}|${encodeURIComponent(imageURL)}`
+  const nextNames = { ...selectedEmoticonNames.value }
+  for (const selectedID of selectedEmoticonIDs.value) {
+    if (nextNames[selectedID] === token) delete nextNames[selectedID]
+  }
+  selectedEmoticonIDs.value = selectedEmoticonIDs.value.filter(selectedID => nextNames[selectedID] !== undefined)
+  selectedEmoticonIDs.value.push(key)
+  nextNames[key] = token
+  selectedEmoticonNames.value = nextNames
+  content.value = content.value ? `${content.value}${token}` : token
+  error.value = ''
 }
 
 async function sendEvent() {
@@ -226,11 +252,24 @@ onUnmounted(() => {
                 </div>
                 <el-empty v-else-if="!resourcesBusy" description="暂无已发现的表情；连接平台并收到表情弹幕后可自动收录" :image-size="64" />
               </el-form-item>
+              <template v-if="platformID === 'huya'">
+                <el-form-item label="虎牙模拟表情文本">
+                  <el-input v-model="huyaEmoticonText" maxlength="30" placeholder="例如：[表情]" />
+                </el-form-item>
+                <el-form-item label="虎牙模拟表情图片地址">
+                  <el-input v-model="huyaEmoticonImageURL" placeholder="https://... 图片 URL" />
+                  <el-button class="add-emoticon-button" @click="addHuyaEmoticon">添加到弹幕</el-button>
+                </el-form-item>
+              </template>
             </template>
 
             <template v-else-if="eventType === 'gift'">
               <el-form-item v-if="platformID === 'huya'" label="虎牙模拟礼物名称">
                 <el-input v-model="giftName" maxlength="60" placeholder="输入礼物名称；虎牙模拟不依赖礼物目录" />
+              </el-form-item>
+              <el-form-item v-if="platformID === 'huya'" label="虎牙模拟礼物图标地址">
+                <el-input v-model="giftImageURL" placeholder="https://... 礼物图标图片 URL" />
+                <img v-if="giftImageURL" :src="giftImageURL" class="huya-gift-preview" alt="虎牙礼物图标预览" referrerpolicy="no-referrer" />
               </el-form-item>
               <el-form-item v-else label="选择直播间礼物">
                 <el-input v-model="resourceKeyword" placeholder="搜索礼物名称或 ID" clearable><template #append><el-button :loading="resourcesBusy" @click="loadMediaResources">刷新</el-button></template></el-input>
@@ -352,7 +391,7 @@ h1{margin:0;font-size:24px;font-weight:650}
 .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .full-width{width:100%}
 .send-button{width:100%;margin-top:8px}
-.resource-picker{display:flex;flex-wrap:wrap;gap:6px;max-height:190px;overflow:auto;margin-top:10px}.emoticon-option{display:flex;align-items:center;gap:6px;height:34px;padding:4px 7px}.emoticon-option img,.gift-option img,.selected-gift img{width:24px;height:24px;object-fit:contain}.emoticon-scope{color:var(--app-text-secondary);font-size:10px}.gift-option,.selected-gift{display:flex;align-items:center;gap:9px}.gift-option small{margin-left:auto;color:var(--app-text-secondary)}.selected-gift{margin-top:10px;color:var(--app-text-secondary);font-size:12px}.gift-total{margin-top:-8px;margin-bottom:12px;text-align:right;color:var(--app-text-secondary);font-size:13px}.guard-price-hint{margin:-4px 0 12px;color:var(--app-text-secondary);font-size:12px;line-height:1.5}.simple-event-hint{padding:12px 14px;border-radius:7px;background:var(--app-bg-control);color:var(--app-text-secondary);font-size:13px}
+.resource-picker{display:flex;flex-wrap:wrap;gap:6px;max-height:190px;overflow:auto;margin-top:10px}.emoticon-option{display:flex;align-items:center;gap:6px;height:34px;padding:4px 7px}.emoticon-option img,.gift-option img,.selected-gift img{width:24px;height:24px;object-fit:contain}.emoticon-scope{color:var(--app-text-secondary);font-size:10px}.gift-option,.selected-gift{display:flex;align-items:center;gap:9px}.gift-option small{margin-left:auto;color:var(--app-text-secondary)}.selected-gift{margin-top:10px;color:var(--app-text-secondary);font-size:12px}.huya-gift-preview{display:block;width:48px;height:48px;object-fit:contain;margin-top:8px}\n.add-emoticon-button{margin-top:8px}\n.gift-total{margin-top:-8px;margin-bottom:12px;text-align:right;color:var(--app-text-secondary);font-size:13px}.guard-price-hint{margin:-4px 0 12px;color:var(--app-text-secondary);font-size:12px;line-height:1.5}.simple-event-hint{padding:12px 14px;border-radius:7px;background:var(--app-bg-control);color:var(--app-text-secondary);font-size:13px}
 .form-error{margin-top:12px}
 .history-card{min-height:100%}
 @media(max-width:700px){.simulator-page{padding:18px}.field-grid{grid-template-columns:1fr}.simulator-heading{flex-direction:column}}
