@@ -220,7 +220,19 @@ func(a *Adapter)handlePushMessage(roomID string,uri int32,payloadBytes []byte){
 		if bulletFormat, err := payload.readStructTag(6); err == nil {
 			color = uint32(bulletFormat.readInt32Tag(0, int32(color)))
 		}
-		a.events.Add(eventstream.Event{PlatformID: "huya", Source: "live", Type: "danmaku", RoomID: roomNumber, UserID: int(uid), PlatformUserID: strconv.FormatInt(uid, 10), UserName: nickname, Content: content, Emoticons: extractHuyaEmoticons(content, a.getMediaCatalog()), Timestamp: time.Now().UnixMilli(), Color: color})
+		a.mu.Lock()
+		ownerUID := a.ownerUID
+		a.mu.Unlock()
+		// The room profile UID is the authoritative broadcaster identity.
+		// Preserve the int64 comparison so large Huya UIDs are never rounded.
+		isRoomOwner := uid > 0 && ownerUID > 0 && uid == ownerUID
+		a.events.Add(eventstream.Event{
+			PlatformID: "huya", Source: "live", Type: "danmaku", RoomID: roomNumber,
+			UserID: int(uid), PlatformUserID: strconv.FormatInt(uid, 10), UserName: nickname,
+			IsRoomOwner: isRoomOwner,
+			Content: content, Emoticons: extractHuyaEmoticons(content, a.getMediaCatalog()),
+			Timestamp: time.Now().UnixMilli(), Color: color,
+		})
 	case 6501:
 		itemID:=payload.readInt32Tag(0,0)
 		count:=payload.readInt32Tag(2,0)
