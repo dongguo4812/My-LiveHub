@@ -254,17 +254,6 @@ func (a *Adapter) getMediaCatalog() *resource.Catalog {
 	return a.mediaCatalog
 }
 
-func (a *Adapter) cacheGiftResources(roomID string, items []resource.Resource) {
-	catalog := a.getMediaCatalog()
-	if catalog == nil || len(items) == 0 { return }
-	for _, item := range items {
-		item.PlatformID = "huya"
-		item.SourceID = roomID
-		catalog.Register(item)
-	}
-	catalog.MarkRefreshed("huya", roomID, resource.TypeGift, time.Now())
-}
-
 func(a *Adapter)SetMediaCatalog(c *resource.Catalog){
 	if a==nil{return}
 	a.mu.Lock()
