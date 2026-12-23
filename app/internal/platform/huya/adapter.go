@@ -67,6 +67,36 @@ func normalizeAdapterRoomID(roomID string)(string,error){
 	for _,r:=range roomID{if r<'0'||r>'9'{return "",errors.New("虎牙房间号只能填写数字")}}
 	return roomID,nil
 }
+
+ // ResolveFanMedal uses the decoration embedded in a live message notice.
+ // It trusts that decoration only while connected to the same room whose
+ // broadcaster UID was resolved from the room profile.
+func (a *Adapter) ResolveFanMedal(ctx context.Context, event eventstream.Event) (platform.FanMedalEvidence, error) {
+	if a == nil { return platform.FanMedalEvidence{}, errors.New("虎牙粉丝牌验证器不可用") }
+	if event.PlatformID != "huya" || event.Source != "live" || event.Type != "danmaku" {
+		return platform.FanMedalEvidence{}, errors.New("事件不是当前虎牙直播弹幕")
+	}
+	a.mu.Lock()
+	roomID, ownerUID, connected := a.roomID, a.ownerUID, a.cancel != nil
+	a.mu.Unlock()
+	roomNumber, err := strconv.Atoi(roomID)
+	if err != nil || roomNumber <= 0 || event.RoomID != roomNumber {
+		return platform.FanMedalEvidence{}, errors.New("虎牙事件不属于当前连接房间")
+	}
+	if !connected || ownerUID <= 0 {
+		return platform.FanMedalEvidence{}, errors.New("无法确认当前虎牙房间主播身份")
+	}
+	userID := strings.TrimSpace(event.PlatformUserID)
+	if userID == "" || event.FanMedalLevel < 1 || strings.TrimSpace(event.FanMedalName) == "" {
+		return platform.FanMedalEvidence{}, nil
+	}
+	return platform.FanMedalEvidence{
+		PlatformID: "huya", RoomID: roomNumber, UserID: userID,
+		OwnerID: strconv.FormatInt(ownerUID, 10), Present: true, Verified: true,
+		Level: event.FanMedalLevel, Name: event.FanMedalName,
+	}, nil
+}
+
 func(a *Adapter)ID()string{return "huya"}
 func(a *Adapter)DisplayName()string{return "虎牙"}
 func(a *Adapter)RoomIdentifier()string{return a.RoomID()}
