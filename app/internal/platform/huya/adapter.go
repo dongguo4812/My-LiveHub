@@ -174,9 +174,32 @@ func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,
 	}
 }
 func(a *Adapter)handleFrame(roomID string,data []byte){
-	outer:=tarsReader{data:data};command:=outer.readInt32Tag(0,-1);innerBytes,err:=outer.readBytesTag(1);if err!=nil{return}
-	if command==4{a.cacheGiftResources(roomID,parseHuyaGiftListResponse(innerBytes));return};if command!=7{return}
-	inner:=tarsReader{data:innerBytes};uri:=inner.readInt32Tag(1,-1);payloadBytes,err:=inner.readBytesTag(2);if err!=nil{return}
+	outer:=tarsReader{data:data}
+	command:=outer.readInt32Tag(0,-1)
+	innerBytes,err:=outer.readBytesTag(1)
+	if err!=nil{return}
+	switch command {
+	case 4:
+		a.cacheGiftResources(roomID,parseHuyaGiftListResponse(innerBytes))
+	case 7:
+		inner:=tarsReader{data:innerBytes}
+		uri:=inner.readInt32Tag(1,-1)
+		payload,err:=inner.readBytesTag(2)
+		if err==nil{a.handlePushMessage(roomID,uri,payload)}
+	case 22:
+		// EWSCmdS2C_MsgPushReq_V2：一帧中可包含多个 URI 消息。
+		push:=tarsReader{data:innerBytes}
+		items,err:=push.readStructListTag(1)
+		if err!=nil{return}
+		for _,item:=range items{
+			uri:=item.readInt32Tag(0,-1)
+			payload,err:=item.readBytesTag(1)
+			if err==nil{a.handlePushMessage(roomID,uri,payload)}
+		}
+	}
+}
+
+func(a *Adapter)handlePushMessage(roomID string,uri int32,payloadBytes []byte){
 	payload:=tarsReader{data:payloadBytes}
 	roomNumber,_:=strconv.Atoi(roomID)
 	switch uri {
@@ -201,7 +224,6 @@ func(a *Adapter)handleFrame(roomID string,data []byte){
 		giftImageURL,giftAnimationURL:="","";if catalog:=a.getMediaCatalog();catalog!=nil{if item,ok:=catalog.Find("huya",roomID,resource.TypeGift,strconv.Itoa(int(itemID)));ok{giftName=firstHuyaNonEmpty(giftName,item.Name);giftImageURL=item.ImageURL;giftAnimationURL=item.AnimationURL}}
 		a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"gift",RoomID:roomNumber,UserID:int(senderUID),PlatformUserID:strconv.FormatInt(senderUID,10),UserName:senderName,GiftID:int(itemID),GiftResourceID:strconv.Itoa(int(itemID)),GiftName:giftName,GiftCount:int(count),GiftImageURL:giftImageURL,GiftAnimationURL:giftAnimationURL,Content:fmt.Sprintf("赠送了 %s × %d",giftName,count),Timestamp:time.Now().UnixMilli()})
 	}
-
 }
 
 func (a *Adapter) getMediaCatalog() *resource.Catalog {
