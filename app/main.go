@@ -198,7 +198,7 @@ func main() {
 	if err != nil {
 		fatalStartup("load Bilibili configuration", err)
 	}
-	fanMedalChecker := bilibili.NewFanMedalChecker(bilibiliAuth, bilibiliConfig.RoomID)
+	fanMedalChecker := bilibili.NewFanMedalProvider(bilibiliAuth, bilibiliConfig.RoomID)
 	musicConfig, err := config.LoadMusicConfig(configManager)
 	if err != nil {
 		fatalStartup("load music configuration", err)
