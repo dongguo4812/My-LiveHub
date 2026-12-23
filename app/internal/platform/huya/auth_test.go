@@ -81,6 +81,12 @@ func TestBuildHuyaUserProfileRequest(t *testing.T) {
 	if got := req.readStringTag(4, ""); got != "yyuid=123;guid=test-guid" {
 		t.Fatalf("cookie=%q", got)
 	}
+	// Consume the end marker for the nested HuyaUserId struct before
+	// reading tag 1 from the enclosing GetUserProfileReq struct.
+	end, err := req.head()
+	if err != nil || end.typ != tarsStructEnd {
+		t.Fatalf("nested HuyaUserId end marker = %#v, err=%v", end, err)
+	}
 	if got := req.readInt64Tag(1, 0); got != 456 {
 		t.Fatalf("target UID=%d", got)
 	}
