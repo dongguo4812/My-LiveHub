@@ -174,8 +174,15 @@ func firstHuyaNonEmpty(values ...string) string {
 }
 
 func (a *Adapter) cacheGiftResources(roomID string, items []resource.Resource) {
-	if a == nil || a.mediaCatalog == nil || len(items)==0 { return }
-	for _, item := range items { item.PlatformID="huya"; item.SourceID=roomID; a.mediaCatalog.Register(item) }
-	a.mediaCatalog.MarkRefreshed("huya", roomID, resource.TypeGift, time.Now())
+	catalog := a.getMediaCatalog()
+	if catalog == nil || len(items) == 0 {
+		return
+	}
+	for _, item := range items {
+		item.PlatformID = "huya"
+		item.SourceID = roomID
+		catalog.Register(item)
+	}
+	catalog.MarkRefreshed("huya", roomID, resource.TypeGift, time.Now())
 }
 
