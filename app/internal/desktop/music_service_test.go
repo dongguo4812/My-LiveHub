@@ -2029,14 +2029,12 @@ func TestCancelledPlaybackWatcherCannotOverwriteNewSessionSnapshot(t *testing.T)
 	}
 }
 
-func TestMusicPermissionIsSharedAcrossPlatforms(t *testing.T) {
+func TestMusicFanMedalPolicyComesFromMusicModuleConfig(t *testing.T) {
 	value := config.DefaultMusicConfig()
 	value.RequireFanMedal = true
 	value.FanMedalLevel = 6
-	for _, platform := range []string{"bilibili", "kuaishou", "future-platform"} {
-		got := musicPermissionForPlatform(value, platform)
-		if !got.RequireFanMedal || got.FanMedalLevel != 6 {
-			t.Fatalf("%s music permission = %+v, want the shared setting", platform, got)
-		}
+	service := NewMusicServiceWithDependencies(nil, value, &nextTrackTestEngine{}, events.NewBuffer())
+	if !service.value.RequireFanMedal || service.value.FanMedalLevel != 6 {
+		t.Fatalf("music module medal policy = enabled:%t level:%d, want enabled level 6", service.value.RequireFanMedal, service.value.FanMedalLevel)
 	}
 }
