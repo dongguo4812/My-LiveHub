@@ -180,16 +180,6 @@ func (s *VideoQueueService) setPlatformFanMedalCheckers(checkers map[string]plat
 	s.mu.Unlock()
 }
 
-// trustedFanMedalEvent accepts only platform-parsed evidence explicitly bound
-// to the same live room and its broadcaster. A positive level alone is not proof.
-func trustedFanMedalEvent(event eventstream.Event) bool {
-	return event.FanMedalVerified &&
-		event.FanMedalLevel > 0 &&
-		event.RoomID > 0 &&
-		event.FanMedalRoomID == fmt.Sprintf("%d", event.RoomID) &&
-		strings.TrimSpace(event.FanMedalOwnerID) != ""
-}
-
 func videoPermissionForPlatform(settings config.BilibiliConfig, _ string) config.PlatformRequestPermission {
 	return config.PlatformRequestPermission{RequireFanMedal: settings.VideoRequireFanMedal, FanMedalLevel: settings.VideoFanMedalLevel}
 }
