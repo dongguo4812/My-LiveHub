@@ -157,8 +157,12 @@ func TestBuildHuyaGetPropsListCommand(t *testing.T) {
 		t.Fatalf("WUP request map is invalid: %v", err)
 	}
 	request := tarsReader{data: values["tReq"]}
-	if err := request.structBegin(0); err != nil {
-		t.Fatalf("getPropsList request struct is invalid: %v", err)
+	nested, err := request.head()
+	if err != nil || nested.tag != 1 || nested.typ != tarsStructBegin {
+		t.Fatalf("getPropsList user id struct header = %#v, err=%v", nested, err)
+	}
+	if err := request.skip(tarsStructBegin); err != nil {
+		t.Fatalf("getPropsList user id struct is invalid: %v", err)
 	}
 	if got := request.readInt32Tag(3, -1); got != 1 {
 		t.Fatalf("getPropsList template type = %d, want TPL_MIRROR (1)", got)
