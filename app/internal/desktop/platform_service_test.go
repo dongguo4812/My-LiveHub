@@ -169,8 +169,14 @@ func TestSimulateHuyaEventsUsePlatformCapabilitiesAndSharedPipeline(t *testing.T
 		t.Fatalf("Huya gift simulation metadata mismatch: %+v", gift)
 	}
 
+	manualGift, err := service.SimulatePlatformEventWithMediaResources("huya", "gift", 9580859458, "虎牙模拟观众", "", "手动填写礼物", 1, 0, 0, 0, 0, 0, 0, "", "", nil)
+	if err != nil { t.Fatalf("Huya gift simulation without catalog failed: %v", err) }
+	if manualGift.GiftName != "手动填写礼物" || manualGift.GiftID != 0 || manualGift.GiftImageURL != "" {
+		t.Fatalf("manual Huya gift metadata mismatch: %+v", manualGift)
+	}
+
 	events := buffer.Snapshot()
-	if len(events) != 2 || events[0].PlatformID != "huya" || events[1].PlatformID != "huya" {
+	if len(events) != 3 || events[0].PlatformID != "huya" || events[1].PlatformID != "huya" || events[2].PlatformID != "huya" {
 		t.Fatalf("Huya simulation events did not enter the shared buffer: %+v", events)
 	}
 }
