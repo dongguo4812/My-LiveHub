@@ -3,6 +3,7 @@ package huya
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -94,9 +95,7 @@ func NewAuthManager(store CredentialStore, client *http.Client) (*AuthManager, e
 }
 
 func (m *AuthManager) BeginLogin(ctx context.Context) (LoginSession, error) {
-	var random [16]byte
-	if _, err := io.ReadFull(strings.NewReader(randomHuyaID()), random[:]); err != nil { return LoginSession{}, err }
-	guid := hex.EncodeToString(random[:])
+	guid := randomHuyaID()
 	jar, err := cookiejar.New(nil); if err != nil { return LoginSession{}, err }
 	client := *m.client
 	client.Jar = jar
@@ -259,6 +258,6 @@ func sortStrings(values []string){
 }
 
 func mustURL(raw string)*url.URL{u,_:=url.Parse(raw);return u}
-func randomHuyaID()string{var b [16]byte;for i:=range b{b[i]=byte(time.Now().UnixNano()>>(uint(i%8)*8))^byte(i*37)};return hex.EncodeToString(b[:])}
+func randomHuyaID()string{var b [16]byte;if _,err:=rand.Read(b[:]);err!=nil{return fmt.Sprintf("%d",time.Now().UnixNano())};return hex.EncodeToString(b[:])}
 func firstHuyaString(values ...string)string{for _,v:=range values{if strings.TrimSpace(v)!=""{return strings.TrimSpace(v)}};return ""}
 func safeHuyaMessage(value string)string{value=strings.TrimSpace(value);if value==""{return "未知错误"};if len(value)>180{return value[:180]};return value}
