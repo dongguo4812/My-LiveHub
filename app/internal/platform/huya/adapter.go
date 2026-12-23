@@ -1,0 +1,146 @@
+package huya
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
+	"github.com/dongguo4812/My-LiveHub/app/internal/platform"
+)
+
+const (
+	huyaRoomProfileURL="https://mp.huya.com/cache.php?m=Live&do=profileRoom&roomid=%s&showSecret=1"
+	huyaDanmakuWS="wss://cdnws.api.huya.com"
+	huyaReadLimit=1<<20
+)
+
+type Adapter struct{
+	auth *AuthManager
+	client *http.Client
+	events *eventstream.Buffer
+	mu sync.Mutex
+	writeMu sync.Mutex
+	roomID string
+	conn *websocket.Conn
+	cancel context.CancelFunc
+	done chan struct{}
+	failureHandler func(error)
+	liveStatus string
+}
+
+type roomProfile struct{
+	Status int `json:"status"`
+	Data struct{
+		LiveData struct{UID flexInt `json:"uid"`;Channel flexInt `json:"channel"`} `json:"liveData"`
+		ProfileInfo struct{YYID flexInt `json:"yyid"`} `json:"profileInfo"`
+		Stream *struct{Base []struct{ChannelID flexInt `json:"lChannelId"`} `json:"baseSteamInfoList"`} `json:"stream"`
+	} `json:"data"`
+}
+type flexInt int64
+func(f *flexInt)UnmarshalJSON(data []byte)error{
+	s:=strings.Trim(strings.TrimSpace(string(data)),`"`);if s==""||s=="null"{*f=0;return nil}
+	if n,e:=strconv.ParseInt(s,10,64);e==nil{*f=flexInt(n);return nil}
+	if n,e:=strconv.ParseFloat(s,64);e==nil{*f=flexInt(int64(n));return nil}
+	return fmt.Errorf("虎牙返回无效数字 %q",s)
+}
+
+func NewAdapter(auth *AuthManager,roomID string,events *eventstream.Buffer)(*Adapter,error){
+	if auth==nil{return nil,errors.New("虎牙登录管理器不能为空")}
+	if events==nil{return nil,errors.New("共享直播事件队列不能为空")}
+	normalized,err:=normalizeAdapterRoomID(roomID);if err!=nil{return nil,err}
+	return &Adapter{auth:auth,client:&http.Client{Timeout:15*time.Second},events:events,roomID:normalized,liveStatus:"unknown"},nil
+}
+func normalizeAdapterRoomID(roomID string)(string,error){
+	roomID=strings.TrimSpace(roomID);if roomID==""{return "",nil}
+	for _,r:=range roomID{if r<'0'||r>'9'{return "",errors.New("虎牙房间号只能填写数字")}}
+	return roomID,nil
+}
+func(a *Adapter)ID()string{return "huya"}
+func(a *Adapter)DisplayName()string{return "虎牙"}
+func(a *Adapter)RoomIdentifier()string{return a.RoomID()}
+func(a *Adapter)Capabilities()platform.PlatformCapabilities{return platform.PlatformCapabilities{SimulatorEvents:[]platform.SimulatorEventCapability{{Type:"danmaku",Label:"弹幕"},{Type:"gift",Label:"礼物"},{Type:"welcome",Label:"欢迎进场"}}}}
+func(a *Adapter)RoomID()string{a.mu.Lock();defer a.mu.Unlock();return a.roomID}
+func(a *Adapter)SetRoomID(value string)error{
+	if a==nil{return errors.New("虎牙连接适配器不可用")}
+	roomID,err:=normalizeAdapterRoomID(value);if err!=nil{return err}
+	a.mu.Lock();defer a.mu.Unlock();if a.cancel!=nil{return errors.New("虎牙连接期间不能修改房间号")};a.roomID=roomID;return nil
+}
+func(a *Adapter)SetConnectionFailureHandler(handler func(error)){a.mu.Lock();a.failureHandler=handler;a.mu.Unlock()}
+func(a *Adapter)LiveStatus()string{a.mu.Lock();defer a.mu.Unlock();return a.liveStatus}
+func(a *Adapter)setFailure(err error){a.mu.Lock();handler:=a.failureHandler;a.mu.Unlock();if handler!=nil{handler(err)}}
+
+func(a *Adapter)Connect(ctx context.Context)error{
+	if a==nil||a.auth==nil{return errors.New("虎牙连接适配器不可用")}
+	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();return nil};roomID:=a.roomID;a.mu.Unlock()
+	if roomID==""{return errors.New("请先填写虎牙直播间房间号")}
+	credentials,err:=a.auth.LoadCredentials();if err!=nil{return fmt.Errorf("读取虎牙登录凭据失败：%w",err)}
+	profile,err:=a.fetchRoomProfile(ctx,roomID,credentials.Cookie);if err!=nil{return err}
+	channelID:=int64(0)
+	if profile.Data.Stream!=nil&&len(profile.Data.Stream.Base)>0{channelID=int64(profile.Data.Stream.Base[0].ChannelID)}
+	if channelID==0{channelID=int64(profile.Data.LiveData.Channel)}
+	if channelID==0{channelID=int64(profile.Data.LiveData.UID)}
+	if channelID==0{channelID=int64(profile.Data.ProfileInfo.YYID)}
+	if channelID==0{return errors.New("无法从虎牙房间资料中解析频道 ID")}
+	headers:=http.Header{"User-Agent":[]string{huyaUserAgent},"Origin":[]string{"https://www.huya.com"},"Referer":[]string{"https://www.huya.com/"+roomID},"Cookie":[]string{credentials.Cookie}}
+	dialCtx,cancelDial:=context.WithTimeout(ctx,12*time.Second)
+	conn,_,err:=websocket.Dial(dialCtx,huyaDanmakuWS,&websocket.DialOptions{HTTPHeader:headers})
+	cancelDial();if err!=nil{return fmt.Errorf("连接虎牙弹幕服务器失败：%w",err)}
+	conn.SetReadLimit(huyaReadLimit)
+	if err:=conn.Write(ctx,websocket.MessageBinary,buildHuyaRegisterPayload(channelID));err!=nil{_ = conn.Close(websocket.StatusInternalError,"register failed");return fmt.Errorf("发送虎牙弹幕注册包失败：%w",err)}
+	runCtx,cancel:=context.WithCancel(context.Background());done:=make(chan struct{})
+	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.liveStatus="live";a.mu.Unlock()
+	go a.readLoop(runCtx,conn,roomID,done)
+	return nil
+}
+func(a *Adapter)Disconnect(ctx context.Context)error{
+	if a==nil{return nil}
+	a.mu.Lock();cancel,conn,done:=a.cancel,a.conn,a.done;a.cancel=nil;a.conn=nil;a.done=nil;a.liveStatus="unknown";a.mu.Unlock()
+	if cancel==nil{return nil};cancel();if conn!=nil{_ = conn.Close(websocket.StatusNormalClosure,"user disconnected")}
+	if done!=nil{select{case<-done:case<-ctx.Done():return ctx.Err()}}
+	return nil
+}
+func(a *Adapter)fetchRoomProfile(ctx context.Context,roomID,cookie string)(roomProfile,error){
+	endpoint:=fmt.Sprintf(huyaRoomProfileURL,url.QueryEscape(roomID));req,err:=http.NewRequestWithContext(ctx,http.MethodGet,endpoint,nil);if err!=nil{return roomProfile{},err}
+	req.Header.Set("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:123.0) Gecko/20100101 Firefox/123.0");req.Header.Set("Referer","https://www.huya.com/");req.Header.Set("Origin","https://www.huya.com");req.Header.Set("Accept","*/*");if cookie!=""{req.Header.Set("Cookie",cookie)}
+	resp,err:=a.client.Do(req);if err!=nil{return roomProfile{},fmt.Errorf("读取虎牙直播间资料失败：%w",err)};defer resp.Body.Close()
+	if resp.StatusCode<200||resp.StatusCode>=300{return roomProfile{},fmt.Errorf("虎牙房间资料接口返回 HTTP %d",resp.StatusCode)}
+	var profile roomProfile;if err:=json.NewDecoder(resp.Body).Decode(&profile);err!=nil{return roomProfile{},fmt.Errorf("解析虎牙房间资料失败：%w",err)}
+	if profile.Status!=200{return roomProfile{},fmt.Errorf("虎牙房间资料返回 status=%d，房间号可能无效",profile.Status)}
+	return profile,nil
+}
+func buildHuyaRegisterPayload(channelID int64)[]byte{
+	topics:=[]string{"live:"+strconv.FormatInt(channelID,10),"chat:"+strconv.FormatInt(channelID,10)}
+	var oos tarsWriter;oos.stringList(0,topics);oos.string(1,"")
+	var command tarsWriter;command.int32(0,16);command.bytes(1,oos.data);return command.data
+}
+func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,done chan struct{}){
+	defer close(done);defer func(){a.mu.Lock();if a.done==done{a.cancel=nil;a.conn=nil;a.done=nil;a.liveStatus="unknown"};a.mu.Unlock()}()
+	hbCtx,stop:=context.WithCancel(ctx);hbDone:=make(chan struct{})
+	go func(){defer close(hbDone);ticker:=time.NewTicker(20*time.Second);defer ticker.Stop();for{select{case<-hbCtx.Done():return;case<-ticker.C:if err:=conn.Write(hbCtx,websocket.MessageBinary,huyaHeartbeat);err!=nil{_ = conn.Close(websocket.StatusGoingAway,"heartbeat failed");return}}}}()
+	for{_,data,err:=conn.Read(ctx);if err!=nil{stop();<-hbDone;if ctx.Err()==nil{a.setFailure(fmt.Errorf("虎牙弹幕连接中断：%w",err))};return};a.handleFrame(roomID,data)}
+}
+func(a *Adapter)handleFrame(roomID string,data []byte){
+	outer:=tarsReader{data:data};if outer.readInt32Tag(0,-1)!=7{return};innerBytes,err:=outer.readBytesTag(1);if err!=nil{return}
+	inner:=tarsReader{data:innerBytes};uri:=inner.readInt32Tag(1,-1);payloadBytes,err:=inner.readBytesTag(2);if err!=nil||uri!=1400{return}
+	payload:=tarsReader{data:payloadBytes};if payload.structBegin(0)!=nil{return}
+	uid:=payload.readInt32Tag(0,0);_ = payload.readInt32Tag(1,0);nickname:=payload.readStringTag(2,"匿名");_ = payload.readInt32Tag(3,0)
+	content:=payload.readStringTag(3,"");if strings.TrimSpace(content)==""{return}
+	color:=uint32(0xffffff);if payload.structBegin(6)==nil{color=uint32(payload.readInt32Tag(0,int32(color)))}
+	roomNumber,_:=strconv.Atoi(roomID)
+	a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"danmaku",RoomID:roomNumber,UserID:int(uid),PlatformUserID:strconv.Itoa(int(uid)),UserName:nickname,Content:content,Timestamp:time.Now().UnixMilli(),Color:color})
+}
+
+var _ platform.Adapter=(*Adapter)(nil)
+var _ platform.PlatformInfoProvider=(*Adapter)(nil)
+var _ platform.CapabilitiesProvider=(*Adapter)(nil)
+var _ platform.ConnectionFailureReporter=(*Adapter)(nil)
+var _ platform.LiveStatusProvider=(*Adapter)(nil)
