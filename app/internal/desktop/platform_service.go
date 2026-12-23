@@ -199,7 +199,7 @@ func (s *PlatformService) SimulatePlatformEventWithMediaResources(platformID, ev
 	if s == nil || s.events == nil { return eventstream.Event{}, errors.New("platform event service is unavailable") }
 	if err := s.validateSimulatorEvent(platformID, eventType); err != nil { return eventstream.Event{}, err }
 	var emoticons []eventstream.EmoticonToken
-	if eventType == "danmaku" && s.mediaCatalog != nil && len(emoticonResourceIDs) > 0 {
+	if eventType == "danmaku" && len(emoticonResourceIDs) > 0 {
 		// The simulator passes a composite sourceID/resourceID key so resources
 		// with the same platform ID in different scopes remain distinguishable.
 		seen := make(map[string]struct{}, len(emoticonResourceIDs))
@@ -227,6 +227,7 @@ func (s *PlatformService) SimulatePlatformEventWithMediaResources(platformID, ev
 				emoticons = append(emoticons, eventstream.EmoticonToken{Text: tokenText, ResourceID: "huya:simulation", URL: parsedURL.String(), Width: 32, Height: 32})
 				continue
 			}
+			if s.mediaCatalog == nil { continue }
 			item, ok := s.mediaCatalog.Find(platformID, sourceID, resource.TypeEmoticon, resourceID)
 			if !ok || item.Name == "" || item.ImageURL == "" || !strings.Contains(content, item.Name) { continue }
 			// One text token must resolve to one image. Keep the first explicitly
