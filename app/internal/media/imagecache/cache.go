@@ -44,6 +44,7 @@ type Manager struct {
 }
 
 func BilibiliURLPolicy(u *url.URL) bool { if u==nil||u.Scheme!="https"||u.User!=nil||u.Port()!=""{return false};h:=strings.ToLower(u.Hostname());return h=="bilibili.com"||strings.HasSuffix(h,".bilibili.com")||h=="hdslb.com"||strings.HasSuffix(h,".hdslb.com") }
+func HuyaURLPolicy(u *url.URL) bool { if u==nil||u.Scheme!="https"||u.User!=nil||u.Port()!=""{return false};h:=strings.ToLower(u.Hostname());for _,host:=range []string{"huyaimg.msstatic.com","a.msstatic.com","cdnfile2.msstatic.com","fileserver.cdn.huya.com","img.huya.com"}{if h==host||strings.HasSuffix(h,"."+host){return true}};return false }
 
 // KuaishouURLPolicy permits HTTPS images served from Kuaishou-owned web and
 // image CDN domains. Exact suffix boundaries prevent lookalike domains from

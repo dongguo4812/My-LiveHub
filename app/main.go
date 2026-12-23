@@ -271,6 +271,7 @@ mvPaths, pathErr := paths.ForModule("mv")
 	}
 	huyaAdapter, err := huya.NewAdapter(huyaAuth, huyaConfig.RoomID, bilibiliEvents)
 	if err != nil { fatalStartup("initialize Huya adapter", err) }
+	huyaAdapter.SetMediaCatalog(mediaCatalog)
 
 	platformManager := platform.NewManager()
 	if err := platformManager.Register(bilibiliAdapter); err != nil {
@@ -428,7 +429,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	huyaSettingsService := desktop.NewHuyaSettingsService(configManager, huyaConfig, huyaAdapter)
 	gameServicesMonitorService := desktop.NewGameServicesMonitorService(sharedServices, lcuService, ocrService)
 	assetHandler := application.AssetFileServerFS(assets)
-	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili": imagecache.BilibiliURLPolicy, "kuaishou": imagecache.KuaishouURLPolicy})
+	imageCache, cacheErr := imagecache.NewWithPolicies(filepath.Join(cacheDir, "media-images"), assetHandler, map[string]imagecache.URLPolicy{"bilibili": imagecache.BilibiliURLPolicy, "kuaishou": imagecache.KuaishouURLPolicy, "huya": imagecache.HuyaURLPolicy})
 	if cacheErr != nil { coreLogger.Warn("initialize local media image cache", "error", cacheErr) } else { assetHandler = imageCache; platformService.SetMediaImageCache(imageCache); imageCache.RefreshStats() }
 	assetHandler = desktop.WrapLive2DAssetHandler(live2dService, assetHandler)
 	danmakuDisplayService := desktop.NewDanmakuDisplayService(configManager, danmakuDisplayConfig, danmakuWindowConfig, bilibiliEvents, imageCache)

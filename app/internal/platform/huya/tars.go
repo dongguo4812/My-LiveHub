@@ -72,7 +72,7 @@ func (r *tarsReader) skip(typ byte)error{
 }
 func (r *tarsReader) find(tag byte)(tarsHead,error){
 	start:=r.pos
-	for r.pos<len(r.data){h,e:=r.head();if e!=nil{break};if h.tag==tag&&h.typ!=tarsStructEnd{return h,nil};if e=r.skip(h.typ);e!=nil{break}}
+	for r.pos<len(r.data){start:=r.pos;h,e:=r.head();if e!=nil{break};if h.typ==tarsStructEnd{r.pos=start;break};if h.tag==tag{return h,nil};if h.tag>tag{r.pos=start;break};if e=r.skip(h.typ);e!=nil{break}}
 	r.pos=start
 	return tarsHead{},fmt.Errorf("找不到 TARS tag=%d",tag)
 }
