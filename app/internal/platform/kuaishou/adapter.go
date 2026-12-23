@@ -737,4 +737,5 @@ func stringSlice(value any) []string {
 	for _,item:=range items { if text:=stringValue(item);text!=""{result=append(result,text)} }
 	return result
 }
-var _ interface{ ID() string; Connect(context.Context) error; Disconnect(context.Context) error } = (*Adapter)(nil)
+var _ platform.FanMedalProvider = (*Adapter)(nil)
+
