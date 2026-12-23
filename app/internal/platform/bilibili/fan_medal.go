@@ -156,6 +156,8 @@ func (c *FanMedalProvider) getOwnerUID(ctx context.Context) (int64, error) {
 // platform-neutral evidence contract. The event must belong to this exact
 // configured room; the broadcaster UID is fetched from room_init, and the
 // MedalWall result is matched against that UID before evidence is trusted.
+var _ liveplatform.FanMedalProvider = (*FanMedalProvider)(nil)
+
 func (c *FanMedalProvider) ResolveFanMedal(ctx context.Context, event eventstream.Event) (liveplatform.FanMedalEvidence, error) {
 	if c == nil {
 		return liveplatform.FanMedalEvidence{}, errors.New("B 站粉丝勋章查询服务不可用")
