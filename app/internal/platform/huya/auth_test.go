@@ -3,7 +3,6 @@ package huya
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 )
 
