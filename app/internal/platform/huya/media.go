@@ -129,20 +129,3 @@ func (a *Adapter) cacheGiftResources(roomID string, items []resource.Resource) {
 	a.mediaCatalog.MarkRefreshed("huya", roomID, resource.TypeGift, time.Now())
 }
 
-
-// SetMediaCatalog connects Huya media resources to the shared resource catalog.
-func (a *Adapter) SetMediaCatalog(catalog *resource.Catalog) {
-	if a == nil {
-		return
-	}
-	a.mu.Lock()
-	a.mediaCatalog = catalog
-	a.mu.Unlock()
-	if catalog == nil {
-		return
-	}
-	catalog.SetPlatformScopeDirectory(a.ID(), "rooms")
-	for _, item := range huyaEmoticonResources() {
-		catalog.Register(item)
-	}
-}

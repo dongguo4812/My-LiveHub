@@ -212,7 +212,16 @@ func(a *Adapter)handleFrame(roomID string,data []byte){
 
 }
 
-func(a *Adapter)SetMediaCatalog(c *resource.Catalog){if a==nil{return};a.mediaCatalog=c;if c!=nil{c.SetPlatformScopeDirectory(a.ID(),"rooms");for _,item:=range huyaEmoticonResources(){c.Register(item)}}}
+func(a *Adapter)SetMediaCatalog(c *resource.Catalog){
+	if a==nil{return}
+	a.mu.Lock()
+	a.mediaCatalog=c
+	a.mu.Unlock()
+	if c!=nil{
+		c.SetPlatformScopeDirectory(a.ID(),"rooms")
+		for _,item:=range huyaEmoticonResources(){c.Register(item)}
+	}
+}
 
 var _ platform.Adapter=(*Adapter)(nil)
 var _ platform.PlatformInfoProvider=(*Adapter)(nil)
