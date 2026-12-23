@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
+	liveplatform "github.com/dongguo4812/My-LiveHub/app/internal/platform"
 )
 
 // FanMedalChecker verifies medals owned by the broadcaster, regardless of
@@ -146,4 +149,48 @@ func (c *FanMedalChecker) getOwnerUID(ctx context.Context) (int64, error) {
 	if payload.Code != 0 || payload.Data.UID <= 0 { return 0, fmt.Errorf("获取直播间主播 UID 失败：%s", safeMessage(payload.Message)) }
 	c.ownerUID, c.ownerExpires = payload.Data.UID, time.Now().Add(10*time.Minute)
 	return c.ownerUID, nil
+}
+
+
+// ResolveFanMedal adapts the Bilibili MedalWall lookup to the shared
+// platform-neutral evidence contract. The event must belong to this exact
+// configured room; the broadcaster UID is fetched from room_init, and the
+// MedalWall result is matched against that UID before evidence is trusted.
+func (c *FanMedalChecker) ResolveFanMedal(ctx context.Context, event eventstream.Event) (liveplatform.FanMedalEvidence, error) {
+	if c == nil {
+		return liveplatform.FanMedalEvidence{}, errors.New("B 站粉丝勋章查询服务不可用")
+	}
+	c.mu.Lock()
+	roomID := c.roomID
+	c.mu.Unlock()
+	if event.PlatformID != "bilibili" || event.RoomID <= 0 || event.RoomID != roomID {
+		return liveplatform.FanMedalEvidence{}, errors.New("事件不属于当前 B 站直播间")
+	}
+	userID := strings.TrimSpace(event.PlatformUserID)
+	if userID == "" && event.UserID > 0 {
+		userID = strconv.Itoa(event.UserID)
+	}
+	parsedUserID, err := strconv.ParseInt(userID, 10, 64)
+	if err != nil || parsedUserID <= 0 || parsedUserID > int64(^uint(0)>>1) {
+		return liveplatform.FanMedalEvidence{}, errors.New("无法解析有效的 B 站用户 UID")
+	}
+	_, level, err := c.Check(ctx, int(parsedUserID), 1)
+	if err != nil {
+		return liveplatform.FanMedalEvidence{}, err
+	}
+	c.mu.Lock()
+	ownerUID, ownerErr := c.getOwnerUID(ctx)
+	c.mu.Unlock()
+	if ownerErr != nil {
+		return liveplatform.FanMedalEvidence{}, ownerErr
+	}
+	return liveplatform.FanMedalEvidence{
+		PlatformID: "bilibili",
+		RoomID: roomID,
+		UserID: userID,
+		OwnerID: strconv.FormatInt(ownerUID, 10),
+		Present: level > 0,
+		Verified: true,
+		Level: level,
+	}, nil
 }
