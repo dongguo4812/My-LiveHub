@@ -95,14 +95,15 @@ func (a *FanMedalAuthorizer) Authorize(ctx context.Context, event events.Event, 
 	if evidence.RoomID != event.RoomID {
 		return 0, errors.New("粉丝牌不属于当前直播间")
 	}
-	if strings.TrimSpace(evidence.OwnerID) == "" {
+	ownerID := strings.TrimSpace(evidence.OwnerID)
+	if ownerID == "" || ownerID == "0" {
 		return 0, errors.New("无法确认粉丝牌所属主播")
 	}
 	expectedUserID := strings.TrimSpace(event.PlatformUserID)
 	if expectedUserID == "" && event.UserID > 0 {
 		expectedUserID = strconv.Itoa(event.UserID)
 	}
-	if expectedUserID == "" || strings.TrimSpace(evidence.UserID) != expectedUserID {
+	if expectedUserID == "" || expectedUserID == "0" || strings.TrimSpace(evidence.UserID) != expectedUserID {
 		return 0, errors.New("粉丝牌用户身份不匹配")
 	}
 	if !evidence.Present || evidence.Level < 1 || evidence.Level > 120 {
