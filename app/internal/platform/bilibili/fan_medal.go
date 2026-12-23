@@ -163,7 +163,7 @@ func (c *FanMedalProvider) ResolveFanMedal(ctx context.Context, event eventstrea
 	c.mu.Lock()
 	roomID := c.roomID
 	c.mu.Unlock()
-	if event.PlatformID != "bilibili" || event.RoomID <= 0 || event.RoomID != roomID {
+	if event.PlatformID != "bilibili" || event.Source != "live" || event.Type != "danmaku" || event.RoomID <= 0 || event.RoomID != roomID {
 		return liveplatform.FanMedalEvidence{}, errors.New("事件不属于当前 B 站直播间")
 	}
 	userID := strings.TrimSpace(event.PlatformUserID)
@@ -179,6 +179,10 @@ func (c *FanMedalProvider) ResolveFanMedal(ctx context.Context, event eventstrea
 		return liveplatform.FanMedalEvidence{}, err
 	}
 	c.mu.Lock()
+	if c.roomID != roomID {
+		c.mu.Unlock()
+		return liveplatform.FanMedalEvidence{}, errors.New("B 站直播间已切换，拒绝使用过期粉丝牌结果")
+	}
 	ownerUID, ownerErr := c.getOwnerUID(ctx)
 	c.mu.Unlock()
 	if ownerErr != nil {
