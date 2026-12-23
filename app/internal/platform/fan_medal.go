@@ -58,6 +58,9 @@ func NewFanMedalAuthorizer(providers map[string]FanMedalProvider) *FanMedalAutho
 // viewer must present verified medal evidence matching this event's platform,
 // room and user. Moderators receive no special treatment.
 func (a *FanMedalAuthorizer) Authorize(ctx context.Context, event events.Event, required bool, minimumLevel int) (int, error) {
+	if event.Source == "simulation" || event.IsSimulation {
+		return 0, errors.New("模拟事件不能作为粉丝牌权限凭据")
+	}
 	if event.IsRoomOwner {
 		return 0, nil
 	}
@@ -70,9 +73,6 @@ func (a *FanMedalAuthorizer) Authorize(ctx context.Context, event events.Event, 
 	platformID := strings.ToLower(strings.TrimSpace(event.PlatformID))
 	if platformID == "" || event.RoomID <= 0 {
 		return 0, errors.New("直播平台或房间信息缺失，无法验证粉丝牌")
-	}
-	if event.Source == "simulation" || event.IsSimulation {
-		return 0, errors.New("模拟事件不能作为粉丝牌权限凭据")
 	}
 	if a == nil {
 		return 0, errors.New("粉丝牌权限引擎不可用")
