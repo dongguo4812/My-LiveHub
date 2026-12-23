@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -165,6 +167,13 @@ func (m *AuthManager) PollLogin(ctx context.Context, id string) (LoginStatus,err
 		uid,name,avatar=extractHuyaIdentity(cookies)
 	}
 	if uid=="" { return LoginStatus{},errors.New("虎牙扫码已确认，但登录 Cookie 中没有 yyuid，无法确认账号身份") }
+	// The login cookies usually identify the account but do not contain its
+	// public profile. Resolve nickname/avatar from Huya's mobile user page;
+	// keep cookie-derived values as a fallback so profile lookup cannot break login.
+	if profileName,profileAvatar,profileErr:=m.fetchHuyaUserProfile(ctx,session,uid);profileErr==nil{
+		if profileName!=""{name=profileName}
+		if profileAvatar!=""{avatar=profileAvatar}
+	}
 	account:=Account{UID:uid,Name:name,Avatar:avatar,IsLogin:true}
 	if account.Name==""{account.Name="虎牙用户"}
 	cookieHeader:=formatHuyaCookies(cookies)
@@ -240,6 +249,57 @@ func extractHuyaIdentity(cookies []*http.Cookie)(uid,name,avatar string){
 		case "yyuid":uid=cookie.Value
 		case "udb_n","username":if name==""{if decoded,err:=url.QueryUnescape(cookie.Value);err==nil{name=decoded}else{name=cookie.Value}}
 		case "avatar","udb_avatar":avatar=cookie.Value
+		}
+	}
+	return
+}
+
+
+var (
+	huyaProfileImagePattern = regexp.MustCompile(`(?is)<img\\b[^>]*\\b(?:src|data-src)\\s*=\\s*["']([^"']+)["'][^>]*>`)
+	huyaProfileHeadingPattern = regexp.MustCompile(`(?is)<h2\\b[^>]*>(.*?)</h2>`)
+	huyaHTMLTagPattern = regexp.MustCompile(`(?is)<[^>]+>`)
+)
+
+// fetchHuyaUserProfile reads the public profile page used by Huya's mobile
+// client. The account cookie jar is reused so Huya can return the logged-in
+// user's profile where required.
+func (m *AuthManager) fetchHuyaUserProfile(ctx context.Context, session *pendingHuyaLogin, uid string) (string,string,error) {
+	endpoint := "https://m.huya.com/video/u/" + url.PathEscape(uid)
+	req,err:=http.NewRequestWithContext(ctx,http.MethodGet,endpoint,nil)
+	if err!=nil{return "","",err}
+	req.Header.Set("User-Agent",huyaUserAgent)
+	req.Header.Set("Referer","https://m.huya.com/")
+	req.Header.Set("Accept","text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	resp,err:=session.client.Do(req)
+	if err!=nil{return "","",err}
+	defer resp.Body.Close()
+	if resp.StatusCode<200||resp.StatusCode>=300{return "","",fmt.Errorf("虎牙用户资料页面返回 HTTP %d",resp.StatusCode)}
+	body,err:=io.ReadAll(io.LimitReader(resp.Body,huyaRequestLimit))
+	if err!=nil{return "","",err}
+	name,avatar:=parseHuyaUserProfile(string(body))
+	if name==""&&avatar==""{return "","",errors.New("虎牙用户资料页面未包含昵称和头像")}
+	return name,avatar,nil
+}
+
+func parseHuyaUserProfile(page string)(name,avatar string){
+	lower:=strings.ToLower(page)
+	if index:=strings.Index(lower,"podcast-box");index>=0{
+		section:=page[index:]
+		if len(section)>4096{section=section[:4096]}
+		if match:=huyaProfileImagePattern.FindStringSubmatch(section);len(match)>1{
+			avatar=strings.TrimSpace(html.UnescapeString(match[1]))
+			if strings.HasPrefix(avatar,"//"){avatar="https:"+avatar}
+			if strings.HasPrefix(strings.ToLower(avatar),"http://"){avatar="https:"+avatar[len("http://"): ]}
+			if parsed,err:=url.Parse(avatar);err!=nil||(parsed.Scheme!="https"&&parsed.Scheme!="http")||parsed.Host==""{avatar=""}
+		}
+	}
+	if index:=strings.Index(lower,"podcast-info-intro");index>=0{
+		section:=page[index:]
+		if len(section)>4096{section=section[:4096]}
+		if match:=huyaProfileHeadingPattern.FindStringSubmatch(section);len(match)>1{
+			name=html.UnescapeString(huyaHTMLTagPattern.ReplaceAllString(match[1],""))
+			name=strings.TrimSpace(strings.Join(strings.Fields(name)," "))
 		}
 	}
 	return

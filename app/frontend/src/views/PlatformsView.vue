@@ -44,6 +44,15 @@ let unsubscribePlatformStatus: (() => void) | undefined
 const bilibiliConnected = computed(() => platforms.value.some(item => item.platform_id === 'bilibili' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 const kuaishouConnected = computed(() => platforms.value.some(item => item.platform_id === 'kuaishou' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
 const huyaConnected = computed(() => platforms.value.some(item => item.platform_id === 'huya' && ['connecting', 'connected', 'disconnecting'].includes(item.status)))
+const huyaAvatarLoadFailed = ref(false)
+const huyaAvatarSrc = computed(() => {
+  const value = String(huyaAccount.value?.avatar ?? '').trim()
+  if (!value) return ''
+  if (value.startsWith('//')) return `https:${value}`
+  if (value.startsWith('http://')) return value.replace(/^http:/, 'https:')
+  return value
+})
+watch(huyaAvatarSrc, () => { huyaAvatarLoadFailed.value = false })
 
 async function submitBrowserCookie() {
   const ok = await loginBilibiliWithCookie(browserCookie.value)
@@ -174,7 +183,8 @@ onUnmounted(() => {
       <el-alert v-if="huyaAuthError" :title="'虎牙登录操作失败：' + huyaAuthError" type="error" :closable="false" show-icon />
       <el-alert v-if="huyaSettingsError" :title="'虎牙设置保存失败：' + huyaSettingsError" type="error" :closable="false" show-icon />
       <div v-if="huyaAccount?.is_login" class="account-row">
-        <img class="account-avatar huya-avatar" src="/assets/platforms/huya.svg" alt="虎牙直播 Logo" />
+        <img v-if="huyaAvatarSrc && !huyaAvatarLoadFailed" class="account-avatar huya-avatar" :src="huyaAvatarSrc" alt="虎牙用户头像" referrerpolicy="no-referrer" @error="huyaAvatarLoadFailed = true" />
+        <img v-else class="account-avatar huya-avatar" src="/assets/platforms/huya.svg" alt="虎牙直播 Logo" />
         <div class="account-info"><strong>{{ huyaAccount.name || '虎牙用户' }}</strong><span>用户 ID：{{ huyaAccount.uid }}</span></div>
         <el-button type="danger" plain :loading="huyaAuthBusy" :disabled="huyaConnected" @click="logoutHuya">退出登录</el-button>
       </div>
