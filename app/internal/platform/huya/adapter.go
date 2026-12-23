@@ -68,7 +68,7 @@ func normalizeAdapterRoomID(roomID string)(string,error){
 func(a *Adapter)ID()string{return "huya"}
 func(a *Adapter)DisplayName()string{return "虎牙"}
 func(a *Adapter)RoomIdentifier()string{return a.RoomID()}
-func(a *Adapter)Capabilities()platform.PlatformCapabilities{return platform.PlatformCapabilities{SimulatorEvents:[]platform.SimulatorEventCapability{{Type:"danmaku",Label:"弹幕"},{Type:"gift",Label:"礼物"},{Type:"welcome",Label:"欢迎进场"}}}}
+func(a *Adapter)Capabilities()platform.PlatformCapabilities{return platform.PlatformCapabilities{SimulatorEvents:[]platform.SimulatorEventCapability{{Type:"danmaku",Label:"弹幕"},{Type:"gift",Label:"礼物"}}}}
 func(a *Adapter)RoomID()string{a.mu.Lock();defer a.mu.Unlock();return a.roomID}
 func(a *Adapter)SetRoomID(value string)error{
 	if a==nil{return errors.New("虎牙连接适配器不可用")}
