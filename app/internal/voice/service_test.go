@@ -278,4 +278,27 @@ func TestServiceSpeaksHuyaEventsThroughTheSharedSpeechQueue(t *testing.T) {
 	if !service.CompletePlayback(id) {
 		t.Fatal("Huya speech playback was not acknowledged")
 	}
+
+	buffer.Add(eventstream.Event{
+		PlatformID: "huya", Source: "live", Type: "gift",
+		UserID: 9580859458, UserName: "虎牙观众", GiftName: "虎牙礼物", GiftCount: 2,
+	})
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		ready := len(payloads) == 2
+		mu.Unlock()
+		if ready { break }
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	if len(payloads) != 2 || payloads[1].Text != "虎牙观众赠送了虎牙礼物，2个" {
+		mu.Unlock()
+		t.Fatalf("Huya gift did not use the shared speech queue: %+v", payloads)
+	}
+	giftID := payloads[1].ID
+	mu.Unlock()
+	if !service.CompletePlayback(giftID) {
+		t.Fatal("Huya gift playback was not acknowledged")
+	}
 }
