@@ -2,7 +2,8 @@ package desktop
 
 import (
 	"context"
-	"testing"\n\t"net/url"
+	"testing"
+	"net/url"
 
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/media/resource"
