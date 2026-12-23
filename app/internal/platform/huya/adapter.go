@@ -132,11 +132,11 @@ func(a *Adapter)handleFrame(roomID string,data []byte){
 	outer:=tarsReader{data:data};if outer.readInt32Tag(0,-1)!=7{return};innerBytes,err:=outer.readBytesTag(1);if err!=nil{return}
 	inner:=tarsReader{data:innerBytes};uri:=inner.readInt32Tag(1,-1);payloadBytes,err:=inner.readBytesTag(2);if err!=nil||uri!=1400{return}
 	payload:=tarsReader{data:payloadBytes};if payload.structBegin(0)!=nil{return}
-	uid:=payload.readInt32Tag(0,0);_ = payload.readInt32Tag(1,0);nickname:=payload.readStringTag(2,"匿名");_ = payload.readInt32Tag(3,0)
+	uid:=payload.readInt64Tag(0,0);_ = payload.readInt32Tag(1,0);nickname:=payload.readStringTag(2,"匿名");_ = payload.readInt32Tag(3,0)
 	content:=payload.readStringTag(3,"");if strings.TrimSpace(content)==""{return}
 	color:=uint32(0xffffff);if payload.structBegin(6)==nil{color=uint32(payload.readInt32Tag(0,int32(color)))}
 	roomNumber,_:=strconv.Atoi(roomID)
-	a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"danmaku",RoomID:roomNumber,UserID:int(uid),PlatformUserID:strconv.Itoa(int(uid)),UserName:nickname,Content:content,Timestamp:time.Now().UnixMilli(),Color:color})
+	a.events.Add(eventstream.Event{PlatformID:"huya",Source:"live",Type:"danmaku",RoomID:roomNumber,UserID:int(uid),PlatformUserID:strconv.FormatInt(uid,10),UserName:nickname,Content:content,Timestamp:time.Now().UnixMilli(),Color:color})
 }
 
 var _ platform.Adapter=(*Adapter)(nil)
