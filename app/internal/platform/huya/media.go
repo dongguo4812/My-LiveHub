@@ -51,7 +51,7 @@ func extractHuyaEmoticons(content string, catalog *resource.Catalog) []eventstre
 
 // parseHuyaFanMedal reads the current-room fan badge from a Huya
 // MessageNotice.vDecorationPrefix. Huya identifies fan badges with the
-// customized decoration view (iViewType=0) and fans app (iAppId=10400);
+// fans app (iAppId=10400, TARS tag 0) and customized view (iViewType=0, tag 1);
 // HYFansBadgeInfo stores its name and level at TARS tags 3 and 4.
 func parseHuyaFanMedal(message *tarsReader) (string, int) {
 	if message == nil {
@@ -62,7 +62,7 @@ func parseHuyaFanMedal(message *tarsReader) (string, int) {
 		return "", 0
 	}
 	for _, decoration := range decorations {
-		if decoration.readInt32Tag(0, -1) != 0 || decoration.readInt32Tag(1, -1) != 10400 {
+		if decoration.readInt32Tag(0, -1) != 10400 || decoration.readInt32Tag(1, -1) != 0 {
 			continue
 		}
 		data, err := decoration.readBytesTag(2)
