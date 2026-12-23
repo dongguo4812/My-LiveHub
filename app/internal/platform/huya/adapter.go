@@ -43,6 +43,8 @@ type Adapter struct{
 type roomProfile struct{
 	Status int `json:"status"`
 	Data struct{
+		RealLiveStatus string `json:"realLiveStatus"`
+		LiveStatus string `json:"liveStatus"`
 		LiveData struct{UID flexInt `json:"uid"`;Channel flexInt `json:"channel"`} `json:"liveData"`
 		ProfileInfo struct{UID flexInt `json:"uid"`;YYID flexInt `json:"yyid"`} `json:"profileInfo"`
 		Stream *struct{Base []struct{ChannelID flexInt `json:"lChannelId"`} `json:"baseSteamInfoList"`} `json:"stream"`
@@ -139,9 +141,45 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	}
 	runCtx,cancel:=context.WithCancel(context.Background());done:=make(chan struct{})
 	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=roomUID;a.mu.Unlock()
-	if profile.Data.Stream!=nil&&len(profile.Data.Stream.Base)>0{a.setLiveStatus("live")}else{a.setLiveStatus("offline")}
+	a.setLiveStatus(resolveHuyaLiveStatus(profile))
 	go a.readLoop(runCtx,conn,roomID,done)
+	go a.watchLiveStatus(runCtx,roomID,credentials.Cookie)
 	return nil
+}
+
+func resolveHuyaLiveStatus(profile roomProfile) string {
+	for _, raw := range []string{profile.Data.RealLiveStatus, profile.Data.LiveStatus} {
+		switch strings.ToUpper(strings.TrimSpace(raw)) {
+		case "ON", "LIVE", "1":
+			return "live"
+		case "OFF", "OFFLINE", "0":
+			return "offline"
+		}
+	}
+	if profile.Data.Stream != nil && len(profile.Data.Stream.Base) > 0 {
+		return "live"
+	}
+	return "offline"
+}
+
+// watchLiveStatus refreshes the room's broadcast state independently from the
+// danmaku WebSocket. A transient profile API failure keeps the last known state.
+func (a *Adapter) watchLiveStatus(ctx context.Context, roomID, cookie string) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			requestCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+			profile, err := a.fetchRoomProfile(requestCtx, roomID, cookie)
+			cancel()
+			if err == nil {
+				a.setLiveStatus(resolveHuyaLiveStatus(profile))
+			}
+		}
+	}
 }
 func(a *Adapter)Disconnect(ctx context.Context)error{
 	if a==nil{return nil}
@@ -168,8 +206,10 @@ func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,
 	defer close(done)
 	defer func(){
 		a.mu.Lock()
-		if a.done==done{a.cancel=nil;a.conn=nil;a.done=nil}
+		var cancel context.CancelFunc
+		if a.done==done{cancel=a.cancel;a.cancel=nil;a.conn=nil;a.done=nil}
 		a.mu.Unlock()
+		if cancel!=nil{cancel()}
 		a.setLiveStatus("unknown")
 	}()
 
