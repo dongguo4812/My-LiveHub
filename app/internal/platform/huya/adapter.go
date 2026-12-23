@@ -37,7 +37,7 @@ type Adapter struct{
 	liveStatusHandler func()
 	liveStatus string
 	ownerUID int64
-	viewerUID int64
+	giftCatalogUID int64
 	mediaCatalog *resource.Catalog
 }
 
@@ -45,7 +45,7 @@ type roomProfile struct{
 	Status int `json:"status"`
 	Data struct{
 		LiveData struct{UID flexInt `json:"uid"`;Channel flexInt `json:"channel"`} `json:"liveData"`
-		ProfileInfo struct{YYID flexInt `json:"yyid"`} `json:"profileInfo"`
+		ProfileInfo struct{UID flexInt `json:"uid"`;YYID flexInt `json:"yyid"`} `json:"profileInfo"`
 		Stream *struct{Base []struct{ChannelID flexInt `json:"lChannelId"`} `json:"baseSteamInfoList"`} `json:"stream"`
 	} `json:"data"`
 }
@@ -102,11 +102,15 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	cancelDial();if err!=nil{return fmt.Errorf("连接虎牙弹幕服务器失败：%w",err)}
 	conn.SetReadLimit(huyaReadLimit)
 	if err:=conn.Write(ctx,websocket.MessageBinary,buildHuyaRegisterPayload(channelID));err!=nil{_ = conn.Close(websocket.StatusInternalError,"register failed");return fmt.Errorf("发送虎牙弹幕注册包失败：%w",err)}
-	viewerUID := huyaCookieUID(credentials.Cookie, int64(profile.Data.LiveData.UID))
-	if viewerUID == 0 {
-		viewerUID = int64(profile.Data.ProfileInfo.YYID)
+	// FocusLive 从 profileInfo.uid 取得 getPropsList 的 UID；这是房间主播 UID。
+	giftCatalogUID := int64(profile.Data.ProfileInfo.UID)
+	if giftCatalogUID == 0 {
+		giftCatalogUID = int64(profile.Data.LiveData.UID)
 	}
-	if request := buildHuyaGetPropsListCommand(viewerUID); len(request) > 0 {
+	if giftCatalogUID == 0 {
+		giftCatalogUID = int64(profile.Data.ProfileInfo.YYID)
+	}
+	if request := buildHuyaGetPropsListCommand(giftCatalogUID); len(request) > 0 {
 		if err := conn.Write(ctx, websocket.MessageBinary, request); err != nil {
 			_ = conn.Close(websocket.StatusInternalError, "gift catalog request failed")
 			return fmt.Errorf("发送虎牙礼物目录请求失败：%w", err)
@@ -114,7 +118,7 @@ func(a *Adapter)Connect(ctx context.Context)error{
 	}
 
 	runCtx,cancel:=context.WithCancel(context.Background());done:=make(chan struct{})
-	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=int64(profile.Data.LiveData.UID);if a.ownerUID==0{a.ownerUID=int64(profile.Data.ProfileInfo.YYID)};a.viewerUID=viewerUID;a.mu.Unlock()
+	a.mu.Lock();if a.cancel!=nil{a.mu.Unlock();cancel();_ = conn.Close(websocket.StatusNormalClosure,"duplicate");return nil};a.conn=conn;a.cancel=cancel;a.done=done;a.ownerUID=int64(profile.Data.LiveData.UID);if a.ownerUID==0{a.ownerUID=int64(profile.Data.ProfileInfo.YYID)};a.giftCatalogUID=giftCatalogUID;a.mu.Unlock()
 	if profile.Data.Stream!=nil&&len(profile.Data.Stream.Base)>0{a.setLiveStatus("live")}else{a.setLiveStatus("offline")}
 	go a.readLoop(runCtx,conn,roomID,done)
 	return nil
@@ -168,9 +172,9 @@ func(a *Adapter)readLoop(ctx context.Context,conn *websocket.Conn,roomID string,
 				}
 			case <-giftTicker.C:
 				a.mu.Lock()
-				viewerUID:=a.viewerUID
+				giftCatalogUID:=a.giftCatalogUID
 				a.mu.Unlock()
-				if request:=buildHuyaGetPropsListCommand(viewerUID);len(request)>0{
+				if request:=buildHuyaGetPropsListCommand(giftCatalogUID);len(request)>0{
 					if err:=conn.Write(hbCtx,websocket.MessageBinary,request);err!=nil{
 						_ = conn.Close(websocket.StatusGoingAway,"gift catalog refresh failed")
 						return
