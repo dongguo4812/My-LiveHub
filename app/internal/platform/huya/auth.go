@@ -287,8 +287,8 @@ func parseHuyaUserProfile(page string)(name,avatar string){
 	if index:=strings.Index(lower,"podcast-box");index>=0{
 		section:=page[index:]
 		if len(section)>4096{section=section[:4096]}
-		if match:=huyaProfileImagePattern.FindStringSubmatch(section);len(match)>1{
-			avatar=strings.TrimSpace(html.UnescapeString(match[1]))
+		if match:=huyaProfileImagePattern.FindStringSubmatch(section);len(match)>2{
+			avatar=strings.TrimSpace(html.UnescapeString(match[2]))
 			if strings.HasPrefix(avatar,"//"){avatar="https:"+avatar}
 			if strings.HasPrefix(strings.ToLower(avatar),"http://"){avatar="https:"+avatar[len("http://"): ]}
 			if parsed,err:=url.Parse(avatar);err!=nil||(parsed.Scheme!="https"&&parsed.Scheme!="http")||parsed.Host==""{avatar=""}
