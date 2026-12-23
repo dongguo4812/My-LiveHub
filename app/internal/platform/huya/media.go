@@ -130,7 +130,7 @@ func parseHuyaGiftListResponse(wup []byte) []resource.Resource {
 		name := strings.TrimSpace(response.readStringTag(2, ""))
 		identities, identityErr := response.readStructListTag(16)
 		if identityErr != nil {
-			identities = nil
+			return nil
 		}
 		icon36, icon24, icon18, iconGIF := "", "", "", ""
 		for _, identity := range identities {
