@@ -113,6 +113,54 @@ func TestServiceSpeaksKuaishouEventsThroughTheSharedBuffer(t *testing.T) {
 	service.CompletePlayback(payloads[0].ID)
 }
 
+func TestServiceDoesNotSpeakBroadcasterDanmaku(t *testing.T) {
+	service, buffer, engine := newTestService(t, true, nil)
+	buffer.Add(eventstream.Event{
+		PlatformID: "bilibili", Source: "live", Type: "danmaku",
+		UserID: 100, UserName: "主播", IsRoomOwner: true, Content: "主播自己的弹幕",
+	})
+	time.Sleep(50 * time.Millisecond)
+	if got := service.GetStatus().Queued; got != 0 {
+		t.Fatalf("queued = %d, want 0 for broadcaster danmaku", got)
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if len(engine.texts) != 0 {
+		t.Fatalf("synthesized broadcaster danmaku: %#v", engine.texts)
+	}
+}
+
+func TestServiceStillSpeaksOrdinaryViewerDanmaku(t *testing.T) {
+	var mu sync.Mutex
+	var payloads []AudioReadyEvent
+	service, buffer, _ := newTestService(t, true, func(name string, data any) error {
+		if name == "voice:audio-ready" {
+			mu.Lock()
+			payloads = append(payloads, data.(AudioReadyEvent))
+			mu.Unlock()
+		}
+		return nil
+	})
+	buffer.Add(eventstream.Event{
+		PlatformID: "huya", Source: "live", Type: "danmaku",
+		UserID: 200, UserName: "普通观众", IsRoomOwner: false, Content: "正常弹幕",
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		ready := len(payloads) == 1
+		mu.Unlock()
+		if ready { break }
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(payloads) != 1 || payloads[0].Text != "普通观众说：正常弹幕" {
+		t.Fatalf("ordinary viewer danmaku was not spoken: %+v", payloads)
+	}
+	service.CompletePlayback(payloads[0].ID)
+}
+
 func TestServiceDoesNotQueueWhenDisabled(t *testing.T) {
 	service,buffer,engine:=newTestService(t,false,nil)
 	buffer.Add(eventstream.Event{Type:"danmaku",UserName:"观众",Content:"不应播报"})
