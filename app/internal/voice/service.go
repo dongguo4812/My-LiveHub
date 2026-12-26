@@ -187,6 +187,11 @@ func (s *VoiceService) handleEvent(event eventstream.Event) {
 	s.mu.Lock()
 	cfg := s.config
 	s.mu.Unlock()
+	// Broadcaster danmaku remains visible in the event stream, but is never
+	// sent to TTS. This applies uniformly to every platform adapter.
+	if event.Type == "danmaku" && event.IsRoomOwner {
+		return
+	}
 	if !cfg.Enabled || !eventEnabled(cfg.Events, event.Type) {
 		return
 	}
