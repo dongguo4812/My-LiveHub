@@ -471,6 +471,7 @@ func (s *UpdateService) downloadAndVerify(destination string) error {
 		case copyErr != nil: attemptErr = copyErr
 		case syncErr != nil: attemptErr = syncErr
 		case closeErr != nil: attemptErr = closeErr
+		case written == 0: attemptErr = errors.New("下载服务器返回空更新包（0 字节）")
 		case written != s.asset.Size: attemptErr = fmt.Errorf("文件大小不匹配，期望 %d 字节，实际 %d 字节", s.asset.Size, written)
 		case hex.EncodeToString(hash.Sum(nil)) != expected: attemptErr = errors.New("SHA256 校验失败")
 		}
