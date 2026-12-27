@@ -1891,28 +1891,43 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if bridge, ok := s.engine.(*htmlAudioPlaybackEngine); ok && bridge.HasObservedPlaying() {
 				sawPlaying = true
 			}
-			// A provider can return a clipped preview (30 seconds or less)
-			// even when the matched track metadata describes a full-length song.
-			// Detect this only after playback has actually started, then reuse the
-			// same bounded cross-provider fallback used for asynchronous media errors.
-			if sawPlaying && snapshot.State == music.PlaybackPlaying {
+			// Only the browser-reported media duration is authoritative. The
+			// track metadata is merely a search result and may describe a full song
+			// while the resolved URL is a <=30s preview. Check while loading,
+			// playing, and stopped so a short clip cannot escape between polls.
+			if bridge, ok := s.engine.(*htmlAudioPlaybackEngine); ok &&
+				bridge.HasObservedDuration() &&
+				snapshot.DurationMS > 0 &&
+				snapshot.State != music.PlaybackPaused &&
+				snapshot.State != music.PlaybackIdle &&
+				snapshot.State != music.PlaybackError &&
+				shouldFallbackForShortPlayback(snapshot.DurationMS) {
 				currentItem := s.queue.Snapshot().Current
-				if currentItem != nil && shouldFallbackForShortPlayback(currentItem.Track.DurationMS, snapshot.DurationMS) {
+				if currentItem != nil {
 					s.mu.RLock()
 					generationCurrent := s.playGeneration == generation
 					s.mu.RUnlock()
 					if !generationCurrent || ctx.Err() != nil { return }
-					if attempted, fallbackErr := s.retryPlaybackWithFallback(ctx, generation, currentItem); attempted {
-						if fallbackErr == nil { return }
-						message := fmt.Errorf("检测到音源仅返回 %d 秒片段，自动换源失败：%w", snapshot.DurationMS/1000, fallbackErr)
-						s.setLastError(message)
-						s.pushHistory(*currentItem)
-						s.queue.FinishCurrent()
-						if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
-							s.setLastError(fmt.Errorf("短音频换源失败后推进下一首失败：%w", advanceErr))
-						}
-						return
+					attempted, fallbackErr := s.retryPlaybackWithFallback(ctx, generation, currentItem)
+					if attempted && fallbackErr == nil { return }
+
+					// A successful fallback is checked by its new watcher. If that
+					// source is also <=30s, or no fallback is available, skip the
+					// whole request instead of playing another preview.
+					s.mu.RLock()
+					generationCurrent = s.playGeneration == generation
+					s.mu.RUnlock()
+					if !generationCurrent || ctx.Err() != nil { return }
+					message := fmt.Sprintf("实际媒体时长仅 %d 秒（要求大于 30 秒）", snapshot.DurationMS/1000)
+					if fallbackErr != nil { message += "；自动换源失败：" + fallbackErr.Error() }
+					if !attempted { message += "；备用音源仍不符合时长要求" }
+					s.setLastError(errors.New(message))
+					s.logOperation("跳过短音频：track_id=%s track=%q duration_ms=%d fallback_attempted=%t fallback_error=%v", currentItem.Track.ID, currentItem.Track.Title, snapshot.DurationMS, attempted, fallbackErr)
+					s.queue.FinishCurrent()
+					if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
+						s.setLastError(fmt.Errorf("跳过短音频后推进下一首失败：%w", advanceErr))
 					}
+					return
 				}
 			}
 			if snapshot.State == music.PlaybackError {
@@ -2021,13 +2036,10 @@ const musicPlaybackStartTimeout = 10 * time.Second
 
 const shortPlaybackDurationLimitMS int64 = 30_000
 
-// shouldFallbackForShortPlayback identifies a preview/truncated media URL:
-// the matched provider metadata says this is a full-length track, but the
-// actual media element reports a playable duration of 30 seconds or less.
-func shouldFallbackForShortPlayback(expectedDurationMS, actualDurationMS int64) bool {
-	return expectedDurationMS > shortPlaybackDurationLimitMS &&
-		actualDurationMS > 0 &&
-		actualDurationMS <= shortPlaybackDurationLimitMS
+// shouldFallbackForShortPlayback applies the strict actual-media duration
+// rule. Exactly 30 seconds is also too short.
+func shouldFallbackForShortPlayback(actualDurationMS int64) bool {
+	return actualDurationMS > 0 && actualDurationMS <= shortPlaybackDurationLimitMS
 }
 
 // playbackSnapshotEnded mirrors Bili_Live_Danmaku's wait_song_end:
