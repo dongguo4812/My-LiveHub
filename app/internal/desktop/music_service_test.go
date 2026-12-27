@@ -148,22 +148,21 @@ func TestPlaybackFallbackIsClaimedOnlyOncePerQueueItem(t *testing.T) {
 func TestShouldFallbackForShortPlayback(t *testing.T) {
 	tests := []struct {
 		name string
-		expectedDurationMS int64
 		actualDurationMS int64
 		want bool
 	}{
-		{name: "full song returned as 30 second preview", expectedDurationMS: 180_000, actualDurationMS: 30_000, want: true},
-		{name: "full song returned as shorter preview", expectedDurationMS: 240_000, actualDurationMS: 12_000, want: true},
-		{name: "actual duration is longer than 30 seconds", expectedDurationMS: 180_000, actualDurationMS: 30_001, want: false},
-		{name: "actual duration matches short track metadata", expectedDurationMS: 30_000, actualDurationMS: 30_000, want: false},
-		{name: "short track metadata", expectedDurationMS: 20_000, actualDurationMS: 20_000, want: false},
-		{name: "duration not reported yet", expectedDurationMS: 180_000, actualDurationMS: 0, want: false},
-		{name: "metadata duration missing", expectedDurationMS: 0, actualDurationMS: 30_000, want: false},
+		{name: "exactly 30 seconds must be skipped", actualDurationMS: 30_000, want: true},
+		{name: "short preview must be skipped", actualDurationMS: 12_000, want: true},
+		{name: "short track metadata does not exempt it", actualDurationMS: 20_000, want: true},
+		{name: "duration just above 30 seconds is accepted", actualDurationMS: 30_001, want: false},
+		{name: "normal full song is accepted", actualDurationMS: 180_000, want: false},
+		{name: "duration not reported yet is not classified", actualDurationMS: 0, want: false},
+		{name: "negative duration is invalid", actualDurationMS: -1, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := shouldFallbackForShortPlayback(tt.expectedDurationMS, tt.actualDurationMS); got != tt.want {
-				t.Fatalf("shouldFallbackForShortPlayback(%d, %d) = %v, want %v", tt.expectedDurationMS, tt.actualDurationMS, got, tt.want)
+			if got := shouldFallbackForShortPlayback(tt.actualDurationMS); got != tt.want {
+				t.Fatalf("shouldFallbackForShortPlayback(%d) = %v, want %v", tt.actualDurationMS, got, tt.want)
 			}
 		})
 	}
