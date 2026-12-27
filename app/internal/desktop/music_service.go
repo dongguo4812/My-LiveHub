@@ -649,6 +649,7 @@ func (s *MusicService) stop(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	if current := s.queue.Snapshot().Current; current != nil { s.clearPlaybackAttempts(current.ID) }
 	s.queue.Clear()
 	s.queue.FinishCurrent()
 	return s.Shutdown()
@@ -1202,6 +1203,7 @@ func (s *MusicService) Enqueue(track music.Track, requestedBy string) (music.Que
 	if err != nil { return music.QueueItem{}, err }
 	if staleCurrent {
 		s.cancelPlaybackWatcher()
+		if queueBefore.Current != nil { s.clearPlaybackAttempts(queueBefore.Current.ID) }
 		s.queue.FinishCurrent()
 		startImmediately = true
 	}
@@ -1216,12 +1218,14 @@ func (s *MusicService) Enqueue(track music.Track, requestedBy string) (music.Que
 			s.mu.Unlock()
 		}
 		s.cancelPlaybackWatcher()
+		if queueBefore.Current != nil { s.clearPlaybackAttempts(queueBefore.Current.ID) }
 		s.queue.FinishCurrent()
 		startImmediately = true
 	}
 	if startImmediately {
 		if err := s.PlayNext(); err != nil {
 			if failed := s.queue.Snapshot().Current; failed != nil && failed.ID == item.ID {
+				s.clearPlaybackAttempts(failed.ID)
 				s.queue.FinishCurrent()
 				_ = s.queue.EnqueueFront(*failed)
 			}
@@ -1246,11 +1250,12 @@ func (s *MusicService) PlayTrackNow(track music.Track) error {
 	s.mu.RLock(); enabled := s.value.Enabled; s.mu.RUnlock()
 	if !enabled { return errors.New("music module is disabled") }
 	current := s.queue.Snapshot().Current
-	if current != nil { s.pushHistory(*current) }
+	if current != nil { s.pushHistory(*current); s.clearPlaybackAttempts(current.ID) }
 	s.cancelPlaybackWatcher()
 	if _, err := s.queue.SetCurrentTrack(track, searchPlayMarker); err != nil { return err }
 	if err := s.PlayNext(); err != nil {
 		if errors.Is(err, context.Canceled) { return err }
+		if failed := s.queue.Snapshot().Current; failed != nil { s.clearPlaybackAttempts(failed.ID) }
 		s.queue.FinishCurrent()
 		if current != nil {
 			_ = s.queue.SetCurrent(*current)
