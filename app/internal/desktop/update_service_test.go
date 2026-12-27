@@ -204,6 +204,31 @@ func TestUpdateDownloadCandidatesPrioritizeMirrorsAndKeepGitHubFallback(t *testi
 	}
 }
 
+
+func TestDownloadChecksumFallbackSkipsInvalidMirrorContent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/bad/"):
+			_, _ = w.Write([]byte("<html>mirror error page</html>"))
+		case strings.HasPrefix(r.URL.Path, "/good/"):
+			_, _ = fmt.Fprintf(w, "%s  My-LiveHub-Portable.zip\n", strings.Repeat("a", 64))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	service := &UpdateService{
+		httpClient: server.Client(),
+		mirrorBases: []string{server.URL + "/bad/", server.URL + "/good/"},
+	}
+	got, err := service.downloadChecksumWithFallback(
+		"https://github.com/example/repo/releases/download/v1.0.0/SHA256SUMS",
+		"My-LiveHub-Portable.zip",
+	)
+	if err != nil { t.Fatalf("downloadChecksumWithFallback() error = %v", err) }
+	if got != strings.Repeat("a", 64) { t.Fatalf("checksum = %q, want 64-character digest", got) }
+}
+
 func TestUpdateProgressReportsDownloadedPercentage(t *testing.T) {
 	service := NewUpdateService("1.0.0", filepath.Join(t.TempDir(), "My-LiveHub.exe"), nil)
 	service.progressTotal.Store(100)
