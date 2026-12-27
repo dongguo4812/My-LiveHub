@@ -43,6 +43,10 @@ func (s *MusicService) resolvePlaybackResource(ctx context.Context, track music.
 }
 
 func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original music.Track, skipCurrent bool) (music.Track, error) {
+	return s.resolveAndStartLXTrackForItem(parent, original, "", skipCurrent)
+}
+
+func (s *MusicService) resolveAndStartLXTrackForItem(parent context.Context, original music.Track, itemID string, skipCurrent bool) (music.Track, error) {
 	if s == nil || s.engine == nil {
 		return music.Track{}, errors.New("音乐播放服务尚未初始化")
 	}
@@ -69,10 +73,13 @@ func (s *MusicService) resolveAndStartLXTrack(parent context.Context, original m
 
 	var failures []string
 	seen := make(map[string]bool)
+	attemptedSources := s.playbackSourcesAlreadyAttempted(itemID)
 	for _, source := range ordered {
 		if err := playbackResolutionContextError(resolutionCtx, ctx); err != nil { return music.Track{}, err }
-		if source == "" || seen[source] { continue }
+		if source == "" || seen[source] || attemptedSources[source] { continue }
 		seen[source] = true
+		// Record before searching/resolving/loading: provider failures count as attempts.
+		s.markPlaybackSourceAttempt(itemID, source)
 		candidates := []music.Track{}
 		if source == currentSource {
 			candidates = append(candidates, original)
