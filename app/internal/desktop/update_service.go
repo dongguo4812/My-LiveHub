@@ -367,7 +367,7 @@ func (s *UpdateService) downloadCandidates(rawURL string) []updateDownloadCandid
 	return candidates
 }
 
-func (s *UpdateService) downloadSmallFileWithFallback(rawURL string, limit int64) ([]byte, error) {
+func (s *UpdateService) downloadChecksumWithFallback(rawURL, assetName string) (string, error) {
 	var failures []string
 	for _, candidate := range s.downloadCandidates(rawURL) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -379,20 +379,32 @@ func (s *UpdateService) downloadSmallFileWithFallback(rawURL string, limit int64
 			failures = append(failures, candidate.name+": "+err.Error())
 			continue
 		}
-		data, readErr := io.ReadAll(io.LimitReader(response.Body, limit+1))
+		data, readErr := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
 		response.Body.Close()
 		cancel()
-		if readErr == nil && response.StatusCode == http.StatusOK && int64(len(data)) <= limit {
-			if logger := s.log(); logger != nil { logger.Info("update resource downloaded", "source", candidate.name) }
-			return data, nil
+		if readErr != nil {
+			failures = append(failures, candidate.name+": "+readErr.Error())
+			continue
 		}
-		if readErr != nil { failures = append(failures, candidate.name+": "+readErr.Error())
-		} else if response.StatusCode != http.StatusOK { failures = append(failures, fmt.Sprintf("%s: HTTP %d", candidate.name, response.StatusCode))
-		} else { failures = append(failures, candidate.name+": 文件超过大小限制") }
+		if response.StatusCode != http.StatusOK {
+			failures = append(failures, fmt.Sprintf("%s: HTTP %d", candidate.name, response.StatusCode))
+			continue
+		}
+		if len(data) > 1<<20 {
+			failures = append(failures, candidate.name+": 校验清单超过大小限制")
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == assetName && len(fields[0]) == 64 {
+				if logger := s.log(); logger != nil { logger.Info("update checksum downloaded", "source", candidate.name) }
+				return strings.ToLower(fields[0]), nil
+			}
+		}
+		failures = append(failures, candidate.name+": 校验清单中没有目标文件的有效 SHA256")
 	}
-	return nil, fmt.Errorf("所有下载源均失败：%s", strings.Join(failures, "；"))
+	return "", fmt.Errorf("所有校验清单下载源均失败：%s", strings.Join(failures, "；"))
 }
-
 func (s *UpdateService) downloadAndVerify(destination string) error {
 	expected := ""
 	if s.asset != nil {
@@ -407,14 +419,9 @@ func (s *UpdateService) downloadAndVerify(destination string) error {
 			if asset.Name == "SHA256SUMS" { checksumsURL = asset.BrowserDownloadURL; break }
 		}
 		if checksumsURL == "" { return errors.New("Release 缺少 SHA256SUMS，且 GitHub API 未提供文件摘要，已取消更新") }
-		checksumData, err := s.downloadSmallFileWithFallback(checksumsURL, 1<<20)
+		checksum, err := s.downloadChecksumWithFallback(checksumsURL, s.asset.Name)
 		if err != nil { return fmt.Errorf("下载校验清单失败：%w", err) }
-		for _, line := range strings.Split(string(checksumData), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == s.asset.Name {
-				expected = strings.ToLower(fields[0]); break
-			}
-		}
+		expected = checksum
 	}
 	if len(expected) != 64 { return fmt.Errorf("没有 %s 的有效 SHA256", s.asset.Name) }
 	if s.asset.Size <= 0 || s.asset.Size > 1<<30 { return fmt.Errorf("Release 更新包大小异常：%d 字节", s.asset.Size) }
