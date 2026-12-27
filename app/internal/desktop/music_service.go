@@ -96,7 +96,6 @@ type MusicService struct {
 	playbackSnapshot music.PlaybackSnapshot
 	playbackSnapshotValid bool
 	playGeneration uint64
-	playbackFallbackItemID string
 	playbackAttemptedSources map[string]map[string]bool
 	playbackFallbackInFlightItemID string
 	playResolveGeneration uint64
@@ -1249,7 +1248,6 @@ func (s *MusicService) PlayTrackNow(track music.Track) error {
 	current := s.queue.Snapshot().Current
 	if current != nil { s.pushHistory(*current) }
 	s.cancelPlaybackWatcher()
-	s.mu.Lock(); s.playbackFallbackItemID = ""; s.mu.Unlock()
 	if _, err := s.queue.SetCurrentTrack(track, searchPlayMarker); err != nil { return err }
 	if err := s.PlayNext(); err != nil {
 		if errors.Is(err, context.Canceled) { return err }
@@ -1353,9 +1351,6 @@ func (s *MusicService) playNext(parent context.Context) error {
 
 		s.logOperation("播放队列推进：歌曲=%q，歌手=%q，音源=%s，track_id=%s queue_item_id=%s", current.Track.Title, current.Track.Artist, current.Track.SourceID, current.Track.ID, current.ID)
 
-		s.mu.Lock()
-		if s.playbackFallbackItemID != current.ID { s.playbackFallbackItemID = "" }
-		s.mu.Unlock()
 		resolvedTrack, err := s.resolveAndStartLXTrackForItem(parent, current.Track, current.ID, false)
 		if err != nil {
 			// A superseded request is expected cancellation, not a provider failure.
@@ -2030,7 +2025,6 @@ func (s *MusicService) clearPlaybackAttempts(itemID string) {
 	s.mu.Lock()
 	delete(s.playbackAttemptedSources, itemID)
 	if s.playbackFallbackInFlightItemID == itemID { s.playbackFallbackInFlightItemID = "" }
-	if s.playbackFallbackItemID == itemID { s.playbackFallbackItemID = "" }
 	s.mu.Unlock()
 }
 
