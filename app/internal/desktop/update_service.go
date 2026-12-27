@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,6 +23,11 @@ import (
 )
 
 const updateRepository = "dongguo4812/My-LiveHub"
+
+var defaultUpdateMirrors = []string{
+	"https://gh-proxy.com/",
+	"https://ghproxy.io/",
+}
 
 type UpdateInfo struct {
 	CurrentVersion string `json:"current_version"`
@@ -42,6 +48,7 @@ type githubRelease struct {
 		Name               string `json:"name"`
 		Size               int64  `json:"size"`
 		BrowserDownloadURL string `json:"browser_download_url"`
+		Digest             string `json:"digest"`
 	} `json:"assets"`
 }
 
@@ -64,7 +71,9 @@ type UpdateService struct {
 		Name               string `json:"name"`
 		Size               int64  `json:"size"`
 		BrowserDownloadURL string `json:"browser_download_url"`
+		Digest             string `json:"digest"`
 	}
+	mirrorBases []string
 	quit func()
 	logger logging.Logger
 	progressDownloaded atomic.Int64
@@ -187,6 +196,7 @@ func (s *UpdateService) CheckForUpdates() (info UpdateInfo, resultErr error) {
 		Name               string `json:"name"`
 		Size               int64  `json:"size"`
 		BrowserDownloadURL string `json:"browser_download_url"`
+		Digest             string `json:"digest"`
 	}
 	for i := range release.Assets {
 		if release.Assets[i].Name == assetName {
@@ -328,142 +338,166 @@ func (r *idleTimeoutReader) Read(buffer []byte) (int, error) {
 	return n, err
 }
 
-func (s *UpdateService) downloadAndVerify(destination string) error {
-	checksumsURL := ""
-	for _, asset := range s.latest.Assets {
-		if asset.Name == "SHA256SUMS" {
-			checksumsURL = asset.BrowserDownloadURL
-			break
+type updateDownloadCandidate struct {
+	name string
+	url  string
+}
+
+func (s *UpdateService) downloadCandidates(rawURL string) []updateDownloadCandidate {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return []updateDownloadCandidate{{name: "original", url: rawURL}}
+	}
+	bases := s.mirrorBases
+	if bases == nil { bases = defaultUpdateMirrors }
+	candidates := make([]updateDownloadCandidate, 0, len(bases)+1)
+	seen := map[string]bool{}
+	for _, base := range bases {
+		base = strings.TrimSpace(base)
+		if base == "" { continue }
+		candidate := strings.TrimRight(base, "/") + "/" + rawURL
+		if !seen[candidate] {
+			seen[candidate] = true
+			candidates = append(candidates, updateDownloadCandidate{name: base, url: candidate})
 		}
 	}
-	if checksumsURL == "" {
-		return errors.New("Release 缺少 SHA256SUMS，已取消更新")
+	if !seen[rawURL] {
+		candidates = append(candidates, updateDownloadCandidate{name: "GitHub 原始地址", url: rawURL})
 	}
+	return candidates
+}
 
-	checksumRequest, err := http.NewRequest(http.MethodGet, checksumsURL, nil)
-	if err != nil {
-		return fmt.Errorf("创建校验清单请求失败：%w", err)
-	}
-	checksumResponse, err := s.httpClient.Do(checksumRequest)
-	if err != nil {
-		return fmt.Errorf("下载校验清单失败：%w", err)
-	}
-	checksumData, readErr := io.ReadAll(io.LimitReader(checksumResponse.Body, 1<<20))
-	checksumResponse.Body.Close()
-	if readErr != nil {
-		return fmt.Errorf("读取校验清单失败：%w", readErr)
-	}
-	if checksumResponse.StatusCode != http.StatusOK {
-		return fmt.Errorf("下载校验清单失败：HTTP %d", checksumResponse.StatusCode)
-	}
-
-	expected := ""
-	for _, line := range strings.Split(string(checksumData), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == s.asset.Name {
-			expected = strings.ToLower(fields[0])
-			break
+func (s *UpdateService) downloadChecksumWithFallback(rawURL, assetName string) (string, error) {
+	var failures []string
+	for _, candidate := range s.downloadCandidates(rawURL) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate.url, nil)
+		if err != nil { cancel(); failures = append(failures, candidate.name+": "+err.Error()); continue }
+		response, err := s.httpClient.Do(request)
+		if err != nil {
+			cancel()
+			failures = append(failures, candidate.name+": "+err.Error())
+			continue
 		}
-	}
-	if len(expected) != 64 {
-		return fmt.Errorf("校验清单中没有 %s 的有效 SHA256", s.asset.Name)
-	}
-
-	if s.asset.Size <= 0 || s.asset.Size > 1<<30 {
-		return fmt.Errorf("Release 更新包大小异常：%d 字节", s.asset.Size)
-	}
-
-	// Never expose a zero-byte final ZIP while a network read is stalled.
-	// Download to a .part file and publish it only after size/hash/archive checks pass.
-	partialPath := destination + ".part"
-	_ = os.Remove(partialPath)
-	defer os.Remove(partialPath)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.asset.BrowserDownloadURL, nil)
-	if err != nil {
-		return fmt.Errorf("创建更新包下载请求失败：%w", err)
-	}
-	request.Header.Set("Accept", "application/octet-stream")
-
-	// Start the idle watchdog before waiting for response headers as well:
-	// a stalled TLS/redirect/header phase must not leave the UI waiting for 30 minutes.
-	var idleTimedOut atomic.Bool
-	idleTimer := time.AfterFunc(60*time.Second, func() {
-		idleTimedOut.Store(true)
+		data, readErr := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
+		response.Body.Close()
 		cancel()
-	})
-	defer idleTimer.Stop()
-
-	client := &http.Client{Timeout: 30 * time.Minute}
-	response, err := client.Do(request)
-	if err != nil {
-		if idleTimedOut.Load() {
-			return errors.New("连接 GitHub 更新服务器后连续 60 秒没有收到响应，已中止；请检查网络或 GitHub 下载连接")
+		if readErr != nil {
+			failures = append(failures, candidate.name+": "+readErr.Error())
+			continue
 		}
-		return fmt.Errorf("下载更新包失败：%w", err)
+		if response.StatusCode != http.StatusOK {
+			failures = append(failures, fmt.Sprintf("%s: HTTP %d", candidate.name, response.StatusCode))
+			continue
+		}
+		if len(data) > 1<<20 {
+			failures = append(failures, candidate.name+": 校验清单超过大小限制")
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == assetName && len(fields[0]) == 64 {
+				if logger := s.log(); logger != nil { logger.Info("update checksum downloaded", "source", candidate.name) }
+				return strings.ToLower(fields[0]), nil
+			}
+		}
+		failures = append(failures, candidate.name+": 校验清单中没有目标文件的有效 SHA256")
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("下载更新包失败：HTTP %d", response.StatusCode)
+	return "", fmt.Errorf("所有校验清单下载源均失败：%s", strings.Join(failures, "；"))
+}
+func (s *UpdateService) downloadAndVerify(destination string) error {
+	expected := ""
+	if s.asset != nil {
+		digest := strings.TrimSpace(s.asset.Digest)
+		if strings.HasPrefix(strings.ToLower(digest), "sha256:") {
+			expected = strings.ToLower(strings.TrimPrefix(strings.ToLower(digest), "sha256:"))
+		}
 	}
-	if response.ContentLength >= 0 && response.ContentLength != s.asset.Size {
-		return fmt.Errorf("下载服务器返回的文件大小不匹配：Release 标记 %d 字节，响应声明 %d 字节", s.asset.Size, response.ContentLength)
+	if expected == "" {
+		checksumsURL := ""
+		for _, asset := range s.latest.Assets {
+			if asset.Name == "SHA256SUMS" { checksumsURL = asset.BrowserDownloadURL; break }
+		}
+		if checksumsURL == "" { return errors.New("Release 缺少 SHA256SUMS，且 GitHub API 未提供文件摘要，已取消更新") }
+		checksum, err := s.downloadChecksumWithFallback(checksumsURL, s.asset.Name)
+		if err != nil { return fmt.Errorf("下载校验清单失败：%w", err) }
+		expected = checksum
 	}
+	if len(expected) != 64 { return fmt.Errorf("没有 %s 的有效 SHA256", s.asset.Name) }
+	if s.asset.Size <= 0 || s.asset.Size > 1<<30 { return fmt.Errorf("Release 更新包大小异常：%d 字节", s.asset.Size) }
 
 	s.progressDownloaded.Store(0)
 	s.progressTotal.Store(s.asset.Size)
 	s.progressStage.Store("downloading")
-
-	file, err := os.OpenFile(partialPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
-	if err != nil {
-		return fmt.Errorf("创建更新包临时文件失败：%w", err)
-	}
-	hash := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(file, hash, updateProgressWriter{service: s}), io.LimitReader(&idleTimeoutReader{reader: response.Body, timer: idleTimer}, s.asset.Size+1))
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	if idleTimedOut.Load() {
-		return errors.New("下载更新包连续 60 秒没有收到任何数据，已中止；请检查网络或 GitHub 下载连接")
-	}
-	if copyErr != nil {
-		return fmt.Errorf("保存更新包失败：%w", copyErr)
-	}
-	if syncErr != nil {
-		return fmt.Errorf("写入更新包磁盘失败：%w", syncErr)
-	}
-	if closeErr != nil {
-		return fmt.Errorf("关闭更新包临时文件失败：%w", closeErr)
-	}
-	if written == 0 {
-		return errors.New("下载服务器返回了空更新包（0 字节），已取消安装")
-	}
-	s.progressStage.Store("verifying")
-	if written != s.asset.Size {
-		return fmt.Errorf("更新包大小不匹配：期望 %d 字节，实际 %d 字节", s.asset.Size, written)
-	}
-
-	actual := hex.EncodeToString(hash.Sum(nil))
-	if actual != expected {
-		return fmt.Errorf("更新包 SHA256 校验失败：期望 %s，实际 %s", expected, actual)
-	}
-	if s.packageType == "portable" {
-		reader, err := zip.OpenReader(partialPath)
+	var failures []string
+	for _, candidate := range s.downloadCandidates(s.asset.BrowserDownloadURL) {
+		partialPath := destination + ".part"
+		_ = os.Remove(partialPath)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate.url, nil)
 		if err != nil {
-			return fmt.Errorf("免安装更新包不是有效 ZIP：%w", err)
+			cancel()
+			failures = append(failures, candidate.name+": "+err.Error())
+			continue
 		}
-		if len(reader.File) == 0 {
-			reader.Close()
-			return errors.New("免安装更新包内容为空，已取消安装")
+		request.Header.Set("Accept", "application/octet-stream")
+		var idleTimedOut atomic.Bool
+		idleTimer := time.AfterFunc(60*time.Second, func() { idleTimedOut.Store(true); cancel() })
+		client := &http.Client{Timeout: 30*time.Minute}
+		response, err := client.Do(request)
+		if err != nil {
+			idleTimer.Stop(); cancel()
+			if idleTimedOut.Load() { err = errors.New("连续 60 秒没有收到响应") }
+			failures = append(failures, candidate.name+": "+err.Error())
+			continue
 		}
-		if err := reader.Close(); err != nil {
-			return fmt.Errorf("关闭 ZIP 校验文件失败：%w", err)
+		if response.StatusCode != http.StatusOK {
+			response.Body.Close(); idleTimer.Stop(); cancel()
+			failures = append(failures, fmt.Sprintf("%s: HTTP %d", candidate.name, response.StatusCode))
+			continue
 		}
+		if response.ContentLength >= 0 && response.ContentLength != s.asset.Size {
+			response.Body.Close(); idleTimer.Stop(); cancel()
+			failures = append(failures, fmt.Sprintf("%s: 文件大小声明不匹配（%d）", candidate.name, response.ContentLength))
+			continue
+		}
+		file, err := os.OpenFile(partialPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+		if err != nil {
+			response.Body.Close(); idleTimer.Stop(); cancel()
+			return fmt.Errorf("创建更新包临时文件失败：%w", err)
+		}
+		s.progressDownloaded.Store(0)
+		hash := sha256.New()
+		written, copyErr := io.Copy(io.MultiWriter(file, hash, updateProgressWriter{service: s}), io.LimitReader(&idleTimeoutReader{reader: response.Body, timer: idleTimer}, s.asset.Size+1))
+		syncErr := file.Sync()
+		closeErr := file.Close()
+		response.Body.Close(); idleTimer.Stop(); cancel()
+		var attemptErr error
+		switch {
+		case idleTimedOut.Load(): attemptErr = errors.New("连续 60 秒没有收到下载数据")
+		case copyErr != nil: attemptErr = copyErr
+		case syncErr != nil: attemptErr = syncErr
+		case closeErr != nil: attemptErr = closeErr
+		case written == 0: attemptErr = errors.New("下载服务器返回空更新包（0 字节）")
+		case written != s.asset.Size: attemptErr = fmt.Errorf("文件大小不匹配，期望 %d 字节，实际 %d 字节", s.asset.Size, written)
+		case hex.EncodeToString(hash.Sum(nil)) != expected: attemptErr = errors.New("SHA256 校验失败")
+		}
+		if attemptErr == nil && s.packageType == "portable" {
+			reader, zipErr := zip.OpenReader(partialPath)
+			if zipErr != nil { attemptErr = fmt.Errorf("不是有效 ZIP：%w", zipErr)
+			} else if len(reader.File) == 0 { attemptErr = errors.New("ZIP 内容为空") }
+			if reader != nil { _ = reader.Close() }
+		}
+		if attemptErr == nil {
+			if err := os.Rename(partialPath, destination); err != nil { return fmt.Errorf("发布已验证的更新包失败：%w", err) }
+			s.progressStage.Store("ready")
+			if logger := s.log(); logger != nil { logger.Info("update package downloaded and verified", "source", candidate.name, "bytes", written) }
+			return nil
+		}
+		_ = os.Remove(partialPath)
+		failures = append(failures, candidate.name+": "+attemptErr.Error())
+		if logger := s.log(); logger != nil { logger.Warn("update download source failed; trying next", "source", candidate.name, "error", attemptErr) }
 	}
-	if err := os.Rename(partialPath, destination); err != nil {
-		return fmt.Errorf("发布已验证的更新包失败：%w", err)
-	}
-	s.progressStage.Store("ready")
-	return nil
+	s.progressStage.Store("failed")
+	return fmt.Errorf("所有更新下载源均失败：%s", strings.Join(failures, "；"))
 }
