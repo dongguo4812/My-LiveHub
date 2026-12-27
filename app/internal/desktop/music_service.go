@@ -1973,7 +1973,7 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 						timeoutErr = fmt.Errorf("%w；自动换源失败：%v", timeoutErr, fallbackErr)
 					}
 					s.setLastError(timeoutErr)
-					if currentItem != nil { s.pushHistory(*currentItem) }
+					if currentItem != nil { s.pushHistory(*currentItem); s.clearPlaybackAttempts(currentItem.ID) }
 					s.queue.FinishCurrent()
 					if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
 						s.setLastError(fmt.Errorf("播放启动超时后推进下一首失败：%w", advanceErr))
