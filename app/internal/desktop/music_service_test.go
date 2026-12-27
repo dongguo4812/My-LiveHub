@@ -128,42 +128,45 @@ func TestNextWithoutPendingTrackDoesNotPauseCurrentPlayback(t *testing.T) {
 	}
 }
 
-func TestPlaybackFallbackIsClaimedOnlyOncePerQueueItem(t *testing.T) {
+func TestPlaybackFallbackCanTryEachUnattemptedProviderOnce(t *testing.T) {
 	service := NewMusicServiceWithDependencies(nil, config.DefaultMusicConfig(), &nextTrackTestEngine{})
 	item := &music.QueueItem{ID: "queue-item-1", Track: music.Track{Title: "哈哈哈", Artist: "测试歌手"}}
+	sources := service.enabledSearchSourceIDs()
+	if len(sources) < 2 { t.Skip("default config exposes fewer than two enabled providers") }
 	service.mu.Lock()
 	service.playGeneration = 7
 	service.mu.Unlock()
-	if !service.claimPlaybackFallback(item, 7) {
-		t.Fatal("first asynchronous failure should be allowed one cross-source fallback")
+	// The initial provider has already been loaded; every later claim should
+	// admit exactly one still-untried provider until the list is exhausted.
+	service.markPlaybackSourceAttempt(item.ID, sources[0])
+	for _, source := range sources[1:] {
+		if !service.claimPlaybackFallback(item, 7) {
+			t.Fatalf("fallback was denied before trying provider %q", source)
+		}
+		service.releasePlaybackFallback(item)
+		service.markPlaybackSourceAttempt(item.ID, source)
 	}
-	if service.claimPlaybackFallback(item, 7) {
-		t.Fatal("same queue item must not repeatedly fall back and loop between providers")
-	}
-	if service.claimPlaybackFallback(item, 6) {
-		t.Fatal("stale playback watcher must not claim a fallback")
-	}
+	if service.claimPlaybackFallback(item, 7) { t.Fatal("fallback must stop after every enabled provider has been attempted") }
+	if service.claimPlaybackFallback(item, 6) { t.Fatal("stale playback watcher must not claim a fallback") }
 }
-
 func TestShouldFallbackForShortPlayback(t *testing.T) {
 	tests := []struct {
 		name string
-		expectedDurationMS int64
 		actualDurationMS int64
 		want bool
 	}{
-		{name: "full song returned as 30 second preview", expectedDurationMS: 180_000, actualDurationMS: 30_000, want: true},
-		{name: "full song returned as shorter preview", expectedDurationMS: 240_000, actualDurationMS: 12_000, want: true},
-		{name: "actual duration is longer than 30 seconds", expectedDurationMS: 180_000, actualDurationMS: 30_001, want: false},
-		{name: "actual duration matches short track metadata", expectedDurationMS: 30_000, actualDurationMS: 30_000, want: false},
-		{name: "short track metadata", expectedDurationMS: 20_000, actualDurationMS: 20_000, want: false},
-		{name: "duration not reported yet", expectedDurationMS: 180_000, actualDurationMS: 0, want: false},
-		{name: "metadata duration missing", expectedDurationMS: 0, actualDurationMS: 30_000, want: false},
+		{name: "exactly 30 seconds must be skipped", actualDurationMS: 30_000, want: true},
+		{name: "short preview must be skipped", actualDurationMS: 12_000, want: true},
+		{name: "short track metadata does not exempt it", actualDurationMS: 20_000, want: true},
+		{name: "duration just above 30 seconds is accepted", actualDurationMS: 30_001, want: false},
+		{name: "normal full song is accepted", actualDurationMS: 180_000, want: false},
+		{name: "duration not reported yet is not classified", actualDurationMS: 0, want: false},
+		{name: "negative duration is invalid", actualDurationMS: -1, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := shouldFallbackForShortPlayback(tt.expectedDurationMS, tt.actualDurationMS); got != tt.want {
-				t.Fatalf("shouldFallbackForShortPlayback(%d, %d) = %v, want %v", tt.expectedDurationMS, tt.actualDurationMS, got, tt.want)
+			if got := shouldFallbackForShortPlayback(tt.actualDurationMS); got != tt.want {
+				t.Fatalf("shouldFallbackForShortPlayback(%d) = %v, want %v", tt.actualDurationMS, got, tt.want)
 			}
 		})
 	}
@@ -1783,7 +1786,7 @@ func TestHTMLAudioEndedRawMessageAdvancesMusicQueue(t *testing.T) {
 		t.Helper()
 		payload, err := json.Marshal(htmlAudioTimeupdateRawMessage{
 			Type:htmlAudioEventRawMessageType, Event:event, EventID:fmt.Sprintf("%d:%d", firstLoad.SessionID, sequence),
-			SessionID:firstLoad.SessionID, PositionMS:180000, DurationMS:180000,
+			SessionID:firstLoad.SessionID, PositionMS:func() int64 { if event == "ended" { return 180000 }; return 0 }(), DurationMS:180000,
 		})
 		if err != nil { t.Fatal(err) }
 		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
@@ -1866,7 +1869,7 @@ func TestHTMLAudioEndedAdvancesRandomPlaylistPlayback(t *testing.T) {
 		t.Helper()
 		payload, err := json.Marshal(htmlAudioTimeupdateRawMessage{
 			Type:htmlAudioEventRawMessageType, Event:event, EventID:fmt.Sprintf("%d:%d", firstLoad.SessionID, sequence),
-			SessionID:firstLoad.SessionID, PositionMS:180000, DurationMS:180000,
+			SessionID:firstLoad.SessionID, PositionMS:func() int64 { if event == "ended" { return 180000 }; return 0 }(), DurationMS:180000,
 		})
 		if err != nil { t.Fatal(err) }
 		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {

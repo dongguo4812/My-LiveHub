@@ -96,7 +96,8 @@ type MusicService struct {
 	playbackSnapshot music.PlaybackSnapshot
 	playbackSnapshotValid bool
 	playGeneration uint64
-	playbackFallbackItemID string
+	playbackAttemptedSources map[string]map[string]bool
+	playbackFallbackInFlightItemID string
 	playResolveGeneration uint64
 	playResolveCancel context.CancelFunc
 	playbackResolutionStatus string
@@ -165,7 +166,7 @@ func NewMusicServiceWithDependencies(manager *config.Manager, value config.Music
 	service := &MusicService{
 		manager: manager, buffer: buffer, value: value, playlistPlaybackMode: value.PlaylistPlaybackMode,
 		engine: engine, queue: music.NewQueue(value.QueueCapacity),
-		scriptRuntime: newLXScriptRuntime(manager), 	lyricsCache: make(map[string]string), lyricsRequests: make(map[string]lyricsRequest), lyricsTasks: make(map[uint64]context.CancelFunc), playbackResourceCache: music.NewPlaybackResourceCache(2*time.Minute, 512), playbackRefreshResults: make(map[string]music.PlaybackResource), requestCooldowns: make(map[string]time.Time),
+		scriptRuntime: newLXScriptRuntime(manager), 	lyricsCache: make(map[string]string), lyricsRequests: make(map[string]lyricsRequest), lyricsTasks: make(map[uint64]context.CancelFunc), playbackResourceCache: music.NewPlaybackResourceCache(2*time.Minute, 512), playbackRefreshResults: make(map[string]music.PlaybackResource), playbackAttemptedSources: make(map[string]map[string]bool), requestCooldowns: make(map[string]time.Time),
 	}
 	// Keep the lightweight command listener alive while the module is stopped,
 	// matching the video module so users still receive an explicit failure notice.
@@ -648,6 +649,7 @@ func (s *MusicService) stop(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	if current := s.queue.Snapshot().Current; current != nil { s.clearPlaybackAttempts(current.ID) }
 	s.queue.Clear()
 	s.queue.FinishCurrent()
 	return s.Shutdown()
@@ -1201,6 +1203,7 @@ func (s *MusicService) Enqueue(track music.Track, requestedBy string) (music.Que
 	if err != nil { return music.QueueItem{}, err }
 	if staleCurrent {
 		s.cancelPlaybackWatcher()
+		if queueBefore.Current != nil { s.clearPlaybackAttempts(queueBefore.Current.ID) }
 		s.queue.FinishCurrent()
 		startImmediately = true
 	}
@@ -1215,12 +1218,14 @@ func (s *MusicService) Enqueue(track music.Track, requestedBy string) (music.Que
 			s.mu.Unlock()
 		}
 		s.cancelPlaybackWatcher()
+		if queueBefore.Current != nil { s.clearPlaybackAttempts(queueBefore.Current.ID) }
 		s.queue.FinishCurrent()
 		startImmediately = true
 	}
 	if startImmediately {
 		if err := s.PlayNext(); err != nil {
 			if failed := s.queue.Snapshot().Current; failed != nil && failed.ID == item.ID {
+				s.clearPlaybackAttempts(failed.ID)
 				s.queue.FinishCurrent()
 				_ = s.queue.EnqueueFront(*failed)
 			}
@@ -1245,12 +1250,12 @@ func (s *MusicService) PlayTrackNow(track music.Track) error {
 	s.mu.RLock(); enabled := s.value.Enabled; s.mu.RUnlock()
 	if !enabled { return errors.New("music module is disabled") }
 	current := s.queue.Snapshot().Current
-	if current != nil { s.pushHistory(*current) }
+	if current != nil { s.pushHistory(*current); s.clearPlaybackAttempts(current.ID) }
 	s.cancelPlaybackWatcher()
-	s.mu.Lock(); s.playbackFallbackItemID = ""; s.mu.Unlock()
 	if _, err := s.queue.SetCurrentTrack(track, searchPlayMarker); err != nil { return err }
 	if err := s.PlayNext(); err != nil {
 		if errors.Is(err, context.Canceled) { return err }
+		if failed := s.queue.Snapshot().Current; failed != nil { s.clearPlaybackAttempts(failed.ID) }
 		s.queue.FinishCurrent()
 		if current != nil {
 			_ = s.queue.SetCurrent(*current)
@@ -1346,14 +1351,12 @@ func (s *MusicService) playNext(parent context.Context) error {
 				}
 			}
 			current = &item
+			s.clearPlaybackAttempts(current.ID)
 		}
 
 		s.logOperation("播放队列推进：歌曲=%q，歌手=%q，音源=%s，track_id=%s queue_item_id=%s", current.Track.Title, current.Track.Artist, current.Track.SourceID, current.Track.ID, current.ID)
 
-		s.mu.Lock()
-		if s.playbackFallbackItemID != current.ID { s.playbackFallbackItemID = "" }
-		s.mu.Unlock()
-		resolvedTrack, err := s.resolveAndStartLXTrack(parent, current.Track, false)
+		resolvedTrack, err := s.resolveAndStartLXTrackForItem(parent, current.Track, current.ID, false)
 		if err != nil {
 			// A superseded request is expected cancellation, not a provider failure.
 			// Never retire the queue item or surface context.Canceled as a song error.
@@ -1365,6 +1368,7 @@ func (s *MusicService) playNext(parent context.Context) error {
 			s.consecutivePlaybackStartFailures++
 			consecutiveFailures := s.consecutivePlaybackStartFailures
 			s.mu.Unlock()
+			s.clearPlaybackAttempts(current.ID)
 			s.queue.FinishCurrent()
 			if consecutiveFailures > maxConsecutivePlaybackStartFailures {
 				stopErr := s.engine.Stop(context.Background())
@@ -1454,7 +1458,7 @@ func (s *MusicService) Next() error {
 		return errors.New("没有待播歌曲")
 	}
 	s.cancelPlaybackWatcher()
-	if current := snapshot.Current; current != nil { s.pushHistory(*current) }
+	if current := snapshot.Current; current != nil { s.pushHistory(*current); s.clearPlaybackAttempts(current.ID) }
 	s.queue.FinishCurrent()
 	return s.PlayNext()
 }
@@ -1540,6 +1544,7 @@ func (s *MusicService) Stop() error {
 	s.playbackStartMu.Lock()
 	defer s.playbackStartMu.Unlock()
 	err := s.engine.Stop(context.Background())
+	if current := s.queue.Snapshot().Current; current != nil { s.clearPlaybackAttempts(current.ID) }
 	s.queue.FinishCurrent()
 	if snapshot, snapshotErr := s.engine.Snapshot(context.Background()); snapshotErr == nil {
 		s.setPlaybackSnapshot(snapshot)
@@ -1891,28 +1896,44 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if bridge, ok := s.engine.(*htmlAudioPlaybackEngine); ok && bridge.HasObservedPlaying() {
 				sawPlaying = true
 			}
-			// A provider can return a clipped preview (30 seconds or less)
-			// even when the matched track metadata describes a full-length song.
-			// Detect this only after playback has actually started, then reuse the
-			// same bounded cross-provider fallback used for asynchronous media errors.
-			if sawPlaying && snapshot.State == music.PlaybackPlaying {
+			// Only the browser-reported media duration is authoritative. The
+			// track metadata is merely a search result and may describe a full song
+			// while the resolved URL is a <=30s preview. Check while loading,
+			// playing, and stopped so a short clip cannot escape between polls.
+			if bridge, ok := s.engine.(*htmlAudioPlaybackEngine); ok &&
+				bridge.HasObservedDuration() &&
+				snapshot.DurationMS > 0 &&
+				snapshot.State != music.PlaybackPaused &&
+				snapshot.State != music.PlaybackIdle &&
+				snapshot.State != music.PlaybackError &&
+				shouldFallbackForShortPlayback(snapshot.DurationMS) {
 				currentItem := s.queue.Snapshot().Current
-				if currentItem != nil && shouldFallbackForShortPlayback(currentItem.Track.DurationMS, snapshot.DurationMS) {
+				if currentItem != nil {
 					s.mu.RLock()
 					generationCurrent := s.playGeneration == generation
 					s.mu.RUnlock()
 					if !generationCurrent || ctx.Err() != nil { return }
-					if attempted, fallbackErr := s.retryPlaybackWithFallback(ctx, generation, currentItem); attempted {
-						if fallbackErr == nil { return }
-						message := fmt.Errorf("检测到音源仅返回 %d 秒片段，自动换源失败：%w", snapshot.DurationMS/1000, fallbackErr)
-						s.setLastError(message)
-						s.pushHistory(*currentItem)
-						s.queue.FinishCurrent()
-						if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
-							s.setLastError(fmt.Errorf("短音频换源失败后推进下一首失败：%w", advanceErr))
-						}
-						return
+					attempted, fallbackErr := s.retryPlaybackWithFallback(ctx, generation, currentItem)
+					if attempted && fallbackErr == nil { return }
+
+					// A successful fallback is checked by its new watcher. If that
+					// source is also <=30s, or no fallback is available, skip the
+					// whole request instead of playing another preview.
+					s.mu.RLock()
+					generationCurrent = s.playGeneration == generation
+					s.mu.RUnlock()
+					if !generationCurrent || ctx.Err() != nil { return }
+					message := fmt.Sprintf("实际媒体时长仅 %d 秒（要求大于 30 秒）", snapshot.DurationMS/1000)
+					if fallbackErr != nil { message += "；自动换源失败：" + fallbackErr.Error() }
+					if !attempted { message += "；备用音源仍不符合时长要求" }
+					s.setLastError(errors.New(message))
+					s.logOperation("跳过短音频：track_id=%s track=%q duration_ms=%d fallback_attempted=%t fallback_error=%v", currentItem.Track.ID, currentItem.Track.Title, snapshot.DurationMS, attempted, fallbackErr)
+					s.clearPlaybackAttempts(currentItem.ID)
+					s.queue.FinishCurrent()
+					if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
+						s.setLastError(fmt.Errorf("跳过短音频后推进下一首失败：%w", advanceErr))
 					}
+					return
 				}
 			}
 			if snapshot.State == music.PlaybackError {
@@ -1932,7 +1953,7 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 					message += "；自动换源失败：" + fallbackErr.Error()
 				}
 				s.setLastError(errors.New(message))
-				if currentItem != nil { s.pushHistory(*currentItem) }
+				if currentItem != nil { s.pushHistory(*currentItem); s.clearPlaybackAttempts(currentItem.ID) }
 				s.queue.FinishCurrent()
 				if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
 					s.setLastError(fmt.Errorf("播放失败后推进下一首失败：%w", advanceErr))
@@ -1952,7 +1973,7 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 						timeoutErr = fmt.Errorf("%w；自动换源失败：%v", timeoutErr, fallbackErr)
 					}
 					s.setLastError(timeoutErr)
-					if currentItem != nil { s.pushHistory(*currentItem) }
+					if currentItem != nil { s.pushHistory(*currentItem); s.clearPlaybackAttempts(currentItem.ID) }
 					s.queue.FinishCurrent()
 					if advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem); advanceErr != nil {
 						s.setLastError(fmt.Errorf("播放启动超时后推进下一首失败：%w", advanceErr))
@@ -1975,7 +1996,7 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 			if !generationCurrent || ctx.Err() != nil { return }
 
 			currentItem := s.queue.Snapshot().Current
-			if currentItem != nil { s.pushHistory(*currentItem) }
+			if currentItem != nil { s.pushHistory(*currentItem); s.clearPlaybackAttempts(currentItem.ID) }
 			s.queue.FinishCurrent()
 			advanceErr := s.advanceAfterPlaybackEnd(snapshot, currentItem)
 			if advanceErr != nil {
@@ -1986,21 +2007,60 @@ func (s *MusicService) watchPlayback(ctx context.Context, generation uint64) {
 	}
 }
 
-func (s *MusicService) claimPlaybackFallback(current *music.QueueItem, generation uint64) bool {
-	if s == nil || current == nil { return false }
+func (s *MusicService) markPlaybackSourceAttempt(itemID, sourceID string) {
+	if s == nil || strings.TrimSpace(itemID) == "" || strings.TrimSpace(sourceID) == "" { return }
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.playGeneration != generation || s.playbackFallbackItemID == current.ID { return false }
-	s.playbackFallbackItemID = current.ID
-	return true
+	if s.playbackAttemptedSources == nil { s.playbackAttemptedSources = make(map[string]map[string]bool) }
+	if s.playbackAttemptedSources[itemID] == nil { s.playbackAttemptedSources[itemID] = make(map[string]bool) }
+	s.playbackAttemptedSources[itemID][sourceID] = true
+	s.mu.Unlock()
 }
 
-// retryPlaybackWithFallback retries the same queue item on another enabled
-// provider after an asynchronous media failure. A queue item gets one such
-// retry so a second provider's asynchronous failure cannot create a source loop.
+func (s *MusicService) playbackSourcesAlreadyAttempted(itemID string) map[string]bool {
+	result := make(map[string]bool)
+	if s == nil || strings.TrimSpace(itemID) == "" { return result }
+	s.mu.RLock()
+	for source := range s.playbackAttemptedSources[itemID] { result[source] = true }
+	s.mu.RUnlock()
+	return result
+}
+
+func (s *MusicService) clearPlaybackAttempts(itemID string) {
+	if s == nil || strings.TrimSpace(itemID) == "" { return }
+	s.mu.Lock()
+	delete(s.playbackAttemptedSources, itemID)
+	if s.playbackFallbackInFlightItemID == itemID { s.playbackFallbackInFlightItemID = "" }
+	s.mu.Unlock()
+}
+
+func (s *MusicService) claimPlaybackFallback(current *music.QueueItem, generation uint64) bool {
+	if s == nil || current == nil { return false }
+	enabledSources := s.enabledSearchSourceIDs()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.playGeneration != generation || s.playbackFallbackInFlightItemID == current.ID { return false }
+	attempted := s.playbackAttemptedSources[current.ID]
+	for _, source := range enabledSources {
+		if source != "" && !attempted[source] {
+			s.playbackFallbackInFlightItemID = current.ID
+			return true
+		}
+	}
+	return false
+}
+
+func (s *MusicService) releasePlaybackFallback(current *music.QueueItem) {
+	if s == nil || current == nil { return }
+	s.mu.Lock()
+	if s.playbackFallbackInFlightItemID == current.ID { s.playbackFallbackInFlightItemID = "" }
+	s.mu.Unlock()
+}
+
+// retryPlaybackWithFallback tries the next enabled provider not yet attempted.
 func (s *MusicService) retryPlaybackWithFallback(ctx context.Context, generation uint64, current *music.QueueItem) (bool, error) {
 	if !s.claimPlaybackFallback(current, generation) { return false, nil }
-	track, err := s.resolveAndStartLXTrack(ctx, current.Track, true)
+	defer s.releasePlaybackFallback(current)
+	track, err := s.resolveAndStartLXTrackForItem(ctx, current.Track, current.ID, true)
 	if err != nil { return true, err }
 	if ctx.Err() != nil { return true, ctx.Err() }
 	s.mu.RLock()
@@ -2021,13 +2081,10 @@ const musicPlaybackStartTimeout = 10 * time.Second
 
 const shortPlaybackDurationLimitMS int64 = 30_000
 
-// shouldFallbackForShortPlayback identifies a preview/truncated media URL:
-// the matched provider metadata says this is a full-length track, but the
-// actual media element reports a playable duration of 30 seconds or less.
-func shouldFallbackForShortPlayback(expectedDurationMS, actualDurationMS int64) bool {
-	return expectedDurationMS > shortPlaybackDurationLimitMS &&
-		actualDurationMS > 0 &&
-		actualDurationMS <= shortPlaybackDurationLimitMS
+// shouldFallbackForShortPlayback applies the strict actual-media duration
+// rule. Exactly 30 seconds is also too short.
+func shouldFallbackForShortPlayback(actualDurationMS int64) bool {
+	return actualDurationMS > 0 && actualDurationMS <= shortPlaybackDurationLimitMS
 }
 
 // playbackSnapshotEnded mirrors Bili_Live_Danmaku's wait_song_end:

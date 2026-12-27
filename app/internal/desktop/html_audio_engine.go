@@ -32,6 +32,7 @@ type htmlAudioPlaybackEngine struct {
 	resource music.PlaybackResource
 	sessionID uint64
 	playedSessionID uint64
+	durationObservedSessionID uint64
 	retried bool
 	refreshing bool
 	volume float64
@@ -116,6 +117,8 @@ func (e *htmlAudioPlaybackEngine) LoadResource(ctx context.Context, track music.
 	}
 	e.mu.Lock()
 	e.sessionID++
+	e.playedSessionID = 0
+	e.durationObservedSessionID = 0
 	e.track, e.resource, e.retried, e.refreshing = track, resource, false, false
 	e.snapshot = music.PlaybackSnapshot{State:music.PlaybackLoading, Track:&track, DurationMS:track.DurationMS}
 	err := e.commandLoadLocked(0, true)
@@ -170,6 +173,15 @@ func (e *htmlAudioPlaybackEngine) HasObservedPlaying() bool {
 	defer e.mu.RUnlock()
 	return e.sessionID != 0 && e.playedSessionID == e.sessionID
 }
+
+// HasObservedDuration reports whether the browser supplied a real media
+// duration for the active session. Track metadata is not authoritative here:
+// providers may return a short preview for a full-length song.
+func (e *htmlAudioPlaybackEngine) HasObservedDuration() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.sessionID != 0 && e.durationObservedSessionID == e.sessionID
+}
 func (e *htmlAudioPlaybackEngine) Seek(positionMS int64) error {
 	if positionMS < 0 { positionMS = 0 }
 	e.mu.Lock(); defer e.mu.Unlock()
@@ -187,6 +199,7 @@ func (e *htmlAudioPlaybackEngine) SetLoudnessNormalization(enabled bool) error {
 	position := e.snapshot.PositionMS
 	autoplay := e.snapshot.State == music.PlaybackPlaying || e.snapshot.State == music.PlaybackLoading
 	e.sessionID++
+	e.durationObservedSessionID = 0
 	e.retried = false
 	if autoplay { e.snapshot.State = music.PlaybackLoading } else { e.snapshot.State = music.PlaybackPaused }
 	if err := e.commandLoadLocked(position, autoplay); err != nil {
@@ -232,14 +245,18 @@ func (e *htmlAudioPlaybackEngine) ReportWithDisposition(sessionID uint64, event 
 	case "playing":
 		e.playedSessionID = sessionID
 		e.snapshot.State = music.PlaybackPlaying
+		e.snapshot.PositionMS, e.snapshot.DurationMS = positionMS, durationMS
+		if durationMS > 0 { e.durationObservedSessionID = sessionID }
 		e.snapshot.Error = ""
 	case "pause":
 		if e.snapshot.State != music.PlaybackStopped { e.snapshot.State = music.PlaybackPaused }
 	case "timeupdate", "durationchange", "waiting", "stalled":
 		e.snapshot.PositionMS, e.snapshot.DurationMS = positionMS, durationMS
+		if durationMS > 0 { e.durationObservedSessionID = sessionID }
 	case "ended":
 		e.snapshot.State = music.PlaybackStopped
 		e.snapshot.PositionMS, e.snapshot.DurationMS = durationMS, durationMS
+		if durationMS > 0 { e.durationObservedSessionID = sessionID }
 	case "error":
 		track, failed, refresh := e.track, e.resource, e.refresh
 		// Preserve the last browser-reported playback position so an expired
@@ -269,6 +286,7 @@ func (e *htmlAudioPlaybackEngine) ReportWithDisposition(sessionID uint64, event 
 				return "applied", nil
 			}
 			e.resource = refreshed
+			e.durationObservedSessionID = 0
 			resumePosition := e.snapshot.PositionMS
 			e.snapshot = music.PlaybackSnapshot{State:music.PlaybackLoading, Track:&track, PositionMS:resumePosition}
 			emitErr := e.commandLoadLocked(resumePosition, true)
