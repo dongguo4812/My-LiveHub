@@ -2062,6 +2062,21 @@ func (s *MusicService) retryPlaybackWithFallback(ctx context.Context, generation
 	defer s.releasePlaybackFallback(current)
 	track, err := s.resolveAndStartLXTrackForItem(ctx, current.Track, current.ID, true)
 	if err != nil { return true, err }
+	if ctx.Err() != nil { return true, ctx.Err() }
+	s.mu.RLock()
+	generationCurrent := s.playGeneration == generation
+	s.mu.RUnlock()
+	if !generationCurrent { return true, context.Canceled }
+	latest := s.queue.Snapshot().Current
+	if latest == nil || latest.ID != current.ID { return true, context.Canceled }
+	latest.Track = track
+	if err := s.queue.SetCurrent(*latest); err != nil {
+		return true, fmt.Errorf("更新自动换源后的当前歌曲失败：%w", err)
+	}
+	s.startPlaybackWatcherForItem(current.ID)
+	return true, nil
+}
+
 const musicPlaybackStartTimeout = 10 * time.Second
 
 const shortPlaybackDurationLimitMS int64 = 30_000
