@@ -1786,7 +1786,7 @@ func TestHTMLAudioEndedRawMessageAdvancesMusicQueue(t *testing.T) {
 		t.Helper()
 		payload, err := json.Marshal(htmlAudioTimeupdateRawMessage{
 			Type:htmlAudioEventRawMessageType, Event:event, EventID:fmt.Sprintf("%d:%d", firstLoad.SessionID, sequence),
-			SessionID:firstLoad.SessionID, PositionMS:180000, DurationMS:180000,
+			SessionID:firstLoad.SessionID, PositionMS:func() int64 { if event == "ended" { return 180000 }; return 0 }(), DurationMS:180000,
 		})
 		if err != nil { t.Fatal(err) }
 		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
@@ -1869,7 +1869,7 @@ func TestHTMLAudioEndedAdvancesRandomPlaylistPlayback(t *testing.T) {
 		t.Helper()
 		payload, err := json.Marshal(htmlAudioTimeupdateRawMessage{
 			Type:htmlAudioEventRawMessageType, Event:event, EventID:fmt.Sprintf("%d:%d", firstLoad.SessionID, sequence),
-			SessionID:firstLoad.SessionID, PositionMS:180000, DurationMS:180000,
+			SessionID:firstLoad.SessionID, PositionMS:func() int64 { if event == "ended" { return 180000 }; return 0 }(), DurationMS:180000,
 		})
 		if err != nil { t.Fatal(err) }
 		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
