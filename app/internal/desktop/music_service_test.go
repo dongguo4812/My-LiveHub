@@ -135,11 +135,17 @@ func TestPlaybackFallbackCanTryEachUnattemptedProviderOnce(t *testing.T) {
 	if len(sources) < 2 { t.Skip("default config exposes fewer than two enabled providers") }
 	service.mu.Lock()
 	service.playGeneration = 7
-	service.playbackAttemptedSources = map[string]map[string]bool{item.ID: {sources[0]: true}}
 	service.mu.Unlock()
-	if !service.claimPlaybackFallback(item, 7) { t.Fatal("fallback should be allowed while an unattempted provider remains") }
-	service.releasePlaybackFallback(item)
-	for _, source := range sources { service.markPlaybackSourceAttempt(item.ID, source) }
+	// The initial provider has already been loaded; every later claim should
+	// admit exactly one still-untried provider until the list is exhausted.
+	service.markPlaybackSourceAttempt(item.ID, sources[0])
+	for _, source := range sources[1:] {
+		if !service.claimPlaybackFallback(item, 7) {
+			t.Fatalf("fallback was denied before trying provider %q", source)
+		}
+		service.releasePlaybackFallback(item)
+		service.markPlaybackSourceAttempt(item.ID, source)
+	}
 	if service.claimPlaybackFallback(item, 7) { t.Fatal("fallback must stop after every enabled provider has been attempted") }
 	if service.claimPlaybackFallback(item, 6) { t.Fatal("stale playback watcher must not claim a fallback") }
 }
