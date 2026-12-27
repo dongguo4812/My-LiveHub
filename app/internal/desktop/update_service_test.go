@@ -153,11 +153,13 @@ func TestDownloadAndVerify(t *testing.T) {
 					Name string `json:"name"`
 					Size int64 `json:"size"`
 					BrowserDownloadURL string `json:"browser_download_url"`
+					Digest string `json:"digest"`
 				}{{Name: "SHA256SUMS", BrowserDownloadURL: server.URL + "/SHA256SUMS"}}},
 				asset: &struct {
 					Name string `json:"name"`
 					Size int64 `json:"size"`
 					BrowserDownloadURL string `json:"browser_download_url"`
+					Digest string `json:"digest"`
 				}{Name: "My-LiveHub-Portable.zip", Size: tc.declaredSize, BrowserDownloadURL: server.URL + "/asset"},
 			}
 			destination := filepath.Join(service.applicationDir, "update.zip")
@@ -182,6 +184,25 @@ func TestDownloadAndVerify(t *testing.T) {
 	}
 }
 
+
+
+func TestUpdateDownloadCandidatesPrioritizeMirrorsAndKeepGitHubFallback(t *testing.T) {
+	service := &UpdateService{mirrorBases: []string{"https://mirror-one.example/", "https://mirror-two.example/"}}
+	rawURL := "https://github.com/dongguo4812/My-LiveHub/releases/download/v1.0.0/My-LiveHub-Portable.zip"
+	candidates := service.downloadCandidates(rawURL)
+	if len(candidates) != 3 {
+		t.Fatalf("candidate count = %d, want 3: %#v", len(candidates), candidates)
+	}
+	if candidates[0].url != "https://mirror-one.example/"+rawURL {
+		t.Fatalf("first candidate = %q, want first mirror", candidates[0].url)
+	}
+	if candidates[1].url != "https://mirror-two.example/"+rawURL {
+		t.Fatalf("second candidate = %q, want second mirror", candidates[1].url)
+	}
+	if candidates[2].url != rawURL {
+		t.Fatalf("last candidate = %q, want original GitHub URL", candidates[2].url)
+	}
+}
 
 func TestUpdateProgressReportsDownloadedPercentage(t *testing.T) {
 	service := NewUpdateService("1.0.0", filepath.Join(t.TempDir(), "My-LiveHub.exe"), nil)
