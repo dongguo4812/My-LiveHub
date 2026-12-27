@@ -128,23 +128,21 @@ func TestNextWithoutPendingTrackDoesNotPauseCurrentPlayback(t *testing.T) {
 	}
 }
 
-func TestPlaybackFallbackIsClaimedOnlyOncePerQueueItem(t *testing.T) {
+func TestPlaybackFallbackCanTryEachUnattemptedProviderOnce(t *testing.T) {
 	service := NewMusicServiceWithDependencies(nil, config.DefaultMusicConfig(), &nextTrackTestEngine{})
 	item := &music.QueueItem{ID: "queue-item-1", Track: music.Track{Title: "哈哈哈", Artist: "测试歌手"}}
+	sources := service.enabledSearchSourceIDs()
+	if len(sources) < 2 { t.Skip("default config exposes fewer than two enabled providers") }
 	service.mu.Lock()
 	service.playGeneration = 7
+	service.playbackAttemptedSources = map[string]map[string]bool{item.ID: {sources[0]: true}}
 	service.mu.Unlock()
-	if !service.claimPlaybackFallback(item, 7) {
-		t.Fatal("first asynchronous failure should be allowed one cross-source fallback")
-	}
-	if service.claimPlaybackFallback(item, 7) {
-		t.Fatal("same queue item must not repeatedly fall back and loop between providers")
-	}
-	if service.claimPlaybackFallback(item, 6) {
-		t.Fatal("stale playback watcher must not claim a fallback")
-	}
+	if !service.claimPlaybackFallback(item, 7) { t.Fatal("fallback should be allowed while an unattempted provider remains") }
+	service.releasePlaybackFallback(item)
+	for _, source := range sources { service.markPlaybackSourceAttempt(item.ID, source) }
+	if service.claimPlaybackFallback(item, 7) { t.Fatal("fallback must stop after every enabled provider has been attempted") }
+	if service.claimPlaybackFallback(item, 6) { t.Fatal("stale playback watcher must not claim a fallback") }
 }
-
 func TestShouldFallbackForShortPlayback(t *testing.T) {
 	tests := []struct {
 		name string
