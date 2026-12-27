@@ -2036,11 +2036,12 @@ func (s *MusicService) clearPlaybackAttempts(itemID string) {
 
 func (s *MusicService) claimPlaybackFallback(current *music.QueueItem, generation uint64) bool {
 	if s == nil || current == nil { return false }
+	enabledSources := s.enabledSearchSourceIDs()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.playGeneration != generation || s.playbackFallbackInFlightItemID == current.ID { return false }
 	attempted := s.playbackAttemptedSources[current.ID]
-	for _, source := range s.enabledSearchSourceIDs() {
+	for _, source := range enabledSources {
 		if source != "" && !attempted[source] {
 			s.playbackFallbackInFlightItemID = current.ID
 			return true
