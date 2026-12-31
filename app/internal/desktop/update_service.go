@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -367,6 +368,56 @@ func (s *UpdateService) downloadCandidates(rawURL string) []updateDownloadCandid
 	return candidates
 }
 
+// fastestDownloadCandidate probes every source concurrently and chooses the
+// fastest responsive source. It deliberately does not choose a slower fallback.
+func (s *UpdateService) fastestDownloadCandidate(rawURL string) (updateDownloadCandidate, error) {
+	candidates := s.downloadCandidates(rawURL)
+	if len(candidates) == 1 { return candidates[0], nil }
+	type probe struct { candidate updateDownloadCandidate; speed float64; err error }
+	results := make(chan probe, len(candidates))
+	var wg sync.WaitGroup
+	for _, candidate := range candidates {
+		candidate := candidate
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate.url, nil)
+			if err != nil { results <- probe{candidate:candidate, err:err}; return }
+			req.Header.Set("Range", "bytes=0-262143")
+			started := time.Now()
+			resp, err := (&http.Client{Timeout:8*time.Second}).Do(req)
+			if err != nil { results <- probe{candidate:candidate, err:err}; return }
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+				results <- probe{candidate:candidate, err:fmt.Errorf("HTTP %d", resp.StatusCode)}
+				return
+			}
+			n, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 256<<10))
+			elapsed := time.Since(started).Seconds()
+			if readErr != nil || n == 0 || elapsed <= 0 {
+				if readErr == nil { readErr = errors.New("测速响应为空") }
+				results <- probe{candidate:candidate, err:readErr}
+				return
+			}
+			results <- probe{candidate:candidate, speed:float64(n)/elapsed}
+		}()
+	}
+	wg.Wait()
+	close(results)
+	var best probe
+	found := false
+	var failures []string
+	for item := range results {
+		if item.err != nil { failures = append(failures, item.candidate.name+": "+item.err.Error()); continue }
+		if !found || item.speed > best.speed { best = item; found = true }
+	}
+	if !found { return updateDownloadCandidate{}, fmt.Errorf("所有下载源测速均失败：%s", strings.Join(failures, "；")) }
+	if logger := s.log(); logger != nil { logger.Info("fastest update source selected", "source", best.candidate.name, "probe_bytes_per_second", int64(best.speed)) }
+	return best.candidate, nil
+}
+
 func (s *UpdateService) downloadChecksumWithFallback(rawURL, assetName string) (string, error) {
 	var failures []string
 	for _, candidate := range s.downloadCandidates(rawURL) {
@@ -429,75 +480,70 @@ func (s *UpdateService) downloadAndVerify(destination string) error {
 	s.progressDownloaded.Store(0)
 	s.progressTotal.Store(s.asset.Size)
 	s.progressStage.Store("downloading")
-	var failures []string
-	for _, candidate := range s.downloadCandidates(s.asset.BrowserDownloadURL) {
-		partialPath := destination + ".part"
-		_ = os.Remove(partialPath)
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate.url, nil)
-		if err != nil {
-			cancel()
-			failures = append(failures, candidate.name+": "+err.Error())
-			continue
-		}
-		request.Header.Set("Accept", "application/octet-stream")
-		var idleTimedOut atomic.Bool
-		idleTimer := time.AfterFunc(60*time.Second, func() { idleTimedOut.Store(true); cancel() })
-		client := &http.Client{Timeout: 30*time.Minute}
-		response, err := client.Do(request)
-		if err != nil {
-			idleTimer.Stop(); cancel()
-			if idleTimedOut.Load() { err = errors.New("连续 60 秒没有收到响应") }
-			failures = append(failures, candidate.name+": "+err.Error())
-			continue
-		}
-		if response.StatusCode != http.StatusOK {
-			response.Body.Close(); idleTimer.Stop(); cancel()
-			failures = append(failures, fmt.Sprintf("%s: HTTP %d", candidate.name, response.StatusCode))
-			continue
-		}
-		if response.ContentLength >= 0 && response.ContentLength != s.asset.Size {
-			response.Body.Close(); idleTimer.Stop(); cancel()
-			failures = append(failures, fmt.Sprintf("%s: 文件大小声明不匹配（%d）", candidate.name, response.ContentLength))
-			continue
-		}
-		file, err := os.OpenFile(partialPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
-		if err != nil {
-			response.Body.Close(); idleTimer.Stop(); cancel()
-			return fmt.Errorf("创建更新包临时文件失败：%w", err)
-		}
-		s.progressDownloaded.Store(0)
-		hash := sha256.New()
-		written, copyErr := io.Copy(io.MultiWriter(file, hash, updateProgressWriter{service: s}), io.LimitReader(&idleTimeoutReader{reader: response.Body, timer: idleTimer}, s.asset.Size+1))
-		syncErr := file.Sync()
-		closeErr := file.Close()
-		response.Body.Close(); idleTimer.Stop(); cancel()
-		var attemptErr error
-		switch {
-		case idleTimedOut.Load(): attemptErr = errors.New("连续 60 秒没有收到下载数据")
-		case copyErr != nil: attemptErr = copyErr
-		case syncErr != nil: attemptErr = syncErr
-		case closeErr != nil: attemptErr = closeErr
-		case written == 0: attemptErr = errors.New("下载服务器返回空更新包（0 字节）")
-		case written != s.asset.Size: attemptErr = fmt.Errorf("文件大小不匹配，期望 %d 字节，实际 %d 字节", s.asset.Size, written)
-		case hex.EncodeToString(hash.Sum(nil)) != expected: attemptErr = errors.New("SHA256 校验失败")
-		}
-		if attemptErr == nil && s.packageType == "portable" {
-			reader, zipErr := zip.OpenReader(partialPath)
-			if zipErr != nil { attemptErr = fmt.Errorf("不是有效 ZIP：%w", zipErr)
-			} else if len(reader.File) == 0 { attemptErr = errors.New("ZIP 内容为空") }
-			if reader != nil { _ = reader.Close() }
-		}
-		if attemptErr == nil {
-			if err := os.Rename(partialPath, destination); err != nil { return fmt.Errorf("发布已验证的更新包失败：%w", err) }
-			s.progressStage.Store("ready")
-			if logger := s.log(); logger != nil { logger.Info("update package downloaded and verified", "source", candidate.name, "bytes", written) }
-			return nil
-		}
-		_ = os.Remove(partialPath)
-		failures = append(failures, candidate.name+": "+attemptErr.Error())
-		if logger := s.log(); logger != nil { logger.Warn("update download source failed; trying next", "source", candidate.name, "error", attemptErr) }
+	candidate, selectErr := s.fastestDownloadCandidate(s.asset.BrowserDownloadURL)
+	if selectErr != nil { s.progressStage.Store("failed"); return selectErr }
+	partialPath := destination + ".part"
+	_ = os.Remove(partialPath)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate.url, nil)
+	if err != nil { s.progressStage.Store("failed"); return err }
+	request.Header.Set("Accept", "application/octet-stream")
+	var idleTimedOut atomic.Bool
+	idleTimer := time.AfterFunc(60*time.Second, func() { idleTimedOut.Store(true); cancel() })
+	client := &http.Client{Timeout: 30*time.Minute}
+	response, err := client.Do(request)
+	if err != nil {
+		idleTimer.Stop()
+		if idleTimedOut.Load() { err = errors.New("连续 60 秒没有收到响应") }
+		s.progressStage.Store("failed")
+		return fmt.Errorf("最快下载源 %s 请求失败（不会切换到较慢源）：%w", candidate.name, err)
 	}
-	s.progressStage.Store("failed")
-	return fmt.Errorf("所有更新下载源均失败：%s", strings.Join(failures, "；"))
+	if response.StatusCode != http.StatusOK {
+		response.Body.Close(); idleTimer.Stop()
+		s.progressStage.Store("failed")
+		return fmt.Errorf("最快下载源 %s 返回 HTTP %d（不会切换到较慢源）", candidate.name, response.StatusCode)
+	}
+	if response.ContentLength >= 0 && response.ContentLength != s.asset.Size {
+		response.Body.Close(); idleTimer.Stop()
+		s.progressStage.Store("failed")
+		return fmt.Errorf("最快下载源文件大小声明不匹配（%d），不会切换到较慢源", response.ContentLength)
+	}
+	file, err := os.OpenFile(partialPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil {
+		response.Body.Close(); idleTimer.Stop()
+		return fmt.Errorf("创建更新包临时文件失败：%w", err)
+	}
+	s.progressDownloaded.Store(0)
+	hash := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(file, hash, updateProgressWriter{service:s}), io.LimitReader(&idleTimeoutReader{reader:response.Body,timer:idleTimer}, s.asset.Size+1))
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	response.Body.Close(); idleTimer.Stop()
+	var attemptErr error
+	switch {
+	case idleTimedOut.Load(): attemptErr = errors.New("连续 60 秒没有收到下载数据")
+	case copyErr != nil: attemptErr = copyErr
+	case syncErr != nil: attemptErr = syncErr
+	case closeErr != nil: attemptErr = closeErr
+	case written == 0: attemptErr = errors.New("下载服务器返回空更新包（0 字节）")
+	case written != s.asset.Size: attemptErr = fmt.Errorf("文件大小不匹配，期望 %d 字节，实际 %d 字节", s.asset.Size, written)
+	case hex.EncodeToString(hash.Sum(nil)) != expected: attemptErr = errors.New("SHA256 校验失败")
+	}
+	if attemptErr == nil && s.packageType == "portable" {
+		reader, zipErr := zip.OpenReader(partialPath)
+		if zipErr != nil { attemptErr = fmt.Errorf("不是有效 ZIP：%w", zipErr)
+		} else if len(reader.File) == 0 { attemptErr = errors.New("ZIP 内容为空") }
+		if reader != nil { _ = reader.Close() }
+	}
+	if attemptErr != nil {
+		_ = os.Remove(partialPath)
+		s.progressStage.Store("failed")
+		if logger := s.log(); logger != nil { logger.Warn("fastest update source failed; refusing slower fallback", "source", candidate.name, "error", attemptErr) }
+		return fmt.Errorf("最快下载源下载或校验失败（不会切换到较慢源）：%w", attemptErr)
+	}
+	if err := os.Rename(partialPath, destination); err != nil { return fmt.Errorf("发布已验证的更新包失败：%w", err) }
+	s.progressStage.Store("ready")
+	if logger := s.log(); logger != nil { logger.Info("update package downloaded and verified", "source", candidate.name, "bytes", written) }
+	return nil
 }
