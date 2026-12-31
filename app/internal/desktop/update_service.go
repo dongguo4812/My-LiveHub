@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"sync"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -367,6 +369,55 @@ func (s *UpdateService) downloadCandidates(rawURL string) []updateDownloadCandid
 	return candidates
 }
 
+// fastestDownloadCandidate probes every source concurrently and chooses the
+// fastest responsive source. It deliberately does not choose a slower fallback.
+func (s *UpdateService) fastestDownloadCandidate(rawURL string) (updateDownloadCandidate, error) {
+	candidates := s.downloadCandidates(rawURL)
+	type probe struct { candidate updateDownloadCandidate; speed float64; err error }
+	results := make(chan probe, len(candidates))
+	var wg sync.WaitGroup
+	for _, candidate := range candidates {
+		candidate := candidate
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate.url, nil)
+			if err != nil { results <- probe{candidate:candidate, err:err}; return }
+			req.Header.Set("Range", "bytes=0-262143")
+			started := time.Now()
+			resp, err := (&http.Client{Timeout:8*time.Second}).Do(req)
+			if err != nil { results <- probe{candidate:candidate, err:err}; return }
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+				results <- probe{candidate:candidate, err:fmt.Errorf("HTTP %d", resp.StatusCode)}
+				return
+			}
+			n, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 256<<10))
+			elapsed := time.Since(started).Seconds()
+			if readErr != nil || n == 0 || elapsed <= 0 {
+				if readErr == nil { readErr = errors.New("测速响应为空") }
+				results <- probe{candidate:candidate, err:readErr}
+				return
+			}
+			results <- probe{candidate:candidate, speed:float64(n)/elapsed}
+		}()
+	}
+	wg.Wait()
+	close(results)
+	var best probe
+	found := false
+	var failures []string
+	for item := range results {
+		if item.err != nil { failures = append(failures, item.candidate.name+": "+item.err.Error()); continue }
+		if !found || item.speed > best.speed { best = item; found = true }
+	}
+	if !found { return updateDownloadCandidate{}, fmt.Errorf("所有下载源测速均失败：%s", strings.Join(failures, "；")) }
+	if logger := s.log(); logger != nil { logger.Info("fastest update source selected", "source", best.candidate.name, "probe_bytes_per_second", int64(best.speed)) }
+	return best.candidate, nil
+}
+
 func (s *UpdateService) downloadChecksumWithFallback(rawURL, assetName string) (string, error) {
 	var failures []string
 	for _, candidate := range s.downloadCandidates(rawURL) {
@@ -429,9 +480,12 @@ func (s *UpdateService) downloadAndVerify(destination string) error {
 	s.progressDownloaded.Store(0)
 	s.progressTotal.Store(s.asset.Size)
 	s.progressStage.Store("downloading")
-	var failures []string
-	for _, candidate := range s.downloadCandidates(s.asset.BrowserDownloadURL) {
-		partialPath := destination + ".part"
+	candidate, selectErr := s.fastestDownloadCandidate(s.asset.BrowserDownloadURL)
+	if selectErr != nil { s.progressStage.Store("failed"); return selectErr }
+	partialPath := destination + ".part"
+	{
+		var attemptErr error
+		_ = os.Remove(partialPath)
 		_ = os.Remove(partialPath)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate.url, nil)
@@ -496,8 +550,8 @@ func (s *UpdateService) downloadAndVerify(destination string) error {
 		}
 		_ = os.Remove(partialPath)
 		failures = append(failures, candidate.name+": "+attemptErr.Error())
-		if logger := s.log(); logger != nil { logger.Warn("update download source failed; trying next", "source", candidate.name, "error", attemptErr) }
+		if logger := s.log(); logger != nil { logger.Warn("fastest update source failed; refusing slower fallback", "source", candidate.name, "error", attemptErr) }
 	}
 	s.progressStage.Store("failed")
-	return fmt.Errorf("所有更新下载源均失败：%s", strings.Join(failures, "；"))
+	return fmt.Errorf("最快下载源下载或校验失败（不会切换到较慢源）：%s", attemptErr)
 }
