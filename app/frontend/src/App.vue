@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { useRoute, useRouter } from 'vue-router'
 import brandIcon from '../../build/icon.png'
@@ -7,7 +7,9 @@ import {
   HomeFilled, DataLine, Connection, ChatDotRound, User, SetUp,
   Grid, Monitor, Setting, Document, Fold, Expand, Microphone, Headset, VideoPlay,
 } from '@element-plus/icons-vue'
-import { applyCoreStatusSnapshot, coreStatus, refreshCoreStatus, type CoreStatusPush } from './services/coreStatus'
+import { applyCoreStatusSnapshot, coreModules, coreStatus, refreshCoreStatus, type CoreStatusPush } from './services/coreStatus'
+import { getLive2DSettings } from './services/live2d'
+import { getLive2DMicrophoneState, updateLive2DMicrophoneConfig, startLive2DMicrophone } from './services/live2dMicrophone'
 import { RecordFrontendHeartbeat } from '../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/monitorservice.js'
 
 const route = useRoute()
@@ -44,6 +46,28 @@ let coreStatusNativeMessagesReceived = 0
 let frontendHeartbeatCalls = 0
 let frontendHeartbeatNativeMessagesSent = 0
 let voiceAudioInitialized = false
+let mainWindowInitialized = false
+let microphoneRestorePromise: Promise<void> | null = null
+const live2DMicrophoneState = getLive2DMicrophoneState()
+
+async function restoreLive2DMicrophone() {
+  if (!mainWindowInitialized || microphoneRestorePromise || live2DMicrophoneState.active || live2DMicrophoneState.starting) return
+  const live2d = coreModules.value.find(item => item.name === 'live2d')
+  if (live2d?.status !== 'running') return
+  microphoneRestorePromise = (async () => {
+    try {
+      const config = await getLive2DSettings()
+      updateLive2DMicrophoneConfig(config)
+      if (config.microphone_enabled && !live2DMicrophoneState.active && !live2DMicrophoneState.starting) {
+        await startLive2DMicrophone()
+      }
+    } catch (error) {
+      console.warn('failed to restore Live2D microphone preference:', error)
+    }
+  })().finally(() => { microphoneRestorePromise = null })
+}
+
+watch(coreModules, () => { void restoreLive2DMicrophone() }, { deep: true })
 let unsubscribeTrayUpdate: (() => void) | undefined
 function navigate(path: string) { router.push(path) }
 function logPollingWarning(...values: unknown[]) {
@@ -87,6 +111,7 @@ onMounted(async () => {
   // Standalone windows must not initialize main-window audio listeners or services.
   if (route.meta.standalone || route.path.startsWith('/scene/')) return
   window.addEventListener('mylivehub:core-status', handleCoreStatusPush)
+  mainWindowInitialized = true
   console.info('main frontend mounted; heartbeat monitoring enabled')
   void recordFrontendHeartbeatWithDiagnostics().catch(error => console.warn('initial frontend heartbeat failed:', error))
   frontendHeartbeatTimer = setInterval(() => recordFrontendHeartbeatWithDiagnostics().catch(error => logPollingWarning('frontend heartbeat failed:', error)), 10_000)
@@ -96,7 +121,8 @@ onMounted(async () => {
   // Restore only when the user previously enabled audio output. The browser
   // may reject this without a fresh gesture; the UI reflects the real state.
   void voiceAudio.restoreVoiceAudioPreference()
-  void refreshCoreStatusWithDiagnostics()
+  await refreshCoreStatusWithDiagnostics()
+  await restoreLive2DMicrophone()
   if (appMemoryDiagnosticsEnabled) {
     Object.defineProperty(window, '__myLiveHubAppPollingDiagnostics', {
       configurable: false,

@@ -95,9 +95,22 @@ const live2DDisplay = ref<Live2DDisplay | null>(null)
 const live2DFrameURL = computed(() => {
   const value = live2DDisplay.value
   if (!value?.enabled || !value.model_url) return ''
-  const params = new URLSearchParams({ model: value.model_url, scale: String(value.model_scale), x: String(value.model_offset_x), y: String(value.model_offset_y) })
-  return value.runtime_version === 'moc2' ? '/live2d-runtime/moc2/index.html?' + params : '/live2d-runtime/moc3/index.html?model=' + encodeURIComponent(value.model_url)
+  return value.model_url
 })
+function live2DFrameURLForLayer(layer: Layer) {
+  const value = live2DDisplay.value
+  if (!value?.enabled || !value.model_url) return ''
+  const scale = value.model_scale * (layer.live2d_scale || 100) / 100
+  const x = value.model_offset_x / 100 + (layer.live2d_x || 0) / 100
+  const y = value.model_offset_y / 100 + (layer.live2d_y || 0) / 100
+  const params = new URLSearchParams({
+    model: value.model_url,
+    scale: String(scale),
+    x: value.runtime_version === 'moc2' ? String(x * 100) : String(x),
+    y: value.runtime_version === 'moc2' ? String(y * 100) : String(y),
+  })
+  return '/live2d-runtime/' + value.runtime_version + '/index.html?' + params.toString()
+}
 const musicDisplayConfig = ref<MusicDisplayConfig | null>(null)
 const musicError = ref('')
 const currentRequestNotices = ref<RequestNotice[]>([])
@@ -614,7 +627,7 @@ onUnmounted(() => {
           @animationend="removeFloatingEmoticon(particle.id)"
         />
       </div>
-      <iframe v-else-if="layer.type === 'live2d' && live2DFrameURL" class="live2d-output-frame" :data-layer-id="layer.id" :src="live2DFrameURL" title="Live2D" allowtransparency="true" :style="{ backgroundColor: 'transparent' }" />
+      <iframe v-else-if="layer.type === 'live2d' && live2DFrameURL" class="live2d-output-frame" :data-layer-id="layer.id" :src="live2DFrameURLForLayer(layer)" title="Live2D" allowtransparency="true" :style="{ backgroundColor: 'transparent' }" />
       <div v-else-if="layer.type === 'danmaku'" class="event-stack">
         <div v-for="item in danmaku" :key="item.id" class="event-line"><strong>{{ item.user_name }}</strong><span>{{ item.content }}</span></div>
       </div>
