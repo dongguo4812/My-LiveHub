@@ -372,6 +372,7 @@ func (s *UpdateService) downloadCandidates(rawURL string) []updateDownloadCandid
 // fastest responsive source. It deliberately does not choose a slower fallback.
 func (s *UpdateService) fastestDownloadCandidate(rawURL string) (updateDownloadCandidate, error) {
 	candidates := s.downloadCandidates(rawURL)
+	if len(candidates) == 1 { return candidates[0], nil }
 	type probe struct { candidate updateDownloadCandidate; speed float64; err error }
 	results := make(chan probe, len(candidates))
 	var wg sync.WaitGroup
