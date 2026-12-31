@@ -315,11 +315,13 @@ async function loadSelectedModel() {
       if (!canvas.value) throw new Error('MOC2 展示画布尚未创建')
       await loadLegacyRuntime()
       const target = canvas.value
+      target.style.visibility = 'hidden'
       target.width = Math.max(1, target.clientWidth * window.devicePixelRatio)
       target.height = Math.max(1, target.clientHeight * window.devicePixelRatio)
       live2dWindow().loadlive2d?.(target.id, model.model_url)
       await waitForLegacyModel(model.model_url)
       applyModelTransform()
+      target.style.visibility = 'visible'
       runtimeStatus.value = 'MOC2 模型已加载并开始渲染'
     } else {
       if (!runtimeFrame.value) throw new Error('MOC3 展示框架尚未创建')
@@ -349,7 +351,13 @@ async function loadSelectedModel() {
         }
         window.addEventListener('message', onMessage)
         frame.addEventListener('load', onLoad, { once: true })
-        frame.src = '/live2d-runtime/moc3/index.html?model=' + encodeURIComponent(model.model_url)
+        const params = new URLSearchParams({
+          model: model.model_url,
+          scale: String(transformSettings.value.model_scale),
+          x: String(transformSettings.value.model_offset_x / 100),
+          y: String(transformSettings.value.model_offset_y / 100),
+        })
+        frame.src = '/live2d-runtime/moc3/index.html?' + params.toString()
       })
       runtimeStatus.value = 'MOC3 模型已加载并开始渲染'
       applyModelTransform()
