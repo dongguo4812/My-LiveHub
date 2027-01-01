@@ -570,7 +570,6 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	desktop.AttachSystemMetricsEmitter(monitorService, func(snapshot desktop.SystemMetricsSnapshot) {
 		if !mainWindow.IsVisible() { return }
 		mainWindow.EmitEvent("monitor:metrics", snapshot)
-		mainWindow.EmitEvent("monitor:webview2", monitorService.GetWebView2Instances())
 		mainWindow.EmitEvent("monitor:game-services", gameServicesMonitorService.GetSnapshot())
 	})
 	logMainWindowState := func(reason string) {
