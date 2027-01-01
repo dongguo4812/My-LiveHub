@@ -548,7 +548,7 @@ func (s *SceneService) handleMusicPlaybackStream(w http.ResponseWriter, r *http.
 	writeSnapshot := func(snapshot music.PlaybackSnapshot) bool {
 		data, marshalErr := json.Marshal(snapshot)
 		if marshalErr != nil { return true }
-		if _, writeErr := fmt.Fprintf(w, "data: %s\\n\\n", data); writeErr != nil { return false }
+		if _, writeErr := fmt.Fprintf(w, "data: %s\n\n", data); writeErr != nil { return false }
 		flusher.Flush()
 		return true
 	}
@@ -562,7 +562,7 @@ func (s *SceneService) handleMusicPlaybackStream(w http.ResponseWriter, r *http.
 		case snapshot := <-channel:
 			if !writeSnapshot(snapshot) { return }
 		case <-heartbeat.C:
-			if _, err := fmt.Fprint(w, ": keep-alive\\n\\n"); err != nil { return }
+			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil { return }
 			flusher.Flush()
 		}
 	}
