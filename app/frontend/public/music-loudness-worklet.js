@@ -66,13 +66,13 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
     this.writeIndex = 0
     this.frameCounter = 0
 
-    // Estimate loudness once from the first 400ms, then keep the resulting
-    // normalization gain fixed for the rest of this track.
-    this.loudnessAnalysisComplete = false
-    this.loudnessAnalysisEnergy = 0
-    this.loudnessAnalysisSampleCount = 0
+    this.energyRing = new Float64Array(Math.ceil(sampleRate * 3 / 128) + 2)
+    this.energyCountRing = new Float64Array(this.energyRing.length)
+    this.energyIndex = 0
+    this.energyBlocks = 0
+    this.energySum = 0
+    this.energySampleCount = 0
     this.gain = 1
-    this.gainTarget = 1
     this.limiterGain = 1
 
     this.dequeLength = this.lookaheadFrames + 2
@@ -100,11 +100,13 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
     for (const history of this.history) history.fill(0)
     this.writeIndex = 0
     this.frameCounter = 0
-    this.loudnessAnalysisComplete = false
-    this.loudnessAnalysisEnergy = 0
-    this.loudnessAnalysisSampleCount = 0
+    this.energyRing.fill(0)
+    this.energyCountRing.fill(0)
+    this.energyIndex = 0
+    this.energyBlocks = 0
+    this.energySum = 0
+    this.energySampleCount = 0
     this.gain = 1
-    this.gainTarget = 1
     this.limiterGain = 1
     this.peakValues.fill(0)
     this.peakIndices.fill(0)
@@ -171,30 +173,30 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
   }
 
   updateLoudness(blockEnergy, sampleCount, frameCount) {
-    if (!this.loudnessAnalysisComplete) {
-      this.loudnessAnalysisEnergy += blockEnergy
-      this.loudnessAnalysisSampleCount += sampleCount
-
-      // A short startup measurement provides a one-time gain estimate for
-      // streaming media. Do not keep running loudness analysis during playback.
-      if (this.loudnessAnalysisSampleCount >= sampleRate * 0.4) {
-        const meanSquare = this.loudnessAnalysisEnergy / Math.max(1, this.loudnessAnalysisSampleCount)
-        if (Number.isFinite(meanSquare) && meanSquare >= 1e-9) {
-          const lufs = -0.691 + 10 * Math.log10(meanSquare)
-          const gainDB = clamp(this.targetLUFS - lufs, MAX_CUT_DB, MAX_BOOST_DB)
-          this.gainTarget = Math.pow(10, gainDB / 20)
-        }
-        this.loudnessAnalysisComplete = true
-      }
+    const index = this.energyIndex
+    if (this.energyBlocks === this.energyRing.length) {
+      this.energySum -= this.energyRing[index]
+      this.energySampleCount -= this.energyCountRing[index]
+    } else {
+      this.energyBlocks++
     }
+    this.energyRing[index] = blockEnergy
+    this.energyCountRing[index] = sampleCount
+    this.energySum += blockEnergy
+    this.energySampleCount += sampleCount
+    this.energyIndex = (index + 1) % this.energyRing.length
 
-    // Smoothly reach the one-time target to avoid an audible gain step, then
-    // leave the normalization gain unchanged for the remainder of the track.
-    if (this.loudnessAnalysisComplete && Math.abs(this.gainTarget - this.gain) > 0.0001) {
-      const smoothing = 1 - Math.exp(-frameCount / (sampleRate * 0.5))
-      this.gain += (this.gainTarget - this.gain) * smoothing
-      if (Math.abs(this.gainTarget - this.gain) <= 0.0001) this.gain = this.gainTarget
-    }
+    // Wait for a meaningful momentary window before applying gain. The ring
+    // then naturally grows into the 3-second short-term measurement window.
+    if (this.energySampleCount < sampleRate * 0.4) return
+    const meanSquare = this.energySum / Math.max(1, this.energySampleCount)
+    if (!Number.isFinite(meanSquare) || meanSquare < 1e-9) return
+    const lufs = -0.691 + 10 * Math.log10(meanSquare)
+    const gainDB = clamp(this.targetLUFS - lufs, MAX_CUT_DB, MAX_BOOST_DB)
+    const targetGain = Math.pow(10, gainDB / 20)
+    const timeConstant = targetGain < this.gain ? 0.25 : 1.5
+    const smoothing = 1 - Math.exp(-frameCount / (sampleRate * timeConstant))
+    this.gain += (targetGain - this.gain) * smoothing
   }
 
   process(inputs, outputs) {
@@ -217,11 +219,9 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
       let framePeak = 0
       for (let channel = 0; channel < channels; channel++) {
         const sample = input[channel][frame] || 0
-        if (!this.loudnessAnalysisComplete) {
-          const filter = this.filters[channel]
-          const weighted = filter.highShelf.process(filter.highPass.process(sample))
-          blockEnergy += weighted * weighted
-        }
+        const filter = this.filters[channel]
+        const weighted = filter.highShelf.process(filter.highPass.process(sample))
+        blockEnergy += weighted * weighted
         framePeak = Math.max(framePeak, this.estimateTruePeak(channel, sample))
         this.sampleBuffers[channel][this.writeIndex] = sample
       }
