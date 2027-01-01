@@ -223,12 +223,15 @@ onUnmounted(() => {
       <template #header>
         <div class="card-heading">
           <strong>WebView2 实例清单</strong>
-          <el-tag size="small" type="success">{{ webView2Instances.filter(item => item.status !== 'not_created').length }} / {{ webView2Instances.length }} 个已创建</el-tag>
+          <el-tag size="small" type="success">{{ webView2Instances.filter(item => item.kind !== 'Renderer 进程' && item.status !== 'not_created').length }} / {{ webView2Instances.filter(item => item.kind !== 'Renderer 进程').length }} 个已创建</el-tag>
         </div>
       </template>
       <el-table :data="webView2Instances" size="small" row-key="name" empty-text="暂无 WebView2 窗口清单">
         <el-table-column prop="name" label="实例名称" min-width="210" />
         <el-table-column prop="kind" label="类型" width="100" />
+        <el-table-column label="PID" width="105"><template #default="{ row }">{{ row.process_id || '—' }}</template></el-table-column>
+        <el-table-column label="工作集" width="110"><template #default="{ row }">{{ row.process_id ? formatBytes(row.working_set_bytes) : '—' }}</template></el-table-column>
+        <el-table-column label="私有内存" width="110"><template #default="{ row }">{{ row.process_id ? formatBytes(row.private_bytes) : '—' }}</template></el-table-column>
         <el-table-column label="当前状态" width="115">
           <template #default="{ row }">
             <el-tag :type="row.status === 'visible' ? 'success' : row.status === 'hidden' ? 'warning' : 'info'" size="small">
@@ -238,7 +241,7 @@ onUnmounted(() => {
         </el-table-column>
         <el-table-column prop="purpose" label="用途" min-width="330" show-overflow-tooltip />
       </el-table>
-      <p class="hint">清单按应用窗口逐个统计 WebView2 宿主，不把 WebView2 Runtime 等共享子进程误算成独立窗口。主窗口承载音乐播放；桌面歌词窗口只负责显示歌词。</p>
+      <p class="hint">上方列出应用窗口；“Renderer 进程”行列出当前属于 My-LiveHub 的每个 WebView2 PID、工作集和私有内存。WebView2 可能让多个窗口共享 Renderer，因此无法可靠确认归属时不会把 PID 错配给某个窗口。</p>
     </el-card>
 
 
