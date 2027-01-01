@@ -234,8 +234,8 @@ onUnmounted(() => {
         <el-table-column label="私有内存" width="110"><template #default="{ row }">{{ row.process_id ? formatBytes(row.private_bytes) : '—' }}</template></el-table-column>
         <el-table-column label="当前状态" width="115">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'visible' ? 'success' : row.status === 'hidden' ? 'warning' : 'info'" size="small">
-              {{ row.status === 'visible' ? '运行中（可见）' : row.status === 'hidden' ? '已创建（隐藏）' : '未创建' }}
+            <el-tag :type="row.kind === 'Renderer 进程' || row.status === 'visible' ? 'success' : row.status === 'hidden' ? 'warning' : 'info'" size="small">
+              {{ row.kind === 'Renderer 进程' ? '运行中' : row.status === 'visible' ? '运行中（可见）' : row.status === 'hidden' ? '已创建（隐藏）' : '未创建' }}
             </el-tag>
           </template>
         </el-table-column>
