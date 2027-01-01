@@ -223,17 +223,16 @@ onUnmounted(() => {
     <el-card shadow="never">
       <template #header>
         <div class="card-heading">
-          <strong>WebView2 进程内存（按私有内存从高到低）</strong>
+          <strong>WebView2 进程内存（按内存占用从高到低）</strong>
           <el-tag size="small" type="success">{{ webView2Instances.length }} 个运行中</el-tag>
         </div>
       </template>
       <el-table :data="webView2Instances" size="small" row-key="name" empty-text="暂无运行中的 WebView2 进程">
         <el-table-column prop="name" label="WebView2" min-width="180" />
         <el-table-column label="PID" width="105"><template #default="{ row }">{{ row.process_id }}</template></el-table-column>
-        <el-table-column label="工作集 / 实际物理内存 (MB)" width="210"><template #default="{ row }">{{ formatMB(row.working_set_bytes) }}</template></el-table-column>
-        <el-table-column label="私有内存 (MB)" width="150"><template #default="{ row }">{{ formatMB(row.private_bytes) }}</template></el-table-column>
+        <el-table-column label="内存 (MB)" width="150"><template #default="{ row }">{{ formatMB(row.working_set_bytes) }}</template></el-table-column>
       </el-table>
-      <p class="hint">显示当前属于 My-LiveHub 的全部 WebView2 进程，按私有内存降序排列。工作集是实际驻留物理内存；私有内存是该进程独占的提交内存。WebView2 可能由多个窗口共享进程，因此这里显示进程实际占用，不冒充单个页面独占内存。</p>
+      <p class="hint">显示当前属于 My-LiveHub 的全部 WebView2 进程；内存列采用工作集（实际物理内存），按占用从高到低排列。WebView2 可能由多个窗口共享进程，这里显示进程实际占用。</p>
     </el-card>
 
 
