@@ -208,8 +208,9 @@ func (s *MusicService) setPlaybackSnapshotEmitter(emit func(music.PlaybackSnapsh
 	s.mu.Unlock()
 }
 
-// SetScenePlaybackSnapshotEmitter connects playback changes to the browser-source SSE stream.
-func (s *MusicService) SetScenePlaybackSnapshotEmitter(emit func(music.PlaybackSnapshot)) {
+// AttachScenePlaybackSnapshotEmitter connects playback changes to the browser-source SSE stream.
+// This package-level helper intentionally keeps callback types out of Wails service bindings.
+func AttachScenePlaybackSnapshotEmitter(s *MusicService, emit func(music.PlaybackSnapshot)) {
 	if s == nil { return }
 	s.mu.Lock()
 	s.scenePlaybackSnapshotEmitter = emit
