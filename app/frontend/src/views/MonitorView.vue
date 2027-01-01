@@ -16,7 +16,6 @@ type MusicQueue = Awaited<ReturnType<typeof MusicService.GetQueue>>
 type MusicPlayback = Awaited<ReturnType<typeof MusicService.GetPlaybackStatus>>
 type VideoSnapshot = Awaited<ReturnType<typeof VideoQueueService.GetSnapshot>>
 type Metrics = Awaited<ReturnType<typeof MonitorService.GetSystemMetrics>>
-type WebView2Instance = Awaited<ReturnType<typeof MonitorService.GetWebView2Instances>>[number]
 type GameServicesSnapshot = Awaited<ReturnType<typeof GameServicesMonitorService.GetSnapshot>>
 
 const core = ref<CoreStatus | null>(null)
@@ -27,7 +26,6 @@ const musicQueue = ref<MusicQueue | null>(null)
 const musicPlayback = ref<MusicPlayback | null>(null)
 const video = ref<VideoSnapshot | null>(null)
 const metrics = ref<Metrics | null>(null)
-const webView2Instances = ref<WebView2Instance[]>([])
 const gameServices = ref<GameServicesSnapshot | null>(null)
 const errors = ref<Record<string, string>>({})
 const refreshing = ref(false)
@@ -88,7 +86,6 @@ async function refreshAll() {
     ['音乐播放', async () => { musicQueue.value = await MusicService.GetQueue(); try { musicPlayback.value = await MusicService.GetPlaybackStatus() } catch { musicPlayback.value = null } }],
     ['视频点播', async () => { video.value = await VideoQueueService.GetSnapshot() }],
     ['系统资源', async () => { metrics.value = await MonitorService.GetSystemMetrics() }],
-    ['WebView2 实例', async () => { webView2Instances.value = await MonitorService.GetWebView2Instances() }],
     ['游戏共享服务', async () => { gameServices.value = await GameServicesMonitorService.GetSnapshot() }],
   ] as const
   const results = await Promise.allSettled(tasks.map(([, run]) => run()))
@@ -119,7 +116,6 @@ onMounted(() => {
       if (video.value) video.value = { ...video.value, playback: event.data as VideoSnapshot['playback'] }
     }),
     Events.On('monitor:metrics', event => { metrics.value = event.data as Metrics; lastUpdated.value = new Date() }),
-    Events.On('monitor:webview2', event => { webView2Instances.value = event.data as WebView2Instance[] }),
     Events.On('monitor:game-services', event => { gameServices.value = event.data as GameServicesSnapshot }),
   ]
   void refreshAll()
@@ -219,29 +215,6 @@ onUnmounted(() => {
       </div>
       <p class="hint">数据直接读取共享生命周期管理器及 LCU/OCR 服务状态；页面只读，不会启动或停止服务。启动次数和停止次数按成功的共享服务生命周期操作累计。</p>
     </el-card>
-
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-heading">
-          <strong>WebView2 实例清单</strong>
-          <el-tag size="small" type="success">{{ webView2Instances.filter(row => row.status !== 'not_created').length }} / {{ webView2Instances.length }} 个已创建</el-tag>
-        </div>
-      </template>
-      <el-table :data="webView2Instances.filter(row => row.kind !== 'Renderer' && row.kind !== '渲染进程')" size="small" row-key="name" empty-text="暂无 WebView2 实例">
-        <el-table-column prop="name" label="实例名称 / 进程名称" min-width="190" />
-        <el-table-column prop="kind" label="类型" width="115" />
-        <el-table-column label="当前状态" width="125">
-          <template #default="{ row }">
-            {{ row.status === 'visible' ? '运行中（可见）' : row.status === 'hidden' ? '已创建（隐藏）' : row.status === 'running' ? '运行中' : '未创建' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="PID" width="105"><template #default="{ row }">{{ row.process_id || '—' }}</template></el-table-column>
-        <el-table-column label="内存 (MB)" width="125"><template #default="{ row }">{{ row.process_id ? formatMB(row.working_set_bytes) : '—' }}</template></el-table-column>
-        <el-table-column prop="purpose" label="用途" min-width="280" show-overflow-tooltip />
-      </el-table>
-      <p class="hint">保留窗口实例名称、类型、状态和用途；仅实际进程行显示 PID 与内存。Renderer 类型的行不展示。内存按工作集（实际物理内存）统计。</p>
-    </el-card>
-
 
     <el-card shadow="never">
       <template #header><div class="card-heading"><strong>系统资源与运行时间</strong><el-tag size="small" effect="plain">Windows 进程与 Go 运行时</el-tag></div></template>
