@@ -162,53 +162,26 @@ func (s *MonitorService) AttachWebView2Monitoring(app *application.App) {
 	s.mu.Unlock()
 }
 
-// GetWebView2Instances returns the complete inventory of known application
-// WebView2 windows, including known windows that have not been created yet.
+// GetWebView2Instances returns actual WebView2 processes and their OS memory usage.
+// A process is not attributed to a window because WebView2 may share processes.
 func (s *MonitorService) GetWebView2Instances() []WebView2InstanceSnapshot {
 	if s == nil { return []WebView2InstanceSnapshot{} }
-	s.mu.Lock()
-	app, manager := s.webViewApp, s.platformManager
-	s.mu.Unlock()
-	definitions := []WebView2InstanceSnapshot{
-		{Name: "LiveHub-Main", Purpose: "主程序界面；音乐播放、HTMLAudio 与 Web Audio 音频链路运行在此 WebView2 中", Kind: "主窗口"},
-		{Name: "LiveHub-Danmaku", Purpose: "弹幕透明展示与置顶窗口", Kind: "辅助窗口"},
-		{Name: "LiveHub-Lyrics", Purpose: "桌面歌词展示；不负责播放歌曲", Kind: "辅助窗口"},
-		{Name: "LiveHub-Bilibili", Purpose: "Bilibili 网页视频播放器", Kind: "辅助窗口"},
-		{Name: "LiveHub-MV", Purpose: "MV 独立视频播放器", Kind: "辅助窗口"},
+	processes, err := readWebView2ProcessSnapshots()
+	if err != nil { return []WebView2InstanceSnapshot{} }
+	result := make([]WebView2InstanceSnapshot, 0, len(processes))
+	for _, process := range processes {
+		result = append(result, WebView2InstanceSnapshot{
+			Name: fmt.Sprintf("WebView2-%d", process.ProcessID),
+			Purpose: "WebView2 实际进程内存；不代表单个页面独占内存",
+			Kind: "WebView2 进程", Status: "running", ProcessID: process.ProcessID,
+			WorkingSetBytes: process.WorkingSetBytes, PrivateBytes: process.PrivateBytes,
+		})
 	}
-	if manager != nil {
-		for _, platform := range manager.Snapshot() {
-			name := "LiveHub-Simulator-" + platform.PlatformID
-			definitions = append(definitions, WebView2InstanceSnapshot{
-				Name: name, Purpose: platform.PlatformID + " 互动事件模拟器", Kind: "辅助窗口",
-			})
-		}
-	}
-	sort.Slice(definitions, func(i, j int) bool {
-		if definitions[i].Kind != definitions[j].Kind { return definitions[i].Kind == "主窗口" }
-		return definitions[i].Name < definitions[j].Name
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].PrivateBytes != result[j].PrivateBytes { return result[i].PrivateBytes > result[j].PrivateBytes }
+		return result[i].WorkingSetBytes > result[j].WorkingSetBytes
 	})
-	for i := range definitions {
-		definitions[i].Status = "not_created"
-		if app == nil { continue }
-		window, ok := app.Window.GetByName(definitions[i].Name)
-		if !ok || window == nil { continue }
-		definitions[i].Visible = window.IsVisible()
-		if definitions[i].Visible { definitions[i].Status = "visible" } else { definitions[i].Status = "hidden" }
-	}
-	// Renderer processes are listed independently: WebView2 can share them across windows.
-	renderers, err := readWebView2ProcessSnapshots()
-	if err == nil {
-		for _, renderer := range renderers {
-			definitions = append(definitions, WebView2InstanceSnapshot{
-				Name: fmt.Sprintf("LiveHub-WebView2-Renderer-%d", renderer.ProcessID),
-				Purpose: "无法可靠归属到单个窗口；WebView2 可能由多个窗口共享 Renderer",
-				Kind: "Renderer 进程", Status: "running", ProcessID: renderer.ProcessID,
-				WorkingSetBytes: renderer.WorkingSetBytes, PrivateBytes: renderer.PrivateBytes,
-			})
-		}
-	}
-	return definitions
+	return result
 }
 
 // RecordFrontendHeartbeat records that the main frontend JavaScript event loop
