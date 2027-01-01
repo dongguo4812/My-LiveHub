@@ -178,7 +178,6 @@ func (s *MonitorService) GetWebView2Instances() []WebView2InstanceSnapshot {
 		})
 	}
 	sort.Slice(result, func(i, j int) bool {
-		if result[i].PrivateBytes != result[j].PrivateBytes { return result[i].PrivateBytes > result[j].PrivateBytes }
 		return result[i].WorkingSetBytes > result[j].WorkingSetBytes
 	})
 	return result
