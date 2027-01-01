@@ -2,6 +2,8 @@ const TARGET_LUFS = -16
 const MAX_BOOST_DB = 12
 const MAX_CUT_DB = -18
 const TRUE_PEAK_CEILING = Math.pow(10, -1 / 20)
+const SILENCE_FLOOR_DBFS = -70
+const SILENCE_FLOOR_LINEAR = Math.pow(10, SILENCE_FLOOR_DBFS / 10)
 
 function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value))
@@ -172,7 +174,13 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
       : framePeak
   }
 
-  updateLoudness(blockEnergy, sampleCount, frameCount) {
+  updateLoudness(blockEnergy, sampleCount, frameCount, channelCount) {
+    // Ignore near-silent blocks so silence cannot pull the rolling average down
+    // and trigger excessive gain when audio resumes. The 400ms threshold counts
+    // only meaningful audio; the ring still retains up to 3 seconds of it.
+    const blockMeanSquare = blockEnergy / Math.max(1, sampleCount * channelCount)
+    if (!Number.isFinite(blockMeanSquare) || blockMeanSquare < SILENCE_FLOOR_LINEAR) return
+
     const index = this.energyIndex
     if (this.energyBlocks === this.energyRing.length) {
       this.energySum -= this.energyRing[index]
@@ -252,7 +260,7 @@ class LiveLoudnessNormalizer extends AudioWorkletProcessor {
       this.writeIndex = (this.writeIndex + 1) % this.bufferLength
     }
 
-    this.updateLoudness(blockEnergy, frames, frames)
+    this.updateLoudness(blockEnergy, frames, frames, channels)
     return true
   }
 }

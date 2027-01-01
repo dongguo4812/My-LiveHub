@@ -115,6 +115,7 @@ const musicDisplayConfig = ref<MusicDisplayConfig | null>(null)
 const musicError = ref('')
 const currentRequestNotices = ref<RequestNotice[]>([])
 let requestNoticeSource: EventSource | undefined
+let musicPlaybackSource: EventSource | undefined
 const musicAccentColor = ref('#A83232')
 const syncedLyrics = ref<SyncedLyricLine[]>([])
 const lyricsStatus = ref<'idle' | 'loading' | 'ready' | 'empty' | 'error'>('idle')
@@ -133,7 +134,6 @@ let source: EventSource | undefined
 let clockTimer: ReturnType<typeof setInterval> | undefined
 let sceneRefreshTimer: ReturnType<typeof setInterval> | undefined
 let sceneRefreshing = false
-let musicRefreshTimer: ReturnType<typeof setInterval> | undefined
 let musicQueueRefreshTimer: ReturnType<typeof setInterval> | undefined
 let videoQueueRefreshTimer: ReturnType<typeof setInterval> | undefined
 let musicConfigRefreshTimer: ReturnType<typeof setInterval> | undefined
@@ -517,31 +517,38 @@ async function loadTrackLyrics(track: Track) {
     if (lyricsAbortController === controller) lyricsAbortController = null
   }
 }
+function applyMusicSnapshot(snapshot: Playback) {
+  playback.value = snapshot
+  const track = snapshot.track
+  const key = track ? track.source_id + ':' + track.id : ''
+  if (key !== musicTrackKey) {
+    musicTrackKey = key
+    lyricsAbortController?.abort()
+    lyricsAbortController = null
+    lyricsRequestID++
+    syncedLyrics.value = []
+    if (track) {
+      void loadTrackLyrics(track)
+      const nextColors = musicColors.filter(color => color !== musicAccentColor.value)
+      musicAccentColor.value = nextColors[Math.floor(Math.random() * nextColors.length)] || musicColors[0]
+    } else {
+      lyricsStatus.value = 'idle'
+    }
+    musicError.value = ''
+  }
+}
+function handleMusicPlayback(event: MessageEvent<string>) {
+  try {
+    applyMusicSnapshot(JSON.parse(event.data) as Playback)
+  } catch { /* Ignore malformed playback snapshots; reconnect will provide a fresh snapshot. */ }
+}
 async function loadMusic() {
   if (musicRefreshing) return
   musicRefreshing = true
   try {
     const response = await fetch('/api/music', { cache: 'no-store' })
     if (!response.ok) throw new Error('音乐播放状态暂不可用')
-    const snapshot = await response.json() as Playback
-    playback.value = snapshot
-    const track = snapshot.track
-    const key = track ? track.source_id + ':' + track.id : ''
-    if (key !== musicTrackKey) {
-      musicTrackKey = key
-      lyricsAbortController?.abort()
-      lyricsAbortController = null
-      lyricsRequestID++
-      syncedLyrics.value = []
-      if (track) {
-        void loadTrackLyrics(track)
-        const nextColors = musicColors.filter(color => color !== musicAccentColor.value)
-        musicAccentColor.value = nextColors[Math.floor(Math.random() * nextColors.length)] || musicColors[0]
-      } else {
-        lyricsStatus.value = 'idle'
-      }
-      musicError.value = ''
-    }
+    applyMusicSnapshot(await response.json() as Playback)
   } catch (cause) {
     musicError.value = cause instanceof Error ? cause.message : String(cause)
   } finally { musicRefreshing = false }
@@ -561,12 +568,14 @@ onMounted(() => {
   window.addEventListener('message', handleLive2DMessage)
   window.addEventListener('message', handleTFTFrameReady)
   sceneRefreshTimer = setInterval(() => { void loadScene() }, 1000)
-  musicRefreshTimer = setInterval(() => { void loadMusic() }, 500)
   musicQueueRefreshTimer = setInterval(() => { void loadMusicQueue() }, 1000)
   videoQueueRefreshTimer = setInterval(() => { void loadVideoQueue() }, 1000)
   musicConfigRefreshTimer = setInterval(() => { void loadMusicDisplayConfig() }, 3000)
   source = new EventSource('/api/events')
   source.onmessage = handleEvent
+  musicPlaybackSource = new EventSource('/api/music/stream')
+  musicPlaybackSource.onmessage = handleMusicPlayback
+  musicPlaybackSource.onopen = () => { void loadMusic() }
   requestNoticeSource = new EventSource('/api/request-notices')
   requestNoticeSource.onmessage = handleRequestNotice
   source.onerror = () => { error.value = '直播事件连接中断，正在自动重连…' }
@@ -591,10 +600,11 @@ onUnmounted(() => {
   mouthSyncRequest?.abort()
   mouthSyncRequest = null
   source?.close()
+  musicPlaybackSource?.close()
+  musicPlaybackSource = undefined
   requestNoticeSource?.close()
   if (clockTimer) clearInterval(clockTimer)
   if (sceneRefreshTimer) clearInterval(sceneRefreshTimer)
-  if (musicRefreshTimer) clearInterval(musicRefreshTimer)
   if (musicQueueRefreshTimer) clearInterval(musicQueueRefreshTimer)
   if (videoQueueRefreshTimer) clearInterval(videoQueueRefreshTimer)
   if (musicConfigRefreshTimer) clearInterval(musicConfigRefreshTimer)

@@ -96,6 +96,8 @@ type SceneService struct {
 	manager  *config.Manager
 	events   *eventstream.Buffer
 	notices  *RequestNoticeBroker
+	musicPlaybackSubscribers map[uint64]chan music.PlaybackSnapshot
+	musicPlaybackSubscriberID uint64
 	server   *http.Server
 	listener net.Listener
 	baseURL  string
@@ -134,6 +136,7 @@ func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets
 	mux.HandleFunc("/api/tft/augments", service.handleTFTAugments)
 	mux.HandleFunc("/api/tft/rank-icon", service.handleTFTRankIcon)
 	mux.HandleFunc("/api/music", service.handleMusic)
+	mux.HandleFunc("/api/music/stream", service.handleMusicPlaybackStream)
 	mux.HandleFunc("/api/music/queue", service.handleMusicQueue)
 	mux.HandleFunc("/api/video/queue", service.handleVideoQueue)
 	mux.HandleFunc("/api/live2d", service.handleLive2D)
@@ -485,6 +488,84 @@ func (s *SceneService) handleMusic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeSceneJSON(w, snapshot)
+}
+
+// PublishMusicPlaybackSnapshot broadcasts the latest authoritative playback state
+// to connected scene renderers. Each subscriber keeps only the newest snapshot.
+func (s *SceneService) PublishMusicPlaybackSnapshot(snapshot music.PlaybackSnapshot) {
+	if s == nil { return }
+	s.mu.Lock()
+	for _, channel := range s.musicPlaybackSubscribers {
+		select { case channel <- snapshot: default:
+			select { case <-channel: default: }
+			select { case channel <- snapshot: default: }
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *SceneService) subscribeMusicPlayback() (<-chan music.PlaybackSnapshot, func()) {
+	channel := make(chan music.PlaybackSnapshot, 1)
+	s.mu.Lock()
+	if s.musicPlaybackSubscribers == nil { s.musicPlaybackSubscribers = make(map[uint64]chan music.PlaybackSnapshot) }
+	s.musicPlaybackSubscriberID++
+	id := s.musicPlaybackSubscriberID
+	s.musicPlaybackSubscribers[id] = channel
+	s.mu.Unlock()
+	return channel, func() {
+		s.mu.Lock()
+		delete(s.musicPlaybackSubscribers, id)
+		s.mu.Unlock()
+	}
+}
+
+func (s *SceneService) handleMusicPlaybackStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.music == nil {
+		http.Error(w, "music service unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	channel, cancel := s.subscribeMusicPlayback()
+	defer cancel()
+	initial, err := s.music.GetPlaybackStatus()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	writeSnapshot := func(snapshot music.PlaybackSnapshot) bool {
+		data, marshalErr := json.Marshal(snapshot)
+		if marshalErr != nil { return true }
+		if _, writeErr := fmt.Fprintf(w, "data: %s\n\n", data); writeErr != nil { return false }
+		flusher.Flush()
+		return true
+	}
+	if !writeSnapshot(initial) { return }
+	heartbeat := time.NewTicker(20 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case snapshot := <-channel:
+			if !writeSnapshot(snapshot) { return }
+		case <-heartbeat.C:
+			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil { return }
+			flusher.Flush()
+		}
+	}
 }
 
 func (s *SceneService) handleMusicConfig(w http.ResponseWriter, r *http.Request) {

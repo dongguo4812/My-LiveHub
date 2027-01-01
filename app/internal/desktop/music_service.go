@@ -120,6 +120,9 @@ type MusicService struct {
 	fanMedalAuthorizer *platform.FanMedalAuthorizer
 	notices *RequestNoticeBroker
 	playbackSnapshotEmitter func(music.PlaybackSnapshot)
+	scenePlaybackSnapshotEmitter func(music.PlaybackSnapshot)
+	scenePlaybackSnapshotMu sync.Mutex
+	scenePlaybackSnapshotLastEmit time.Time
 	musicViewSnapshotEmitter func(MusicViewSnapshot)
 	musicViewUpdatesMu sync.Mutex
 	musicViewUpdateCancel context.CancelFunc
@@ -203,6 +206,35 @@ func (s *MusicService) setPlaybackSnapshotEmitter(emit func(music.PlaybackSnapsh
 	s.mu.Lock()
 	s.playbackSnapshotEmitter = emit
 	s.mu.Unlock()
+}
+
+// AttachScenePlaybackSnapshotEmitter connects playback changes to the browser-source SSE stream.
+// This package-level helper intentionally keeps callback types out of Wails service bindings.
+func AttachScenePlaybackSnapshotEmitter(s *MusicService, emit func(music.PlaybackSnapshot)) {
+	if s == nil { return }
+	s.mu.Lock()
+	s.scenePlaybackSnapshotEmitter = emit
+	s.mu.Unlock()
+}
+
+// emitScenePlaybackSnapshot sends state transitions immediately and throttles
+// continuous media timeupdates to at most twice per second.
+func (s *MusicService) emitScenePlaybackSnapshot(force bool) {
+	if s == nil { return }
+	s.mu.RLock()
+	emit := s.scenePlaybackSnapshotEmitter
+	s.mu.RUnlock()
+	if emit == nil { return }
+	s.scenePlaybackSnapshotMu.Lock()
+	now := time.Now()
+	if !force && !s.scenePlaybackSnapshotLastEmit.IsZero() && now.Sub(s.scenePlaybackSnapshotLastEmit) < 500*time.Millisecond {
+		s.scenePlaybackSnapshotMu.Unlock()
+		return
+	}
+	s.scenePlaybackSnapshotLastEmit = now
+	s.scenePlaybackSnapshotMu.Unlock()
+	snapshot, err := s.GetPlaybackStatus()
+	if err == nil { emit(snapshot) }
 }
 
 func (s *MusicService) emitPlaybackSnapshot() {
@@ -372,6 +404,7 @@ func (s *MusicService) ReportHTMLAudioEvent(sessionID uint64, event string, posi
 	}
 	if err == nil {
 		s.emitPlaybackSnapshot()
+		s.emitScenePlaybackSnapshot(event != "timeupdate")
 		if event != "timeupdate" { s.pushMusicViewSnapshot() }
 	}
 	return err
@@ -1551,6 +1584,7 @@ func (s *MusicService) Stop() error {
 	} else if err == nil {
 		err = snapshotErr
 	}
+	s.emitScenePlaybackSnapshot(true)
 	s.mu.Lock()
 	if s.playbackStopGeneration == stopGeneration { s.playbackStopping = false }
 	s.mu.Unlock()

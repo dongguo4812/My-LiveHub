@@ -433,7 +433,7 @@ func TestHandleHTMLAudioTimeupdateRawMessageUpdatesPlaybackEngine(t *testing.T) 
 	}
 	service := &MusicService{engine: engine}
 	message := `{"type":"mylivehub:html-audio-timeupdate","session_id":1,"position_ms":2468,"duration_ms":9000}`
-	if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", message, "http://wails.localhost/", "http://wails.localhost/") {
+	if !HandleHTMLAudioTimeupdateRawMessage(service, "LiveHub-Main", message, "http://wails.localhost/", "http://wails.localhost/") {
 		t.Fatal("trusted native timeupdate message was not dispatched")
 	}
 	snapshot, err := engine.Snapshot(context.Background())

@@ -16,7 +16,6 @@ type MusicQueue = Awaited<ReturnType<typeof MusicService.GetQueue>>
 type MusicPlayback = Awaited<ReturnType<typeof MusicService.GetPlaybackStatus>>
 type VideoSnapshot = Awaited<ReturnType<typeof VideoQueueService.GetSnapshot>>
 type Metrics = Awaited<ReturnType<typeof MonitorService.GetSystemMetrics>>
-type WebView2Instance = Awaited<ReturnType<typeof MonitorService.GetWebView2Instances>>[number]
 type GameServicesSnapshot = Awaited<ReturnType<typeof GameServicesMonitorService.GetSnapshot>>
 
 const core = ref<CoreStatus | null>(null)
@@ -27,7 +26,6 @@ const musicQueue = ref<MusicQueue | null>(null)
 const musicPlayback = ref<MusicPlayback | null>(null)
 const video = ref<VideoSnapshot | null>(null)
 const metrics = ref<Metrics | null>(null)
-const webView2Instances = ref<WebView2Instance[]>([])
 const gameServices = ref<GameServicesSnapshot | null>(null)
 const errors = ref<Record<string, string>>({})
 const refreshing = ref(false)
@@ -57,6 +55,7 @@ const coreStatusText = computed(() => {
   const map: Record<string, string> = { created: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' }
   return core.value ? map[core.value.status] ?? core.value.status : '读取中'
 })
+const formatMB = (value?: number) => (Number(value ?? 0) / (1024 * 1024)).toFixed(1)
 const formatBytes = (value?: number) => {
   const n = Number(value ?? 0)
   if (!n) return '0 B'
@@ -87,7 +86,6 @@ async function refreshAll() {
     ['音乐播放', async () => { musicQueue.value = await MusicService.GetQueue(); try { musicPlayback.value = await MusicService.GetPlaybackStatus() } catch { musicPlayback.value = null } }],
     ['视频点播', async () => { video.value = await VideoQueueService.GetSnapshot() }],
     ['系统资源', async () => { metrics.value = await MonitorService.GetSystemMetrics() }],
-    ['WebView2 实例', async () => { webView2Instances.value = await MonitorService.GetWebView2Instances() }],
     ['游戏共享服务', async () => { gameServices.value = await GameServicesMonitorService.GetSnapshot() }],
   ] as const
   const results = await Promise.allSettled(tasks.map(([, run]) => run()))
@@ -118,7 +116,6 @@ onMounted(() => {
       if (video.value) video.value = { ...video.value, playback: event.data as VideoSnapshot['playback'] }
     }),
     Events.On('monitor:metrics', event => { metrics.value = event.data as Metrics; lastUpdated.value = new Date() }),
-    Events.On('monitor:webview2', event => { webView2Instances.value = event.data as WebView2Instance[] }),
     Events.On('monitor:game-services', event => { gameServices.value = event.data as GameServicesSnapshot }),
   ]
   void refreshAll()
@@ -218,29 +215,6 @@ onUnmounted(() => {
       </div>
       <p class="hint">数据直接读取共享生命周期管理器及 LCU/OCR 服务状态；页面只读，不会启动或停止服务。启动次数和停止次数按成功的共享服务生命周期操作累计。</p>
     </el-card>
-
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-heading">
-          <strong>WebView2 实例清单</strong>
-          <el-tag size="small" type="success">{{ webView2Instances.filter(item => item.status !== 'not_created').length }} / {{ webView2Instances.length }} 个已创建</el-tag>
-        </div>
-      </template>
-      <el-table :data="webView2Instances" size="small" row-key="name" empty-text="暂无 WebView2 窗口清单">
-        <el-table-column prop="name" label="实例名称" min-width="210" />
-        <el-table-column prop="kind" label="类型" width="100" />
-        <el-table-column label="当前状态" width="115">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 'visible' ? 'success' : row.status === 'hidden' ? 'warning' : 'info'" size="small">
-              {{ row.status === 'visible' ? '运行中（可见）' : row.status === 'hidden' ? '已创建（隐藏）' : '未创建' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="purpose" label="用途" min-width="330" show-overflow-tooltip />
-      </el-table>
-      <p class="hint">清单按应用窗口逐个统计 WebView2 宿主，不把 WebView2 Runtime 等共享子进程误算成独立窗口。主窗口承载音乐播放；桌面歌词窗口只负责显示歌词。</p>
-    </el-card>
-
 
     <el-card shadow="never">
       <template #header><div class="card-heading"><strong>系统资源与运行时间</strong><el-tag size="small" effect="plain">Windows 进程与 Go 运行时</el-tag></div></template>

@@ -26,7 +26,7 @@ func AttachHTMLAudioPlayback(service *MusicService, app *application.App) {
 		if app == nil {
 			return
 		}
-		if window, ok := app.Window.GetByName("main-window"); ok {
+		if window, ok := app.Window.GetByName("LiveHub-Main"); ok {
 			window.EmitEvent(name, data)
 		}
 	})
@@ -75,7 +75,7 @@ func parseHTMLAudioTimeupdateRawMessage(message string) (htmlAudioTimeupdateRawM
 // does not create an HTTP request that Chromium's DevTools Network domain retains.
 func HandleHTMLAudioTimeupdateRawMessage(service *MusicService, windowName, message, origin, topOrigin string) bool {
 	if service == nil { return false }
-	if windowName != "main-window" || !isTrustedHTMLAudioMainOrigin(origin, topOrigin) {
+	if windowName != "LiveHub-Main" || !isTrustedHTMLAudioMainOrigin(origin, topOrigin) {
 		service.logOperation("HTMLAudio原生消息来源校验拒绝：window=%s origin=%q top_origin=%q", windowName, origin, topOrigin)
 		return false
 	}
@@ -99,7 +99,7 @@ func HandleHTMLAudioTimeupdateRawMessage(service *MusicService, windowName, mess
 }
 
 func HandleFrontendHeartbeatRawMessage(service *MonitorService, windowName, message, origin, topOrigin string) bool {
-	if service == nil || windowName != "main-window" || !isTrustedHTMLAudioMainOrigin(origin, topOrigin) || len(message) == 0 || len(message) > 256 {
+	if service == nil || windowName != "LiveHub-Main" || !isTrustedHTMLAudioMainOrigin(origin, topOrigin) || len(message) == 0 || len(message) > 256 {
 		return false
 	}
 	var payload struct { Type string `json:"type"` }

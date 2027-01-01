@@ -106,21 +106,26 @@ let lyricsRequestID = 0
 let activeLyricsRequestID = ''
 const activeLyricIndex = computed(() => {
   const position = isSeeking.value ? seekPreviewMs.value : displayedPositionMs.value
-  let active = -1
-  for (let index = 0; index < syncedLyrics.value.length; index++) {
-    if (syncedLyrics.value[index].time > position) break
-    active = index
+  const lines = syncedLyrics.value
+  // Upper-bound binary search: find the last lyric whose timestamp is <= position.
+  let low = 0
+  let high = lines.length
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2)
+    if (lines[middle].time <= position) low = middle + 1
+    else high = middle
   }
-  return active
+  return low - 1
 })
 const activeLyricTime = computed(() => activeLyricIndex.value >= 0 ? syncedLyrics.value[activeLyricIndex.value]?.time ?? null : null)
-const displayedSyncedLyrics = computed(() => {
-  const index = activeLyricIndex.value
-  if (index < 0) return syncedLyrics.value
-  return [syncedLyrics.value[index], ...syncedLyrics.value.slice(index + 1), ...syncedLyrics.value.slice(0, index)]
-})
 const isSeeking = ref(false)
 const seekPreviewMs = ref(0)
+// Only rebuild the six visible lyric rows when the active line or loaded lyric set changes.
+const displayedSyncedLyrics = ref<SyncedLyricLine[]>([])
+watch([activeLyricIndex, syncedLyrics], ([index, lines]) => {
+  const start = Math.max(0, index)
+  displayedSyncedLyrics.value = lines.slice(start, start + 6)
+}, { immediate: true })
 const playbackVolume = ref(100)
 const lastAudibleVolume = ref(100)
 const canPrevious = ref(false)

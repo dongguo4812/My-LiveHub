@@ -204,12 +204,19 @@ let pendingAudioPositionRestore: { element: HTMLAudioElement; position: number }
 function bindAudioEvents(element: HTMLAudioElement): () => void {
   const listeners: Array<[string, EventListener]> = [
     ['loadstart', () => report('loadstart', '', element)],
-    ['playing', () => report('playing', '', element)],
-    ['pause', () => { if (!element.ended) report('pause', '', element) }],
+    ['playing', () => {
+      if (element === audio) startPlaybackTimeSyncPolling()
+      report('playing', '', element)
+    }],
+    ['pause', () => {
+      if (element === audio) stopPlaybackTimeSyncPolling()
+      if (!element.ended) report('pause', '', element)
+    }],
     ['durationchange', () => report('durationchange', '', element)],
     ['waiting', () => report('waiting', '', element)],
     ['stalled', () => report('stalled', '', element)],
     ['ended', () => {
+      if (element === audio) stopPlaybackTimeSyncPolling()
       logPlaybackTrace('HTMLAudio ended事件触发', { session_id: activeSession, current_time: element.currentTime, duration: element.duration })
       report('ended', '', element)
       if (element !== audio) return
@@ -292,8 +299,13 @@ function startPlaybackTimeSyncPolling() {
   playbackTimeSyncTimer = window.setInterval(playbackTimeSyncTick, 100)
 }
 
+function stopPlaybackTimeSyncPolling() {
+  if (playbackTimeSyncTimer === null) return
+  window.clearInterval(playbackTimeSyncTimer)
+  playbackTimeSyncTimer = null
+}
+
 let playbackTimeSyncTimer: number | null = null
-startPlaybackTimeSyncPolling()
 
 if (htmlAudioMemoryDiagnosticsEnabled) {
   Object.defineProperty(window, '__myLiveHubMusicMemoryDiagnosticsGo', {
@@ -704,6 +716,7 @@ function startAudioPlayback(sessionID: number) {
 async function execute(command: Command) {
   if (disposed || !command) return
   if (command.command === 'load') {
+    stopPlaybackTimeSyncPolling()
     pendingAudioPositionRestore = null
     activeSession = 0
     try {
@@ -788,6 +801,7 @@ async function execute(command: Command) {
       }
       break
     case 'stop':
+      stopPlaybackTimeSyncPolling()
       pendingAudioPositionRestore = null
       activeSession = 0
       audio.pause()
@@ -955,10 +969,7 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
 export function disposeHTMLAudioForShutdown() {
   if (disposed) return
   disposed = true
-  if (playbackTimeSyncTimer !== null) {
-    window.clearInterval(playbackTimeSyncTimer)
-    playbackTimeSyncTimer = null
-  }
+  stopPlaybackTimeSyncPolling()
   unsubscribe()
   pendingCommands.length = 0
   activeSession = 0

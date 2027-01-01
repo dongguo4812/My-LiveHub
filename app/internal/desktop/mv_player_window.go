@@ -60,7 +60,7 @@ func (s *MVService) OpenMVPlayerWindow(id, title, artist, cover, queue string, q
 	}
 
 	window := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:        "mv-player-window",
+		Name:        "LiveHub-MV",
 		Title:       "MV播放器",
 		Width:       960,
 		Height:      540,

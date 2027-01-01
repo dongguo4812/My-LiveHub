@@ -51,17 +51,32 @@ var (
 	getProcessMemoryInfoProc = windows.NewLazySystemDLL("psapi.dll").NewProc("GetProcessMemoryInfo")
 )
 
-func readProcessMemorySnapshot() (ProcessMemorySnapshot, error) {
+type WebView2ProcessSnapshot struct {
+	ProcessID uint32
+	WorkingSetBytes uint64
+	PrivateBytes uint64
+}
+
+func readWebView2ProcessSnapshots() ([]WebView2ProcessSnapshot, error) {
 	currentPID := uint32(windows.GetCurrentProcessId())
 	processes, err := snapshotProcesses()
-	if err != nil {
-		return ProcessMemorySnapshot{}, err
-	}
+	if err != nil { return nil, err }
 	parents := make([]processParent, 0, len(processes))
-	for _, process := range processes {
-		parents = append(parents, processParent{PID: process.ProcessID, ParentPID: process.ParentProcessID})
-	}
+	for _, process := range processes { parents = append(parents, processParent{PID: process.ProcessID, ParentPID: process.ParentProcessID}) }
 	owned := collectDescendantProcessIDs(currentPID, parents)
+	result := make([]WebView2ProcessSnapshot, 0)
+	for _, process := range processes {
+		if _, ok := owned[process.ProcessID]; !ok { continue }
+		if !strings.EqualFold(windows.UTF16ToString(process.ExeFile[:]), "msedgewebview2.exe") { continue }
+		memory, memoryErr := readPIDProcessMemory(process.ProcessID)
+		if memoryErr != nil { continue }
+		result = append(result, WebView2ProcessSnapshot{ProcessID: process.ProcessID, WorkingSetBytes: memory.WorkingSetBytes, PrivateBytes: memory.PrivateBytes})
+	}
+	return result, nil
+}
+
+func readProcessMemorySnapshot() (ProcessMemorySnapshot, error) {
+	currentPID := uint32(windows.GetCurrentProcessId())
 	result := ProcessMemorySnapshot{ProcessID: currentPID}
 	current, err := readOneProcessMemory(windows.CurrentProcess())
 	if err != nil {
@@ -69,22 +84,12 @@ func readProcessMemorySnapshot() (ProcessMemorySnapshot, error) {
 	}
 	result.ProcessWorkingSetBytes = current.WorkingSetBytes
 	result.ProcessPrivateBytes = current.PrivateBytes
-	for _, process := range processes {
-		if _, ok := owned[process.ProcessID]; !ok {
-			continue
-		}
-		if !strings.EqualFold(windows.UTF16ToString(process.ExeFile[:]), "msedgewebview2.exe") {
-			continue
-		}
-		memory, memoryErr := readPIDProcessMemory(process.ProcessID)
-		if memoryErr != nil {
-			// A child can exit between process enumeration and OpenProcess.
-			// Ignore only that per-process race; the next sample will reconcile it.
-			continue
-		}
+	renderers, err := readWebView2ProcessSnapshots()
+	if err != nil { return ProcessMemorySnapshot{}, err }
+	for _, renderer := range renderers {
 		result.WebView2ProcessCount++
-		result.WebView2WorkingSetBytes += memory.WorkingSetBytes
-		result.WebView2PrivateBytes += memory.PrivateBytes
+		result.WebView2WorkingSetBytes += renderer.WorkingSetBytes
+		result.WebView2PrivateBytes += renderer.PrivateBytes
 	}
 	return result, nil
 }

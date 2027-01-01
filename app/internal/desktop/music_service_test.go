@@ -1789,7 +1789,7 @@ func TestHTMLAudioEndedRawMessageAdvancesMusicQueue(t *testing.T) {
 			SessionID:firstLoad.SessionID, PositionMS:func() int64 { if event == "ended" { return 180000 }; return 0 }(), DurationMS:180000,
 		})
 		if err != nil { t.Fatal(err) }
-		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
+		if !HandleHTMLAudioTimeupdateRawMessage(service, "LiveHub-Main", string(payload), origin, origin) {
 			t.Fatalf("production RawMessageHandler rejected %q event", event)
 		}
 	}
@@ -1872,7 +1872,7 @@ func TestHTMLAudioEndedAdvancesRandomPlaylistPlayback(t *testing.T) {
 			SessionID:firstLoad.SessionID, PositionMS:func() int64 { if event == "ended" { return 180000 }; return 0 }(), DurationMS:180000,
 		})
 		if err != nil { t.Fatal(err) }
-		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
+		if !HandleHTMLAudioTimeupdateRawMessage(service, "LiveHub-Main", string(payload), origin, origin) {
 			t.Fatalf("production RawMessageHandler rejected playlist %q event", event)
 		}
 	}
@@ -1947,7 +1947,7 @@ func TestHTMLAudioEndedBetweenWatcherPollsStillAdvancesQueue(t *testing.T) {
 			SessionID:firstLoad.SessionID, PositionMS:800, DurationMS:800,
 		})
 		if err != nil { t.Fatal(err) }
-		if !HandleHTMLAudioTimeupdateRawMessage(service, "main-window", string(payload), origin, origin) {
+		if !HandleHTMLAudioTimeupdateRawMessage(service, "LiveHub-Main", string(payload), origin, origin) {
 			t.Fatalf("production RawMessageHandler rejected %q event", event)
 		}
 	}

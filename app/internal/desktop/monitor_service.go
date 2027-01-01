@@ -74,6 +74,9 @@ type WebView2InstanceSnapshot struct {
 	Kind string `json:"kind"`
 	Status string `json:"status"`
 	Visible bool `json:"visible"`
+	ProcessID uint32 `json:"process_id,omitempty"`
+	WorkingSetBytes uint64 `json:"working_set_bytes,omitempty"`
+	PrivateBytes uint64 `json:"private_bytes,omitempty"`
 }
 
 type FrontendHeartbeatSnapshot struct {
@@ -159,42 +162,69 @@ func (s *MonitorService) AttachWebView2Monitoring(app *application.App) {
 	s.mu.Unlock()
 }
 
-// GetWebView2Instances returns the complete inventory of known application
-// WebView2 windows, including known windows that have not been created yet.
+// GetWebView2Instances returns actual WebView2 processes and their OS memory usage.
+// A process is not attributed to a window because WebView2 may share processes.
 func (s *MonitorService) GetWebView2Instances() []WebView2InstanceSnapshot {
 	if s == nil { return []WebView2InstanceSnapshot{} }
 	s.mu.Lock()
 	app, manager := s.webViewApp, s.platformManager
 	s.mu.Unlock()
-	definitions := []WebView2InstanceSnapshot{
-		{Name: "main-window", Purpose: "主程序界面；音乐播放、HTMLAudio 与 Web Audio 音频链路运行在此 WebView2 中", Kind: "主窗口"},
-		{Name: "danmaku-overlay", Purpose: "弹幕透明展示与置顶窗口", Kind: "辅助窗口"},
-		{Name: "music-lyrics-overlay", Purpose: "桌面歌词展示；不负责播放歌曲", Kind: "辅助窗口"},
-		{Name: "bilibili-webview-player", Purpose: "Bilibili 网页视频播放器", Kind: "辅助窗口"},
+
+	// Keep the named WebView2 host windows in the inventory; these are the
+	// page/window names users recognize, not Chromium subprocess role names.
+	result := []WebView2InstanceSnapshot{
+		{Name: "LiveHub-Main", Purpose: "主程序界面；音乐播放、HTMLAudio 与 Web Audio 音频链路运行在此 WebView2 中", Kind: "主窗口"},
+		{Name: "LiveHub-Danmaku", Purpose: "弹幕透明展示与置顶窗口", Kind: "辅助窗口"},
+		{Name: "LiveHub-Lyrics", Purpose: "桌面歌词展示；不负责播放歌曲", Kind: "辅助窗口"},
+		{Name: "LiveHub-Bilibili", Purpose: "Bilibili 网页视频播放器", Kind: "辅助窗口"},
+	}
+	windowNames := []string{"main-window", "danmaku-overlay", "music-lyrics-overlay", "bilibili-webview-player"}
+	for i, windowName := range windowNames {
+		result[i].Status = "not_created"
+		if app == nil { continue }
+		window, ok := app.Window.GetByName(windowName)
+		if !ok || window == nil { continue }
+		result[i].Visible = window.IsVisible()
+		if result[i].Visible { result[i].Status = "visible" } else { result[i].Status = "hidden" }
 	}
 	if manager != nil {
 		for _, platform := range manager.Snapshot() {
-			name := "simulator-" + platform.PlatformID
-			definitions = append(definitions, WebView2InstanceSnapshot{
-				Name: name, Purpose: platform.PlatformID + " 互动事件模拟器", Kind: "辅助窗口",
+			windowName := "simulator-" + platform.PlatformID
+			item := WebView2InstanceSnapshot{
+				Name: "LiveHub-" + strings.ToUpper(platform.PlatformID) + "-Simulator",
+				Purpose: platform.PlatformID + " 互动事件模拟器", Kind: "辅助窗口", Status: "not_created",
+			}
+			if app != nil {
+				if window, ok := app.Window.GetByName(windowName); ok && window != nil {
+					item.Visible = window.IsVisible()
+					if item.Visible { item.Status = "visible" } else { item.Status = "hidden" }
+				}
+			}
+			result = append(result, item)
+		}
+	}
+
+	// Append actual WebView2 OS processes with their real PID and memory.
+	// Renderer-role rows are deliberately excluded from this inventory.
+	processes, err := readWebView2ProcessSnapshots()
+	if err == nil {
+		for _, process := range processes {
+			result = append(result, WebView2InstanceSnapshot{
+				Name: fmt.Sprintf("WebView2-%d", process.ProcessID),
+				Purpose: "WebView2 实际进程；PID 与内存来自 Windows 进程快照",
+				Kind: "WebView2 进程", Status: "running", Visible: false,
+				ProcessID: process.ProcessID, WorkingSetBytes: process.WorkingSetBytes,
+				PrivateBytes: process.PrivateBytes,
 			})
 		}
 	}
-	sort.Slice(definitions, func(i, j int) bool {
-		if definitions[i].Kind != definitions[j].Kind { return definitions[i].Kind == "主窗口" }
-		return definitions[i].Name < definitions[j].Name
+	sort.SliceStable(result, func(i, j int) bool {
+		if result[i].Kind != result[j].Kind { return result[i].Kind == "主窗口" }
+		if result[i].WorkingSetBytes != result[j].WorkingSetBytes { return result[i].WorkingSetBytes > result[j].WorkingSetBytes }
+		return result[i].Name < result[j].Name
 	})
-	for i := range definitions {
-		definitions[i].Status = "not_created"
-		if app == nil { continue }
-		window, ok := app.Window.GetByName(definitions[i].Name)
-		if !ok || window == nil { continue }
-		definitions[i].Visible = window.IsVisible()
-		if definitions[i].Visible { definitions[i].Status = "visible" } else { definitions[i].Status = "hidden" }
-	}
-	return definitions
+	return result
 }
-
 // RecordFrontendHeartbeat records that the main frontend JavaScript event loop
 // completed a scheduled callback. A missing heartbeat is diagnostic evidence,
 // not proof that the native UI thread or WebView2 renderer is dead.
