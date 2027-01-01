@@ -77,15 +77,6 @@ func readWebView2ProcessSnapshots() ([]WebView2ProcessSnapshot, error) {
 
 func readProcessMemorySnapshot() (ProcessMemorySnapshot, error) {
 	currentPID := uint32(windows.GetCurrentProcessId())
-	processes, err := snapshotProcesses()
-	if err != nil {
-		return ProcessMemorySnapshot{}, err
-	}
-	parents := make([]processParent, 0, len(processes))
-	for _, process := range processes {
-		parents = append(parents, processParent{PID: process.ProcessID, ParentPID: process.ParentProcessID})
-	}
-	owned := collectDescendantProcessIDs(currentPID, parents)
 	result := ProcessMemorySnapshot{ProcessID: currentPID}
 	current, err := readOneProcessMemory(windows.CurrentProcess())
 	if err != nil {
