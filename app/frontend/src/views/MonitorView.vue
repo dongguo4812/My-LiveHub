@@ -57,7 +57,7 @@ const coreStatusText = computed(() => {
   const map: Record<string, string> = { created: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' }
   return core.value ? map[core.value.status] ?? core.value.status : '读取中'
 })
-const formatBytes = (value?: number) => {
+const formatMB = (value?: number) => (Number(value ?? 0) / (1024 * 1024)).toFixed(1)\nconst formatBytes = (value?: number) => {
   const n = Number(value ?? 0)
   if (!n) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB']
@@ -230,8 +230,8 @@ onUnmounted(() => {
         <el-table-column prop="name" label="实例名称" min-width="210" />
         <el-table-column prop="kind" label="类型" width="100" />
         <el-table-column label="PID" width="105"><template #default="{ row }">{{ row.process_id || '—' }}</template></el-table-column>
-        <el-table-column label="工作集" width="110"><template #default="{ row }">{{ row.process_id ? formatBytes(row.working_set_bytes) : '—' }}</template></el-table-column>
-        <el-table-column label="私有内存" width="110"><template #default="{ row }">{{ row.process_id ? formatBytes(row.private_bytes) : '—' }}</template></el-table-column>
+        <el-table-column label="工作集 (MB)" width="120"><template #default="{ row }">{{ row.process_id ? formatMB(row.working_set_bytes) : '—' }}</template></el-table-column>
+        <el-table-column label="私有内存 (MB)" width="130"><template #default="{ row }">{{ row.process_id ? formatMB(row.private_bytes) : '—' }}</template></el-table-column>
         <el-table-column label="当前状态" width="115">
           <template #default="{ row }">
             <el-tag :type="row.kind === 'Renderer 进程' || row.status === 'visible' ? 'success' : row.status === 'hidden' ? 'warning' : 'info'" size="small">
@@ -241,7 +241,7 @@ onUnmounted(() => {
         </el-table-column>
         <el-table-column prop="purpose" label="用途" min-width="330" show-overflow-tooltip />
       </el-table>
-      <p class="hint">上方列出应用窗口；“Renderer 进程”行列出当前属于 My-LiveHub 的每个 WebView2 PID、工作集和私有内存。WebView2 可能让多个窗口共享 Renderer，因此无法可靠确认归属时不会把 PID 错配给某个窗口。</p>
+      <p class="hint">上方列出应用窗口；“Renderer 进程”行逐个列出当前属于 My-LiveHub 的 WebView2 Renderer PID，并显示该 PID 的工作集与私有内存（MB）。WebView2 可能让多个窗口共享 Renderer，因此不将无法可靠归属的 PID 错配给某个窗口。</p>
     </el-card>
 
 
