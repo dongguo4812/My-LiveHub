@@ -227,12 +227,19 @@ onUnmounted(() => {
           <el-tag size="small" type="success">{{ webView2Instances.length }} 个运行中</el-tag>
         </div>
       </template>
-      <el-table :data="webView2Instances" size="small" row-key="name" empty-text="暂无运行中的 WebView2 进程">
-        <el-table-column prop="name" label="WebView2" min-width="180" />
-        <el-table-column label="PID" width="105"><template #default="{ row }">{{ row.process_id }}</template></el-table-column>
-        <el-table-column label="内存 (MB)" width="150"><template #default="{ row }">{{ formatMB(row.working_set_bytes) }}</template></el-table-column>
+      <el-table :data="webView2Instances.filter(row => row.kind !== 'Renderer' && row.kind !== '渲染进程')" size="small" row-key="name" empty-text="暂无 WebView2 实例">
+        <el-table-column prop="name" label="实例名称 / 进程名称" min-width="190" />
+        <el-table-column prop="kind" label="类型" width="115" />
+        <el-table-column label="当前状态" width="125">
+          <template #default="{ row }">
+            {{ row.status === 'visible' ? '运行中（可见）' : row.status === 'hidden' ? '已创建（隐藏）' : row.status === 'running' ? '运行中' : '未创建' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="PID" width="105"><template #default="{ row }">{{ row.process_id || '—' }}</template></el-table-column>
+        <el-table-column label="内存 (MB)" width="125"><template #default="{ row }">{{ row.process_id ? formatMB(row.working_set_bytes) : '—' }}</template></el-table-column>
+        <el-table-column prop="purpose" label="用途" min-width="280" show-overflow-tooltip />
       </el-table>
-      <p class="hint">显示当前属于 My-LiveHub 的全部 WebView2 进程；内存列采用工作集（实际物理内存），按占用从高到低排列。WebView2 可能由多个窗口共享进程，这里显示进程实际占用。</p>
+      <p class="hint">保留窗口实例名称、类型、状态和用途；仅实际进程行显示 PID 与内存。Renderer 类型的行不展示。内存按工作集（实际物理内存）统计。</p>
     </el-card>
 
 
