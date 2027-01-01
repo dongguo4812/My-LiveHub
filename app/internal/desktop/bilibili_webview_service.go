@@ -151,7 +151,7 @@ func (s *BilibiliWebViewService) OpenVideo(bvid string) error {
 	// calls, while the remote page itself never receives Wails bindings.
 	width, height, x, y, hasSavedBounds := s.loadWindowBounds()
 	windowOptions := application.WebviewWindowOptions{
-		Name:      "bilibili-webview-player",
+		Name:      "LiveHub-Bilibili",
 		Title:     "Bilibili 视频播放器",
 		Width:     width,
 		Height:    height,
@@ -430,7 +430,7 @@ func (s *BilibiliWebViewService) handleWindowClosing(window *application.Webview
 // HandleBilibiliWebViewRawMessage processes the narrow playback telemetry channel
 // from the Bilibili WebView. It is a package function, not a bound service method.
 func HandleBilibiliWebViewRawMessage(s *BilibiliWebViewService, windowName, message, origin, topOrigin string) {
-	if s == nil || windowName != "bilibili-webview-player" || !isTrustedBilibiliOrigin(origin, topOrigin) || len(message) > 4096 {
+	if s == nil || windowName != "LiveHub-Bilibili" || !isTrustedBilibiliOrigin(origin, topOrigin) || len(message) > 4096 {
 		return
 	}
 
@@ -544,7 +544,7 @@ func (s *BilibiliWebViewService) emitPlaybackState(state BilibiliWebViewPlayback
 	if app == nil {
 		return
 	}
-	if mainWindow, ok := app.Window.GetByName("main-window"); ok {
+	if mainWindow, ok := app.Window.GetByName("LiveHub-Main"); ok {
 		mainWindow.EmitEvent("bilibili-player-state", state)
 	}
 }

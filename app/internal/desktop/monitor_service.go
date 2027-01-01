@@ -167,14 +167,15 @@ func (s *MonitorService) GetWebView2Instances() []WebView2InstanceSnapshot {
 	app, manager := s.webViewApp, s.platformManager
 	s.mu.Unlock()
 	definitions := []WebView2InstanceSnapshot{
-		{Name: "main-window", Purpose: "主程序界面；音乐播放、HTMLAudio 与 Web Audio 音频链路运行在此 WebView2 中", Kind: "主窗口"},
-		{Name: "danmaku-overlay", Purpose: "弹幕透明展示与置顶窗口", Kind: "辅助窗口"},
-		{Name: "music-lyrics-overlay", Purpose: "桌面歌词展示；不负责播放歌曲", Kind: "辅助窗口"},
-		{Name: "bilibili-webview-player", Purpose: "Bilibili 网页视频播放器", Kind: "辅助窗口"},
+		{Name: "LiveHub-Main", Purpose: "主程序界面；音乐播放、HTMLAudio 与 Web Audio 音频链路运行在此 WebView2 中", Kind: "主窗口"},
+		{Name: "LiveHub-Danmaku", Purpose: "弹幕透明展示与置顶窗口", Kind: "辅助窗口"},
+		{Name: "LiveHub-Lyrics", Purpose: "桌面歌词展示；不负责播放歌曲", Kind: "辅助窗口"},
+		{Name: "LiveHub-Bilibili", Purpose: "Bilibili 网页视频播放器", Kind: "辅助窗口"},
+		{Name: "LiveHub-MV", Purpose: "MV 独立视频播放器", Kind: "辅助窗口"},
 	}
 	if manager != nil {
 		for _, platform := range manager.Snapshot() {
-			name := "simulator-" + platform.PlatformID
+			name := "LiveHub-Simulator-" + platform.PlatformID
 			definitions = append(definitions, WebView2InstanceSnapshot{
 				Name: name, Purpose: platform.PlatformID + " 互动事件模拟器", Kind: "辅助窗口",
 			})

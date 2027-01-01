@@ -295,7 +295,7 @@ mvPaths, pathErr := paths.ForModule("mv")
 		if wailsApp == nil {
 			return fmt.Errorf("Wails application is not ready")
 		}
-		window, ok := wailsApp.Window.GetByName("main-window")
+		window, ok := wailsApp.Window.GetByName("LiveHub-Main")
 		if !ok {
 			return fmt.Errorf("main window is not ready")
 		}
@@ -518,10 +518,10 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 
 	wailsApp = app
 	tft.AttachEventEmitter(tftService, func(name string, data any) {
-		if mainWindow, ok := app.Window.GetByName("main-window"); ok { mainWindow.EmitEvent(name, data) }
+		if mainWindow, ok := app.Window.GetByName("LiveHub-Main"); ok { mainWindow.EmitEvent(name, data) }
 	})
 	desktop.AttachVideoQueueSnapshotEmitter(videoQueueService, func(snapshot desktop.VideoQueueSnapshot) {
-		if mainWindow, ok := app.Window.GetByName("main-window"); ok {
+		if mainWindow, ok := app.Window.GetByName("LiveHub-Main"); ok {
 			mainWindow.EmitEvent("video:queue-snapshot", snapshot)
 		}
 	})
@@ -529,7 +529,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	desktop.AttachHTMLAudioPlayback(musicService, app)
 	platformService.SetApplication(app, appConfig.Appearance.Theme == "light")
 	platformManager.SetSnapshotHandler(func(snapshot []platform.ConnectionSnapshot) {
-		if mainWindow, ok := app.Window.GetByName("main-window"); ok {
+		if mainWindow, ok := app.Window.GetByName("LiveHub-Main"); ok {
 			mainWindow.EmitEvent("platform:status", snapshot)
 		}
 	})
@@ -558,7 +558,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 		background = application.NewRGBA(245, 247, 251, 255)
 	}
 	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name: "main-window", Title: "My-LiveHub", Width: 1440, Height: 900,
+		Name: "LiveHub-Main", Title: "My-LiveHub", Width: 1440, Height: 900,
 		MinWidth: 1100, MinHeight: 680, BackgroundColour: background, URL: "/",
 	})
 	desktop.AttachCoreStatusSnapshotEmitter(coreService, func(snapshot desktop.CoreStatusSnapshot) {
@@ -574,7 +574,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 		mainWindow.EmitEvent("monitor:game-services", gameServicesMonitorService.GetSnapshot())
 	})
 	logMainWindowState := func(reason string) {
-		coreLogger.Debug("main-window state changed", "event", reason, "visible", mainWindow.IsVisible(), "minimised", mainWindow.IsMinimised(), "maximised", mainWindow.IsMaximised(), "focused", mainWindow.IsFocused())
+		coreLogger.Debug("LiveHub-Main state changed", "event", reason, "visible", mainWindow.IsVisible(), "minimised", mainWindow.IsMinimised(), "maximised", mainWindow.IsMaximised(), "focused", mainWindow.IsFocused())
 	}
 	for _, item := range []struct {
 		event events.WindowEventType

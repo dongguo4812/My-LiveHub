@@ -139,7 +139,7 @@ func (s *DanmakuDisplayService) OpenWindow() error {
 	if err := config.SaveTyped(s.manager, "danmaku_window.json", cfg, func(value config.DanmakuWindowConfig) error { return value.Validate() }); err != nil { return err }
 	s.windowCfg = cfg
 	options := application.WebviewWindowOptions{
-		Name: "danmaku-overlay", Title: "", Width: cfg.Width, Height: cfg.Height,
+		Name: "LiveHub-Danmaku", Title: "", Width: cfg.Width, Height: cfg.Height,
 		MinWidth: 420, MinHeight: 180, Frameless: true, DisableResize: false,
 		BackgroundType: application.BackgroundTypeTransparent, BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 		URL: "/#/danmaku/overlay",

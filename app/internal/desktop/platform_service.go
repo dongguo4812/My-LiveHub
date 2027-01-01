@@ -76,7 +76,7 @@ func (s *PlatformService) SetApplication(app *application.App, lightTheme bool) 
 	if s.unsubscribeEvents == nil && s.events != nil {
 		s.unsubscribeEvents = s.events.Subscribe(func(event eventstream.Event) {
 			if s.app == nil { return }
-			if window, ok := s.app.Window.GetByName("main-window"); ok {
+			if window, ok := s.app.Window.GetByName("LiveHub-Main"); ok {
 				window.EmitEvent("platform:event", event)
 			}
 		})
@@ -144,7 +144,7 @@ func (s *PlatformService) OpenSimulatorWindow(platformID string) error {
 		if item.PlatformID == platformID { registered = true; break }
 	}
 	if !registered { return fmt.Errorf("平台 %s 尚未注册", platformID) }
-	name := "simulator-" + platformID
+	name := "LiveHub-Simulator-" + platformID
 	if existing, ok := s.app.Window.GetByName(name); ok {
 		existing.Show()
 		existing.Focus()

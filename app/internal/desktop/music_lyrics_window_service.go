@@ -72,7 +72,7 @@ func (s *MusicLyricsWindowService) OpenWindow() error {
 		return nil
 	}
 	window := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name: "music-lyrics-overlay",
+		Name: "LiveHub-Lyrics",
 		Title: "",
 		Width: 820,
 		Height: 190,
