@@ -201,7 +201,7 @@ func (s *MonitorService) GetWebView2Instances() []WebView2InstanceSnapshot {
 	if err == nil {
 		for _, renderer := range renderers {
 			definitions = append(definitions, WebView2InstanceSnapshot{
-				Name: fmt.Sprintf("Renderer-PID-%d", renderer.ProcessID),
+				Name: fmt.Sprintf("LiveHub-WebView2-Renderer-%d", renderer.ProcessID),
 				Purpose: "无法可靠归属到单个窗口；WebView2 可能由多个窗口共享 Renderer",
 				Kind: "Renderer 进程", Status: "running", ProcessID: renderer.ProcessID,
 				WorkingSetBytes: renderer.WorkingSetBytes, PrivateBytes: renderer.PrivateBytes,
