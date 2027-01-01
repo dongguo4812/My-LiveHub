@@ -74,6 +74,9 @@ type WebView2InstanceSnapshot struct {
 	Kind string `json:"kind"`
 	Status string `json:"status"`
 	Visible bool `json:"visible"`
+	ProcessID uint32 `json:"process_id,omitempty"`
+	WorkingSetBytes uint64 `json:"working_set_bytes,omitempty"`
+	PrivateBytes uint64 `json:"private_bytes,omitempty"`
 }
 
 type FrontendHeartbeatSnapshot struct {
@@ -192,6 +195,18 @@ func (s *MonitorService) GetWebView2Instances() []WebView2InstanceSnapshot {
 		if !ok || window == nil { continue }
 		definitions[i].Visible = window.IsVisible()
 		if definitions[i].Visible { definitions[i].Status = "visible" } else { definitions[i].Status = "hidden" }
+	}
+	// Renderer processes are listed independently: WebView2 can share them across windows.
+	renderers, err := readWebView2ProcessSnapshots()
+	if err == nil {
+		for _, renderer := range renderers {
+			definitions = append(definitions, WebView2InstanceSnapshot{
+				Name: fmt.Sprintf("Renderer-PID-%d", renderer.ProcessID),
+				Purpose: "无法可靠归属到单个窗口；WebView2 可能由多个窗口共享 Renderer",
+				Kind: "Renderer 进程", Status: "running", ProcessID: renderer.ProcessID,
+				WorkingSetBytes: renderer.WorkingSetBytes, PrivateBytes: renderer.PrivateBytes,
+			})
+		}
 	}
 	return definitions
 }
