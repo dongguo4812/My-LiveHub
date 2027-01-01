@@ -455,6 +455,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	if err != nil { fatalStartup("initialize scene browser source service", err) }
 	desktop.ConfigureSceneServiceLogger(sceneService, applogging.NewModuleLogger(applicationLogHandler, "scene"))
 	sceneService.SetRequestNoticeBroker(requestNoticeBroker)
+	musicService.SetScenePlaybackSnapshotEmitter(sceneService.PublishMusicPlaybackSnapshot)
 	desktop.AttachTFTDisplayProvider(sceneService, tftService)
 	appearanceService := desktop.NewAppearanceService(configManager, appConfig, applicationLogger)
 	desktop.ConfigureAppearanceServiceLogger(appearanceService, applogging.NewModuleLogger(applicationLogHandler, "appearance"))
