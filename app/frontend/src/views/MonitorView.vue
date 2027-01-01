@@ -57,7 +57,8 @@ const coreStatusText = computed(() => {
   const map: Record<string, string> = { created: '待启动', starting: '启动中', running: '运行中', stopping: '停止中', stopped: '已停止', failed: '启动失败' }
   return core.value ? map[core.value.status] ?? core.value.status : '读取中'
 })
-const formatMB = (value?: number) => (Number(value ?? 0) / (1024 * 1024)).toFixed(1)\nconst formatBytes = (value?: number) => {
+const formatMB = (value?: number) => (Number(value ?? 0) / (1024 * 1024)).toFixed(1)
+const formatBytes = (value?: number) => {
   const n = Number(value ?? 0)
   if (!n) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB']
