@@ -223,8 +223,8 @@ onUnmounted(() => {
     <el-card shadow="never">
       <template #header>
         <div class="card-heading">
-          <strong>WebView2 进程内存（按内存占用从高到低）</strong>
-          <el-tag size="small" type="success">{{ webView2Instances.length }} 个运行中</el-tag>
+          <strong>WebView2 实例清单</strong>
+          <el-tag size="small" type="success">{{ webView2Instances.filter(row => row.status !== 'not_created').length }} / {{ webView2Instances.length }} 个已创建</el-tag>
         </div>
       </template>
       <el-table :data="webView2Instances.filter(row => row.kind !== 'Renderer' && row.kind !== '渲染进程')" size="small" row-key="name" empty-text="暂无 WebView2 实例">
