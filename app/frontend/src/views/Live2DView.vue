@@ -104,14 +104,7 @@ let lastKnownLive2DModuleEnabled: boolean | null = null
 function broadcastMouthOpen(value: number) {
   const bounded = Math.max(0, Math.min(1, value))
   mouthSyncChannel?.postMessage({ type: 'live2d-mouth-open', value: bounded })
-  if (mouthSyncEndpoint) {
-    void fetch(mouthSyncEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify({ value: bounded }),
-      cache: 'no-store',
-    }).catch(() => undefined)
-  }
+  // The microphone service sends the authoritative value through its persistent WebSocket.
 }
 
 async function resolveMouthSyncEndpoint() {
