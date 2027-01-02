@@ -671,13 +671,20 @@ func (s *SceneService) publishMouthOpen(value float64) {
 
 func (s *SceneService) handleLive2DMouthStream(w http.ResponseWriter, r *http.Request) {
 	connection, err := live2DMouthWebSocketUpgrader.Upgrade(w, r, nil)
-	if err != nil { return }
+	if err != nil {
+		return
+	}
 	defer connection.Close()
+	connection.SetReadLimit(1024)
 
 	if r.URL.Query().Get("role") == "source" {
 		for {
-			var payload struct { Value float64 `json:"value"` }
-			if err := connection.ReadJSON(&payload); err != nil { return }
+			var payload struct {
+				Value float64 `json:"value"`
+			}
+			if err := connection.ReadJSON(&payload); err != nil {
+				return
+			}
 			s.publishMouthOpen(payload.Value)
 		}
 	}
@@ -699,8 +706,14 @@ func (s *SceneService) handleLive2DMouthStream(w http.ResponseWriter, r *http.Re
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
+		_ = connection.SetReadDeadline(time.Now().Add(60 * time.Second))
+		connection.SetPongHandler(func(string) error {
+			return connection.SetReadDeadline(time.Now().Add(60 * time.Second))
+		})
 		for {
-			if _, _, err := connection.ReadMessage(); err != nil { return }
+			if _, _, err := connection.ReadMessage(); err != nil {
+				return
+			}
 		}
 	}()
 	if err := connection.WriteJSON(map[string]float64{"value": initial}); err != nil { return }
