@@ -670,10 +670,6 @@ func (s *SceneService) publishMouthOpen(value float64) {
 }
 
 func (s *SceneService) handleLive2DMouthStream(w http.ResponseWriter, r *http.Request) {
-	if s.live2d == nil || !s.live2d.IsEnabled() {
-		http.Error(w, "Live2D service unavailable", http.StatusServiceUnavailable)
-		return
-	}
 	connection, err := live2DMouthWebSocketUpgrader.Upgrade(w, r, nil)
 	if err != nil { return }
 	defer connection.Close()
