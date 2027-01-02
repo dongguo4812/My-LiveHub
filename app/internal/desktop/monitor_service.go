@@ -20,10 +20,22 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+type ApplicationProcessMemorySnapshot struct {
+	ProcessID uint32 `json:"process_id"`
+	ParentProcessID uint32 `json:"parent_process_id"`
+	Name string `json:"name"`
+	WorkingSetBytes uint64 `json:"working_set_bytes"`
+	PrivateBytes uint64 `json:"private_bytes"`
+}
+
 type ProcessMemorySnapshot struct {
 	ProcessID uint32
 	ProcessWorkingSetBytes uint64
 	ProcessPrivateBytes uint64
+	ApplicationProcessCount int
+	ApplicationWorkingSetBytes uint64
+	ApplicationPrivateBytes uint64
+	ApplicationProcesses []ApplicationProcessMemorySnapshot
 	WebView2ProcessCount int
 	WebView2WorkingSetBytes uint64
 	WebView2PrivateBytes uint64
@@ -31,6 +43,10 @@ type ProcessMemorySnapshot struct {
 
 type SystemMetricsSnapshot struct {
 	ProcessID uint32 `json:"process_id"`
+	ApplicationProcessCount int `json:"application_process_count"`
+	ApplicationWorkingSetBytes uint64 `json:"application_working_set_bytes"`
+	ApplicationPrivateBytes uint64 `json:"application_private_bytes"`
+	ApplicationProcesses []ApplicationProcessMemorySnapshot `json:"application_processes"`
 	ProcessWorkingSetBytes uint64 `json:"process_working_set_bytes"`
 	ProcessWorkingSetPeakBytes uint64 `json:"process_working_set_peak_bytes"`
 	ProcessPrivateBytes uint64 `json:"process_private_bytes"`
@@ -467,6 +483,10 @@ func (s *MonitorService) GetSystemMetrics() SystemMetricsSnapshot {
 	}
 	if memoryErr == nil {
 		metrics.ProcessID = processMemory.ProcessID
+		metrics.ApplicationProcessCount = processMemory.ApplicationProcessCount
+		metrics.ApplicationWorkingSetBytes = processMemory.ApplicationWorkingSetBytes
+		metrics.ApplicationPrivateBytes = processMemory.ApplicationPrivateBytes
+		metrics.ApplicationProcesses = processMemory.ApplicationProcesses
 		metrics.ProcessWorkingSetBytes = processMemory.ProcessWorkingSetBytes
 		metrics.ProcessPrivateBytes = processMemory.ProcessPrivateBytes
 		metrics.WebView2ProcessCount = processMemory.WebView2ProcessCount
