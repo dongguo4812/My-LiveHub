@@ -15,6 +15,9 @@ let audioContext: AudioContext | null = null
 let workletNode: AudioWorkletNode | null = null
 let muteGain: GainNode | null = null
 let mouthEndpoint = ''
+let mouthSocket: WebSocket | null = null
+let mouthReconnectTimer: ReturnType<typeof setTimeout> | undefined
+let mouthSocketGeneration = 0
 let resumePromise: Promise<void> | null = null
 let startPromise: Promise<void> | null = null
 let generation = 0
@@ -34,19 +37,53 @@ async function resolveMouthEndpoint() {
   if (status?.enabled !== true) throw new Error('Live2D 服务尚未就绪，请稍后重试')
 }
 
+function connectMouthSocket() {
+  if (!mouthEndpoint || !state.active || mouthSocket?.readyState === WebSocket.OPEN || mouthSocket?.readyState === WebSocket.CONNECTING) return
+  const generationAtConnect = mouthSocketGeneration
+  const endpoint = new URL(mouthEndpoint)
+  endpoint.pathname = '/api/live2d/mouth/stream'
+  endpoint.search = '?role=source'
+  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
+  const socket = new WebSocket(endpoint.toString())
+  mouthSocket = socket
+  socket.onopen = () => {
+    if (generationAtConnect !== mouthSocketGeneration || mouthSocket !== socket) {
+      socket.close()
+      return
+    }
+    socket.send(JSON.stringify({ value: state.mouthOpen }))
+  }
+  socket.onmessage = () => undefined
+  socket.onerror = () => socket.close()
+  socket.onclose = () => {
+    if (mouthSocket === socket) mouthSocket = null
+    if (state.active && generationAtConnect === mouthSocketGeneration && !mouthReconnectTimer) {
+      mouthReconnectTimer = setTimeout(() => {
+        mouthReconnectTimer = undefined
+        connectMouthSocket()
+      }, 1000)
+    }
+  }
+}
+
+function closeMouthSocket() {
+  mouthSocketGeneration++
+  if (mouthReconnectTimer) clearTimeout(mouthReconnectTimer)
+  mouthReconnectTimer = undefined
+  const socket = mouthSocket
+  mouthSocket = null
+  if (socket?.readyState === WebSocket.OPEN) {
+    try { socket.send(JSON.stringify({ value: 0 })) } catch { /* Ignore a closing socket. */ }
+  }
+  socket?.close()
+}
+
 function sendMouth(value: number) {
   const bounded = Math.max(0, Math.min(1, value))
-  if (mouthDriver) {
-    mouthDriver(bounded)
-    return
-  }
-  if (mouthEndpoint) {
-    void fetch(mouthEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify({ value: bounded }),
-      cache: 'no-store',
-    }).catch(() => undefined)
+  if (mouthDriver) mouthDriver(bounded)
+  const socket = mouthSocket
+  if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 16 * 1024) {
+    try { socket.send(JSON.stringify({ value: bounded })) } catch { /* Reconnect on close. */ }
   }
 }
 
@@ -165,6 +202,7 @@ export async function startLive2DMicrophone() {
       workletNode.connect(muteGain)
       muteGain.connect(context.destination)
       state.active = true
+      connectMouthSocket()
       context.addEventListener('statechange', handleAudioStateChange)
       await resumeAudio()
     } catch (error) {
@@ -174,6 +212,7 @@ export async function startLive2DMicrophone() {
       state.mouthOpen = 0
       state.error = String(error)
       sendMouth(0)
+      closeMouthSocket()
     } finally {
       state.starting = false
       startPromise = null
@@ -191,6 +230,7 @@ export function stopLive2DMicrophone() {
   state.mouthOpen = 0
   previousMouth = 0
   sendMouth(0)
+  closeMouthSocket()
 }
 
 export function getLive2DMicrophoneState() {

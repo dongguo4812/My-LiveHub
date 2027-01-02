@@ -538,7 +538,11 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	desktop.AttachMusicLyricsWindowApplication(musicLyricsWindowService, app)
 	desktop.AttachBilibiliWebViewApplication(bilibiliWebViewService, app)
 	desktop.AttachMVPlayerWindowApplication(mvService, app)
+	var stopAutomaticMemoryCleanup func()
 	app.OnShutdown(func() {
+		if stopAutomaticMemoryCleanup != nil {
+			stopAutomaticMemoryCleanup()
+		}
 		coreLogger.Info("application shutdown started")
 		danmakuDisplayService.CloseWindowForShutdown()
 		if err := sceneService.Shutdown(); err != nil { coreLogger.Error("stop scene browser source service", "error", err) }
@@ -622,6 +626,9 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 				coreLogger.Error("restore danmaku overlay window", "error", err)
 			}
 		}
+		// Wait for the main WebView runtime and startup modules/windows to settle
+		// before the first cleanup. Subsequent cleanups run hourly.
+		stopAutomaticMemoryCleanup = desktop.StartAutomaticMemoryCleanupAfter(coreLogger, 30*time.Second, time.Hour)
 	})
 	// Respect the user's persisted close-window behavior.
 	mainWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {

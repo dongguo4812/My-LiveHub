@@ -219,6 +219,9 @@ onUnmounted(() => {
     <el-card shadow="never">
       <template #header><div class="card-heading"><strong>系统资源与运行时间</strong><el-tag size="small" effect="plain">Windows 进程与 Go 运行时</el-tag></div></template>
       <div class="system-grid">
+        <div><span>整个 My-LiveHub 进程组工作集</span><strong>{{ formatBytes(metrics?.application_working_set_bytes) }}</strong></div>
+        <div><span>整个 My-LiveHub 进程组私有内存</span><strong>{{ formatBytes(metrics?.application_private_bytes) }}</strong></div>
+        <div><span>整个应用进程数量</span><strong>{{ metrics?.application_process_count ?? '—' }} 个</strong></div>
         <div><span>程序运行时间</span><strong>{{ formatDuration(metrics?.uptime_seconds) }}</strong></div>
         <div><span>系统 CPU 占用</span><strong>{{ metrics ? metrics.system_cpu_percent.toFixed(1) + '%' : '—' }}</strong></div>
         <div><span>My-LiveHub 进程 CPU 占用</span><strong>{{ metrics ? metrics.process_cpu_percent.toFixed(1) + '%' : '—' }}</strong></div>
@@ -241,6 +244,17 @@ onUnmounted(() => {
         <div><span>逻辑 CPU 数</span><strong>{{ metrics?.cpu_count ?? '—' }}</strong></div>
         <div><span>内存采样次数</span><strong>{{ metrics?.memory_sample_count ?? 0 }}</strong></div>
       </div>
+      <div class="process-memory-details">
+        <div class="card-heading"><strong>My-LiveHub 进程组内存明细</strong><el-tag size="small" effect="plain">{{ metrics?.application_processes?.length ?? 0 }} 个进程</el-tag></div>
+        <el-table :data="metrics?.application_processes ?? []" size="small" row-key="process_id" empty-text="暂无进程内存数据" max-height="360">
+          <el-table-column prop="process_id" label="PID" width="95" />
+          <el-table-column prop="parent_process_id" label="父 PID" width="95" />
+          <el-table-column prop="name" label="进程" min-width="190" show-overflow-tooltip />
+          <el-table-column label="工作集" width="125" align="right"><template #default="{ row }">{{ formatBytes(row.working_set_bytes) }}</template></el-table-column>
+          <el-table-column label="私有内存" width="125" align="right"><template #default="{ row }">{{ formatBytes(row.private_bytes) }}</template></el-table-column>
+        </el-table>
+        <p class="hint">总量为主进程与当前可识别的全部子孙进程之和；进程树之外、无法确认归属的进程不会计入，避免把其他软件的 WebView2 算进来。</p>
+      </div>
     </el-card>
 
 
@@ -248,7 +262,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.monitor-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 8px;color:var(--el-color-primary);font-size:11px;letter-spacing:.15em}.page-heading h2{margin:0;font-size:25px}.muted,.hint{color:var(--el-text-color-secondary);font-size:13px}.muted{margin:8px 0 0}.refresh-meta{display:flex;align-items:flex-end;flex-direction:column;gap:7px;color:var(--el-text-color-secondary);font-size:12px}.summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric-card{min-width:0}.metric-card span,.system-grid span{display:block;color:var(--el-text-color-secondary);font-size:12px}.metric-card strong{display:block;margin:13px 0 6px;font-size:22px}.metric-card small{color:var(--el-text-color-secondary);font-size:11px}.content-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card-heading{display:flex;align-items:center;justify-content:space-between}.now-playing{display:flex;flex-direction:column;gap:6px;min-height:58px}.now-playing span{color:var(--el-text-color-secondary);font-size:12px}.queue-meta{display:flex;justify-content:space-between;align-items:center;padding-top:12px;margin-top:12px;border-top:1px solid var(--el-border-color-lighter);font-size:13px}.shared-health-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:16px}.shared-health-grid span,.shared-health-grid small{display:block;color:var(--el-text-color-secondary);font-size:12px}.shared-health-grid strong{display:block;margin:7px 0}.error-text{color:var(--el-color-danger);font-size:12px}.system-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.system-grid strong{display:block;margin-top:7px;font-size:18px;font-variant-numeric:tabular-nums}.hint{margin:16px 0 0;font-size:12px}.refresh-meta span{white-space:nowrap}
+.monitor-page{display:flex;flex-direction:column;gap:18px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.eyebrow{margin:0 0 8px;color:var(--el-color-primary);font-size:11px;letter-spacing:.15em}.page-heading h2{margin:0;font-size:25px}.muted,.hint{color:var(--el-text-color-secondary);font-size:13px}.muted{margin:8px 0 0}.refresh-meta{display:flex;align-items:flex-end;flex-direction:column;gap:7px;color:var(--el-text-color-secondary);font-size:12px}.summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.metric-card{min-width:0}.metric-card span,.system-grid span{display:block;color:var(--el-text-color-secondary);font-size:12px}.metric-card strong{display:block;margin:13px 0 6px;font-size:22px}.metric-card small{color:var(--el-text-color-secondary);font-size:11px}.content-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card-heading{display:flex;align-items:center;justify-content:space-between}.now-playing{display:flex;flex-direction:column;gap:6px;min-height:58px}.now-playing span{color:var(--el-text-color-secondary);font-size:12px}.queue-meta{display:flex;justify-content:space-between;align-items:center;padding-top:12px;margin-top:12px;border-top:1px solid var(--el-border-color-lighter);font-size:13px}.shared-health-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:16px}.shared-health-grid span,.shared-health-grid small{display:block;color:var(--el-text-color-secondary);font-size:12px}.shared-health-grid strong{display:block;margin:7px 0}.error-text{color:var(--el-color-danger);font-size:12px}.process-memory-details{margin-top:18px}.process-memory-details .card-heading{margin-bottom:10px}.system-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.system-grid strong{display:block;margin-top:7px;font-size:18px;font-variant-numeric:tabular-nums}.hint{margin:16px 0 0;font-size:12px}.refresh-meta span{white-space:nowrap}
 @media(max-width:1100px){.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.content-grid{grid-template-columns:1fr}.system-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.page-heading{flex-direction:column}.refresh-meta{align-items:flex-start}.summary-grid{grid-template-columns:1fr 1fr}.system-grid{grid-template-columns:1fr 1fr}}
 </style>

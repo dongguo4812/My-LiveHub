@@ -168,9 +168,9 @@ function handleMusicCoverError(event: Event) {
   }, 2000)
 }
 let mouthSyncChannel: BroadcastChannel | null = null
-let mouthSyncPollTimer: ReturnType<typeof setInterval> | undefined
-let mouthSyncRequest: AbortController | null = null
-let lastMouthSyncBroadcastAt = 0
+let mouthSyncSocket: WebSocket | null = null
+let mouthSyncReconnectTimer: ReturnType<typeof setTimeout> | undefined
+let mouthSyncSocketGeneration = 0
 let currentMouthOpen = 0
 function applyMouthOpen(value: number) {
   currentMouthOpen = value
@@ -178,38 +178,45 @@ function applyMouthOpen(value: number) {
     (frame.contentWindow as Live2DWindow | null)?.live2dSetMouthOpen?.(value)
   })
 }
-async function pollMouthSync() {
-  if (!live2DDisplay.value?.enabled) {
-    if (currentMouthOpen !== 0) applyMouthOpen(0)
-    return
+function connectMouthSyncSocket() {
+  if (mouthSyncSocket?.readyState === WebSocket.OPEN || mouthSyncSocket?.readyState === WebSocket.CONNECTING) return
+  const generationAtConnect = mouthSyncSocketGeneration
+  const endpoint = new URL('/api/live2d/mouth/stream?role=viewer', window.location.href)
+  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
+  const socket = new WebSocket(endpoint.toString())
+  mouthSyncSocket = socket
+  socket.onmessage = event => {
+    if (typeof event.data !== 'string') return
+    try {
+      const payload = JSON.parse(event.data) as { value?: number }
+      if (!live2DDisplay.value?.enabled) {
+        if (currentMouthOpen !== 0) applyMouthOpen(0)
+        return
+      }
+      applyMouthOpen(Math.max(0, Math.min(1, Number(payload.value) || 0)))
+    } catch { /* Ignore malformed mouth frames. */ }
   }
-  // BroadcastChannel is the real-time path. Keep HTTP only as a compatibility
-  // fallback for browser sources that cannot receive the channel messages.
-  if (mouthSyncChannel && Date.now() - lastMouthSyncBroadcastAt < 1000) return
-  if (mouthSyncRequest) return
-  const controller = new AbortController()
-  const requestTimeout = window.setTimeout(() => controller.abort(), 1500)
-  const requestStartedAt = Date.now()
-  mouthSyncRequest = controller
-  try {
-    const response = await fetch('/api/live2d/mouth', { cache: 'no-store', signal: controller.signal })
-    if (!response.ok || controller.signal.aborted) return
-    const data = await response.json() as { value?: number }
-    // Do not let a delayed HTTP response overwrite a newer BroadcastChannel value.
-    if (controller.signal.aborted || lastMouthSyncBroadcastAt > requestStartedAt) return
-    const value = Math.max(0, Math.min(1, Number(data.value) || 0))
-    if (Math.abs(value - currentMouthOpen) < 0.005) return
-    applyMouthOpen(value)
-  } catch {
-    // Keep the last received mouth value while the local relay reconnects.
-  } finally {
-    window.clearTimeout(requestTimeout)
-    if (mouthSyncRequest === controller) mouthSyncRequest = null
+  socket.onerror = () => socket.close()
+  socket.onclose = () => {
+    if (mouthSyncSocket === socket) mouthSyncSocket = null
+    if (!sceneRendererUnmounted && generationAtConnect === mouthSyncSocketGeneration && !mouthSyncReconnectTimer) {
+      mouthSyncReconnectTimer = setTimeout(() => {
+        mouthSyncReconnectTimer = undefined
+        connectMouthSyncSocket()
+      }, 1000)
+    }
   }
+}
+function closeMouthSyncSocket() {
+  mouthSyncSocketGeneration++
+  if (mouthSyncReconnectTimer) clearTimeout(mouthSyncReconnectTimer)
+  mouthSyncReconnectTimer = undefined
+  const socket = mouthSyncSocket
+  mouthSyncSocket = null
+  socket?.close()
 }
 function handleMouthSyncMessage(event: MessageEvent) {
   if (event.data?.type !== 'live2d-mouth-open') return
-  lastMouthSyncBroadcastAt = Date.now()
   if (!live2DDisplay.value?.enabled) {
     if (currentMouthOpen !== 0) applyMouthOpen(0)
     return
@@ -554,6 +561,7 @@ async function loadMusic() {
   } finally { musicRefreshing = false }
 }
 onMounted(() => {
+  sceneRendererUnmounted = false
   mouthSyncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('my-livehub-live2d-mouth') : null
   if (mouthSyncChannel) mouthSyncChannel.onmessage = handleMouthSyncMessage
   void loadScene()
@@ -563,8 +571,7 @@ onMounted(() => {
   void loadMusicDisplayConfig()
   void loadLive2DDisplay()
   live2DRefreshTimer = setInterval(() => { void loadLive2DDisplay() }, 3000)
-  mouthSyncPollTimer = setInterval(() => { void pollMouthSync() }, 500)
-  void pollMouthSync()
+  connectMouthSyncSocket()
   window.addEventListener('message', handleLive2DMessage)
   window.addEventListener('message', handleTFTFrameReady)
   sceneRefreshTimer = setInterval(() => { void loadScene() }, 1000)
@@ -595,10 +602,7 @@ onUnmounted(() => {
   lyricsAbortController = null
   mouthSyncChannel?.close()
   mouthSyncChannel = null
-  if (mouthSyncPollTimer) clearInterval(mouthSyncPollTimer)
-  mouthSyncPollTimer = undefined
-  mouthSyncRequest?.abort()
-  mouthSyncRequest = null
+  closeMouthSyncSocket()
   source?.close()
   musicPlaybackSource?.close()
   musicPlaybackSource = undefined

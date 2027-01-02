@@ -84,12 +84,50 @@ func readProcessMemorySnapshot() (ProcessMemorySnapshot, error) {
 	}
 	result.ProcessWorkingSetBytes = current.WorkingSetBytes
 	result.ProcessPrivateBytes = current.PrivateBytes
-	renderers, err := readWebView2ProcessSnapshots()
-	if err != nil { return ProcessMemorySnapshot{}, err }
-	for _, renderer := range renderers {
-		result.WebView2ProcessCount++
-		result.WebView2WorkingSetBytes += renderer.WorkingSetBytes
-		result.WebView2PrivateBytes += renderer.PrivateBytes
+
+	processes, err := snapshotProcesses()
+	if err != nil {
+		return ProcessMemorySnapshot{}, err
+	}
+	parents := make([]processParent, 0, len(processes))
+	for _, process := range processes {
+		parents = append(parents, processParent{PID: process.ProcessID, ParentPID: process.ParentProcessID})
+	}
+	descendants := collectDescendantProcessIDs(currentPID, parents)
+	result.ApplicationProcesses = append(result.ApplicationProcesses, ApplicationProcessMemorySnapshot{
+		ProcessID: currentPID,
+		Name: "My-LiveHub",
+		WorkingSetBytes: current.WorkingSetBytes,
+		PrivateBytes: current.PrivateBytes,
+	})
+	result.ApplicationProcessCount = 1
+	result.ApplicationWorkingSetBytes = current.WorkingSetBytes
+	result.ApplicationPrivateBytes = current.PrivateBytes
+
+	for _, process := range processes {
+		if _, owned := descendants[process.ProcessID]; !owned {
+			continue
+		}
+		name := windows.UTF16ToString(process.ExeFile[:])
+		memory, memoryErr := readPIDProcessMemory(process.ProcessID)
+		if memoryErr != nil {
+			continue
+		}
+		result.ApplicationProcessCount++
+		result.ApplicationWorkingSetBytes += memory.WorkingSetBytes
+		result.ApplicationPrivateBytes += memory.PrivateBytes
+		result.ApplicationProcesses = append(result.ApplicationProcesses, ApplicationProcessMemorySnapshot{
+			ProcessID: process.ProcessID,
+			ParentProcessID: process.ParentProcessID,
+			Name: name,
+			WorkingSetBytes: memory.WorkingSetBytes,
+			PrivateBytes: memory.PrivateBytes,
+		})
+		if strings.EqualFold(name, "msedgewebview2.exe") {
+			result.WebView2ProcessCount++
+			result.WebView2WorkingSetBytes += memory.WorkingSetBytes
+			result.WebView2PrivateBytes += memory.PrivateBytes
+		}
 	}
 	return result, nil
 }
