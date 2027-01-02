@@ -690,6 +690,7 @@ func (s *SceneService) handleLive2DMouthStream(w http.ResponseWriter, r *http.Re
 	s.mu.Lock()
 	s.mouthSubscriberID++
 	id := s.mouthSubscriberID
+	if s.mouthSubscribers == nil { s.mouthSubscribers = make(map[uint64]chan float64) }
 	s.mouthSubscribers[id] = channel
 	initial := s.mouthOpen
 	s.mu.Unlock()
