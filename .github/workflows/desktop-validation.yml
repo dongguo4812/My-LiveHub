@@ -184,19 +184,3 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Windows executable build failed" }
           if (!(Test-Path "bin/My-LiveHub.exe")) { throw "Windows executable output is missing" }
           if (!(Test-Path "bin/lxqjs.dll")) { throw "Production QuickJS runtime output is missing" }
- -count=1 -v
-          if ($LASTEXITCODE -ne 0) { throw "Production LX-JS source compatibility test failed" }
-
-      - name: Embed Windows application manifest and icon
-        shell: pwsh
-        run: |
-          wails3 generate syso -manifest build/windows/My-LiveHub.manifest -icon build/icon.ico -arch amd64 -out rsrc_windows_amd64.syso
-          if ($LASTEXITCODE -ne 0) { throw "Embedding Windows application manifest failed" }
-
-      - name: Build Windows executable
-        shell: pwsh
-        run: |
-          go build -tags lxproduction -ldflags "-H=windowsgui" -o bin/My-LiveHub.exe .
-          if ($LASTEXITCODE -ne 0) { throw "Windows executable build failed" }
-          if (!(Test-Path "bin/My-LiveHub.exe")) { throw "Windows executable output is missing" }
-          if (!(Test-Path "bin/lxqjs.dll")) { throw "Production QuickJS runtime output is missing" }
