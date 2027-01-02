@@ -158,6 +158,11 @@ jobs:
           path: app/frontend/node_modules
           key: frontend-node26-${{ runner.os }}-${{ hashFiles('app/frontend/package-lock.json') }}-v1
 
+      - name: Enable HTMLAudio memory diagnostics in the test frontend
+        shell: pwsh
+        run: |
+          "VITE_MUSIC_MEMORY_DIAGNOSTICS=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build frontend
         working-directory: app/frontend
         run: npm run build
@@ -180,7 +185,24 @@ jobs:
       - name: Build Windows executable
         shell: pwsh
         run: |
-          go build -tags lxproduction -ldflags "-H=windowsgui" -o bin/My-LiveHub.exe .
+          go build -tags lxproduction,musicmemorydiag -ldflags "-H=windowsgui" -o bin/My-LiveHub.exe .
           if ($LASTEXITCODE -ne 0) { throw "Windows executable build failed" }
           if (!(Test-Path "bin/My-LiveHub.exe")) { throw "Windows executable output is missing" }
           if (!(Test-Path "bin/lxqjs.dll")) { throw "Production QuickJS runtime output is missing" }
+
+      - name: Run real fish_music playlist playback and 10-minute memory stress test
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          node scripts/music-memory-e2e.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Real music playlist playback and memory stress test failed" }
+
+      - name: Upload real music playback memory diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-memory-e2e-diagnostics
+          path: |
+            app/artifacts/music-memory-e2e/
+          if-no-files-found: warn
+          retention-days: 14
