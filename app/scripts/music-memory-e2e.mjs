@@ -141,11 +141,19 @@ try {
   const startedAt = Date.now()
   const deadline = startedAt + durationMs
   let lastGoSampleAt = 0
+  let lastConfirmedPlayingAt = startedAt
   while (Date.now() < deadline) {
     if (app.exitCode !== null) throw new Error(`My-LiveHub exited during playback stress test: code=${app.exitCode}`)
     const snapshot = await getSnapshot()
-    if (!snapshot || snapshot.playback_state !== 'playing' || !snapshot.playlist_active || snapshot.playlist_mode !== 'loop') {
+    if (!snapshot || !snapshot.playlist_active || snapshot.playlist_mode !== 'loop') {
       throw new Error(`playlist stopped or left loop mode during stress test: ${JSON.stringify(snapshot)}`)
+    }
+    if (snapshot.playback_state === 'playing') {
+      const liveAudio = await evaluate('window.__myLiveHubMusicMemoryDiagnostics()')
+      if (!liveAudio.audio_paused) lastConfirmedPlayingAt = Date.now()
+    }
+    if (Date.now() - lastConfirmedPlayingAt > 45000) {
+      throw new Error(`HTMLAudio did not resume after a track transition within 45 seconds: ${JSON.stringify(snapshot)}`)
     }
     if (snapshot.track_id && snapshot.track_id !== previousTrackID) {
       if (previousTrackID) {
