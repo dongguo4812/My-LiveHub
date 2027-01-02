@@ -8,6 +8,7 @@ import '../styles/player-center.css'
 import MusicNavigation from '../components/MusicNavigation.vue'
 import { getHTMLAudioLastAudibleVolume, getHTMLAudioVolume } from '../services/htmlAudio'
 import * as MusicService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musicservice.js'
+import * as CoreService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/coreservice.js'
 import * as MusicLyricsWindowService from '../../bindings/github.com/dongguo4812/My-LiveHub/app/internal/desktop/musiclyricswindowservice.js'
 
 type MusicConfig = Awaited<ReturnType<typeof MusicService.GetConfig>>
@@ -515,6 +516,68 @@ function toggleMute() {
     handleVolumeChange(lastAudibleVolume.value > 0 ? lastAudibleVolume.value : 100)
   }
 }
+async function runMusicMemoryE2E(scriptSource: string) {
+  if (typeof MusicService.ImportLXScript !== 'function') throw new Error('ImportLXScript binding is unavailable')
+  const currentConfig = await MusicService.GetConfig()
+  currentConfig.enabled = true
+  currentConfig.enabled_search_sources = ['kg', 'kw', 'mg', 'tx', 'wy']
+  await MusicService.SaveConfig(currentConfig)
+  await CoreService.StartModule('music')
+  const imported = await MusicService.ImportLXScript('fish  music 1.10.05.js', scriptSource)
+  const supported = (imported.supported_sources ?? []).filter((id: string) => ['kg', 'kw', 'mg', 'tx', 'wy'].includes(id))
+  if (!imported.enabled || !supported.length) throw new Error(`fish_music import returned no usable providers: ${JSON.stringify(imported)}`)
+  const selected: Track[] = []
+  let selectedSource = ''
+  const queries = ['找自己', '晴天']
+  for (const sourceID of supported) {
+    const pair: Track[] = []
+    let complete = true
+    for (const title of queries) {
+      const response = await MusicService.SearchSourcePage(title, sourceID, 1)
+      const candidates = response.tracks ?? []
+      const normalized = (value: string) => value.replace(/\\s+/g, '').toLocaleLowerCase()
+      const exact = candidates.find(track => normalized(track.title) === normalized(title))
+      const match = exact ?? candidates.find(track => normalized(track.title).includes(normalized(title)))
+      if (!match) {
+        complete = false
+        break
+      }
+      pair.push(match)
+    }
+    if (complete && pair.length === 2) {
+      selected.push(...pair)
+      selectedSource = sourceID
+      break
+    }
+  }
+  if (selected.length !== 2) throw new Error(`No single fish_music provider returned both real search results: ${queries.join(', ')}; supported=${supported.join(',')}`)
+  const playlist = await MusicService.CreatePlaylist(`CI连续播放内存压力测试-${new Date().toISOString()}`)
+  for (const track of selected) await MusicService.AddPlaylistTrack(playlist.id, track)
+  const saved = await MusicService.GetPlaylist(playlist.id)
+  if (saved.tracks?.length !== 2) throw new Error(`Playlist verification failed: expected 2 tracks, got ${saved.tracks?.length ?? 0}`)
+  await MusicService.SetPlaylistPlaybackMode('loop')
+  await MusicService.PlayPlaylist(playlist.id, saved.tracks[0].id)
+  return {
+    playlist_id: playlist.id,
+    playlist_name: playlist.name,
+    source_id: selectedSource,
+    tracks: saved.tracks.map(track => ({ id: track.id, source_id: track.source_id, title: track.title, artist: track.artist })),
+    mode: await MusicService.GetPlaylistPlaybackMode(),
+  }
+}
+async function getMusicMemoryE2ESnapshot() {
+  const playback = await MusicService.GetPlaybackStatus()
+  const status = await MusicService.GetStatus()
+  return {
+    playback_state: playback.state,
+    track_id: playback.track?.id ?? '',
+    track_title: playback.track?.title ?? '',
+    playlist_mode: await MusicService.GetPlaylistPlaybackMode(),
+    playlist_active: await MusicService.GetPlaylistPlaybackActive(),
+    lx_runtime_status: status.lx_runtime_status,
+  }
+}
+
 onMounted(() => {
   playbackVolume.value = getHTMLAudioVolume()
   lastAudibleVolume.value = getHTMLAudioLastAudibleVolume()
@@ -523,6 +586,10 @@ onMounted(() => {
   void refreshPlayback(true)
   playbackClockTimer = setInterval(updatePlaybackClock, 100)
   if (import.meta.env.VITE_MUSIC_MEMORY_DIAGNOSTICS === '1') {
+    Object.defineProperty(window, '__myLiveHubMusicMemoryE2E', {
+      configurable: false,
+      value: { run: runMusicMemoryE2E, snapshot: getMusicMemoryE2ESnapshot },
+    })
     Object.defineProperty(window, '__myLiveHubMusicViewPollingDiagnostics', {
       configurable: false,
       value: () => ({
