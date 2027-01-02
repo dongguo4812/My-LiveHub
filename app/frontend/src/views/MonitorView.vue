@@ -72,7 +72,7 @@ onUnmounted(() => {
         <p class="muted">仅展示游戏共享服务、系统资源与运行时间，以及 My-LiveHub 进程组内存明细。</p>
       </div>
       <div class="refresh-meta">
-        <span>状态变化原生推送；系统资源按采样间隔更新</span>
+        <span>状态变化原生推送；系统资源与共享服务每 10 秒采样一次</span>
         <span>最近更新：{{ lastUpdated?.toLocaleTimeString() ?? '—' }}</span>
         <el-button :loading="refreshing" @click="refreshAll">立即刷新</el-button>
       </div>
