@@ -528,17 +528,26 @@ async function runMusicMemoryE2E(scriptSource: string) {
   if (!imported.enabled || !supported.length) throw new Error(`fish_music import returned no usable providers: ${JSON.stringify(imported)}`)
   const selected: Track[] = []
   let selectedSource = ''
+  const searchErrors: string[] = []
   const queries = ['找自己', '晴天']
   for (const sourceID of supported) {
     const pair: Track[] = []
     let complete = true
     for (const title of queries) {
-      const response = await MusicService.SearchSourcePage(title, sourceID, 1)
+      let response: Awaited<ReturnType<typeof MusicService.SearchSourcePage>>
+      try {
+        response = await MusicService.SearchSourcePage(title, sourceID, 1)
+      } catch (reason) {
+        searchErrors.push(`${sourceID}/${title}: ${reason instanceof Error ? reason.message : String(reason)}`)
+        complete = false
+        break
+      }
       const candidates = response.tracks ?? []
-            const normalized = (value: string) => value.replace(/\s+/g, '').toLocaleLowerCase()
+      const normalized = (value: string) => value.replace(/\s+/g, '').toLocaleLowerCase()
       const exact = candidates.find(track => normalized(track.title) === normalized(title))
       const match = exact ?? candidates.find(track => normalized(track.title).includes(normalized(title)))
       if (!match) {
+        searchErrors.push(`${sourceID}/${title}: no title match in ${candidates.length} results`)
         complete = false
         break
       }
@@ -550,7 +559,7 @@ async function runMusicMemoryE2E(scriptSource: string) {
       break
     }
   }
-  if (selected.length !== 2) throw new Error(`No single fish_music provider returned both real search results: ${queries.join(', ')}; supported=${supported.join(',')}`)
+  if (selected.length !== 2) throw new Error(`No single fish_music provider returned both real search results: ${queries.join(', ')}; supported=${supported.join(',')}; errors=${searchErrors.join(' | ')}`)
   const playlist = await MusicService.CreatePlaylist(`CI连续播放内存压力测试-${new Date().toISOString()}`)
   for (const track of selected) await MusicService.AddPlaylistTrack(playlist.id, track)
   const saved = await MusicService.GetPlaylist(playlist.id)
