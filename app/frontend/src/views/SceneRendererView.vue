@@ -561,6 +561,7 @@ async function loadMusic() {
   } finally { musicRefreshing = false }
 }
 onMounted(() => {
+  sceneRendererUnmounted = false
   mouthSyncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('my-livehub-live2d-mouth') : null
   if (mouthSyncChannel) mouthSyncChannel.onmessage = handleMouthSyncMessage
   void loadScene()
