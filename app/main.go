@@ -538,7 +538,11 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	desktop.AttachMusicLyricsWindowApplication(musicLyricsWindowService, app)
 	desktop.AttachBilibiliWebViewApplication(bilibiliWebViewService, app)
 	desktop.AttachMVPlayerWindowApplication(mvService, app)
+	var stopAutomaticMemoryCleanup func()
 	app.OnShutdown(func() {
+		if stopAutomaticMemoryCleanup != nil {
+			stopAutomaticMemoryCleanup()
+		}
 		coreLogger.Info("application shutdown started")
 		danmakuDisplayService.CloseWindowForShutdown()
 		if err := sceneService.Shutdown(); err != nil { coreLogger.Error("stop scene browser source service", "error", err) }
@@ -676,6 +680,9 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 		coreLogger.Info("user action: show and focus main window")
 		showMainWindow("tray_click_restore")
 	})
+	// Trim reclaimable memory once the application has finished initializing;
+	// the scheduler repeats the same operation every hour until shutdown.
+	stopAutomaticMemoryCleanup = desktop.StartAutomaticMemoryCleanup(coreLogger, time.Hour)
 	if err := app.Run(); err != nil {
 		coreLogger.Error("Wails application exited with error", "error", err)
 		os.Exit(1)
