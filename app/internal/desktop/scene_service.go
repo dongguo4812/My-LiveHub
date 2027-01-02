@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/dongguo4812/My-LiveHub/app/internal/config"
 	eventstream "github.com/dongguo4812/My-LiveHub/app/internal/events"
 	"github.com/dongguo4812/My-LiveHub/app/internal/tft"
@@ -102,6 +104,8 @@ type SceneService struct {
 	listener net.Listener
 	baseURL  string
 	mouthOpen float64
+	mouthSubscribers map[uint64]chan float64
+	mouthSubscriberID uint64
 	logger logging.Logger
 }
 
@@ -141,6 +145,7 @@ func NewSceneService(manager *config.Manager, events *eventstream.Buffer, assets
 	mux.HandleFunc("/api/video/queue", service.handleVideoQueue)
 	mux.HandleFunc("/api/live2d", service.handleLive2D)
 	mux.HandleFunc("/api/live2d/mouth", service.handleLive2DMouth)
+	mux.HandleFunc("/api/live2d/mouth/stream", service.handleLive2DMouthStream)
 	mux.HandleFunc("/api/music/config", service.handleMusicConfig)
 	mux.HandleFunc("/api/music/lyrics", service.handleMusicLyrics)
 	mux.HandleFunc("/api/events", service.handleEvents)
@@ -642,6 +647,82 @@ func (s *SceneService) handleLive2D(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var live2DMouthWebSocketUpgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool { return true },
+}
+
+// publishMouthOpen stores only the latest value and coalesces pending updates
+// for each browser-source subscriber.
+func (s *SceneService) publishMouthOpen(value float64) {
+	if value < 0 { value = 0 }
+	if value > 1 { value = 1 }
+	s.mu.Lock()
+	s.mouthOpen = value
+	for _, channel := range s.mouthSubscribers {
+		select {
+		case channel <- value:
+		default:
+			select { case <-channel: default: }
+			select { case channel <- value: default: }
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *SceneService) handleLive2DMouthStream(w http.ResponseWriter, r *http.Request) {
+	if s.live2d == nil || !s.live2d.IsEnabled() {
+		http.Error(w, "Live2D service unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	connection, err := live2DMouthWebSocketUpgrader.Upgrade(w, r, nil)
+	if err != nil { return }
+	defer connection.Close()
+
+	if r.URL.Query().Get("role") == "source" {
+		for {
+			var payload struct { Value float64 `json:"value"` }
+			if err := connection.ReadJSON(&payload); err != nil { return }
+			s.publishMouthOpen(payload.Value)
+		}
+	}
+
+	channel := make(chan float64, 1)
+	s.mu.Lock()
+	s.mouthSubscriberID++
+	id := s.mouthSubscriberID
+	s.mouthSubscribers[id] = channel
+	initial := s.mouthOpen
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.mouthSubscribers, id)
+		s.mu.Unlock()
+	}()
+
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		for {
+			if _, _, err := connection.ReadMessage(); err != nil { return }
+		}
+	}()
+	if err := connection.WriteJSON(map[string]float64{"value": initial}); err != nil { return }
+	keepAlive := time.NewTicker(20 * time.Second)
+	defer keepAlive.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-readDone:
+			return
+		case value := <-channel:
+			if err := connection.WriteJSON(map[string]float64{"value": value}); err != nil { return }
+		case <-keepAlive.C:
+			if err := connection.WriteMessage(websocket.PingMessage, nil); err != nil { return }
+		}
+	}
+}
+
 func (s *SceneService) handleLive2DMouth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -677,9 +758,7 @@ func (s *SceneService) handleLive2DMouth(w http.ResponseWriter, r *http.Request)
 		}
 		if payload.Value < 0 { payload.Value = 0 }
 		if payload.Value > 1 { payload.Value = 1 }
-		s.mu.Lock()
-		s.mouthOpen = payload.Value
-		s.mu.Unlock()
+		s.publishMouthOpen(payload.Value)
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.Header().Set("Allow", "GET, POST, OPTIONS")
