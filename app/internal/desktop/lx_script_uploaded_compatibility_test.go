@@ -19,6 +19,7 @@ import (
 func TestProductionLXUploadedScriptsImportAndCapabilityProbe(t *testing.T) {
 	scripts := []string{
 		"星海音乐源 v3.2.23.js",
+		"fish  music 1.10.05.js",
 	}
 
 	for _, filename := range scripts {
