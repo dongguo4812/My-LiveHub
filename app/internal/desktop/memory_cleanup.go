@@ -8,9 +8,18 @@ import (
 	"github.com/dongguo4812/My-LiveHub/app/internal/logging"
 )
 
-// StartAutomaticMemoryCleanup immediately performs one cleanup, then repeats
-// it at the requested interval. It returns a function that stops the scheduler.
+// StartAutomaticMemoryCleanup preserves the immediate-start behavior for callers
+// that explicitly need it.
 func StartAutomaticMemoryCleanup(logger logging.Logger, interval time.Duration) func() {
+	return StartAutomaticMemoryCleanupAfter(logger, 0, interval)
+}
+
+// StartAutomaticMemoryCleanupAfter waits for startupDelay before the first
+// cleanup, then repeats the operation at the requested interval.
+func StartAutomaticMemoryCleanupAfter(logger logging.Logger, startupDelay, interval time.Duration) func() {
+	if startupDelay < 0 {
+		startupDelay = 0
+	}
 	if interval <= 0 {
 		interval = time.Hour
 	}
@@ -37,18 +46,27 @@ func StartAutomaticMemoryCleanup(logger logging.Logger, interval time.Duration) 
 		)
 	}
 
-	// Match the user's observed behavior: perform the acceleration once as
-	// soon as the application starts, rather than waiting for the first tick.
-	cleanup("startup")
-
 	var once sync.Once
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		logger.Info("automatic memory cleanup scheduled",
+			"startup_delay", startupDelay.String(),
+			"interval", interval.String(),
+		)
+		if startupDelay > 0 {
+			timer := time.NewTimer(startupDelay)
+			defer timer.Stop()
+			select {
+			case <-stop:
+				return
+			case <-timer.C:
+			}
+		}
+		cleanup("startup")
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		logger.Info("automatic memory cleanup scheduled", "interval", interval.String())
 		for {
 			select {
 			case <-stop:
