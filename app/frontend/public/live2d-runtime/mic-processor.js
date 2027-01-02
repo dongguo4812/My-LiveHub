@@ -1,22 +1,25 @@
 class LiveHubMicAnalyser extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.blocks = 0;
+    this.sampleCount = 0;
+    this.sumSquares = 0;
+    this.samplesPerUpdate = Math.max(1, Math.round(sampleRate / 30));
   }
 
   process(inputs) {
     const channel = inputs[0]?.[0];
     if (!channel || channel.length === 0) return true;
 
-    let sum = 0;
     for (let i = 0; i < channel.length; i++) {
-      sum += channel[i] * channel[i];
+      this.sumSquares += channel[i] * channel[i];
     }
+    this.sampleCount += channel.length;
 
-    // About 47 updates per second at 48 kHz / 128 samples.
-    if (++this.blocks >= 8) {
-      this.blocks = 0;
-      this.port.postMessage({ rms: Math.sqrt(sum / channel.length) });
+    // Average roughly 30 mouth updates per second, independent of worklet block size.
+    if (this.sampleCount >= this.samplesPerUpdate) {
+      this.port.postMessage({ rms: Math.sqrt(this.sumSquares / this.sampleCount) });
+      this.sampleCount = 0;
+      this.sumSquares = 0;
     }
     return true;
   }
