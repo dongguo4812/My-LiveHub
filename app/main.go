@@ -626,6 +626,9 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 				coreLogger.Error("restore danmaku overlay window", "error", err)
 			}
 		}
+		// Wait for the main WebView runtime and startup modules/windows to settle
+		// before the first cleanup. Subsequent cleanups run hourly.
+		stopAutomaticMemoryCleanup = desktop.StartAutomaticMemoryCleanupAfter(coreLogger, 30*time.Second, time.Hour)
 	})
 	// Respect the user's persisted close-window behavior.
 	mainWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
@@ -680,9 +683,6 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 		coreLogger.Info("user action: show and focus main window")
 		showMainWindow("tray_click_restore")
 	})
-	// Trim reclaimable memory once the application has finished initializing;
-	// the scheduler repeats the same operation every hour until shutdown.
-	stopAutomaticMemoryCleanup = desktop.StartAutomaticMemoryCleanup(coreLogger, time.Hour)
 	if err := app.Run(); err != nil {
 		coreLogger.Error("Wails application exited with error", "error", err)
 		os.Exit(1)
