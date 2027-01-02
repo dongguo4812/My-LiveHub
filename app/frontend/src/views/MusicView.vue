@@ -535,7 +535,7 @@ async function runMusicMemoryE2E(scriptSource: string) {
     for (const title of queries) {
       const response = await MusicService.SearchSourcePage(title, sourceID, 1)
       const candidates = response.tracks ?? []
-      const normalized = (value: string) => value.replace(/\\s+/g, '').toLocaleLowerCase()
+            const normalized = (value: string) => value.replace(/\s+/g, '').toLocaleLowerCase()
       const exact = candidates.find(track => normalized(track.title) === normalized(title))
       const match = exact ?? candidates.find(track => normalized(track.title).includes(normalized(title)))
       if (!match) {
