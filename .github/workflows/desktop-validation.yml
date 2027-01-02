@@ -168,7 +168,11 @@ jobs:
       - name: Test production LX-JS uploaded source compatibility
         shell: pwsh
         run: |
-          go test -tags lxproduction ./internal/desktop -run '^TestProductionLXUploadedScriptsImportAndCapabilityProbe        shell: pwsh
+          go test -tags lxproduction ./internal/desktop -run TestProductionLXUploadedScriptsImportAndCapabilityProbe -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw "Production LX-JS source compatibility test failed" }
+
+      - name: Embed Windows application manifest and icon
+        shell: pwsh
         run: |
           wails3 generate syso -manifest build/windows/My-LiveHub.manifest -icon build/icon.ico -arch amd64 -out rsrc_windows_amd64.syso
           if ($LASTEXITCODE -ne 0) { throw "Embedding Windows application manifest failed" }
