@@ -330,6 +330,11 @@ if (htmlAudioMemoryDiagnosticsEnabled) {
       start_completed: htmlAudioDiagStartCompleted,
       start_error: htmlAudioDiagStartError,
       pause_audio: () => audio.pause(),
+      set_playback_rate: (rate: number) => {
+        if (!Number.isFinite(rate) || rate < 0.5 || rate > 16) throw new Error('playback rate must be between 0.5x and 16x')
+        audio.playbackRate = rate
+        return audio.playbackRate
+      },
       stop_polling: () => {
         if (playbackTimeSyncTimer !== null) {
           window.clearInterval(playbackTimeSyncTimer)
