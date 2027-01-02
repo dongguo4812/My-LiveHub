@@ -189,6 +189,10 @@ function connectMouthSyncSocket() {
     if (typeof event.data !== 'string') return
     try {
       const payload = JSON.parse(event.data) as { value?: number }
+      if (!live2DDisplay.value?.enabled) {
+        if (currentMouthOpen !== 0) applyMouthOpen(0)
+        return
+      }
       applyMouthOpen(Math.max(0, Math.min(1, Number(payload.value) || 0)))
     } catch { /* Ignore malformed mouth frames. */ }
   }
