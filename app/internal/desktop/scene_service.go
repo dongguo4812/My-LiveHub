@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -648,22 +649,50 @@ func (s *SceneService) handleLive2D(w http.ResponseWriter, r *http.Request) {
 }
 
 var live2DMouthWebSocketUpgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
+	CheckOrigin: func(r *http.Request) bool {
+		origin := r.Header.Get("Origin")
+		if origin == "" {
+			return true
+		}
+		parsed, err := url.Parse(origin)
+		if err != nil {
+			return false
+		}
+		host := strings.ToLower(parsed.Hostname())
+		if parsed.Scheme != "http" && parsed.Scheme != "https" && parsed.Scheme != "wails" {
+			return false
+		}
+		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+			return true
+		}
+		ip := net.ParseIP(host)
+		return ip != nil && ip.IsLoopback()
+	},
 }
 
 // publishMouthOpen stores only the latest value and coalesces pending updates
 // for each browser-source subscriber.
 func (s *SceneService) publishMouthOpen(value float64) {
-	if value < 0 { value = 0 }
-	if value > 1 { value = 1 }
+	if value < 0 {
+		value = 0
+	}
+	if value > 1 {
+		value = 1
+	}
 	s.mu.Lock()
 	s.mouthOpen = value
 	for _, channel := range s.mouthSubscribers {
 		select {
 		case channel <- value:
 		default:
-			select { case <-channel: default: }
-			select { case channel <- value: default: }
+			select {
+			case <-channel:
+			default:
+			}
+			select {
+			case channel <- value:
+			default:
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -693,7 +722,9 @@ func (s *SceneService) handleLive2DMouthStream(w http.ResponseWriter, r *http.Re
 	s.mu.Lock()
 	s.mouthSubscriberID++
 	id := s.mouthSubscriberID
-	if s.mouthSubscribers == nil { s.mouthSubscribers = make(map[uint64]chan float64) }
+	if s.mouthSubscribers == nil {
+		s.mouthSubscribers = make(map[uint64]chan float64)
+	}
 	s.mouthSubscribers[id] = channel
 	initial := s.mouthOpen
 	s.mu.Unlock()
@@ -716,7 +747,9 @@ func (s *SceneService) handleLive2DMouthStream(w http.ResponseWriter, r *http.Re
 			}
 		}
 	}()
-	if err := connection.WriteJSON(map[string]float64{"value": initial}); err != nil { return }
+	if err := connection.WriteJSON(map[string]float64{"value": initial}); err != nil {
+		return
+	}
 	keepAlive := time.NewTicker(20 * time.Second)
 	defer keepAlive.Stop()
 	for {
@@ -726,9 +759,13 @@ func (s *SceneService) handleLive2DMouthStream(w http.ResponseWriter, r *http.Re
 		case <-readDone:
 			return
 		case value := <-channel:
-			if err := connection.WriteJSON(map[string]float64{"value": value}); err != nil { return }
+			if err := connection.WriteJSON(map[string]float64{"value": value}); err != nil {
+				return
+			}
 		case <-keepAlive.C:
-			if err := connection.WriteMessage(websocket.PingMessage, nil); err != nil { return }
+			if err := connection.WriteMessage(websocket.PingMessage, nil); err != nil {
+				return
+			}
 		}
 	}
 }
