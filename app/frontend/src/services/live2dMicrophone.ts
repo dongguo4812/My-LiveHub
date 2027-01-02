@@ -82,7 +82,7 @@ function sendMouth(value: number) {
   const bounded = Math.max(0, Math.min(1, value))
   if (mouthDriver) mouthDriver(bounded)
   const socket = mouthSocket
-  if (socket?.readyState === WebSocket.OPEN) {
+  if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 16 * 1024) {
     try { socket.send(JSON.stringify({ value: bounded })) } catch { /* Reconnect on close. */ }
   }
 }
