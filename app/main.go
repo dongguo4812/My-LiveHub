@@ -364,7 +364,7 @@ if err := coreApp.Modules().Register("mv", desktop.NewMVModule(mvService)); err 
 	monitorService := desktop.NewMonitorServiceWithPlatformManager(logDirectory, platformManager, lolHexLogDir)
 	desktop.ConfigureMonitorServiceLogger(monitorService, applogging.NewModuleLogger(applicationLogHandler, "monitor"))
 	monitorService.StartFrontendHeartbeatWatchdog(15*time.Second, 45*time.Second)
-	monitorService.StartSystemMetricsSampler(5 * time.Second)
+	monitorService.StartSystemMetricsSampler(10 * time.Second)
 	// LCU and OCR are application-scoped shared services. Exactly one game module
 	// may own them at a time; the final release stops both services.
 	lolClientPath, _ := lolHexConfig["lol_client_path"].(string)
