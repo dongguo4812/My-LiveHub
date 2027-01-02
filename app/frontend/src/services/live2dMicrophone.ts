@@ -212,6 +212,7 @@ export async function startLive2DMicrophone() {
       state.mouthOpen = 0
       state.error = String(error)
       sendMouth(0)
+      closeMouthSocket()
     } finally {
       state.starting = false
       startPromise = null
