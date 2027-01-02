@@ -94,7 +94,6 @@ let settingsSaveQueue: Promise<void> = Promise.resolve()
 let legacyScriptPromise: Promise<void> | null = null
 let runtimeMessageHandler: ((event: MessageEvent) => void) | null = null
 let mouthSyncChannel: BroadcastChannel | null = null
-let mouthSyncEndpoint = ''
 let live2DStatusEndpoint = ''
 let live2DModuleStatusTimer: ReturnType<typeof setInterval> | undefined
 const live2DModuleEnabled = ref(false)
@@ -115,11 +114,9 @@ async function resolveMouthSyncEndpoint() {
     const scene = scenes[0]
     if (!scene) return
     const sourceURL = await getBrowserSourceURL(scene.id)
-    mouthSyncEndpoint = new URL('/api/live2d/mouth', sourceURL).toString()
     live2DStatusEndpoint = new URL('/api/live2d', sourceURL).toString()
     await refreshLive2DModuleStatus()
   } catch {
-    mouthSyncEndpoint = ''
     live2DStatusEndpoint = ''
   } finally {
     resolvingLive2DEndpoint = false
