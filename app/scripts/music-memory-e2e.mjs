@@ -1,4 +1,4 @@
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
@@ -22,7 +22,6 @@ const app = spawn(exe, [], {
   env: {
     ...process.env,
     MYLIVEHUB_MEMORY_DIAGNOSTICS: '1',
-    MYLIVEHUB_DATA_DIR: path.join(artifactDir, 'app-data'),
   },
   stdio: 'ignore',
 })
@@ -165,6 +164,8 @@ try {
     }
     await delay(pollMs)
   }
+  const samplerDeadline = Date.now() + 15000
+  while (samplerProcess && samplerProcess.exitCode === null && Date.now() < samplerDeadline) await delay(250)
   const finalSnapshot = await getSnapshot()
   const finalDiag = await evaluate('window.__myLiveHubMusicMemoryDiagnostics()')
   const result = {
